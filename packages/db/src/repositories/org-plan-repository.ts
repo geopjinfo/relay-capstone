@@ -80,7 +80,6 @@ export function createOrgPlanRepository(
         .where('w.id', '=', scope.workspaceId)
         .executeTakeFirst();
       return row?.granted === true;
-
     },
   };
 }

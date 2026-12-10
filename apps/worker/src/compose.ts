@@ -605,7 +605,10 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       queueDepth: async () =>
         (
           await acrossWorkspaces(() =>
-            uow.transaction(async (repos) => ({ ok: true, depth: await repos.jobs.depthByState() })),
+            uow.transaction(async (repos) => ({
+              ok: true,
+              depth: await repos.jobs.depthByState(),
+            })),
           )
         ).depth,
       jobsDueOrLeased: async () =>
