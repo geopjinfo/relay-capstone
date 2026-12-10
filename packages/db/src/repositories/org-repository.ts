@@ -147,7 +147,7 @@ export interface OrgRepository {
   ): Promise<MemberWrite>;
   /**
    * Removes a member (or the caller, leaving) from the org and its workspaces and revokes the
-   * API keys they made there; a workspace they solely owned passes to the org's owner.
+   * API keys they made there; `last_owner` while they own a workspace of the org alone.
    */
   removeMember(userId: string, orgId: string, targetId: string): Promise<MemberWrite>;
   /** Makes another member the owner; the caller, who must own the org, becomes an admin. */

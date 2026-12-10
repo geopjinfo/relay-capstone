@@ -436,7 +436,7 @@ describe('org members (REQ-733)', () => {
     });
   });
 
-  it('REQ-733: removing a member drops their workspace roles and keys; a workspace they solely owned passes to the org owner', async () => {
+  it('REQ-733: removing a member drops their workspace roles and keys; one who owns a workspace alone is refused until it has another owner', async () => {
     await db.pool.query(
       `INSERT INTO api_keys (id, workspace_id, name, prefix, secret_sha256, scopes, created_by_user_id)
        VALUES ('key_m_1', 'ws_m_b', 'k', 'rly_test_memkey01', decode(repeat('02', 32), 'hex'),
@@ -445,16 +445,22 @@ describe('org members (REQ-733)', () => {
     );
     expect(await orgs.removeMember(MEM, 'org_m', ADM)).toBe('denied');
     expect(await orgs.removeMember(ADM, 'org_m', OWN)).toBe('protected');
+    // Mia owns B alone: nothing is reassigned behind anyone's back.
+    expect(await orgs.removeMember(ADM, 'org_m', MEM)).toBe('last_owner');
+    expect((await orgs.members(ADM, 'org_m')).some((r) => r.userId === MEM)).toBe(true);
+    await db.pool.query(
+      `UPDATE workspace_memberships SET role = 'owner' WHERE workspace_id = 'ws_m_b' AND user_id = '${ADM}'`,
+    );
     expect(await orgs.removeMember(ADM, 'org_m', MEM)).toBe('done');
     const left = await db.pool.query(
       `SELECT (SELECT count(*)::int FROM org_memberships WHERE user_id = '${MEM}') AS org,
               (SELECT count(*)::int FROM workspace_memberships WHERE user_id = '${MEM}') AS ws,
               (SELECT revoked_at IS NOT NULL FROM api_keys WHERE id = 'key_m_1') AS revoked,
               (SELECT last_workspace_id FROM users WHERE id = '${MEM}') AS last,
-              (SELECT role FROM workspace_memberships
-                WHERE workspace_id = 'ws_m_b' AND user_id = '${OWN}') AS heir`,
+              (SELECT count(*)::int FROM workspace_memberships
+                WHERE workspace_id = 'ws_m_b' AND user_id = '${OWN}') AS owen`,
     );
-    expect(left.rows[0]).toEqual({ org: 0, ws: 0, revoked: true, last: null, heir: 'owner' });
+    expect(left.rows[0]).toEqual({ org: 0, ws: 0, revoked: true, last: null, owen: 0 });
     expect(await orgs.removeMember(ADM, 'org_m', MEM)).toBe('not_member');
   });
 
@@ -471,13 +477,13 @@ describe('org members (REQ-733)', () => {
       { user_id: ADM, role: 'owner' },
       { user_id: OWN, role: 'admin' },
     ]);
+    // Owen owns A alone, so A needs another owner before he can leave.
+    expect(await orgs.removeMember(OWN, 'org_m', OWN)).toBe('last_owner');
+    await db.pool.query(
+      `INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES ('ws_m_a', '${ADM}', 'owner')`,
+    );
     expect(await orgs.removeMember(OWN, 'org_m', OWN)).toBe('done');
     expect((await orgs.members(ADM, 'org_m')).map((r) => r.userId)).toEqual([ADM]);
-    // Owen owned A alone; it passed to the new org owner.
-    const a = await db.pool.query(
-      `SELECT user_id, role FROM workspace_memberships WHERE workspace_id = 'ws_m_a' ORDER BY user_id`,
-    );
-    expect(a.rows).toEqual([{ user_id: ADM, role: 'owner' }]);
   });
 
   it('REQ-733: someone with only a workspace role counts as a member, and dropping a workspace revokes their keys there', async () => {

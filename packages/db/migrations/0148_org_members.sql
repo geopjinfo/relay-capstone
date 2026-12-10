@@ -170,10 +170,10 @@ BEGIN
   -- Removes a member from the org: their org role, their roles in every workspace of the org
   -- (their workflow and project grants go with them), and the API keys they made there, which
   -- are revoked. A member may remove themselves (leave); anyone else needs an owner or admin.
-  -- The owner is never removed: they transfer the org first. A workspace the member was the
-  -- only owner of passes to the org's owner, so no workspace is left without one. Answers
-  -- 'done', 'denied', 'not_member', 'protected' (the target owns the org) or 'last_owner' (a
-  -- workspace would have no owner and the org has none to take it).
+  -- The owner is never removed: they transfer the org first. Nothing is reassigned silently:
+  -- removing the only owner of a workspace is refused until it has another. Answers 'done',
+  -- 'denied', 'not_member', 'protected' (the target owns the org) or 'last_owner' (a workspace
+  -- would have no owner).
   EXECUTE format($f$
     CREATE FUNCTION relay_remove_org_member(p_user text, p_org_id text, p_target text)
       RETURNS text
@@ -182,7 +182,6 @@ BEGIN
     DECLARE
       v_caller text;
       v_target text;
-      v_owner text;
       v_ws text;
     BEGIN
       -- First, before any row is read: every change to one person in one org queues here, a
@@ -220,10 +219,8 @@ BEGIN
       LOOP
         PERFORM pg_advisory_xact_lock(hashtextextended('relay.members:' || v_ws, 0));
       END LOOP;
-      -- Normally one owner; with several (an operator can make more), the first by id. A transfer
-      -- running now may still move the role on, which leaves the hand-off with a fellow admin.
-      SELECT user_id INTO v_owner FROM org_memberships
-       WHERE org_id = p_org_id AND role = 'owner' ORDER BY user_id LIMIT 1;
+      -- Nothing is reassigned behind anyone's back: a workspace they own alone needs another
+      -- owner first, which the caller gives it through a member update.
       IF EXISTS (
         SELECT 1 FROM workspace_memberships m
           JOIN workspaces w ON w.id = m.workspace_id
@@ -233,20 +230,7 @@ BEGIN
               WHERE o.workspace_id = m.workspace_id AND o.role = 'owner'
                 AND o.user_id <> p_target))
       THEN
-        IF v_owner IS NULL THEN
-          RETURN 'last_owner';
-        END IF;
-        INSERT INTO workspace_memberships (workspace_id, user_id, role)
-        SELECT m.workspace_id, v_owner, 'owner'
-          FROM workspace_memberships m
-          JOIN workspaces w ON w.id = m.workspace_id
-         WHERE w.org_id = p_org_id AND m.user_id = p_target AND m.role = 'owner'
-           AND NOT EXISTS (
-             SELECT 1 FROM workspace_memberships o
-              WHERE o.workspace_id = m.workspace_id AND o.role = 'owner'
-                AND o.user_id <> p_target)
-         ORDER BY m.workspace_id
-        ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = 'owner', updated_at = now();
+        RETURN 'last_owner';
       END IF;
       DELETE FROM workspace_memberships m
        USING workspaces w
