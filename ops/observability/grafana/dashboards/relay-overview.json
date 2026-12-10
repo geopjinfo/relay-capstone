@@ -758,7 +758,7 @@
         "type": "prometheus",
         "uid": "relay-prometheus"
       },
-      "description": "Due ready jobs summed over the per-org read (top N plus other), beside the KEDA count of due and leased jobs.",
+      "description": "Due ready jobs summed over the per-org read (top N plus other), as the alert reads it: each org's highest read in the last 2 minutes, so a failed read leaves no gap. Beside it the KEDA count of due and leased jobs.",
       "gridPos": {
         "x": 8,
         "y": 45,
@@ -772,7 +772,7 @@
             "type": "prometheus",
             "uid": "relay-prometheus"
           },
-          "expr": "sum(max by (org_id) (relay_org_jobs_due))",
+          "expr": "sum(max by (org_id) (max_over_time(relay_org_jobs_due[2m])))",
           "legendFormat": "due (per-org read)"
         },
         {
@@ -800,7 +800,7 @@
         "type": "prometheus",
         "uid": "relay-prometheus"
       },
-      "description": "The RELAY_ORG_DUE_TOP_N orgs with the most due ready jobs, refreshed every 30 s; other is every org below them.",
+      "description": "The RELAY_ORG_DUE_TOP_N orgs with the most due ready jobs (each org's highest read in the last 2 minutes, read every 30 s); other is every org below them. An org at 10000 has at least that many: the count stops there.",
       "gridPos": {
         "x": 16,
         "y": 45,
@@ -814,7 +814,7 @@
             "type": "prometheus",
             "uid": "relay-prometheus"
           },
-          "expr": "sort_desc(max by (org_id) (relay_org_jobs_due))",
+          "expr": "sort_desc(max by (org_id) (max_over_time(relay_org_jobs_due[2m])))",
           "legendFormat": "{{org_id}}",
           "instant": true
         }

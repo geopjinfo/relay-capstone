@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { ORG_DUE_CAP } from '@relay/db';
 import { describe, expect, it } from 'vitest';
 import { API_ENV_SCHEMA } from '../../../apps/api/src/config.js';
 import { WORKER_ENV_SCHEMA } from '../../../apps/worker/src/config.js';
@@ -132,6 +133,7 @@ describe('Helm noisy-neighbour rule (REQ-785)', () => {
       .replaceAll('{ {{- $sel }},', `{${scope},`)
       .replaceAll('{ {{- $sel -}} }', `{${scope}}`)
       .replace('{{ $share }}', String(rule['dueShare']))
+      .replace('{{ $cap }}', String(ORG_DUE_CAP))
       .replace('{{ $wait }}', String(rule['queueWaitP95Seconds']));
     const alerts = readFileSync(
       `${root}ops/observability/prometheus/rules/relay-alerts.rules.yml`,
@@ -140,11 +142,17 @@ describe('Helm noisy-neighbour rule (REQ-785)', () => {
     const standalone = alerts.split('alert: RelayNoisyNeighbour\n')[1]?.split('      - alert:')[0];
     const scoped = blockExpr(standalone ?? '')
       .replaceAll('relay_org_jobs_due{', `relay_org_jobs_due{${scope},`)
-      .replaceAll('relay_org_jobs_due)', `relay_org_jobs_due{${scope}})`)
+      .replaceAll('relay_org_jobs_due[', `relay_org_jobs_due{${scope}}[`)
       .replace('relay_queue_wait_seconds_bucket[', `relay_queue_wait_seconds_bucket{${scope}}[`);
-    expect(chartExpr).toContain('relay_org_jobs_due{namespace="default"');
+    expect(chartExpr).toContain('max_over_time(relay_org_jobs_due{namespace="default"');
     expect(chartExpr).toBe(scoped);
     expect(standalone).toContain(`for: ${String(rule['for'])}`);
+  });
+
+  it('REQ-785: the chart fixes the cap branch at ORG_DUE_CAP and refuses a `for` that is no duration', () => {
+    expect(template).toContain(`{{- $cap := ${String(ORG_DUE_CAP)} }}`);
+    expect(template).toContain('noisyNeighbourRule.for must be a Prometheus duration');
+    expect(template).toContain('{{ printf "%.4g" (mulf $share 100) }}%');
   });
 });
 

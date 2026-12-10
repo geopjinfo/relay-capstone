@@ -11,6 +11,13 @@
 {{- if le $wait 0.0 }}
 {{- fail "noisyNeighbourRule.queueWaitP95Seconds must be above 0" }}
 {{- end }}
+{{- $for := $r.for | default "10m" | toString }}
+{{- /* The Prometheus Operator CRD's own pattern for a rule's `for`. */}}
+{{- if not (regexMatch "^(0|(([0-9]+)y)?(([0-9]+)w)?(([0-9]+)d)?(([0-9]+)h)?(([0-9]+)m)?(([0-9]+)s)?(([0-9]+)ms)?)$" $for) }}
+{{- fail (printf "noisyNeighbourRule.for must be a Prometheus duration such as 10m, got %q" $for) }}
+{{- end }}
+{{- /* Fixed, not a value: ORG_DUE_CAP in @relay/db, where the worker's per-org count stops ("at least"). */}}
+{{- $cap := 10000 }}
 {{- $name := printf "%s-worker" (include "relay.fullname" .) -}}
 {{- $sel := printf "namespace=%q,deployment=%q" .Release.Namespace $name -}}
 apiVersion: monitoring.coreos.com/v1
@@ -26,14 +33,17 @@ spec:
       rules:
         - alert: RelayNoisyNeighbour
           expr: >-
-            max by (org_id) (relay_org_jobs_due{ {{- $sel }},org_id!="other"})
-            > {{ $share }} * scalar(sum(max by (org_id) (relay_org_jobs_due{ {{- $sel -}} })))
-            and max by (org_id) (relay_org_jobs_due{ {{- $sel }},org_id!="other"})
-            < scalar(sum(max by (org_id) (relay_org_jobs_due{ {{- $sel -}} })))
+            (
+              max by (org_id) (max_over_time(relay_org_jobs_due{ {{- $sel }},org_id!="other"}[2m]))
+              > {{ $share }} * scalar(sum(max by (org_id) (max_over_time(relay_org_jobs_due{ {{- $sel -}} }[2m]))))
+              or max by (org_id) (max_over_time(relay_org_jobs_due{ {{- $sel }},org_id!="other"}[2m])) >= {{ $cap }}
+            )
+            and max by (org_id) (max_over_time(relay_org_jobs_due{ {{- $sel }},org_id!="other"}[2m]))
+            < scalar(sum(max by (org_id) (max_over_time(relay_org_jobs_due{ {{- $sel -}} }[2m]))))
             and on () histogram_quantile(0.95, sum by (le) (rate(relay_queue_wait_seconds_bucket{ {{- $sel -}} }[5m]))) > {{ $wait }}
-          for: {{ $r.for | default "10m" }}
+          for: {{ $for }}
           labels: { severity: ticket }
           annotations:
-            summary: 'Org {{`{{ $labels.org_id }}`}} holds over {{ mulf $share 100 }}% of all due work ({{`{{ $value }}`}} jobs) and queue wait p95 is over {{ $wait }} s'
+            summary: 'Org {{`{{ $labels.org_id }}`}} has {{`{{ $value }}`}} due jobs, over {{ printf "%.4g" (mulf $share 100) }}% of all due work or at the {{ $cap }} count cap, and queue wait p95 is over {{ $wait }} s'
             description: 'Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour.'
 {{- end }}

@@ -3,7 +3,8 @@
 Usage: helm_validate.py <kube version> <rendered.yaml> [--pinned] [--keda]
 
 Each object is checked against the strict Kubernetes JSON schema for that version
-(yannh/kubernetes-json-schema) or, for KEDA objects, the datreeio/CRDs-catalog schema: the
+(yannh/kubernetes-json-schema) or, for KEDA and Prometheus Operator objects, the
+datreeio/CRDs-catalog schema: the
 schema sets kubeconform reads. Then the chart's own rules are checked. Exits 1 naming every
 problem.
 """
@@ -30,7 +31,7 @@ def problem(message):
 def schema_url(kube, obj):
     group, _, version = obj["apiVersion"].rpartition("/")
     kind = obj["kind"].lower()
-    if group.endswith("keda.sh"):
+    if group.endswith("keda.sh") or group == "monitoring.coreos.com":
         return CRDS.format(group=group, kind=kind, version=version)
     prefix = f"{kind}-{group.split('.')[0]}-{version}" if group else f"{kind}-{version}"
     return K8S.format(v=kube, f=f"{prefix}.json")

@@ -420,7 +420,7 @@ tests:
           severity: ticket
           org_id: org_a
         exp_annotations:
-          summary: Org org_a holds over 50% of all due work (9000 jobs) and queue wait p95 is over 30 s
+          summary: Org org_a has 9000 due jobs, over 50% of all due work or at the 10000 count cap, and queue wait p95 is over 30 s
           description: "Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour."
 
   # REQ-785: the same backlog with claims inside 0.5 s (the fair claim serving org_b) is no alert.
@@ -439,11 +439,12 @@ tests:
       alertname: RelayNoisyNeighbour
       exp_alerts: []
 
-  # REQ-785: one org alone has no neighbour to delay, however slow its claims.
+  # REQ-785: one org alone has no neighbour to delay, however slow its claims,
+  # even at the count's cap.
   - interval: 1m
     input_series:
     - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_a"}'
-      values: '9000x40'
+      values: '10000x40'
     - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="other"}'
       values: '0x40'
     - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="30"}'
@@ -496,3 +497,171 @@ tests:
     - eval_time: 30m
       alertname: RelayNoisyNeighbour
       exp_alerts: []
+
+  # REQ-785: just over half the due work (51%) fires.
+  - interval: 1m
+    input_series:
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_a"}'
+      values: '5100x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_b"}'
+      values: '4900x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="30"}'
+      values: '0x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="60"}'
+      values: '0+10x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="+Inf"}'
+      values: '0+10x40'
+    alert_rule_test:
+    - eval_time: 10m
+      alertname: RelayNoisyNeighbour
+      exp_alerts: []
+    - eval_time: 12m
+      alertname: RelayNoisyNeighbour
+      exp_alerts:
+      - exp_labels:
+          severity: ticket
+          org_id: org_a
+        exp_annotations:
+          summary: Org org_a has 5100 due jobs, over 50% of all due work or at the 10000 count cap, and queue wait p95 is over 30 s
+          description: "Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour."
+
+  # REQ-785: exactly half is not over half, for either org.
+  - interval: 1m
+    input_series:
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_a"}'
+      values: '5000x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_b"}'
+      values: '5000x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="30"}'
+      values: '0x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="60"}'
+      values: '0+10x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="+Inf"}'
+      values: '0+10x40'
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: RelayNoisyNeighbour
+      exp_alerts: []
+
+  # REQ-785: queue-wait p95 just over 30 s (30.6 s: 949 of every 1000 claims within 30 s) fires.
+  - interval: 1m
+    input_series:
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_a"}'
+      values: '9000x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_b"}'
+      values: '40x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="10"}'
+      values: '0x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="30"}'
+      values: '0+949x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="60"}'
+      values: '0+1000x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="+Inf"}'
+      values: '0+1000x40'
+    alert_rule_test:
+    - eval_time: 10m
+      alertname: RelayNoisyNeighbour
+      exp_alerts: []
+    - eval_time: 12m
+      alertname: RelayNoisyNeighbour
+      exp_alerts:
+      - exp_labels:
+          severity: ticket
+          org_id: org_a
+        exp_annotations:
+          summary: Org org_a has 9000 due jobs, over 50% of all due work or at the 10000 count cap, and queue wait p95 is over 30 s
+          description: "Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour."
+
+  # REQ-785: queue-wait p95 just under 30 s (29.98 s: 951 of every 1000 within 30 s) is no alert.
+  - interval: 1m
+    input_series:
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_a"}'
+      values: '9000x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_b"}'
+      values: '40x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="10"}'
+      values: '0x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="30"}'
+      values: '0+951x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="60"}'
+      values: '0+1000x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="+Inf"}'
+      values: '0+1000x40'
+    alert_rule_test:
+    - eval_time: 30m
+      alertname: RelayNoisyNeighbour
+      exp_alerts: []
+
+  # REQ-785: a failed read at 5m clears the gauge (stale samples); max_over_time bridges it, so
+  # the ticket still fires at 11m rather than restarting its 10 minutes.
+  - interval: 1m
+    input_series:
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_a"}'
+      values: '9000x4 stale 9000x34'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_b"}'
+      values: '40x4 stale 40x34'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="other"}'
+      values: '10x4 stale 10x34'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="30"}'
+      values: '0x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="60"}'
+      values: '0+10x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="+Inf"}'
+      values: '0+10x40'
+    alert_rule_test:
+    - eval_time: 10m
+      alertname: RelayNoisyNeighbour
+      exp_alerts: []
+    - eval_time: 12m
+      alertname: RelayNoisyNeighbour
+      exp_alerts:
+      - exp_labels:
+          severity: ticket
+          org_id: org_a
+        exp_annotations:
+          summary: Org org_a has 9000 due jobs, over 50% of all due work or at the 10000 count cap, and queue wait p95 is over 30 s
+          description: "Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour."
+
+  # REQ-785: several orgs at the count's cap (each "at least 10000", so no share is known) fire
+  # through the cap branch, each with another org's work beside it.
+  - interval: 1m
+    input_series:
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_a"}'
+      values: '10000x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_b"}'
+      values: '10000x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="org_c"}'
+      values: '10000x40'
+    - series: 'relay_org_jobs_due{job="relay-worker",instance="w1",org_id="other"}'
+      values: '5000x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="30"}'
+      values: '0x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="60"}'
+      values: '0+10x40'
+    - series: 'relay_queue_wait_seconds_bucket{job="relay-worker",le="+Inf"}'
+      values: '0+10x40'
+    alert_rule_test:
+    - eval_time: 10m
+      alertname: RelayNoisyNeighbour
+      exp_alerts: []
+    - eval_time: 12m
+      alertname: RelayNoisyNeighbour
+      exp_alerts:
+      - exp_labels:
+          severity: ticket
+          org_id: org_a
+        exp_annotations:
+          summary: Org org_a has 10000 due jobs, over 50% of all due work or at the 10000 count cap, and queue wait p95 is over 30 s
+          description: "Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour."
+      - exp_labels:
+          severity: ticket
+          org_id: org_b
+        exp_annotations:
+          summary: Org org_b has 10000 due jobs, over 50% of all due work or at the 10000 count cap, and queue wait p95 is over 30 s
+          description: "Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour."
+      - exp_labels:
+          severity: ticket
+          org_id: org_c
+        exp_annotations:
+          summary: Org org_c has 10000 due jobs, over 50% of all due work or at the 10000 count cap, and queue wait p95 is over 30 s
+          description: "Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour."
