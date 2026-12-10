@@ -7886,3 +7886,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** the App Preview audit asks the first-run wizard to keep typed values when going back, check the slug live, slide steps in the direction of travel and fill a progress bar.
 - **Decision:** add a four-step strip (an ordered list, current step marked, done steps filled, the current bar filling once) and slide each step 16 px in from the right. The wizard has no Back: the api owns the step (`PUT /workspace/setup` moves it forward only), so travel is always forward, and the name field already keeps the saved name. There is no slug on this wizard (the workspace name is free text), so there is nothing to check live.
 - **Trade-off:** the slide also plays when the wizard first opens, since each step remounts the wizard; it is one 240 ms entrance.
+
+## D-2387 Chaos demo counters as flashing tiles
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit wants Kill worker to flash the worker tile red, slide it out and draw a reclaim arrow from the other worker, plus a Replay button. The demo api reports only totals (kills, side effects, repeats, duplicates), not which worker held the run or which one took it over, so there is no worker tile or arrow to draw from real data.
+- **Decision:** show the totals as KPI tiles and flash a tile once when its number changes (the existing change flash, cut under reduced motion), so a kill and the repeat it causes are seen as they land. The duplicates tile is green at 0 and red above it; its words and number carry the verdict too.
+- **Trade-off:** no per-worker picture and no Replay. Both need the demo api to report workers and their takeovers; a picture made up in the console would show something that did not happen.
