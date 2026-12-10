@@ -160,4 +160,24 @@ describe('SAML adapter (REQ-737)', () => {
       provider.finish(idp.respond(a.url.href, { nameId: 'n', context: MFA }), a.flow, 3_600),
     ).rejects.toThrow(OidcUnavailableError);
   });
+
+  it('REQ-737: an assertion issued over an hour ago is refused, whatever NotOnOrAfter it carries', async () => {
+    const { idp, provider } = setup();
+    const a = await provider.begin(3 * 3_600);
+    await expect(
+      provider.finish(
+        idp.respond(a.url.href, { nameId: 'n', context: MFA, issuedMinutesAgo: 90 }),
+        a.flow,
+        3 * 3_600,
+      ),
+    ).rejects.toThrow('SAML response refused');
+    const b = await provider.begin(3 * 3_600);
+    expect(
+      await provider.finish(
+        idp.respond(b.url.href, { nameId: 'n', context: MFA, issuedMinutesAgo: 30 }),
+        b.flow,
+        3 * 3_600,
+      ),
+    ).toMatchObject({ subject: 'n' });
+  });
 });

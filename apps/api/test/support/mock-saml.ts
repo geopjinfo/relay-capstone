@@ -37,6 +37,8 @@ export interface SamlAccount {
   readonly nameIdFormat?: string;
   /** Extra attributes, such as Entra's authnmethodsreferences. */
   readonly attributes?: Readonly<Record<string, readonly string[]>>;
+  /** Minutes ago the IdP issued the assertion and authenticated the person; 0 unless given. */
+  readonly issuedMinutesAgo?: number;
 }
 
 const PPT = 'urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport';
@@ -83,11 +85,11 @@ export function startMockSamlIdp(opts: {
     read,
     respond(location, account) {
       const asked = read(location);
-      const now = Date.now();
+      const now = Date.now() - (account.issuedMinutesAgo ?? 0) * 60_000;
       const minutes = account.validMinutes ?? 5;
       const at = (ms: number) => new Date(ms).toISOString();
       const notBefore = at(now - 60_000);
-      const notAfter = at(now + minutes * 60_000);
+      const notAfter = at(Date.now() + minutes * 60_000);
       const inResponseTo =
         account.inResponseTo === null ? '' : (account.inResponseTo ?? asked.requestId);
       const irt = inResponseTo === '' ? '' : ` InResponseTo="${esc(inResponseTo)}"`;

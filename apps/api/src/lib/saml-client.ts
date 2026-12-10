@@ -49,6 +49,9 @@ export interface SamlReplayGuard {
 }
 
 const SKEW_MS = 60_000;
+// An assertion is posted seconds after the IdP issues it. Capping its life at an hour, whatever
+// NotOnOrAfter the IdP signed, keeps it well inside the day the replay table remembers it.
+const MAX_ASSERTION_AGE_MS = 3_600_000;
 const BEARER = 'urn:oasis:names:tc:SAML:2.0:cm:bearer';
 const TRANSIENT = 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient';
 // Entra ID says MFA here rather than in the AuthnContextClassRef.
@@ -171,6 +174,7 @@ export function createSamlProvider(
       validateInResponseTo: ValidateInResponseTo.always,
       rejectReplayedAssertions: true,
       acceptedClockSkewMs: SKEW_MS,
+      maxAssertionAgeMs: MAX_ASSERTION_AGE_MS,
       cacheProvider: cache,
       identifierFormat: null,
       disableRequestedAuthnContext: true,
