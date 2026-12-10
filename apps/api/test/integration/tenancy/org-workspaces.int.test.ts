@@ -131,6 +131,9 @@ describe('org and workspace writes (REQ-730)', () => {
         ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
       });
       expect(res.statusCode, `${method} ${url}`).toBe(403);
+      expect(JSON.parse(res.body), `${method} ${url}`).toMatchObject({
+        error: { message: expect.stringMatching(/csrf/i) },
+      });
     }
   });
 
@@ -216,10 +219,14 @@ describe('org and workspace writes (REQ-730)', () => {
   });
 
   it("REQ-730: an org's last active workspace can't be archived", async () => {
-    await send(stranger, 'POST', '/orgs', { name: 'Solo', slug: 'solo-org' });
+    expect(
+      (await send(stranger, 'POST', '/orgs', { name: 'Solo', slug: 'solo-org' })).statusCode,
+    ).toBe(201);
     const res = await send(stranger, 'POST', '/orgs/solo-org/workspaces/default/archive');
     expect(res.statusCode).toBe(403);
-    expect(JSON.parse(res.body)).toMatchObject({ error: { code: 'forbidden' } });
+    expect(JSON.parse(res.body)).toMatchObject({
+      error: { code: 'forbidden', message: expect.stringMatching(/active workspace/) },
+    });
   });
 });
 

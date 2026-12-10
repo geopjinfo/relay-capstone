@@ -52,7 +52,7 @@ BEGIN
       LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
     BEGIN
-      PERFORM 1 FROM users WHERE id = p_user FOR UPDATE;
+      PERFORM 1 FROM users WHERE id = p_user FOR NO KEY UPDATE;
       IF NOT FOUND THEN
         RETURN 'denied';
       END IF;
@@ -137,8 +137,9 @@ BEGIN
         RETURN 'denied';
       END IF;
       IF p_archived THEN
-        -- Lock the org's workspaces in id order so two archives can't each see the other active.
-        PERFORM 1 FROM workspaces WHERE org_id = p_org_id ORDER BY id FOR UPDATE;
+        -- Lock the org's workspaces in id order so two archives can't each see the other active;
+        -- NO KEY UPDATE leaves inserts that reference a workspace (runs, jobs) unblocked.
+        PERFORM 1 FROM workspaces WHERE org_id = p_org_id ORDER BY id FOR NO KEY UPDATE;
         IF NOT EXISTS (
           SELECT 1 FROM workspaces
            WHERE org_id = p_org_id AND slug <> p_workspace_slug AND archived_at IS NULL
