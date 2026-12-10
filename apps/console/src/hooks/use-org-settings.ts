@@ -1,6 +1,15 @@
 import type { AccessPolicyWrite, MyOrgs, OrgInviteCreate } from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { localSlugProblem } from '@relay/contract/tenancy-rules';
 import {
+  checkSlug,
+  createOrg,
+  createWorkspace,
+  getOrgWorkspaces,
+  renameWorkspace,
+  setWorkspaceArchived,
+  type SpaceCreate,
   getAccessPolicy,
   getMyOrgs,
   getOrgMembers,
@@ -20,6 +29,7 @@ const KEYS = {
   usage: (org: string) => ['orgs', org, 'usage'] as const,
   access: ['settings', 'access'] as const,
   members: (org: string) => ['orgs', org, 'members'] as const,
+  workspaces: (org: string) => ['orgs', org, 'workspaces'] as const,
 };
 
 /** The org the console is in: the last used one, else the first listed (REQ-731). */
@@ -105,4 +115,84 @@ export function useOrgMembers(orgSlug: string | null) {
     },
   });
   return { members, change };
+}
+
+export type WorkspaceChange =
+  | { kind: 'create'; body: SpaceCreate }
+  | { kind: 'rename'; slug: string; name: string }
+  | { kind: 'archive'; slug: string; archived: boolean };
+
+export function useOrgWorkspaces(orgSlug: string | null) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const org = orgSlug ?? '';
+  const workspaces = useQuery({
+    queryKey: KEYS.workspaces(org),
+    queryFn: ({ signal }) => getOrgWorkspaces(client, org, signal),
+    enabled: orgSlug !== null,
+    retry: false,
+  });
+  const change = useMutation({
+    mutationFn: async (c: WorkspaceChange): Promise<void> => {
+      if (c.kind === 'create') await createWorkspace(client, org, c.body);
+      else if (c.kind === 'rename') await renameWorkspace(client, org, c.slug, c.name);
+      else await setWorkspaceArchived(client, org, c.slug, c.archived);
+    },
+    // The switcher lists workspaces too, so both reads refresh.
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: KEYS.workspaces(org) });
+      await cache.invalidateQueries({ queryKey: KEYS.myOrgs });
+    },
+  });
+  return { workspaces, change };
+}
+
+export function useCreateOrg() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SpaceCreate) => createOrg(client, body),
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: KEYS.myOrgs });
+    },
+  });
+}
+
+export type SlugState = 'empty' | 'checking' | 'available' | 'taken' | 'reserved' | 'invalid';
+
+/**
+ * A slug's state as typed: the shape and reserved words are checked here, and `taken` is asked
+ * of the api 300 ms after typing stops. A failed check reads as available; the create call
+ * still refuses a clash.
+ */
+export function useSlugState(
+  kind: 'org' | 'workspace',
+  slug: string,
+  orgSlug: string | null,
+): SlugState {
+  const { client } = useApi();
+  const local = slug === '' ? null : localSlugProblem(slug);
+  const [remote, setRemote] = useState<{ slug: string; taken: boolean } | null>(null);
+  useEffect(() => {
+    if (slug === '' || local !== null) return;
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => {
+      checkSlug(client, kind, slug, orgSlug, abort.signal).then(
+        (check) => {
+          setRemote({ slug, taken: check.reason === 'taken' });
+        },
+        () => {
+          setRemote({ slug, taken: false });
+        },
+      );
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      abort.abort();
+    };
+  }, [client, kind, slug, orgSlug, local]);
+  if (slug === '') return 'empty';
+  if (local !== null) return local;
+  if (remote?.slug !== slug) return 'checking';
+  return remote.taken ? 'taken' : 'available';
 }

@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- v3 Workspaces in Admin (REQ-730, D-2094): the org's workspaces with member and run counts, a New workspace dialog that suggests an address and checks it as typed, rename in place, and archive with a confirm or restore.
 - v3 sign-up, verify, reset and accept-invite pages in the console (REQ-720, 721, 723, 732, D-2091): `#/signup`, `#/verify`, `#/reset` and `#/invite/{token}` load as their own chunk outside the sign-in gate, send no bearer token, and say sign-up is closed until the api offers `/auth/options`. Sign-in links to them and to each provider when the api lists them.
 - Noisy-neighbour drill (REQ-740, D-2102): `pnpm drill:noisy-neighbour` floods one tenant with 10k due runs while another triggers one a second, on real workers at 1 and 3 replicas, and reports the second tenant's p50 and p95 queue wait; the baseline before fair-share claiming is EXPERIMENTS.md E-033.
 - RLS coverage lint (REQ-703, D-2030): a `db:int` check reads the migrated schema and fails on any table with a `workspace_id` or `org_id` that lacks row-level security and the api's restrictive tenant policy, or a partition the api can reach directly. Exceptions carry a reason and a stale one fails. The REQ-219 suite now takes its tenant tables from the catalog instead of a hand list.
