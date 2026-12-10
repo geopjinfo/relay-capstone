@@ -15,6 +15,8 @@ export const queryKeys = {
   testData: (workflowId: string) => ['test-data', workflowId] as const,
   /** Under testData, so saving a sample or pin in the Test panel refreshes the picker's too. */
   pickerSamples: (workflowId: string) => ['test-data', workflowId, 'picker'] as const,
+  /** Run now's trigger samples (D-2168); under testData, so a saved sample shows there too. */
+  runNowSamples: (workflowId: string) => ['test-data', workflowId, 'run-now'] as const,
   /** One capture session's status (REQ-336), polled while it waits. */
   sampleCapture: (workflowId: string, captureId: string) =>
     ['sample-capture', workflowId, captureId] as const,
