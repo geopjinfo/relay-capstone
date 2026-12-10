@@ -596,6 +596,8 @@ export {
   LIMIT_KEYS,
   Limit,
   LimitsList,
+  OrgRequestLimits,
+  SessionRequestLimit,
   type LimitKey,
   OrgSettingParams,
   Setting,
@@ -925,6 +927,8 @@ export {
   type RetryReason,
 } from './step-retries.js';
 export {
+  AccessDomainStatus,
+  ACCESS_DOMAIN_STATES,
   AccessPolicy,
   AccessPolicyWrite,
   Account,

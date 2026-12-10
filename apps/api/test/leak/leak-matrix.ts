@@ -55,6 +55,10 @@ const CATALOG =
   "The template catalog is checked in and the same for every workspace; instantiating one acts in the caller's own.";
 const GATEWAY =
   'Answered from the AI gateway (Prism-lite), which this suite does not run; the gateway keeps its own per-tenant keys and suite.';
+const SINGLE_ONLY_ACCESS =
+  "The install's who-may-join policy is single mode's; a multi-mode api has none to show or set.";
+const OPERATOR_ONLY =
+  "Only a listed platform operator's session reaches the operator routes; A's owner session hears the not-found answer (REQ-780).";
 
 /**
  * Tenant B's value for a path parameter, or undefined when nothing of B's is seeded for it.
@@ -143,6 +147,14 @@ export function paramValue(path: string, param: string, b: LeakTenant): string |
       return b.workspaceSlug;
     case 'domain':
       return under('/orgs/') ? b.ssoDomain : undefined;
+    case 'inviteId':
+      return under('/orgs/') ? b.inviteId : undefined;
+    case 'orgId':
+      return under('/operator/') ? b.orgId : undefined;
+    case 'workspaceId':
+      return under('/operator/') ? b.workspaceId : undefined;
+    case 'grantId':
+      return under('/support-access/') ? b.supportGrantId : undefined;
     default:
       return undefined;
   }
@@ -158,6 +170,12 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
     "Inbound trigger authenticated by the workflow's own secret, not a tenant token (REQ-713).",
   ),
   'POST /workspace/invites/accept': exempt('Acts on an invite token the caller holds (REQ-435).'),
+  'GET /invites/{token}': exempt(
+    'Reads the invite its own link names; the token is the secret (REQ-732).',
+  ),
+  'POST /invites/{token}/accept': exempt(
+    'Joins the org its own link names, as the signed-in invited address (REQ-732).',
+  ),
   'POST /demo/visitors': exempt(
     'Hosted-trial visitor routes, authenticated by a visitor token, not a tenant token (REQ-486).',
   ),
@@ -275,8 +293,17 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'PATCH /orgs/{slug}/members/{userId}': probe({ body: { org_role: 'member' } }),
   'DELETE /orgs/{slug}/members/{userId}': probe(),
   'POST /orgs/{slug}/transfer': probe({ body: { user_id: 'usr_leak_probe' } }),
+  'POST /orgs/{slug}/invites': probe({
+    body: { email: 'leak@probe.example', org_role: 'member', workspaces: [] },
+  }),
+  'DELETE /orgs/{slug}/invites/{inviteId}': probe(),
   // B's usage, named by B's slug: missing to A, as its members are (REQ-755).
   'GET /orgs/{slug}/usage': probe(),
+  // B's who-may-join policy, named by B's slug: missing to A (REQ-729).
+  'GET /orgs/{slug}/access': probe(),
+  'PUT /orgs/{slug}/access': probe({
+    body: { mode: 'invite_only', domains: [], default_role: 'viewer' },
+  }),
   'GET /orgs/{slug}/sso': probe(),
   'PUT /orgs/{slug}/sso': probe({
     body: { issuer: 'https://idp.leak.example', client_id: 'leak', client_secret: 'leak-probe' },
@@ -286,6 +313,20 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /orgs/{slug}/sso/domains': probe({ body: { domain: 'leak-probe.example' } }),
   'POST /orgs/{slug}/sso/domains/{domain}/verify': probe(),
   'DELETE /orgs/{slug}/sso/domains/{domain}': probe(),
+  // Multi mode only, as this suite runs; its env lists an operator that neither tenant is.
+  'GET /operator/orgs': list({ status: [404], reason: OPERATOR_ONLY }),
+  'GET /operator/orgs/{orgId}': probe(),
+  'GET /operator/orgs/{orgId}/support/grants': probe(),
+  'PUT /operator/orgs/{orgId}/limits': probe(),
+  'POST /operator/orgs/{orgId}/suspend': probe(),
+  'POST /operator/orgs/{orgId}/unsuspend': probe(),
+  'GET /operator/orgs/{orgId}/support/workflows': probe(),
+  'GET /operator/orgs/{orgId}/support/runs': probe(),
+  'GET /operator/orgs/{orgId}/support/workspaces/{workspaceId}/runs/{runId}': probe(),
+  // The session's own org's grants (REQ-781), read from the session, never the request.
+  'GET /support-access': list(),
+  'POST /support-access': write(),
+  'POST /support-access/{grantId}/revoke': probe(),
   'POST /billing/checkout': exempt(
     "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
   ),
@@ -431,6 +472,13 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /workflows/{workflowId}/intake-hold': probe(),
   'PUT /workflows/{workflowId}/intake-hold': probe(),
   'DELETE /workflows/{workflowId}/intake-hold': probe(),
+  // Single mode's install policy: a multi-mode api answers 404 to every caller (REQ-729).
+  'GET /settings/access': list({ status: [404], reason: SINGLE_ONLY_ACCESS }),
+  'PUT /settings/access': write({
+    status: [404],
+    reason: SINGLE_ONLY_ACCESS,
+    body: { mode: 'invite_only', domains: [], default_role: 'viewer' },
+  }),
   'GET /settings/retention': list(),
   'PUT /settings/retention': write(),
   'POST /runs/{runId}/erase': probe(),

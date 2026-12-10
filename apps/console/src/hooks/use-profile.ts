@@ -164,12 +164,6 @@ export function sampleCaptureEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
-/** Whether the shell links the template gallery (REQ-342), read from the cache like the others. */
-export function useTemplatesNav(signedIn: boolean): boolean {
-  const boot = useCachedBootFlags();
-  return signedIn && templatesEnabled(boot);
-}
-
 /** The api serves eval suites and runs only in production with `RELAY_EVAL_SUITES` on (REQ-283). */
 export function evalSuitesEnabled(boot: FlagsResponse | undefined): boolean {
   return (
@@ -178,19 +172,19 @@ export function evalSuitesEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
-/** Whether the shell links the evals page (REQ-283), read from the cache like the others. */
-export function useAiEvalsNav(signedIn: boolean): boolean {
-  const boot = useCachedBootFlags();
-  return signedIn && evalSuitesEnabled(boot);
-}
-
-/** Whether the shell links the AI add-ons page (REQ-653): production with RELAY_BYOK on. */
-export function useAiAddonsNav(signedIn: boolean): boolean {
-  const boot = useCachedBootFlags();
+/** The api offers the AI add-ons only in production with `RELAY_BYOK` on (REQ-653). */
+export function byokEnabled(boot: FlagsResponse | undefined): boolean {
   return (
-    signedIn &&
     boot?.profile === 'production' &&
     boot.flags.some(({ name, value }) => name === 'RELAY_BYOK' && value)
+  );
+}
+
+/** Organization settings and projects come with `RELAY_WORKSPACE_PROJECTS` in production (REQ-448). */
+export function workspaceProjectsEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_WORKSPACE_PROJECTS' && value)
   );
 }
 
@@ -211,17 +205,6 @@ export function useSpendAnomaliesGate(signedIn: boolean): 'off' | 'unknown' | 'f
   if (!signedIn) return 'off';
   if (boot === undefined) return status === 'error' ? 'failed' : 'unknown';
   return spendAnomaliesEnabled(boot) ? 'on' : 'off';
-}
-
-/**
- * Whether the shell shows the AI request log's nav link. It reads the flags the signed-in
- * shell's badge already fetched, straight from the cache: no observer, so a token tab asks
- * nothing and a cleared cache stays empty. Kept here, in the first load, so the page's own code
- * stays in its lazy chunk.
- */
-export function useAiRequestsNav(signedIn: boolean): boolean {
-  const boot = useCachedBootFlags();
-  return signedIn && aiGatewayEnabled(boot);
 }
 
 /**

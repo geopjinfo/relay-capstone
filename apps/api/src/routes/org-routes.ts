@@ -3,7 +3,10 @@ import {
   ErrorBody,
   MyOrgs,
   NoBody,
+  InvitePreview,
   OrgCreate,
+  OrgInvite,
+  OrgInviteCreate,
   OrgMember,
   OrgMemberParams,
   OrgMembers,
@@ -19,7 +22,7 @@ import {
   WorkspaceCreate,
   WorkspaceUpdate,
 } from '@relay/contract';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
 import type { OrgController } from '../controllers/org-controller.js';
 import { errorBody } from '../controllers/http-result.js';
@@ -35,6 +38,9 @@ const writes = { ...reads, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody, 503: 
 // Path slugs are checked by the database lookup; this only bounds them.
 const OrgParams = z.strictObject({ slug: z.string().min(1).max(100) });
 const WorkspaceParams = OrgParams.extend({ workspaceSlug: z.string().min(1).max(100) });
+const InviteParams = OrgParams.extend({ inviteId: z.string().min(1).max(64) });
+// Any text: a malformed link is a 404 like an unknown one, so the answer says nothing more.
+const InviteTokenParams = z.strictObject({ token: z.string().min(1).max(100) });
 
 /**
  * The switcher's org routes (REQ-730, REQ-731): production only, both tenancy modes. They act
@@ -44,7 +50,11 @@ const WorkspaceParams = OrgParams.extend({ workspaceSlug: z.string().min(1).max(
  */
 export function orgRoutes(
   controller: OrgController,
-  opts: { readonly events?: SecurityEventSink } = {},
+  opts: {
+    readonly events?: SecurityEventSink;
+    /** False where invites aren't offered: their routes answer 404 before the body is read. */
+    readonly invites?: boolean;
+  } = {},
 ): RouteRegistrar {
   return (root) => {
     void root.register((app: RelayFastify, _opts, done) => {
@@ -209,6 +219,71 @@ export function orgRoutes(
             reply,
             await controller.removeMember(token(req), req.params.slug, req.params.userId),
           ),
+      );
+      // Invites (REQ-732): the link goes by email only, never in the answer.
+      const invitesAbsent = async (_req: FastifyRequest, reply: FastifyReply) => {
+        if (opts.invites === true) return;
+        await reply.code(ERROR_STATUS.not_found).send(
+          errorBody({
+            code: 'not_found',
+            message: 'Invites need multi mode and RELAY_PUBLIC_URL',
+          }),
+        );
+      };
+      app.post(
+        '/orgs/:slug/invites',
+        {
+          onRequest: invitesAbsent,
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['orgs'],
+            params: OrgParams,
+            body: OrgInviteCreate,
+            response: { 201: OrgInvite, ...writes, 429: ErrorBody },
+          },
+        },
+        async (req, reply) =>
+          sendResult(reply, await controller.createInvite(token(req), req.params.slug, req.body)),
+      );
+      app.delete(
+        '/orgs/:slug/invites/:inviteId',
+        {
+          onRequest: invitesAbsent,
+          bodyLimit: EMPTY_BODY_BYTES,
+          schema: { tags: ['orgs'], params: InviteParams, response: { 204: NoBody, ...writes } },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.revokeInvite(token(req), req.params.slug, req.params.inviteId),
+          ),
+      );
+      // The link's own routes (REQ-732 part two): the preview needs no session.
+      app.get(
+        '/invites/:token',
+        {
+          onRequest: invitesAbsent,
+          schema: {
+            tags: ['orgs'],
+            params: InviteTokenParams,
+            response: { 200: InvitePreview, ...reads },
+          },
+        },
+        async (req, reply) => sendResult(reply, await controller.invitePreview(req.params.token)),
+      );
+      app.post(
+        '/invites/:token/accept',
+        {
+          onRequest: invitesAbsent,
+          bodyLimit: EMPTY_BODY_BYTES,
+          schema: {
+            tags: ['orgs'],
+            params: InviteTokenParams,
+            response: { 204: NoBody, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(reply, await controller.acceptInvite(token(req), req.params.token)),
       );
       // This month's use against the plan, for owners and admins (REQ-755).
       app.get(

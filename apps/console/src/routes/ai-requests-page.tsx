@@ -1,3 +1,4 @@
+import { FeatureOff } from '../components/feature-off.js';
 import { useState, type JSX, type SyntheticEvent } from 'react';
 import type { AiRequestEntry } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
@@ -416,9 +417,12 @@ export function AiRequestsPage(props: {
           }}
         />
       ) : (
-        <p className="m-0">
+        <FeatureOff
+          name="Request log"
+          what="Every call an AI step makes through the AI gateway: route, model, status, tokens, cost and timing."
+        >
           The AI request log is off. It needs the production profile with RELAY_AI_GATEWAY on.
-        </p>
+        </FeatureOff>
       )}
     </section>
   );

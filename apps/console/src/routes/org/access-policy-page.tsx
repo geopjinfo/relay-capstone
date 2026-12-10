@@ -54,11 +54,14 @@ function PolicyForm(props: { policy: AccessPolicy; writable: boolean }): JSX.Ele
     setStatus('');
   };
 
+  const domainsPreview =
+    mode === 'allowed_domains' ? parseDomains(text) : { domains: [], problem: null };
+
   const submit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (locked || save.isPending) return;
     // Only this mode keeps a list, so a hidden one left from before can't block the save.
-    const parsed = mode === 'allowed_domains' ? parseDomains(text) : { domains: [], problem: null };
+    const parsed = mode === 'allowed_domains' ? domainsPreview : { domains: [], problem: null };
     const found =
       mode === 'allowed_domains' && parsed.domains.length === 0
         ? 'List at least one domain, or pick another option.'
@@ -90,25 +93,30 @@ function PolicyForm(props: { policy: AccessPolicy; writable: boolean }): JSX.Ele
       )}
       <fieldset className={SETTINGS_CARD} disabled={locked}>
         <legend className="label-caps">Who may join</legend>
-        {MODES.map((m) => (
-          <label key={m.mode} className="flex items-start gap-2">
-            <input
-              type="radio"
-              name="join-mode"
-              value={m.mode}
-              checked={mode === m.mode}
-              onChange={() => {
-                setMode(m.mode);
-                setProblem(null);
-                edited();
-              }}
-            />
-            <span>
-              <span className="font-medium">{m.label}</span>
-              <span className="block text-sm text-fg-muted">{m.hint}</span>
-            </span>
-          </label>
-        ))}
+        <div className="grid gap-2 sm:grid-cols-3">
+          {MODES.map((m) => (
+            <label
+              key={m.mode}
+              className="grid cursor-pointer grid-cols-[auto_1fr] items-start gap-2 rounded-control border border-border p-3 has-[:checked]:border-accent has-[:checked]:bg-accent/5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent"
+            >
+              <input
+                type="radio"
+                name="join-mode"
+                value={m.mode}
+                checked={mode === m.mode}
+                onChange={() => {
+                  setMode(m.mode);
+                  setProblem(null);
+                  edited();
+                }}
+              />
+              <span>
+                <span className="font-medium">{m.label}</span>
+                <span className="block text-sm text-fg-muted">{m.hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
         {mode === 'allowed_domains' && (
           <div className="grid gap-1">
             <label htmlFor={ids.domains} className={SETTINGS_LABEL}>
@@ -134,6 +142,18 @@ function PolicyForm(props: { policy: AccessPolicy; writable: boolean }): JSX.Ele
             <p id={ids.hint} className="m-0 text-sm text-fg-muted">
               One per line, like example.com. Subdomains need their own line.
             </p>
+            {domainsPreview.problem === null && domainsPreview.domains.length > 0 && (
+              <ul aria-label="Domains that can join" className="m-0 flex flex-wrap gap-1 p-0">
+                {domainsPreview.domains.map((domain) => (
+                  <li
+                    key={domain}
+                    className="list-none rounded-control border border-border px-2 py-0.5 font-mono text-sm"
+                  >
+                    {domain}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
         <div className="grid gap-1">

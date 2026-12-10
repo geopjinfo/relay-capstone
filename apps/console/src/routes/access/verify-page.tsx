@@ -9,7 +9,7 @@ import { AccessLayout, failureText, forgetToken } from './access-shared.js';
 export const RESEND_COOLDOWN_S = 60;
 
 /** `#/verify?email=…`: after sign-up, "check your inbox" with a resend on a cooldown. */
-export function CheckInboxPage(props: { email: string | null }): JSX.Element {
+export function CheckInboxPage(props: { email: string | null; fromInvite?: boolean }): JSX.Element {
   const actions = useAccessActions();
   const [wait, setWait] = useState(0);
   const [status, setStatus] = useState('');
@@ -44,6 +44,9 @@ export function CheckInboxPage(props: { email: string | null }): JSX.Element {
         A link is on its way to {props.email ?? 'your email address'}. Open it to finish creating
         your account. The link works once and lasts 24 hours.
       </p>
+      {props.fromInvite === true && (
+        <p>After verifying, open the invite link from your email again to join.</p>
+      )}
       {props.email !== null && (
         <p>
           <Button variant="secondary" aria-disabled={wait > 0} onClick={resend}>

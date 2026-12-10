@@ -2,6 +2,7 @@ import { parsePlanLimits, planLimitsSchema, type OrgPlan } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import type { Database } from '../schema/tables.js';
+import { ORG_USAGE_TIMEOUT_MS, rethrowUsageTimeout } from './org-usage-repository.js';
 import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 
 /** The plan of the org that owns the scope's workspace (REQ-750). */
@@ -99,20 +100,49 @@ export interface PlanUsageRepository {
   used(metric: PlanUsageMetric): Promise<number>;
   /** Whether the user already counts as a member of the org, through any role in it. */
   memberCounted(userId: string): Promise<boolean>;
+  /**
+   * The org's stored bytes, the usage page's `storage_bytes` (D-2321). A scan of the org's
+   * content, so it runs under the usage read's timeout and throws OrgUsageTimeoutError past it;
+   * the transaction's own statement timeout is put back after it.
+   */
+  storage(): Promise<number>;
+  /** A JSON value's size as a jsonb datum before compression: at least what a row stores. */
+  jsonBytes(value: unknown): Promise<number>;
   /** The org's due ready jobs across its workspaces, counted up to `cap` (REQ-743). */
   queuedUpTo(cap: number): Promise<number>;
 }
+
+const bytesRow = z.object({ n: z.coerce.number().int().nonnegative() });
 
 /**
  * Reads through an owner's function, since the api role sees only its own workspace's rows.
  * `counters`: the REQ-751 rollup is on, so days before yesterday come from its counters; off,
  * runs are counted live over the whole month, so a missing rollup never under-counts.
+ * `timeoutMs` bounds the storage read (default ORG_USAGE_TIMEOUT_MS); tests shorten it.
  */
 export function createPlanUsageRepository(
   db: Kysely<Database>,
-  opts: { readonly counters: boolean },
+  opts: { readonly counters: boolean; readonly timeoutMs?: number },
 ): PlanUsageRepository {
+  const timeoutMs = opts.timeoutMs ?? ORG_USAGE_TIMEOUT_MS;
   return {
+    async storage() {
+      const prev = await sql`SELECT current_setting('statement_timeout') AS t`.execute(db);
+      const restore = z.object({ t: z.string() }).parse(prev.rows[0]).t;
+      await sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`.execute(db);
+      const res = await sql`SELECT relay_plan_storage() AS n`
+        .execute(db)
+        .catch((err: unknown) => rethrowUsageTimeout(err, timeoutMs));
+      // Only the scan is cut short; the write after it keeps the transaction's own timeout.
+      await sql`SELECT set_config('statement_timeout', ${restore}, true)`.execute(db);
+      return bytesRow.parse(res.rows[0]).n;
+    },
+    async jsonBytes(value) {
+      const res = await sql`SELECT pg_column_size(${JSON.stringify(value)}::jsonb) AS n`.execute(
+        db,
+      );
+      return bytesRow.parse(res.rows[0]).n;
+    },
     async used(metric) {
       const res = await sql`SELECT relay_plan_usage(${metric}, ${opts.counters}) AS used`.execute(
         db,

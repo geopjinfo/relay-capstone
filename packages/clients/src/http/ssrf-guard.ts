@@ -1,6 +1,6 @@
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
-import { Agent, buildConnector } from 'undici';
+import { Agent, buildConnector, Dispatcher } from 'undici';
 
 // Every range that isn't a public unicast destination (IANA special-purpose registries, RFC 6890).
 // A workflow URL may name any host, so these would reach the worker's own network: cloud metadata
@@ -89,6 +89,48 @@ export function isBlockedAddress(address: string): boolean {
   return blockedV6.check(address, 'ipv6');
 }
 
+// Cloud metadata endpoints (AWS, Azure, GCP, Oracle and ECS in link-local, Alibaba, AWS IPv6 IMDS
+// and the RFC 8880 one) and the link-local ranges they live in. An org's egress exception opens
+// private ranges for its listed hosts, never these (REQ-719).
+const METADATA_V4: readonly [string, number][] = [
+  ['169.254.0.0', 16],
+  ['100.100.100.200', 32],
+  ['192.0.0.192', 32],
+];
+const METADATA_V6: readonly [string, number][] = [
+  ['fe80::', 10],
+  ['fd00:ec2::254', 128],
+];
+const metadataV4 = new BlockList();
+for (const [net, prefix] of METADATA_V4) metadataV4.addSubnet(net, prefix, 'ipv4');
+const metadataV6 = new BlockList();
+for (const [net, prefix] of METADATA_V6) metadataV6.addSubnet(net, prefix, 'ipv6');
+
+/** True for a cloud metadata or link-local address in any spelling; unparseable counts as one. */
+export function isMetadataAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return metadataV4.check(address, 'ipv4');
+  // A zone id is only used with link-local addresses.
+  if (family !== 6 || address.includes('%')) return true;
+  const h = hextets(address);
+  if (h === undefined) return true;
+  const v4 = embeddedV4(h);
+  if (v4 !== undefined) return metadataV4.check(v4, 'ipv4');
+  return metadataV6.check(address, 'ipv6');
+}
+
+/** How long the exception path keeps the protected services' resolved addresses (REQ-719). */
+const SERVICE_ADDRESSES_MS = 30_000;
+
+/** The IPv4 address an IPv4 literal, or an IPv4-mapped or NAT64 IPv6 one, carries. */
+export function embeddedV4Address(address: string): string | undefined {
+  const family = isIP(address);
+  if (family === 4) return address;
+  if (family !== 6) return undefined;
+  const h = hextets(address);
+  return h === undefined ? undefined : embeddedV4(h);
+}
+
 /** A connection the guard refused. The message names the host the URL gave, never the address. */
 export class DestinationBlockedError extends Error {
   override readonly name = 'DestinationBlockedError';
@@ -140,6 +182,18 @@ export interface SsrfGuardOptions {
    * so config must validate them with parseDenyEntry first.
    */
   readonly deny?: readonly string[];
+  /**
+   * `host:port` pairs reached even when private or named on the deny list: one org's egress
+   * exception (REQ-719), which only that org's agent gets. The guard still resolves the name
+   * itself and refuses metadata addresses and the deny networks among its answers.
+   */
+  readonly exception?: readonly string[];
+  /**
+   * The deployment's own services as `host:port` (database, model, mail, traces). The exception
+   * path refuses any address:port they resolve to, so a listed address or alias can't reach one
+   * (REQ-719).
+   */
+  readonly services?: readonly string[];
   /** Every address for a name; dns.lookup (which reads /etc/hosts) by default. Tests swap it. */
   readonly resolve?: (hostname: string, family: number) => Promise<readonly LookupAddress[]>;
   /** isBlockedAddress by default; tests narrow it to reach a local server through the guard. */
@@ -201,30 +255,135 @@ export function createSsrfGuardedAgent(opts: SsrfGuardOptions): Agent {
     return deniedHosts.has(host.endsWith('.') ? host.slice(0, -1) : host);
   };
   const timeout = opts.connectTimeoutMs ?? 10_000;
-
-  const guardedLookup: LookupFunction = (hostname, options, callback) => {
-    resolve(hostname, options.family === 4 || options.family === 6 ? options.family : 0).then(
-      (addresses) => {
-        if (addresses.length === 0 || addresses.some((a) => blocked(a.address))) {
-          callback(new DestinationBlockedError(bare(hostname)), '', 0);
-          return;
+  const exception = new Set((opts.exception ?? []).map((entry) => entry.toLowerCase()));
+  const exceptionBlocked = (address: string): boolean =>
+    isMetadataAddress(address) || inDeniedNet(address);
+  // An excepted host:port could name a service by its address or another alias, so the exception
+  // path refuses any address:port a service's host:port resolves to, re-read every 30 s
+  // (REQ-719, REQ-764). By port too: on one host the mock and the database can share an address.
+  const serviceKeys = [...new Set((opts.services ?? []).map((k) => k.toLowerCase()))];
+  type Services = ReadonlyMap<string, BlockList>;
+  let services: { readonly at: number; readonly byPort: Promise<Services> } | undefined;
+  const serviceAddresses = (): Promise<Services> => {
+    const now = Date.now();
+    if (services !== undefined && now - services.at < SERVICE_ADDRESSES_MS) return services.byPort;
+    const byPort = Promise.all(
+      serviceKeys.map(async (key) => {
+        const at = key.lastIndexOf(':');
+        const host = key.slice(0, at);
+        const port = key.slice(at + 1);
+        const addresses: readonly LookupAddress[] =
+          isIP(host) !== 0
+            ? [{ address: host, family: isIP(host) }]
+            : // A service name that doesn't resolve now has no address to protect yet.
+              await resolve(host, 0).catch((): readonly LookupAddress[] => []);
+        return { port, addresses };
+      }),
+    ).then((answers) => {
+      const found = new Map<string, BlockList>();
+      for (const { port, addresses } of answers) {
+        const list = found.get(port) ?? new BlockList();
+        found.set(port, list);
+        for (const a of addresses) {
+          const v4 = embeddedV4Address(a.address);
+          if (v4 !== undefined) list.addAddress(v4, 'ipv4');
+          else if (isIP(a.address) === 6) list.addAddress(a.address, 'ipv6');
         }
-        const [first] = addresses;
-        if (options.all === true) callback(null, [...addresses]);
-        else if (first !== undefined) callback(null, first.address, first.family);
-      },
-      (err: unknown) => {
-        callback(err instanceof Error ? err : new Error(String(err)), '', 0);
-      },
-    );
+      }
+      // A service with no answer is read again on the next call rather than kept for 30 s.
+      if (answers.some((a) => a.addresses.length === 0)) services = undefined;
+      return found;
+    });
+    services = { at: now, byPort };
+    return byPort;
+  };
+  const isService = (found: Services, address: string, port: string): boolean => {
+    const list = found.get(port);
+    if (list === undefined) return false;
+    const v4 = embeddedV4Address(address);
+    if (v4 !== undefined) return list.check(v4, 'ipv4');
+    return isIP(address) === 6 && list.check(address, 'ipv6');
+  };
+  const exceptedLookup =
+    (port: string): LookupFunction =>
+    (hostname, options, callback) => {
+      const family = options.family === 4 || options.family === 6 ? options.family : 0;
+      Promise.all([resolve(hostname, family), serviceAddresses()]).then(
+        ([addresses, found]) => {
+          const refused = (a: string) => exceptionBlocked(a) || isService(found, a, port);
+          if (addresses.length === 0 || addresses.some((a) => refused(a.address))) {
+            callback(new DestinationBlockedError(bare(hostname)), '', 0);
+            return;
+          }
+          const [first] = addresses;
+          if (options.all === true) callback(null, [...addresses]);
+          else if (first !== undefined) callback(null, first.address, first.family);
+        },
+        (err: unknown) => {
+          callback(err instanceof Error ? err : new Error(String(err)), '', 0);
+        },
+      );
+    };
+  // One connector per excepted port, since the lookup has to know the port it guards.
+  const exceptedByPort = new Map<string, ReturnType<typeof buildConnector>>();
+  const exceptedFor = (port: string) => {
+    let connector = exceptedByPort.get(port);
+    if (connector === undefined) {
+      connector = buildConnector({ timeout, lookup: exceptedLookup(port) });
+      exceptedByPort.set(port, connector);
+    }
+    return connector;
   };
 
+  const lookupRefusing =
+    (refused: (address: string) => boolean): LookupFunction =>
+    (hostname, options, callback) => {
+      resolve(hostname, options.family === 4 || options.family === 6 ? options.family : 0).then(
+        (addresses) => {
+          if (addresses.length === 0 || addresses.some((a) => refused(a.address))) {
+            callback(new DestinationBlockedError(bare(hostname)), '', 0);
+            return;
+          }
+          const [first] = addresses;
+          if (options.all === true) callback(null, [...addresses]);
+          else if (first !== undefined) callback(null, first.address, first.family);
+        },
+        (err: unknown) => {
+          callback(err instanceof Error ? err : new Error(String(err)), '', 0);
+        },
+      );
+    };
+
   const open = buildConnector({ timeout });
-  const guarded = buildConnector({ timeout, lookup: guardedLookup });
+  const guarded = buildConnector({ timeout, lookup: lookupRefusing(blocked) });
 
   return new Agent({
     connect: (connectOpts, callback) => {
       const { hostname, port, protocol } = connectOpts;
+      // The org's exact host:port only; config refused any protected service name (REQ-719).
+      if (exception.has(allowKey(hostname, port, protocol))) {
+        const host = bare(hostname);
+        const key = allowKey(hostname, port, protocol);
+        const keyPort = key.slice(key.lastIndexOf(':') + 1);
+        if (isIP(host) === 0) {
+          exceptedFor(keyPort)(connectOpts, callback);
+          return;
+        }
+        if (exceptionBlocked(host)) {
+          callback(new DestinationBlockedError(host), null);
+          return;
+        }
+        serviceAddresses().then(
+          (found) => {
+            if (isService(found, host, keyPort)) callback(new DestinationBlockedError(host), null);
+            else open(connectOpts, callback);
+          },
+          (err: unknown) => {
+            callback(err instanceof Error ? err : new Error(String(err)), null);
+          },
+        );
+        return;
+      }
       // Deny wins over the allowlist, so a stale allow entry can't reopen a service (REQ-764).
       if (deniedName(hostname) || inDeniedNet(bare(hostname))) {
         callback(new DestinationBlockedError(bare(hostname)), null);
@@ -247,4 +406,82 @@ export function createSsrfGuardedAgent(opts: SsrfGuardOptions): Agent {
       guarded(connectOpts, callback);
     },
   });
+}
+
+export interface OrgEgressOptions {
+  /** The guard every caller gets; its `exception` is ignored. */
+  readonly guard: SsrfGuardOptions;
+  /** The one org whose calls may reach `allow`, as `host:port` keys (allowKey's spelling). */
+  readonly exception: {
+    readonly orgId: string;
+    readonly allow: readonly string[];
+    /** The services' `host:port` pairs whose addresses the exception never reaches. */
+    readonly services?: readonly string[];
+  };
+  /** The org of the run making this call, read when the call is dispatched; undefined for none. */
+  readonly orgOf: () => string | undefined;
+}
+
+/**
+ * Two guarded agents behind one dispatcher (REQ-719): the excepted org's calls go to an agent
+ * with its exception, every other call to the plain guard. Separate agents keep separate
+ * connection pools, so a socket opened under the exception is never handed to another org.
+ */
+class OrgEgressDispatcher extends Dispatcher {
+  constructor(
+    private readonly plain: Agent,
+    private readonly excepted: Agent,
+    private readonly orgId: string,
+    private readonly orgOf: () => string | undefined,
+  ) {
+    super();
+  }
+
+  override dispatch(
+    options: Dispatcher.DispatchOptions,
+    handler: Dispatcher.DispatchHandler,
+  ): boolean {
+    const agent = this.orgOf() === this.orgId ? this.excepted : this.plain;
+    return agent.dispatch(options, handler);
+  }
+
+  override close(): Promise<void>;
+  override close(callback: () => void): void;
+  override close(callback?: () => void): Promise<void> | undefined {
+    const closed = Promise.all([this.plain.close(), this.excepted.close()]).then(() => undefined);
+    if (callback === undefined) return closed;
+    void closed.then(callback);
+    return undefined;
+  }
+
+  override destroy(err: Error | null, callback: () => void): void;
+  override destroy(callback: () => void): void;
+  override destroy(err?: Error | null): Promise<void>;
+  override destroy(
+    errOrCallback?: Error | null | (() => void),
+    callback?: () => void,
+  ): Promise<void> | undefined {
+    const err = typeof errOrCallback === 'function' ? null : (errOrCallback ?? null);
+    const done = typeof errOrCallback === 'function' ? errOrCallback : callback;
+    const destroyed = Promise.all([this.plain.destroy(err), this.excepted.destroy(err)]).then(
+      () => undefined,
+    );
+    if (done === undefined) return destroyed;
+    void destroyed.then(done);
+    return undefined;
+  }
+}
+
+/** The guard with one org's egress exception, chosen per call by the caller's org (REQ-719). */
+export function createOrgEgressDispatcher(opts: OrgEgressOptions): Dispatcher {
+  return new OrgEgressDispatcher(
+    createSsrfGuardedAgent({ ...opts.guard, exception: [] }),
+    createSsrfGuardedAgent({
+      ...opts.guard,
+      exception: opts.exception.allow,
+      services: opts.exception.services ?? [],
+    }),
+    opts.exception.orgId,
+    opts.orgOf,
+  );
 }

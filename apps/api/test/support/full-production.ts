@@ -62,3 +62,16 @@ export const FULL_PRODUCTION = {
   AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
   AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };
+
+/**
+ * FULL_PRODUCTION in multi mode with an operator listed, which adds the multi-only routes
+ * (REQ-780, REQ-781). Multi mode refuses the shared demo token and the hosted trial (REQ-701).
+ */
+export const FULL_PRODUCTION_MULTI = {
+  ...FULL_PRODUCTION,
+  RELAY_HOSTED_DEMO: 'false',
+  RELAY_TENANCY: 'multi',
+  RELAY_DEMO_TOKEN: '',
+  RELAY_DEMO_TOKEN_DISABLED: 'true',
+  RELAY_OPERATOR_USER_IDS: 'usr_platform_operator',
+};

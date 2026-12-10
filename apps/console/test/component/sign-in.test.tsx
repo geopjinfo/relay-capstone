@@ -15,6 +15,7 @@ import { LANDING_ROUTES } from '../support/render.js';
 import { markFreshSignIn } from '../../src/app/fresh-sign-in.js';
 import { takePendingInvite } from '../../src/app/pending-invite.js';
 import type * as FreshSignIn from '../../src/app/fresh-sign-in.js';
+import { buttonClass } from '../../src/components/button.js';
 
 // Watched, not replaced: the org picker test proves what the mark does (REQ-731).
 vi.mock('../../src/app/fresh-sign-in.js', async (importOriginal) => {
@@ -41,6 +42,16 @@ const BOTH = { 'GET /auth/methods': () => json(200, { local: true, oidc: true })
 const SIGNED_OUT = {
   ...BOTH,
   'GET /auth/session': () => apiError(401, 'unauthorized', 'No active session'),
+};
+const V3_OPTIONS = {
+  tenancy: 'multi',
+  local: true,
+  oidc: false,
+  providers: ['google', 'github'],
+  signup: true,
+  password_reset: true,
+  captcha_site_key: null,
+  terms_version: '2026-12-01',
 };
 
 /** The console as main.tsx builds it, with the session store wired to the client. */
@@ -108,6 +119,62 @@ describe('console sign-in', () => {
       '/auth/saml/start',
     );
     expect(screen.queryByRole('link', { name: 'Sign in with SSO' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-722: providers come before SSO and the email form', async () => {
+    renderSignIn({
+      'GET /auth/methods': () => json(200, { local: true, oidc: true, saml: true }),
+      'GET /auth/options': () => json(200, V3_OPTIONS),
+      'GET /auth/session': () => apiError(401, 'unauthorized', 'No active session'),
+    });
+    const google = await screen.findByRole('link', { name: 'Continue with Google' });
+    const github = screen.getByRole('link', { name: 'Continue with GitHub' });
+    const sso = screen.getByRole('link', { name: 'Sign in with SSO' });
+    const saml = screen.getByRole('link', { name: 'Sign in with SAML' });
+    const email = screen.getByRole('form', { name: 'Sign in with email' });
+    const before = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(google.compareDocumentPosition(github) & before).toBe(before);
+    expect(github.compareDocumentPosition(sso) & before).toBe(before);
+    expect(sso.compareDocumentPosition(saml) & before).toBe(before);
+    expect(saml.compareDocumentPosition(email) & before).toBe(before);
+  });
+
+  it('REQ-722: SSO is a secondary option, not the primary button', async () => {
+    renderSignIn({
+      'GET /auth/methods': () => json(200, { local: true, oidc: true, saml: true }),
+      'GET /auth/options': () => json(200, { ...V3_OPTIONS, providers: [] }),
+      'GET /auth/session': () => apiError(401, 'unauthorized', 'No active session'),
+    });
+    const sso = await screen.findByRole('link', { name: 'Sign in with SSO' });
+    const saml = screen.getByRole('link', { name: 'Sign in with SAML' });
+    expect(sso).toHaveClass(...buttonClass('secondary').split(' '));
+    expect(saml).toHaveClass(...buttonClass('secondary').split(' '));
+    const primary = buttonClass('primary');
+    const primaryElements = Array.from(document.querySelectorAll('a, button')).filter(
+      (element) => element.className === primary,
+    );
+    expect(primaryElements).toEqual([screen.getByRole('button', { name: 'Sign in' })]);
+  });
+
+  it('REQ-722: the "or with email" line shows only when another way in sits above the form', async () => {
+    renderSignIn({
+      'GET /auth/methods': () => json(200, { local: true, oidc: false }),
+      'GET /auth/options': () => json(200, { ...V3_OPTIONS, providers: [] }),
+      'GET /auth/session': () => apiError(401, 'unauthorized', 'No active session'),
+    });
+    await screen.findByRole('form', { name: 'Sign in with email' });
+    expect(screen.queryByText('or with email')).not.toBeInTheDocument();
+  });
+
+  it('REQ-723: the forgot-password link sits with the password field', async () => {
+    renderSignIn({
+      ...SIGNED_OUT,
+      'GET /auth/options': () => json(200, V3_OPTIONS),
+    });
+    const forgot = await screen.findByRole('link', { name: 'Forgot your password?' });
+    const passwordLabel = screen.getByText('Password');
+    expect(passwordLabel.parentElement).toBe(forgot.parentElement);
+    expect(forgot).toHaveAttribute('href', '#/reset');
   });
 
   it('REQ-211, REQ-217: the email form signs in with the CSRF header; a refusal shows the api message and clears the code', async () => {

@@ -1,3 +1,4 @@
+import { FeatureOff } from '../components/feature-off.js';
 import { useState, type JSX, type ReactNode } from 'react';
 import type { AiSpend, AiSpendBreakdown } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
@@ -404,9 +405,12 @@ export function AiUsagePage(props: {
           />
         </>
       ) : (
-        <p className="m-0">
+        <FeatureOff
+          name="Usage and cost"
+          what="What AI steps spend, by workflow, model and day, with budgets and a month-end forecast."
+        >
           The AI usage page is off. It needs the production profile with RELAY_COST_LEDGER on.
-        </p>
+        </FeatureOff>
       )}
     </section>
   );

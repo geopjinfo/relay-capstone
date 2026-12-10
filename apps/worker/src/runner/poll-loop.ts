@@ -11,7 +11,7 @@ import { withLogFields } from '../observability/log-context.js';
 import type { Logger } from '../observability/logger.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
 import type { ClaimedLease, LeaseService } from '../services/lease-service.js';
-import { inWorkspace } from '../tenancy/worker-scope.js';
+import { inLease, inWorkspace } from '../tenancy/worker-scope.js';
 import { startHeartbeat } from './heartbeat.js';
 import type { RunHandler } from '../services/run-handler.js';
 
@@ -254,8 +254,9 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
     const key = `${lease.runId}:${String(lease.leaseVersion)}`;
     const controller = new AbortController();
     // Every transaction under the lease, heartbeats and releases included, acts in the run's
-    // workspace (REQ-714 part two); the timers runOne starts carry the scope with them.
-    const done = inWorkspace(lease.workspaceId, () => runOne(lease, controller)).finally(() => {
+    // workspace (REQ-714 part two), and its calls as its org (REQ-719); the timers runOne
+    // starts carry the scope with them.
+    const done = inLease(lease, () => runOne(lease, controller)).finally(() => {
       held.delete(key);
       wake.abort();
     });
