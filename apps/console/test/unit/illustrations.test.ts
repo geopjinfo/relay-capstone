@@ -95,6 +95,21 @@ describe('illustration files (REQ-306)', () => {
     }
   });
 
+  it('REQ-306: a dashed line keeps its dashes once measured as length 1', () => {
+    for (const set of SETS) {
+      for (const subject of SUBJECTS) {
+        for (const m of read(set, subject).matchAll(/stroke-dasharray="([^"]+)"/g)) {
+          // Dashes are in pathLength units: a dash of 1 or more covers the whole line.
+          const dashes = (m[1] ?? '')
+            .trim()
+            .split(/[\s,]+/)
+            .map(Number);
+          for (const d of dashes) expect(d, `${set}/${subject}`).toBeLessThan(0.5);
+        }
+      }
+    }
+  });
+
   it('REQ-306: the drawing plots once in pen steps, ink then accent, and is simply drawn under cut motion', () => {
     const css = readFileSync(
       join(process.cwd().replace(/\/apps\/console$/, ''), 'apps/console/src/styles/global.css'),
