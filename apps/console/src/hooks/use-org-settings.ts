@@ -3,6 +3,7 @@ import type {
   MyOrgs,
   OrgSsoWrite,
   OrgInviteCreate,
+  OrgMemberRemoval,
   SwitcherOrg,
   SwitcherWorkspace,
 } from '@relay/contract';
@@ -25,18 +26,21 @@ import {
   type SpaceCreate,
   verifyOrgSsoDomain,
   getAccessPolicy,
+  getMemberRemoval,
   getMyOrgs,
   getOrgMembers,
   getOrgUsage,
   inviteToOrg,
   putAccessPolicy,
   removeOrgMember,
+  restoreOrgMember,
   revokeOrgInvite,
   transferOrgOwnership,
   updateOrgMember,
   type OrgMemberUpdate,
 } from '../api/org-settings.js';
 import { useApi } from '../api/api-context.js';
+import { ApiError } from '../api/api-fetch.js';
 import { moveCacheToWorkspace } from '../app/query-client.js';
 import { queryKeys } from './query-keys.js';
 
@@ -168,8 +172,55 @@ export type OrgMemberChange =
   | { kind: 'invite'; invite: OrgInviteCreate }
   | { kind: 'revoke'; inviteId: string }
   | { kind: 'update'; userId: string; update: OrgMemberUpdate }
-  | { kind: 'remove'; userId: string }
+  | { kind: 'remove'; userId: string; undo?: { who: string; email: string; seconds: number } }
+  | { kind: 'restore'; userId: string }
   | { kind: 'transfer'; userId: string };
+
+/** A removal that can still be taken back (REQ-733): who, and until when by the api's window. */
+export interface RemovalUndo {
+  userId: string;
+  who: string;
+  email: string;
+  until: number;
+}
+
+// One offer per org, outside any component: a removal that answers after the page was left
+// still leaves its Undo for when the page opens again, and another org never sees it.
+const undoOffers = new Map<string, RemovalUndo>();
+const undoListeners = new Set<() => void>();
+function setUndo(org: string, offer: RemovalUndo | null): void {
+  if (offer === null) undoOffers.delete(org);
+  else undoOffers.set(org, offer);
+  for (const listener of undoListeners) listener();
+}
+function subscribeUndo(listener: () => void): () => void {
+  undoListeners.add(listener);
+  return () => {
+    undoListeners.delete(listener);
+  };
+}
+
+/** Forgets every Undo offer when a session ends, so the next person at the browser has none. */
+export function endRemovalUndos(): void {
+  undoOffers.clear();
+  for (const listener of undoListeners) listener();
+}
+
+/** The org's open Undo offer, and a way to drop it. */
+export function useRemovalUndo(orgSlug: string | null): {
+  offer: RemovalUndo | null;
+  drop: () => void;
+} {
+  const offer = useSyncExternalStore(subscribeUndo, () =>
+    orgSlug === null ? null : (undoOffers.get(orgSlug) ?? null),
+  );
+  return {
+    offer,
+    drop: () => {
+      if (orgSlug !== null) setUndo(orgSlug, null);
+    },
+  };
+}
 
 export function useOrgMembers(orgSlug: string | null) {
   const { client } = useApi();
@@ -195,9 +246,32 @@ export function useOrgMembers(orgSlug: string | null) {
           return;
         case 'remove':
           return removeOrgMember(client, org, c.userId);
+        case 'restore':
+          await restoreOrgMember(client, org, c.userId);
+          return;
         case 'transfer':
           return transferOrgOwnership(client, org, c.userId);
       }
+    },
+    // On the mutation, not the call: these run even when the page unmounted meanwhile.
+    onSuccess: (_result, c) => {
+      const org = orgSlug ?? '';
+      // The api's window starts at the delete, and each removal ends the org's earlier undo.
+      if (c.kind === 'remove' && c.undo !== undefined)
+        setUndo(org, {
+          userId: c.userId,
+          who: c.undo.who,
+          email: c.undo.email,
+          until: Date.now() + c.undo.seconds * 1000,
+        });
+      if (c.kind === 'restore') setUndo(org, null);
+    },
+    onError: (error, c) => {
+      // 404: nothing left to undo; 409 already_member: they're back by another way.
+      const ended =
+        error instanceof ApiError &&
+        (error.status === 404 || (error.status === 409 && error.code === 'already_member'));
+      if (c.kind === 'restore' && ended) setUndo(orgSlug ?? '', null);
     },
     onSettled: async () => {
       await cache.invalidateQueries({ queryKey: key });
@@ -205,7 +279,10 @@ export function useOrgMembers(orgSlug: string | null) {
       await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
     },
   });
-  return { members, change };
+  // Read fresh each time the dialog opens, so the counts match the moment of the confirm.
+  const checkRemoval = (userId: string): Promise<OrgMemberRemoval> =>
+    getMemberRemoval(client, orgSlug ?? '', userId);
+  return { members, change, checkRemoval };
 }
 
 export type WorkspaceChange =
