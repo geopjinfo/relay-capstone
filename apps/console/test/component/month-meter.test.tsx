@@ -86,10 +86,48 @@ describe('AI usage month meter', () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  it('REQ-429: reaching the budget exactly counts as over, as the api counts it', () => {
+    expect(meterGeometry(forecast('40000000', '100000000', '100000000'))?.over).toBe(true);
+    expect(meterGeometry(forecast('40000000', '99999999', '100000000'))?.over).toBe(false);
+    // Spend already past the budget, with no projection yet.
+    expect(meterGeometry(forecast('120000000', null, '100000000'))?.over).toBe(true);
+  });
+
+  it('REQ-429: over budget says so in words, read once, and passes axe', async () => {
+    const { container } = render(
+      <main>
+        <MonthMeter forecast={forecast('40000000', '120000000', '100000000')} />
+      </main>,
+    );
+    const img = screen.getByRole('img');
+    expect(img).toHaveAccessibleName(/Projected to reach the budget\.$/);
+    // Named by the caption, not a copy of it.
+    expect(img).not.toHaveAttribute('aria-label');
+    expect(img.getAttribute('aria-labelledby')).toBe(container.querySelector('figcaption')?.id);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('REQ-429: nothing is drawn with no spend, projection or budget', () => {
+    const { container } = render(<MonthMeter forecast={forecast('0', null, null)} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('REQ-429: the likely range shows even when the projection equals the spend', () => {
+    render(
+      <MonthMeter forecast={forecast('80000000', '80000000', null, ['70000000', '90000000'])} />,
+    );
+    expect(mark('projected')).toBeNull();
+    expect(mark('range')).toBeInTheDocument();
+  });
+
   it('REQ-429: the sentence names spend, projection and budget', () => {
     expect(meterText(forecast('40000000', '80000000', '100000000'))).toMatch(
       /^\$40\.00 spent so far, \$80\.00 projected by .+, against a \$100\.00 budget\.$/,
     );
+    expect(meterText(forecast('40000000', '100000000', '100000000'))).toMatch(
+      / Projected to reach the budget\.$/,
+    );
+    expect(meterText(forecast('120000000', null, '100000000'))).toMatch(/ Budget reached\.$/);
   });
 
   it('REQ-348: the meter grows, fades and pulses once, and cut motion shows the end state', () => {
