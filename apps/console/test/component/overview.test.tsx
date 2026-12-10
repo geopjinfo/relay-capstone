@@ -169,6 +169,80 @@ describe('overview (signed in, REQ-248)', () => {
     expect(recent.closest('[data-panel]')).not.toBeNull();
   });
 
+  it('REQ-248: tiles show the change against the window before, in words as well as colour (D-2285)', async () => {
+    const previous = `/stats?from=${enc('2026-11-29T13:00:00.000Z')}&to=${enc(FROM_24H)}&bucket=hour`;
+    renderSignedIn({
+      hash: '',
+      routes: routes({
+        [`GET ${previous}`]: () =>
+          json(
+            200,
+            stats({
+              runs: {
+                total: 1000,
+                by_status: { ...zero, succeeded: 900, failed: 20, cancelled: 2 },
+                by_trigger: { manual: 0, webhook: 1000 },
+              },
+              success_rate: 0.99,
+            }),
+          ),
+      }),
+    });
+    const runsTile = await waitFor(() => {
+      const box = tile('Runs');
+      expect(box.querySelector('[data-change]')).not.toBeNull();
+      return box;
+    });
+    // 1234 against 1000: up 23.4%, the good way for runs.
+    expect(runsTile).toHaveTextContent(/up 23\.4% vs previous 24 hours/);
+    expect(runsTile.querySelector('[data-change]')).toHaveAttribute('data-change', 'good');
+    // 30 failures against 20: up 50%, the bad way.
+    const failedChange = tile('Failed').querySelector('[data-change]');
+    expect(failedChange).toHaveAttribute('data-change', 'bad');
+    expect(failedChange).toHaveClass('text-danger-text');
+    expect(failedChange).toHaveTextContent(/up 50%/);
+    expect(tile('Success rate').querySelector('[data-change]')).toHaveAttribute(
+      'data-change',
+      'bad',
+    );
+    expect(tile('Success rate').querySelector('svg[data-spark]')).toHaveClass('text-success-solid');
+  });
+
+  it('REQ-248: without the window before, the tiles show no change and nothing breaks (D-2285)', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    await waitFor(() => tile('Runs'));
+    expect(document.querySelector('[data-change]')).toBeNull();
+  });
+
+  it('REQ-248: a headline says what waits on people and what failed, in status colours (D-2285)', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    const lead = await waitFor(() => {
+      const p = document.querySelector<HTMLElement>('[data-lead]');
+      if (p === null) throw new Error('no headline yet');
+      return p;
+    });
+    expect(lead).toHaveTextContent(
+      '3 approvals wait for a decision. 30 runs failed in the last 24 hours.',
+    );
+    expect(within(lead).getByText('30 runs failed')).toHaveClass('text-danger-text');
+    expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();
+  });
+
+  it('REQ-248: Needs attention rows carry a status-coloured icon square beside the chip (D-2285)', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    const attention = await screen.findByRole('heading', { level: 2, name: 'Needs attention' });
+    const panel = attention.closest<HTMLElement>('[data-panel]');
+    if (panel === null) throw new Error('no panel');
+    const failedRow = await waitFor(() => {
+      const link = within(panel).getByRole('link', { name: /Expense approval|wf_|Run/ });
+      return link.closest('[data-row]');
+    });
+    expect(failedRow).not.toBeNull();
+    const squares = panel.querySelectorAll('[data-row] > span[aria-hidden="true"]');
+    expect(squares.length).toBeGreaterThan(0);
+    expect([...squares].some((sq) => sq.classList.contains('bg-status-failed-bg'))).toBe(true);
+  });
+
   it('REQ-302: KPI tiles label with label-caps and set their numbers in Plex Mono', async () => {
     renderSignedIn({ hash: '', routes: routes() });
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();

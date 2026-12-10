@@ -44,6 +44,16 @@ export function overviewFrom(range: OverviewRange, now: number): string {
   return new Date(bucketStart(now, bucket) - (count - 1) * bucketMs(bucket)).toISOString();
 }
 
+/** The window just before the range's, the same length, for the tiles' change (D-2285). */
+export function previousWindow(range: OverviewRange, now: number): { from: string; to: string } {
+  const { bucket, count } = OVERVIEW_RANGES[range];
+  const to = Date.parse(overviewFrom(range, now));
+  return {
+    from: new Date(to - count * bucketMs(bucket)).toISOString(),
+    to: new Date(to).toISOString(),
+  };
+}
+
 export interface StatusCounts {
   queued: number;
   running: number;

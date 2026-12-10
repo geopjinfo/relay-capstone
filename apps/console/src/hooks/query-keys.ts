@@ -83,6 +83,7 @@ export const queryKeys = {
   runWaitReason: (runId: string, polledAt: number) =>
     ['runs', 'wait-reason', runId, polledAt] as const,
   overviewStats: (range: string) => ['runs', 'overview-stats', range] as const,
+  overviewPrevious: (range: string) => ['runs', 'overview-previous', range] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
   approvals: () => ['approvals'] as const,
   pendingApprovals: () => ['approvals', 'pending'] as const,
