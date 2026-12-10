@@ -21,6 +21,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Added
 - Monthly or yearly Team billing on Admin > Plan and billing (REQ-771, D-2446): Checkout takes the picked interval, with the yearly saving shown, and an active plan previews what switching charges today (with the credit for unused time) before the switch is applied at that previewed price.
+- Swipe right to approve on the approval card (REQ-363, D-2462): on touch screens with motion on, the card follows the finger and a full swipe opens the approve confirm; buttons and keys are unchanged.
 - Approval card in the app preview's phone layout (REQ-363, D-2461): a position count, the workflow name, the question large, fact rows with the trigger input's values, Approve above Reject, and a reject sheet with suggested reasons.
 - Member removal impact and undo, REQ-733 part two (D-2404): `GET /orgs/{slug}/members/{userId}/removal` says which waiting approvals name the member, which would stall without them and which they voted on, plus their API keys in the org; `POST /orgs/{slug}/members/{userId}/restore` puts a member removed in the last 15 minutes back with the same roles and keys. Migration 0199 adds `org_member_removals`.
 - Admin settings search and section fade (REQ-437, D-2381): Settings > Admin now filters navigation by setting or group, highlights matches, announces result counts and fades only the selected section when it changes.
