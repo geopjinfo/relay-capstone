@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ErrorBody } from '@relay/contract';
 import { UNLIMITED_PLAN, type PlanLimits } from '@relay/engine';
 import { toErrorResult } from '../../../src/controllers/http-result.js';
-import { planAdmits } from '../../../src/services/plan-gate.js';
+import { orgQueueAdmits, planAdmits } from '../../../src/services/plan-gate.js';
 
 const log = pino({ level: 'silent' });
 
@@ -100,5 +100,69 @@ describe('plan gate (REQ-752)', () => {
       value: null,
     });
     expect(asked).toBe(1);
+  });
+});
+
+function queueRepos(limits: Partial<PlanLimits> | null, queued: number) {
+  const caps: number[] = [];
+  return {
+    caps,
+    repos: {
+      plans: {
+        current: () =>
+          Promise.resolve(
+            limits === null
+              ? null
+              : { planKey: 'free', limits: { ...UNLIMITED_PLAN.limits, ...limits } },
+          ),
+      },
+      planUsage: {
+        queuedUpTo: (cap: number) => {
+          caps.push(cap);
+          return Promise.resolve(Math.min(queued, cap));
+        },
+      },
+    },
+  };
+}
+
+describe('org queue admission (REQ-743)', () => {
+  it("REQ-743: a run past the plan's queued_jobs is a 429 org_queue_full with Retry-After, the limit key and the count", async () => {
+    const r = queueRepos({ queued_jobs: 50 }, 80);
+    const res = await orgQueueAdmits(r.repos, log, 30);
+    if (res === null) throw new Error('expected a refusal');
+    const http = toErrorResult(res);
+    expect(http.status).toBe(429);
+    expect(http.headers).toMatchObject({ 'retry-after': '30' });
+    expect(ErrorBody.parse(http.body)).toEqual({
+      error: {
+        code: 'org_queue_full',
+        message:
+          "This organization's plan allows 50 runs waiting for a worker and 50 or more are waiting; retry after Retry-After seconds, or move to a larger plan",
+        details: [
+          {
+            code: 'org_queue_full',
+            path: 'plan.limits.queued_jobs',
+            message: '50 or more of 50 waiting',
+          },
+        ],
+      },
+    });
+    // The count stops at the limit, so a deep backlog costs no more than the limit.
+    expect(r.caps).toEqual([50]);
+  });
+
+  it('REQ-743: one under the limit is admitted, and a limit of 0 refuses the first', async () => {
+    expect(await orgQueueAdmits(queueRepos({ queued_jobs: 50 }, 49).repos, log, 30)).toBeNull();
+    const zero = await orgQueueAdmits(queueRepos({ queued_jobs: 0 }, 0).repos, log, 30);
+    expect(zero?.code).toBe('org_queue_full');
+  });
+
+  it('REQ-743: an org with no plan row or no queued_jobs limit is not counted', async () => {
+    const none = queueRepos(null, 99);
+    expect(await orgQueueAdmits(none.repos, log, 30)).toBeNull();
+    const unset = queueRepos({ runs_per_month: 3 }, 99);
+    expect(await orgQueueAdmits(unset.repos, log, 30)).toBeNull();
+    expect([...none.caps, ...unset.caps]).toEqual([]);
   });
 });

@@ -1687,7 +1687,9 @@ export function wireApi(w: Wiring): WiredApi {
         : {}),
       ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
       ...(suspensionOn ? { orgSuspension: true } : {}),
-      ...(plansOn ? { planLimits: true } : {}),
+      ...(plansOn
+        ? { planLimits: true, orgQueue: { retryAfterSeconds: QUEUE_FULL_RETRY_AFTER_SECONDS } }
+        : {}),
     });
   const triggerService = triggerServiceFor(triggerUow);
   // Support access (REQ-781): multi mode only. The operator's reads run as each workspace of the

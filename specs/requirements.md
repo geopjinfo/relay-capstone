@@ -5932,6 +5932,13 @@ Part one (D-2012): the api's loops.
 - With `org_id` on `jobs`, 0144 adds the restrictive `relay_api` org policy `jobs_api_org` (REQ-703 lint), after the backfill; the worker and purge roles are unchanged (D-2020).
 - The claim statements and their plans don't change: the graded claim text stays byte for byte (`job-claim-sql.test`) and the claim still uses `jobs_ready_run_at_idx` (`claim-depth.int.test`).
 
+### REQ-743 Per-org admission (v3 Must, T4, GR)
+Decision D-2023. Depends on REQ-741's `jobs.org_id` and REQ-750's plan limits.
+- In multi mode with plan limits on, a manual run, a re-run and a webhook are refused with 429 `org_queue_full` and `Retry-After: 30` when the org already has its plan's `queued_jobs` runs waiting for a worker (ready and due, priority credit counted), across all its workspaces. Nothing is created.
+- A null `queued_jobs` means no cap and no count. Schedules, failure handlers and child workflows are never refused here: they are the org's own follow-on work, and REQ-261's install-wide 503 still applies to them.
+- The count runs through `relay_org_queued_jobs(cap)` (migration 0182), a SECURITY DEFINER function the api role may call: it finds the org from `relay.workspace_id`, counts across the org's workspaces without exposing any row, stops at the cap so a flood costs at most `cap` index rows, and refuses a role or workspace it can't resolve.
+- Single mode and `RELAY_PLAN_LIMITS` off send nothing new: the graded trigger path is unchanged.
+
 ### REQ-742 Fair claim (v3 Must, T4, GR)
 Part one (D-2014): the claim statement, not yet used by the worker.
 - `claimFair` reclaims an expired lease first, as `claimNext` does. Otherwise it takes the oldest due ready job of the org with the fewest live leases; among those, the org served longest ago (`org_claim_marks`, migration 0173, one row per org made by a trigger on `organizations`); then by org id.
