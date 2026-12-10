@@ -7403,3 +7403,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `.status-badge` transitions `color` and `background-color` over `--dur-watch`, and `StatusChip` keys its icon and label by status, fading them in with `chip-swap` only when the status changed after the chip first rendered (derived state during render, no effect). Cut motion drops both.
 - **Why:** the app preview audit's Runs list row asks the chip to cross-fade when a run finishes. The row flash (REQ-352) says something changed; the chip easing to its new colour says what.
 - **Trade-off:** the chip gains one inner span; tests that read its text are unaffected. A chip remounted by its list (a new page) draws still, which is the point: only a change seen in place fades.
+
+## D-2291 The billing screen reads the api's billing contract
+- **Date:** 2026-12-10
+- **Decision:** REQ-774's screen (built in D-2097 and D-2098 before the routes existed) now types `GET /billing`, `POST /billing/checkout` and `POST /billing/portal` with `BillingState`, `BillingCheckoutRequest` and `BillingRedirect` from `@relay/contract` (types only), and its read uses `queryKeys.billing()` instead of a literal key. With REQ-771's routes on main, the screen's acceptance criteria are all met and the trace row moves to done.
+- **Why:** the console's own copy of the shapes could drift from the api without a type error; a type-only import costs no bundle bytes. One key table keeps invalidation by prefix honest (REQ-036).
+- **Trade-off:** the plan's `#/org/:slug/billing` address waits for workspace slugs in the URL (T1); the screen stays at Admin > Limits > Plan and billing.
+
