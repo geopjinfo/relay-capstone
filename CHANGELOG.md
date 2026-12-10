@@ -13,6 +13,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Operator override of request limits (REQ-780, D-2263, D-2264): `PUT /operator/orgs/{orgId}/limits` also takes an org's `requests_per_window` and `api_key_requests_per_window` (1 to 1,000,000 or null), audited like the other overrides; the REQ-756 limiter uses the override before the plan within 5 seconds. Migration 0183 lets `relay_operator_set_limits` take the two keys.
 - AI spend month meter (REQ-429, D-2271): the usage page draws this month's spend, the projection with its likely range, and the workspace budget on one bar; it grows in, and a budget the projection crosses pulses once.
 - Saved marks on settings (REQ-252, REQ-434, D-2272): Appearance fields and runtime settings show "Saved" with a drawn check beside the control that changed.
+- Workflows list filter (REQ-246, D-2274): filter the loaded workflows by name or id, with a live count of matches.
 - Sliding nav mark (REQ-241, D-2153): the current section's bar slides from the section you left to the one you opened; it just moves under reduced motion.
 - Filter bar on Runs and the audit log (REQ-302, D-2163): the facets sit in chip rows above the list instead of a side column, so the list gets the full width and starts on a phone's first screen.
 - Overview layout (REQ-302, D-2164): Needs attention sits beside the runs chart on a wide screen, and Getting started moves below the numbers, so a returning team sees its runs first.
@@ -832,6 +833,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- AI spend month meter (REQ-429, D-2273): reaching the budget exactly now counts as over, as in the Budgets list, and the caption says "Budget reached." or "Projected to reach the budget." so the warning doesn't rely on colour or motion.
 - The api starts and answers `/health` with no database again (REQ-783, REQ-091, D-2217): when the single-mode org check can't reach the database it logs a warning and runs again every 5 seconds, and the first answer still refuses a second org. A missing `relay_org_count()` or a denied login still stops startup.
 - A new org's free plan row now carries the plan's request limits (REQ-756, REQ-730, D-2216): migration 0177 redefines `relay_create_org` with `requests_per_window` and `api_key_requests_per_window`, and fills both into existing free plan rows that lack them, so the row matches the plan catalog instead of falling back to the operator's default.
 - Knowledge base uploads work when the api logs in as `relay_api` (multi mode): the upload no longer row-locks the base, which needs UPDATE the role doesn't hold, and checks after the insert that the base is still the one it read. Prism's prompt-capture purge runs as `prism_gateway` again for the same reason (D-2250).

@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import type { Project, WorkflowStatsRow } from '@relay/contract';
 import { childrenOf, projectPath } from '../app/project-tree.js';
 import { hrefFor } from '../app/router.js';
@@ -173,7 +173,17 @@ export function WorkflowsExplorer(props: {
     props.project === undefined || (flagsRead && (folder === undefined || current !== undefined)),
   );
   const stats = useWorkflowStats(null);
-  const entering = useRowEntrance(missing ? [] : list.workflows.map((w) => w.id));
+  // A name or id filter over the loaded rows (AUDIT workflows list, D-2273); the count says how
+  // many match and that more may sit behind Load more.
+  const [q, setQ] = useState('');
+  const needle = q.trim().toLowerCase();
+  const shown =
+    needle === ''
+      ? list.workflows
+      : list.workflows.filter(
+          (w) => w.name.toLowerCase().includes(needle) || w.id.toLowerCase().includes(needle),
+        );
+  const entering = useRowEntrance(missing ? [] : shown.map((w) => w.id));
   const byId = new Map((stats.data?.workflows ?? []).map((w) => [w.workflow_id, w]));
   // After a failed poll the old numbers stay cached, but the page no longer vouches for them.
   const known = stats.data !== undefined && !stats.isError;
@@ -222,13 +232,55 @@ export function WorkflowsExplorer(props: {
               : 'No workflows in this project.'}
           </p>
         ))}
+      {!missing && list.workflows.length > 0 && (
+        <div className="flex flex-wrap items-end gap-x-3 gap-y-1">
+          <label className="grid gap-1 label-caps text-fg-muted">
+            Filter by name or id
+            <input
+              type="search"
+              value={q}
+              className="min-h-8 w-64 max-w-full rounded-control border border-border-strong bg-surface px-2 font-sans text-sm tracking-normal text-fg normal-case"
+              onChange={(e) => {
+                setQ(e.currentTarget.value);
+              }}
+            />
+          </label>
+          {/* Mounted with the field, so each new count is announced as it changes. */}
+          <p
+            role="status"
+            data-match-count=""
+            className="m-0 min-h-8 content-center text-sm text-fg-muted"
+          >
+            {needle === ''
+              ? ''
+              : `${String(shown.length)} of ${String(list.workflows.length)} ${
+                  list.hasMore ? 'loaded ' : ''
+                }workflow${list.workflows.length === 1 ? '' : 's'} match.${
+                  list.hasMore ? ' Load more to search the rest.' : ''
+                }`}
+          </p>
+        </div>
+      )}
       {/* Mounted from the start, so a screen reader announces the text when it appears. */}
       <p role="status" className="m-0 text-sm text-fg-muted empty:hidden">
         {stats.isError
           ? 'The 24-hour stats couldn’t load, so those columns are blank. The list still works.'
           : null}
       </p>
-      {!missing && list.workflows.length > 0 && (
+      {!missing && list.workflows.length > 0 && shown.length === 0 && (
+        <p className="m-0 flex flex-wrap items-center gap-2">
+          No workflow{list.hasMore ? ' loaded so far' : ''} matches “{q.trim()}”.
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setQ('');
+            }}
+          >
+            Clear the filter
+          </Button>
+        </p>
+      )}
+      {!missing && shown.length > 0 && (
         <table role="table" className="max-md:block">
           <caption className="visually-hidden">
             Workflows, newest first, with runs created in the last 24 hours
@@ -259,7 +311,7 @@ export function WorkflowsExplorer(props: {
             </tr>
           </thead>
           <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
-            {list.workflows.map((w) => (
+            {shown.map((w) => (
               <tr
                 role="row"
                 key={w.id}
