@@ -43,7 +43,7 @@ describe('v3 account settings (REQ-726)', () => {
     expect(screen.getByText('(verified)')).toBeInTheDocument();
     expect(screen.getByText('GitHub: ops@users.example.com')).toBeInTheDocument();
     expect(
-      screen.getByText(/turn this on before working in an organization you share/),
+      screen.getByText(/an organization you share with others, asks for it/),
     ).toBeInTheDocument();
     expect(await axeViolations(document.body)).toEqual([]);
   });
@@ -172,7 +172,8 @@ describe('v3 account settings (REQ-726)', () => {
 const ENROLMENT = {
   secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
   otpauth_uri: 'otpauth://totp/Relay:ops%40example.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
-  expires_at: '2026-12-10T10:10:00.000Z',
+  // Ten minutes from the test's own clock, so the set-up is never lapsed by accident.
+  expires_at: new Date(Date.now() + 600_000).toISOString(),
 };
 
 describe('v3 two-step sign-in on Account (REQ-725)', () => {
@@ -194,7 +195,10 @@ describe('v3 two-step sign-in on Account (REQ-725)', () => {
     await user.type(setup.getByLabelText('Current password'), 'my-password-1');
     await user.click(setup.getByRole('button', { name: 'Set up two-step' }));
     const confirm = within(await screen.findByRole('form', { name: 'Confirm two-step' }));
+    // Focus moves to the new step, so a screen reader hears that the key appeared.
+    expect(confirm.getByText('Finish setting up two-step')).toHaveFocus();
     expect(confirm.getByText('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP')).toBeInTheDocument();
+    expect(confirm.getByText(/Finish by/)).toBeInTheDocument();
     expect(confirm.getByRole('link', { name: 'open it in the app' })).toHaveAttribute(
       'href',
       ENROLMENT.otpauth_uri,
@@ -204,15 +208,16 @@ describe('v3 two-step sign-in on Account (REQ-725)', () => {
     expect(turnOn).toBeDisabled();
     await user.type(confirm.getByLabelText('Code from the app'), '123 456');
     await user.click(turnOn);
-    // This account shares an org, so once on it stays on.
+    // This account shares an org, so once on it stays on; focus lands on the card's heading.
     expect(await screen.findByText(/it has to stay on/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Two-step sign-in' })).toHaveFocus();
     // The key is gone once the app has it.
     expect(screen.queryByText(/JBSW Y3DP/)).toBeNull();
     expect(sent(view.calls, 'POST', '/account/totp')).toEqual({ password: 'my-password-1' });
     expect(sent(view.calls, 'POST', '/account/totp/confirm')).toEqual({ code: '123456' });
   });
 
-  it('REQ-725: a wrong password or code shows why, and a lockout says how long to wait', async () => {
+  it('REQ-725: a wrong password or code shows why, and a lockout says to wait', async () => {
     const user = userEvent.setup();
     open(ACCOUNT, {
       'POST /account/totp': () => apiError(400, 'password_incorrect', 'The password is not right'),
@@ -264,6 +269,110 @@ describe('v3 two-step sign-in on Account (REQ-725)', () => {
     });
   });
 
+  it('REQ-725: turning off re-reads the account and the card offers set-up again', async () => {
+    const user = userEvent.setup();
+    let enabled = true;
+    open(
+      { ...ACCOUNT, totp_enabled: true, totp_required: false },
+      {
+        'GET /account': () =>
+          json(200, { ...ACCOUNT, totp_enabled: enabled, totp_required: false }),
+        'DELETE /account/totp': () => {
+          enabled = false;
+          return new Response(null, { status: 204 });
+        },
+      },
+    );
+    const off = within(await screen.findByRole('form', { name: 'Turn off two-step' }));
+    await user.type(off.getByLabelText('Current code, to turn it off'), '123-456');
+    await user.click(off.getByRole('button', { name: 'Turn off two-step' }));
+    expect(await screen.findByRole('form', { name: 'Set up two-step' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Two-step sign-in' })).toHaveFocus();
+  });
+
+  it('REQ-725: the key is kept by the form alone, and Cancel drops it and returns to the password', async () => {
+    const user = userEvent.setup();
+    const view = open(ACCOUNT, { 'POST /account/totp': () => json(201, ENROLMENT) });
+    const setup = within(await screen.findByRole('form', { name: 'Set up two-step' }));
+    await user.type(setup.getByLabelText('Current password'), 'my-password-1');
+    await user.click(setup.getByRole('button', { name: 'Set up two-step' }));
+    await screen.findByRole('form', { name: 'Confirm two-step' });
+    // Neither the secret nor the password is anywhere in the query client's caches.
+    const cached = JSON.stringify([
+      view.queryClient
+        .getQueryCache()
+        .getAll()
+        .map((q) => q.state),
+      view.queryClient
+        .getMutationCache()
+        .getAll()
+        .map((m) => m.state),
+    ]);
+    expect(cached).not.toContain(ENROLMENT.secret);
+    expect(cached).not.toContain('my-password-1');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(/JBSW Y3DP/)).toBeNull();
+    expect(
+      within(await screen.findByRole('form', { name: 'Set up two-step' })).getByLabelText(
+        'Current password',
+      ),
+    ).toHaveFocus();
+  });
+
+  it('REQ-725: a lapsed set-up says so and starts again, and a refused code is cleared', async () => {
+    const user = userEvent.setup();
+    let lapsed = false;
+    const view = open(ACCOUNT, {
+      'POST /account/totp': () =>
+        json(201, lapsed ? { ...ENROLMENT, expires_at: '2020-01-01T00:00:00.000Z' } : ENROLMENT),
+      'POST /account/totp/confirm': () => apiError(400, 'totp_code_invalid', 'That code is wrong'),
+    });
+    const begin = async (): Promise<void> => {
+      const setup = within(await screen.findByRole('form', { name: 'Set up two-step' }));
+      await user.type(setup.getByLabelText('Current password'), 'my-password-1');
+      await user.click(setup.getByRole('button', { name: 'Set up two-step' }));
+    };
+    await begin();
+    const code = await screen.findByLabelText('Code from the app');
+    await user.type(code, '111111');
+    await user.click(screen.getByRole('button', { name: 'Turn on two-step' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That code is wrong');
+    expect(code).toHaveValue('');
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    lapsed = true;
+    await begin();
+    await user.type(await screen.findByLabelText('Code from the app'), '222222');
+    await user.click(screen.getByRole('button', { name: 'Turn on two-step' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This set-up has expired');
+    expect(view.calls.filter((c) => c.path === '/account/totp/confirm')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Start again' }));
+    expect(
+      within(await screen.findByRole('form', { name: 'Set up two-step' })).getByLabelText(
+        'Current password',
+      ),
+    ).toHaveFocus();
+  });
+
+  it('REQ-725: set-up already on in another tab re-reads the account', async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    open(ACCOUNT, {
+      'GET /account': () => {
+        reads += 1;
+        return json(200, ACCOUNT);
+      },
+      'POST /account/totp': () => apiError(409, 'totp_already_enabled', 'TOTP is already on'),
+    });
+    const setup = within(await screen.findByRole('form', { name: 'Set up two-step' }));
+    await user.type(setup.getByLabelText('Current password'), 'my-password-1');
+    await user.click(setup.getByRole('button', { name: 'Set up two-step' }));
+    expect(await setup.findByRole('alert')).toHaveTextContent('TOTP is already on');
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+  });
+
   it('REQ-725: two-step that has to stay on offers no way to turn it off', async () => {
     open({ ...ACCOUNT, totp_enabled: true, totp_required: true });
     expect(await screen.findByText(/it has to stay on/)).toBeInTheDocument();
@@ -295,6 +404,20 @@ describe('v3 two-step sign-in on Account (REQ-725)', () => {
             'totp_enrolment_required',
             'Someone else is in an org you belong to, so turn on TOTP on your account page first.',
           ),
+      },
+    });
+    expect(await screen.findByRole('link', { name: 'Open your account page' })).toHaveAttribute(
+      'href',
+      '#/settings/account',
+    );
+  });
+
+  it('REQ-725: Admin refused for a missing authenticator links to the account page too', async () => {
+    renderSignedIn({
+      hash: '#/settings/admin',
+      routes: {
+        'GET /ops/flags': () =>
+          apiError(403, 'totp_enrolment_required', 'Turn on TOTP on your account page first.'),
       },
     });
     expect(await screen.findByRole('link', { name: 'Open your account page' })).toHaveAttribute(
