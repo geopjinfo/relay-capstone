@@ -166,7 +166,7 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Choose an organization' });
     // Enter before the dialog has taken focus goes to the page behind it on a busy run.
     await waitFor(() => {
-      expect(dialog).toContainElement(document.activeElement);
+      expect(dialog.contains(document.activeElement)).toBe(true);
     });
     await user.keyboard('{Enter}');
     // Dialogs fade out on close and the trigger is inert until this one has left.
