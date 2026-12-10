@@ -292,6 +292,8 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /orgs/{slug}/members': probe(),
   'PATCH /orgs/{slug}/members/{userId}': probe({ body: { org_role: 'member' } }),
   'DELETE /orgs/{slug}/members/{userId}': probe(),
+  'GET /orgs/{slug}/members/{userId}/removal': probe(),
+  'POST /orgs/{slug}/members/{userId}/restore': probe(),
   'POST /orgs/{slug}/transfer': probe({ body: { user_id: 'usr_leak_probe' } }),
   'POST /orgs/{slug}/invites': probe({
     body: { email: 'leak@probe.example', org_role: 'member', workspaces: [] },
