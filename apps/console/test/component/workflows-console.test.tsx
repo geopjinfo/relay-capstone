@@ -109,6 +109,36 @@ describe('v2 workflows list (signed in)', () => {
     expect(sent.filter((p) => p !== 'GET /events')).toEqual([`GET ${LIST}`, `GET ${ALL_STATS}`]);
   });
 
+  it('REQ-250: the list reads as the app preview: count eyebrow, two actions, one titled panel', async () => {
+    allowRunEventStream();
+    renderSignedIn({
+      hash: '#/workflows',
+      routes: {
+        [`GET ${LIST}`]: () => json(200, page(seedIds)),
+        [`GET ${ALL_STATS}`]: () => json(200, stats([statsRow(WF)])),
+      },
+    });
+    const table = await screen.findByRole('table', { name: /Workflows, newest first/ });
+    const header = document.getElementById('workflows-title')?.closest('[data-page-header]');
+    if (!(header instanceof HTMLElement)) throw new Error('no page header');
+    const published = SEEDS.filter((s) => summaryFor(s.id).status === 'published').length;
+    expect(header.querySelector('[data-eyebrow]')).toHaveTextContent(
+      `${String(seedIds.length)} workflows · ${String(published)} published`,
+    );
+    expect(within(header).getByRole('link', { name: 'From a template' })).toHaveAttribute(
+      'href',
+      '#/templates',
+    );
+    expect(within(header).getByRole('link', { name: 'New workflow' })).toHaveAttribute(
+      'href',
+      '#/new',
+    );
+    const panel = screen.getByRole('region', { name: 'Matching workflows' });
+    expect(panel).toContainElement(table);
+    expect(within(panel).getByText(`${String(seedIds.length)} shown`)).toBeVisible();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
   it('REQ-250: Load more reads the next page from its cursor', async () => {
     const user = userEvent.setup();
     const { calls } = renderSignedIn({
