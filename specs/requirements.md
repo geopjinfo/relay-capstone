@@ -3706,6 +3706,7 @@ Depends on REQ-432 and REQ-460 part one. Decision D-1276.
 - A Ready integration with an Admin page links to it (inbound and outbound webhooks, schedules, secrets, API keys). Connections, the event stream, single sign-on and the AI gateway have no console page yet, so their cards carry only the docs link.
 - The Developer view shows the flag names each card needs and the ones still off. The Simple view keeps them behind Technical details (REQ-359).
 - Showing which templates need a connection waits on the template manifest (REQ-340).
+- The page lists connected (ready) integrations first under Connected with a count, then the rest under Catalog; an empty group is left out.
 
 ### REQ-470 MCP client, part one: mcp connections (v2 Must, G10, size S)
 

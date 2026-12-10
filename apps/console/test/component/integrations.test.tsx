@@ -127,6 +127,43 @@ it('REQ-476: every card links to its runbook section in a new tab and says so', 
     ).toBeVisible();
 });
 
+it('REQ-476: lists connected integrations first', async () => {
+  renderSignedIn({
+    hash: '#/integrations',
+    routes: { 'GET /ops/flags': flags(['RELAY_SCHEDULES']) },
+  });
+
+  const groups = await screen.findAllByRole('heading', { level: 2 });
+  expect(groups.map((heading) => heading.textContent)).toEqual(['Connected', 'Catalog']);
+  const connected = within(screen.getByRole('region', { name: 'Connected' }));
+  const catalog = within(screen.getByRole('region', { name: 'Catalog' }));
+  expect(connected.getByText('2')).toBeVisible();
+  expect(
+    connected.getAllByRole('article').map((article) => article.getAttribute('aria-labelledby')),
+  ).toEqual(['integration-inbound-webhooks', 'integration-schedules']);
+  expect(
+    catalog.getAllByRole('article').map((article) => article.getAttribute('aria-labelledby')),
+  ).toEqual([
+    'integration-outbound-webhooks',
+    'integration-secrets',
+    'integration-connections',
+    'integration-knowledge-bases',
+    'integration-api-keys',
+    'integration-event-stream',
+    'integration-single-sign-on',
+    'integration-ai-gateway',
+  ]);
+});
+
+it('REQ-476: hides an empty group', async () => {
+  renderSignedIn({ hash: '#/integrations', routes: { 'GET /ops/flags': flags(ALL) } });
+
+  expect(await screen.findByRole('region', { name: 'Connected' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Connected', level: 2 })).toBeVisible();
+  expect(screen.getByText('10')).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Catalog' })).toBeNull();
+});
+
 it('REQ-476: an integration that is off says what it needs and names the flags still off', async () => {
   renderSignedIn({
     hash: '#/integrations',

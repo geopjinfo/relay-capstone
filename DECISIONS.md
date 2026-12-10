@@ -7875,3 +7875,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** the App Preview audit asks the token prompt to validate a pasted token at once and say whose it is. A bearer token names no person in graded mode, so "whose" has nothing to show.
 - **Decision:** on paste (never on typing) the prompt sends one `GET /workflows` with the pasted token through a new `bearer` request option, which neither stores the token nor clears the held one on a 401. A 401 shows "refused" under the field, marks it invalid and shakes it once; a 2xx says the api accepts it and glows the field once. Anything else (403, 5xx, no answer) says nothing, and Continue always tries the token as before. The prompt takes the app preview's frame: logo, one panel, dot grid.
 - **Trade-off:** a paste costs one extra list read. `/workflows` is the read a token tab makes first anyway, so it is the cheapest call every role can make.
+
+## D-2382 Ready integrations lead the catalog
+- **Date:** 2026-12-10
+- **Decision:** The Integrations page separates ready entries from the rest, preserving catalog order within each group. Ready integrations render under Connected with the group count, and non-ready integrations render under Catalog only when any remain.
+- **Why:** Operators scan this page to find what already works first, while the catalog still keeps every unavailable integration discoverable with its existing setup text.
+
