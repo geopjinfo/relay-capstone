@@ -32,9 +32,12 @@ describe('run page fact strip', () => {
       .getAllByRole('term')
       .map((t) => t.textContent);
     expect(terms).toEqual(['Trigger', 'Created', 'Duration', 'Steps', 'AI tokens']);
+    // One hairline box; the 1 px gaps show its border colour between the cells.
+    expect(host).toHaveClass('border', 'border-border', 'rounded-control', 'gap-px', 'bg-border');
+    expect(host).not.toHaveClass('shadow-card');
     for (const term of within(host).getAllByRole('term')) {
       const tile = term.parentElement;
-      expect(tile).toHaveClass('border', 'border-border', 'rounded-control');
+      expect(tile).toHaveClass('bg-surface');
       expect(tile).not.toHaveClass('shadow-card');
     }
   });

@@ -1,6 +1,6 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { TAB, TAB_LIST, TabIndicator } from './tab-parts.js';
-import { useState, type JSX } from 'react';
+import { useState, type JSX, type ReactNode } from 'react';
 import type { AiCallAttempt, HttpCallAttempt, RedactedDefinition, Step } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { AiAttempts, Tokens } from './ai-attempts.js';
@@ -192,6 +192,8 @@ export function StepInspector(props: {
   steps?: readonly Step[];
   /** The step's run, for its Retries card (REQ-386); left out where the api has no such route. */
   runId?: string;
+  /** At the header bar's far end, such as the run page's close link. */
+  actions?: ReactNode;
 }): JSX.Element {
   const { step } = props;
   const http = step.attempts.filter((a): a is HttpCallAttempt => a.kind === 'http_call');
@@ -203,20 +205,24 @@ export function StepInspector(props: {
   // The JSON tab is Developer only (REQ-360); a switch to Simple while it is open lands on the fields.
   const shown = simple && tab === 'json' ? 'io' : tab;
   return (
+    // Framed as a panel (D-2352): the title bar, then the tabs flush under it.
     <section
       aria-labelledby="step-title"
-      className="grid content-start gap-2 rounded-control border border-border bg-surface p-3"
+      className="grid min-w-0 content-start rounded-control border border-border bg-surface"
     >
-      <h2 id="step-title" className="m-0 text-base" tabIndex={-1}>
-        Step {step.step_seq}: {step.node_id}
-        {!simple && ` (${step.type})`}
-      </h2>
+      <div className="flex min-h-12 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border px-4 py-2.5">
+        <h2 id="step-title" className="m-0 min-w-0 flex-1 text-sm font-semibold" tabIndex={-1}>
+          Step {step.step_seq}: {step.node_id}
+          {!simple && ` (${step.type})`}
+        </h2>
+        {props.actions}
+      </div>
       <Tabs.Root
         value={shown}
         onValueChange={(next) => {
           if (typeof next === 'string') setTab(next);
         }}
-        className="grid gap-3"
+        className="grid gap-3 px-4 pt-2 pb-4"
       >
         <Tabs.List
           aria-label={`Step ${String(step.step_seq)} details`}
