@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Overview panels and KPI strip (REQ-248, D-2283): the KPI tiles join into one strip with trend lines under Runs and Failed, and the chart, Needs attention and Recent runs sit in titled panels, as in the app preview.
 - The console frame now has a full-height sidebar and a top bar with the page name and a search box for the command palette, as in the app preview (REQ-241, D-2282).
 - Run page fact strip (REQ-302, D-2167): the run's trigger, timing, steps, tokens, cost and tenant sit in the same hairline tiles as the workflow page instead of a loose line of labels.
 - New runs land with a tint (REQ-352, D-2270): runs shown by "Show N new runs" on the runs list tint once for about a second, or show a "new" mark when motion is cut.
