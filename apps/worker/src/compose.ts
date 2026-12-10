@@ -40,6 +40,7 @@ import {
   createApprovalRepository,
   createWebhookSendRepository,
   createEvalWorkRepository,
+  createEmailOutboxRepository,
   ensureAuditPartitions,
   sealAuditEvents,
   createWorkerPresenceRepository,
@@ -49,6 +50,11 @@ import {
 import { startAuditSealer } from './runner/audit-sealer.js';
 import { startJobWake } from './runner/job-wake.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
+import {
+  ACCOUNT_EMAIL_BATCH,
+  ACCOUNT_EMAIL_RETENTION_SECONDS,
+  createAccountEmailSender,
+} from './services/account-email-sender.js';
 import { createEvalRunner } from './services/eval-runner.js';
 import {
   createWebhookSender,
@@ -205,7 +211,9 @@ export interface ComposedWorker {
 export function guardedDispatcher(
   config: Pick<WorkerConfig, 'ssrf'>,
 ): ReturnType<typeof createSsrfGuardedAgent> | null {
-  return config.ssrf.enabled ? createSsrfGuardedAgent({ allow: config.ssrf.allow }) : null;
+  return config.ssrf.enabled
+    ? createSsrfGuardedAgent({ allow: config.ssrf.allow, deny: config.ssrf.deny })
+    : null;
 }
 
 /**
@@ -620,7 +628,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   // The AI provider keeps its own: its base URL is operator config, not something a workflow sets.
   const guard = guardedDispatcher(config);
   logger.info(
-    { ssrf_guard: guard !== null, ssrf_allow: guard === null ? null : config.ssrf.allow },
+    {
+      ssrf_guard: guard !== null,
+      ssrf_allow: guard === null ? null : config.ssrf.allow,
+      ssrf_deny: guard === null ? null : config.ssrf.deny,
+    },
     'outbound http',
   );
   const http = new HttpSideEffectClient({
@@ -786,6 +798,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       (WEBHOOK_LEASE_SECONDS - 10) * 1_000,
     ),
   });
+  // REQ-728: account email (verify, reset, invite) goes through the same transport and sender.
+  const accountEmail = startAccountEmail(config, db, logger, emailTransport(config, client));
   // REQ-283: eval runs share the provider, so a suite scores what a workflow's ai step would get.
   // Routed eval runs take the same run key a routed ai step does (REQ-500 part three).
   // Eval runs aren't leases, so their run-key reads take the eval run's workspace by name.
@@ -808,6 +822,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
             sealer.stop(),
             wake?.stop(),
             webhooks?.stop(),
+            accountEmail?.stop(),
             evals?.stop(),
           ]);
         } finally {
@@ -930,6 +945,47 @@ function startWebhooks(
     pollMs: 1_000,
     purgeEveryMs: 60_000,
     log: logger.child({ component: 'webhook-sender' }),
+  });
+  return {
+    stop: async () => {
+      abort.abort();
+      await loop.stop();
+    },
+  };
+}
+
+/** The account email outbox drain (REQ-728); only with a transport and a sender configured. */
+function startAccountEmail(
+  config: WorkerConfig,
+  db: ReturnType<typeof createDb>,
+  logger: Logger,
+  transport: EmailTransport | null,
+): WebhookLoop | null {
+  if (transport === null || config.email.from === null) return null;
+  const abort = new AbortController();
+  const log = logger.child({ component: 'account-email' });
+  const sender = createAccountEmailSender({
+    outbox: createEmailOutboxRepository(db),
+    transport,
+    from: config.email.from,
+    credential: config.email.channelCredential,
+    // SMTP's whole-send deadline is three waits; both stay inside the 60 s lease.
+    timeoutMs: Math.min(
+      config.email.transport === 'smtp' ? config.email.smtp.timeoutMs * 3 : WEBHOOK_TIMEOUT_MS,
+      50_000,
+    ),
+    owner: config.lease.owner,
+    log,
+    shutdown: abort.signal,
+  });
+  const loop = startWebhookLoop({
+    pass: () => sender.pass(),
+    purge: () => sender.purge(ACCOUNT_EMAIL_RETENTION_SECONDS, 5_000),
+    batch: ACCOUNT_EMAIL_BATCH,
+    pollMs: 2_000,
+    purgeEveryMs: 300_000,
+    label: 'account email',
+    log,
   });
   return {
     stop: async () => {

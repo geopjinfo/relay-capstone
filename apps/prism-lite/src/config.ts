@@ -74,6 +74,13 @@ export const PRISM_ENV_SCHEMA = z.object({
   PRISM_PROVIDER_KEK_FILE: z.string().optional(),
   PRISM_PROVIDER_KEK_PREVIOUS: z.string().optional(),
   PRISM_DEMO_BUDGET_MICROS: int(0).default(5_000_000),
+  // REQ-653: the one key that may bring a caller's own provider key, for the hosted trial's
+  // visitors. Unset or '', there is no such key and the header is refused on every call.
+  PRISM_BYOK_KEY: z.union([z.literal(''), z.string().min(32)]).optional(),
+  PRISM_BYOK_RPM: int(1, 100_000).default(30),
+  // The caller's provider bills the call; this only bounds what the meter will hold for it.
+  PRISM_BYOK_BUDGET_MICROS: int(0, 1_000_000_000_000).default(1_000_000_000),
+  PRISM_BYOK_ALLOWLIST: z.string().optional(),
   // REQ-416: each workspace's run key, minted through the admin API; the same as set_run_key's bounds.
   PRISM_RUN_KEY_RPM: int(1, 100_000).default(600),
   PRISM_RUN_KEY_BUDGET_MICROS: int(0, 1_000_000_000_000).default(100_000_000),
@@ -161,6 +168,7 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
       ? undefined
       : { threshold, candidates: e.PRISM_SEMANTIC_CACHE_CANDIDATES };
   const adminToken = e.PRISM_ADMIN_TOKEN === '' ? undefined : e.PRISM_ADMIN_TOKEN;
+  const byok = byokConfig(e);
   if (e.PRISM_EXTERNAL_KEYS === 'true' && providerConnections === undefined) {
     throw new ConfigError(
       ['PRISM_EXTERNAL_KEYS'],
@@ -171,6 +179,7 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
     nodeEnv: e.NODE_ENV,
     profile: e.RELAY_PROFILE,
     providerConnections,
+    byok,
     externalKeys: e.PRISM_EXTERNAL_KEYS === 'true',
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.PRISM_DATABASE_URL,
@@ -214,6 +223,36 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
             monthlyBudgetMicros: BigInt(e.PRISM_DEMO_BUDGET_MICROS),
           },
   });
+}
+
+/** REQ-653: the byok key and the only providers and models it may call. */
+function byokConfig(e: z.infer<typeof PRISM_ENV_SCHEMA>) {
+  const key = e.PRISM_BYOK_KEY === '' ? undefined : e.PRISM_BYOK_KEY;
+  const raw = e.PRISM_BYOK_ALLOWLIST === '' ? undefined : e.PRISM_BYOK_ALLOWLIST;
+  if (key === undefined) {
+    if (raw !== undefined)
+      throw new ConfigError(['PRISM_BYOK_ALLOWLIST'], 'is read only with PRISM_BYOK_KEY');
+    return undefined;
+  }
+  if (e.RELAY_PROFILE !== 'production') {
+    throw new ConfigError(['PRISM_BYOK_KEY'], 'requires RELAY_PROFILE=production');
+  }
+  let input: unknown;
+  try {
+    input = JSON.parse(raw ?? '');
+  } catch {
+    throw new ConfigError(['PRISM_BYOK_ALLOWLIST'], 'must be a JSON provider allowlist');
+  }
+  const allowlist = ProviderAllowlist.safeParse(input);
+  if (!allowlist.success) {
+    throw new ConfigError(['PRISM_BYOK_ALLOWLIST'], 'must be a JSON provider allowlist');
+  }
+  return {
+    key,
+    rpmLimit: e.PRISM_BYOK_RPM,
+    monthlyBudgetMicros: BigInt(e.PRISM_BYOK_BUDGET_MICROS),
+    allowlist: allowlist.data,
+  };
 }
 
 function connectionConfig(e: z.infer<typeof PRISM_ENV_SCHEMA>) {

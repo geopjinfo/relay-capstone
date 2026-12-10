@@ -276,6 +276,24 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_USAGE_METERING',
+    description:
+      'Usage metering per org: the api rolls runs, steps and AI spend into daily counters and recounts them from source rows (REQ-751)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_BILLING',
+    description:
+      'Stripe billing: a signed Stripe webhook keeps each org subscription and plan (REQ-771)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_NOTIFY_WAKE',
     description:
       'Workers LISTEN for jobs that become claimable and claim them at once; polling stays as the fallback (REQ-236)',
@@ -498,6 +516,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_DEMO_ACCOUNT',
+    description:
+      'Hosted trial demo account: the one account RELAY_DEMO_ACCOUNT_EMAIL names signs in with its password alone while its workspace role is editor or below, with failed sign-ins counted per account and address (REQ-652)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_HOSTED_DEMO',
     description:
       'Hosted trial: the open /demo api, where a passwordless visitor token starts the allowed seeded workflows under per-visitor and pool limits, and reads and decides only the runs it started (REQ-486)',
@@ -677,6 +704,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_BYOK',
+    description:
+      "The trial's add-ons on the caller's own model key: the NL compiler and a gateway chat, called through Prism-lite's byok key with the key sent per request and kept nowhere, under hourly and in-flight caps and a short model list, for signed-in editors and, with RELAY_HOSTED_DEMO, demo visitors (REQ-653); needs RELAY_BYOK_GATEWAY_URL, RELAY_BYOK_GATEWAY_KEY and RELAY_BYOK_MODELS",
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -710,6 +746,8 @@ export const FLAG_NAMES = [
   'RELAY_INTAKE_HOLD',
   'RELAY_PRIORITY',
   'RELAY_RETENTION',
+  'RELAY_USAGE_METERING',
+  'RELAY_BILLING',
   'RELAY_NOTIFY_WAKE',
   'RELAY_WEBHOOKS',
   'RELAY_RECOVERY',
@@ -735,6 +773,7 @@ export const FLAG_NAMES = [
   'RELAY_GIT_WORKFLOWS',
   'RELAY_SECRET_BINDINGS',
   'RELAY_DRAFT_REVIEW',
+  'RELAY_DEMO_ACCOUNT',
   'RELAY_HOSTED_DEMO',
   'RELAY_AI_NODE_MODELS',
   'RELAY_SAMPLE_CAPTURE',
@@ -755,6 +794,7 @@ export const FLAG_NAMES = [
   'RELAY_CONCURRENCY_KEYS',
   'RELAY_FAIR_CLAIM',
   'RELAY_THROTTLE_KEYS',
+  'RELAY_BYOK',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

@@ -8,6 +8,13 @@ export const REDACT_PATHS = [
   '*.authorization',
   'apiKey',
   '*.apiKey',
+  // A caller's own provider key (REQ-653).
+  'req.headers["x-prism-provider-key"]',
+  'headers["x-prism-provider-key"]',
+  '["x-prism-provider-key"]',
+  '*["x-prism-provider-key"]',
+  'providerKey',
+  '*.providerKey',
 ];
 
 export function createLogger(level: LevelWithSilent, destination?: DestinationStream): Logger {

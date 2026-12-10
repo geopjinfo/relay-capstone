@@ -71,6 +71,8 @@ const PLACEHOLDER_TOKEN = 'change-me';
 
 // The api's rows of the SAD section 13 env schema. Nothing else reads process.env.
 // An uncommented `NAME=` in .env means unset, as on the worker.
+// The same shape the contract's add-on requests accept.
+const BYOK_MODEL = /^[A-Za-z0-9_.-]{1,40}\/[A-Za-z0-9_.:/-]{1,100}$/;
 const blankIsUnset = (v: unknown): unknown =>
   typeof v === 'string' && v.trim() === '' ? undefined : v;
 
@@ -183,6 +185,27 @@ export const API_ENV_SCHEMA = z
       .default('groups'),
     // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
+    // Stripe billing (REQ-771); required with RELAY_BILLING on. Comma-separated while rotating.
+    STRIPE_WEBHOOK_SECRET: z.string().min(16).max(1_024).optional(),
+    // Checkout and the Customer Portal (REQ-771 part three); optional, both or neither.
+    STRIPE_SECRET_KEY: z.string().min(20).max(256).optional(),
+    // Metered usage (REQ-772): `meter=stripe_event_name` pairs, comma-separated, e.g.
+    // `runs=relay_runs,ai_spend_micros=relay_ai_spend`. Needs RELAY_USAGE_METERING and the key.
+    STRIPE_METER_EVENTS: z
+      .string()
+      .regex(
+        /^(runs|steps|ai_spend_micros)=[A-Za-z0-9_]{1,100}(,(runs|steps|ai_spend_micros)=[A-Za-z0-9_]{1,100})*$/,
+        'must be meter=event_name pairs for runs, steps or ai_spend_micros',
+      )
+      .refine(
+        (v) => new Set(v.split(',').map((p) => p.split('=')[0])).size === v.split(',').length,
+        'names each meter once',
+      )
+      .optional(),
+    STRIPE_TEAM_PRICE_ID: z
+      .string()
+      .regex(/^price_[A-Za-z0-9]{1,64}$/, 'must be a Stripe price id')
+      .optional(),
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
@@ -220,6 +243,41 @@ export const API_ENV_SCHEMA = z
       .optional(),
     AI_GATEWAY_ADMIN_TOKEN: z.string().min(32).optional(),
     AI_GATEWAY_TIMEOUT_MS: int(100, 60_000).default(5_000),
+    // The trial's add-ons on the caller's own key (REQ-653, D-1972); read only with RELAY_BYOK on.
+    // The gateway's OpenAI-compatible base (…/v1) and its byok virtual key; the caller's key rides
+    // each call in a header and is kept nowhere.
+    RELAY_BYOK_GATEWAY_URL: z.preprocess(
+      blankIsUnset,
+      z
+        .url({ protocol: /^https?$/ })
+        .refine((v) => {
+          const u = URL.parse(v);
+          return u !== null && u.username === '' && u.password === '';
+        }, 'must not carry a user or password')
+        .optional(),
+    ),
+    RELAY_BYOK_GATEWAY_KEY: z.preprocess(blankIsUnset, z.string().min(32).max(256).optional()),
+    // `provider/model` as the gateway's PRISM_BYOK_ALLOWLIST names them; the first is the default.
+    RELAY_BYOK_MODELS: z.preprocess(
+      blankIsUnset,
+      z
+        .string()
+        .transform((v) => [
+          ...new Set(
+            v
+              .split(',')
+              .map((m) => m.trim())
+              .filter((m) => m !== ''),
+          ),
+        ])
+        .refine((ms) => ms.length > 0 && ms.length <= 20, 'must name 1 to 20 models')
+        .refine((ms) => ms.every((m) => BYOK_MODEL.test(m)), 'each model must be provider/model')
+        .optional(),
+    ),
+    RELAY_BYOK_CALLS_PER_HOUR: int(1, 1_000).default(20),
+    RELAY_BYOK_CONCURRENCY: int(1, 64).default(4),
+    RELAY_BYOK_TIMEOUT_MS: int(1_000, 120_000).default(60_000),
+    RELAY_BYOK_MAX_TOKENS: int(64, 16_000).default(4_000),
     // Where rate limit buckets and the run feed's fan-out live (REQ-587, REQ-587a). Postgres is the
     // default and graded's only choice; redis needs RELAY_REDIS_URL and falls back to Postgres.
     RELAY_ADAPTERS: z.enum(['postgres', 'redis']).default('postgres'),
@@ -270,6 +328,8 @@ export const API_ENV_SCHEMA = z
     RELAY_DEMO_VISITOR_HOURS: int(1, 168).default(24),
     // How often the trial sweep clears expired visitors' runs (REQ-486 part three, D-1457).
     RELAY_DEMO_SWEEP_SECONDS: int(10, 86_400).default(300),
+    // The hosted trial's shared demo account (REQ-652); read only with RELAY_DEMO_ACCOUNT on.
+    RELAY_DEMO_ACCOUNT_EMAIL: z.preprocess(blankIsUnset, z.email().max(254).optional()),
     // Limits enforcement (REQ-234, D-381); read only with RELAY_ENFORCE_LIMITS on. A queued run
     // never started this long after it was created is cancelled; 0 turns that off.
     RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
@@ -291,6 +351,8 @@ export const API_ENV_SCHEMA = z
     // (one transaction each), how often the job looks, and the relay_purge login it deletes as.
     RELAY_PURGE_BATCH: int(1, 5_000).default(500),
     RELAY_PURGE_EVERY_SECONDS: int(60, 86_400).default(3_600),
+    // Usage metering (REQ-751); read only with RELAY_USAGE_METERING on.
+    RELAY_USAGE_ROLLUP_EVERY_SECONDS: int(60, 86_400).default(900),
     DATABASE_PURGE_URL: z
       .url()
       .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL')
@@ -438,6 +500,17 @@ export interface ApiConfig {
   readonly publicUrl: string | null;
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
+  /** Stripe billing (REQ-771); null unless RELAY_BILLING is on. */
+  readonly billing: {
+    readonly webhookSecrets: readonly string[];
+    /** Set only with STRIPE_SECRET_KEY; the key is never logged. */
+    readonly checkout: {
+      readonly secretKey: string;
+      readonly teamPriceId: string;
+      /** The console's billing page, where Stripe sends the browser back. */
+      readonly returnUrl: string;
+    } | null;
+  } | null;
   /** Set only when RELAY_EMAIL_APPROVALS is on (REQ-464). The secret is never logged. */
   readonly emailApprovals: { readonly linkSecret: string } | null;
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
@@ -477,6 +550,10 @@ export interface ApiConfig {
   };
   /** The hosted trial (REQ-486); null unless RELAY_HOSTED_DEMO is on, so always under graded. */
   readonly demo: DemoSettings | null;
+  /** The add-ons on the caller's own key (REQ-653); null unless RELAY_BYOK is on. The key is never logged. */
+  readonly byok: ByokConfig | null;
+  /** The demo account's email, lowercased (REQ-652); null unless RELAY_DEMO_ACCOUNT is on. */
+  readonly demoAccountEmail: string | null;
   /** RELAY_ENVIRONMENT (REQ-590); null when unset, and always under graded. */
   readonly environment: Environment | null;
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
@@ -498,6 +575,15 @@ export interface ApiConfig {
      * api session the purge role's deletes.
      */
     readonly purgeDatabase: DatabasePoolConfig | null;
+  } | null;
+  /** The daily usage rollup (REQ-751); null unless RELAY_USAGE_METERING is on. */
+  readonly usageMetering: {
+    readonly everyMs: number;
+    /** Set only with RELAY_BILLING, STRIPE_SECRET_KEY and STRIPE_METER_EVENTS (REQ-772). */
+    readonly meters: {
+      readonly secretKey: string;
+      readonly events: Readonly<Partial<Record<'runs' | 'steps' | 'ai_spend_micros', string>>>;
+    } | null;
   } | null;
   /** Bulk cancel and re-run (REQ-232); null under graded, which has no bulk routes. */
   readonly bulk: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
@@ -573,7 +659,10 @@ export const API_SECRET_FILES = [
   'AI_API_KEY',
   'EMBEDDINGS_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
+  'RELAY_BYOK_GATEWAY_KEY',
   'RELAY_SLACK_SIGNING_SECRET',
+  'STRIPE_WEBHOOK_SECRET',
+  'STRIPE_SECRET_KEY',
   'RELAY_APPROVAL_LINK_SECRET',
   'RELAY_TEAMS_APP_PASSWORD',
   // The URL can carry the Redis password.
@@ -795,8 +884,33 @@ export function loadApiConfig(
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SLACK_APPROVALS')
       ? slackIssues(parsed.data, profile.flags)
       : []),
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_BILLING') &&
+    parsed.data.STRIPE_WEBHOOK_SECRET === undefined
+      ? [{ path: 'STRIPE_WEBHOOK_SECRET', message: 'is required when RELAY_BILLING=true' }]
+      : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_BILLING')
+      ? checkoutIssues(parsed.data)
+      : []),
+    ...(parsed.success &&
+    profile.ok &&
+    parsed.data.STRIPE_METER_EVENTS !== undefined &&
+    (!flagOn(profile.flags, 'RELAY_BILLING') ||
+      !flagOn(profile.flags, 'RELAY_USAGE_METERING') ||
+      parsed.data.STRIPE_SECRET_KEY === undefined)
+      ? [
+          {
+            path: 'STRIPE_METER_EVENTS',
+            message: 'needs RELAY_BILLING=true, RELAY_USAGE_METERING=true and STRIPE_SECRET_KEY',
+          },
+        ]
+      : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS')
       ? emailApprovalIssues(parsed.data, profile.flags)
+      : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_DEMO_ACCOUNT')
+      ? demoAccountIssues(parsed.data, profile.flags)
       : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS')
       ? teamsIssues(parsed.data, profile.flags, flagOn(profile.flags, 'RELAY_SLACK_APPROVALS'))
@@ -856,6 +970,11 @@ export function loadApiConfig(
       ? (['AI_GATEWAY_ADMIN_URL', 'AI_GATEWAY_ADMIN_TOKEN'] as const)
           .filter((name) => parsed.data[name] === undefined)
           .map((name) => ({ path: name, message: 'is required with RELAY_AI_GATEWAY=true' }))
+      : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_BYOK')
+      ? (['RELAY_BYOK_GATEWAY_URL', 'RELAY_BYOK_GATEWAY_KEY', 'RELAY_BYOK_MODELS'] as const)
+          .filter((name) => parsed.data[name] === undefined)
+          .map((name) => ({ path: name, message: 'is required with RELAY_BYOK=true' }))
       : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
@@ -1002,6 +1121,15 @@ export function loadApiConfig(
             publicUrl: e.RELAY_PUBLIC_URL.replace(/\/+$/, ''),
           }
         : null,
+    billing:
+      flagOn(profile.flags, 'RELAY_BILLING') && e.STRIPE_WEBHOOK_SECRET !== undefined
+        ? {
+            webhookSecrets: e.STRIPE_WEBHOOK_SECRET.split(',')
+              .map((s) => s.trim())
+              .filter((s) => s.length > 0),
+            checkout: checkoutOf(e),
+          }
+        : null,
     emailApprovals:
       flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS') && e.RELAY_APPROVAL_LINK_SECRET !== undefined
         ? { linkSecret: e.RELAY_APPROVAL_LINK_SECRET }
@@ -1015,6 +1143,11 @@ export function loadApiConfig(
       maxStreams: e.RELAY_EVENTS_MAX_STREAMS,
     },
     environment: profile.profile === 'production' ? (e.RELAY_ENVIRONMENT ?? null) : null,
+    byok: flagOn(profile.flags, 'RELAY_BYOK') ? byokOf(e) : null,
+    demoAccountEmail:
+      flagOn(profile.flags, 'RELAY_DEMO_ACCOUNT') && e.RELAY_DEMO_ACCOUNT_EMAIL !== undefined
+        ? e.RELAY_DEMO_ACCOUNT_EMAIL.toLowerCase()
+        : null,
     demo: flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
       ? {
           workflowIds: e.RELAY_DEMO_WORKFLOWS,
@@ -1044,6 +1177,17 @@ export function loadApiConfig(
           purgeDatabase,
         }
       : null,
+    usageMetering: flagOn(profile.flags, 'RELAY_USAGE_METERING')
+      ? {
+          everyMs: e.RELAY_USAGE_ROLLUP_EVERY_SECONDS * 1_000,
+          meters:
+            flagOn(profile.flags, 'RELAY_BILLING') &&
+            e.STRIPE_SECRET_KEY !== undefined &&
+            e.STRIPE_METER_EVENTS !== undefined
+              ? { secretKey: e.STRIPE_SECRET_KEY, events: meterEventsOf(e.STRIPE_METER_EVENTS) }
+              : null,
+        }
+      : null,
     bulk:
       profile.profile === 'production'
         ? { maxRuns: e.RELAY_BULK_MAX_RUNS, ratePerSecond: e.RELAY_BULK_RATE_PER_SECOND }
@@ -1063,6 +1207,36 @@ export function loadApiConfig(
 }
 
 type ApiEnv = z.infer<typeof API_ENV_SCHEMA>;
+
+export interface ByokConfig {
+  readonly gatewayUrl: string;
+  readonly gatewayKey: string;
+  readonly models: readonly string[];
+  readonly callsPerHour: number;
+  readonly concurrency: number;
+  readonly timeoutMs: number;
+  readonly maxTokens: number;
+}
+
+/** Load refused RELAY_BYOK without its three variables, so this is null only with the flag off. */
+function byokOf(e: ApiEnv): ByokConfig | null {
+  if (
+    e.RELAY_BYOK_GATEWAY_URL === undefined ||
+    e.RELAY_BYOK_GATEWAY_KEY === undefined ||
+    e.RELAY_BYOK_MODELS === undefined
+  ) {
+    return null;
+  }
+  return {
+    gatewayUrl: e.RELAY_BYOK_GATEWAY_URL.replace(/\/+$/, ''),
+    gatewayKey: e.RELAY_BYOK_GATEWAY_KEY,
+    models: e.RELAY_BYOK_MODELS,
+    callsPerHour: e.RELAY_BYOK_CALLS_PER_HOUR,
+    concurrency: e.RELAY_BYOK_CONCURRENCY,
+    timeoutMs: e.RELAY_BYOK_TIMEOUT_MS,
+    maxTokens: e.RELAY_BYOK_MAX_TOKENS,
+  };
+}
 
 /** Knowledge base embeddings (REQ-475): checked only with the flag on, so stray values are inert. */
 function embeddingIssuesOf(e: ApiEnv): { path: string; message: string }[] {
@@ -1120,6 +1294,51 @@ function publicUrlOf(raw: string | undefined): string | null {
   return url.href.replace(/\/+$/, '');
 }
 
+/** `runs=relay_runs,steps=relay_steps` to a map; the schema's regex already checked the shape. */
+function meterEventsOf(raw: string): Partial<Record<'runs' | 'steps' | 'ai_spend_micros', string>> {
+  const out: Partial<Record<'runs' | 'steps' | 'ai_spend_micros', string>> = {};
+  for (const pair of raw.split(',')) {
+    const [meter, name] = pair.split('=');
+    if (name === undefined) continue;
+    if (meter === 'runs' || meter === 'steps' || meter === 'ai_spend_micros') out[meter] = name;
+  }
+  return out;
+}
+
+function checkoutOf(e: {
+  readonly STRIPE_SECRET_KEY?: string | undefined;
+  readonly STRIPE_TEAM_PRICE_ID?: string | undefined;
+  readonly RELAY_PUBLIC_URL?: string | undefined;
+}) {
+  const base = publicUrlOf(e.RELAY_PUBLIC_URL);
+  return e.STRIPE_SECRET_KEY === undefined || e.STRIPE_TEAM_PRICE_ID === undefined || base === null
+    ? null
+    : {
+        secretKey: e.STRIPE_SECRET_KEY,
+        teamPriceId: e.STRIPE_TEAM_PRICE_ID,
+        returnUrl: `${base}/console/#/billing`,
+      };
+}
+
+/** Checkout needs its key, the plan's price and a URL to send the browser back to (REQ-771). */
+function checkoutIssues(e: {
+  readonly STRIPE_SECRET_KEY?: string | undefined;
+  readonly STRIPE_TEAM_PRICE_ID?: string | undefined;
+  readonly RELAY_PUBLIC_URL?: string | undefined;
+}): { path: string; message: string }[] {
+  if (e.STRIPE_SECRET_KEY === undefined) {
+    return e.STRIPE_TEAM_PRICE_ID === undefined
+      ? []
+      : [{ path: 'STRIPE_SECRET_KEY', message: 'is required with STRIPE_TEAM_PRICE_ID' }];
+  }
+  return [
+    ...(e.STRIPE_TEAM_PRICE_ID === undefined
+      ? [{ path: 'STRIPE_TEAM_PRICE_ID', message: 'is required with STRIPE_SECRET_KEY' }]
+      : []),
+    ...(publicUrlOf(e.RELAY_PUBLIC_URL) === null ? [PUBLIC_URL_ISSUE] : []),
+  ];
+}
+
 const PUBLIC_URL_ISSUE = {
   path: 'RELAY_PUBLIC_URL',
   message: 'must be an https URL (http only on localhost), with no query or fragment',
@@ -1131,6 +1350,24 @@ function secureOrLoopback(url: URL): boolean {
 }
 
 /** Email approval links (REQ-464) are confirmed by a signed-in person, checked by a shared secret. */
+/** The demo account needs its email and the local login it signs in through (REQ-652). */
+function demoAccountIssues(
+  e: ApiEnv,
+  flags: readonly ResolvedFlag[],
+): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = [];
+  if (e.RELAY_DEMO_ACCOUNT_EMAIL === undefined) {
+    issues.push({
+      path: 'RELAY_DEMO_ACCOUNT_EMAIL',
+      message: 'is required when RELAY_DEMO_ACCOUNT=true',
+    });
+  }
+  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN')) {
+    issues.push({ path: 'RELAY_DEMO_ACCOUNT', message: 'needs RELAY_LOCAL_LOGIN=true' });
+  }
+  return issues;
+}
+
 function emailApprovalIssues(
   e: ApiEnv,
   flags: readonly ResolvedFlag[],

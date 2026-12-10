@@ -323,6 +323,41 @@ describe('trigger service', () => {
     expect(f.created).toHaveLength(0);
   });
 
+  it("REQ-773: an overdue org still starts a failed run's handler, but a caller's re-run of one is 403", async () => {
+    const overdue = { readOnlySince: () => Promise.resolve(new Date('2026-12-01T00:00:00Z')) };
+    const f = fakeUow([], servingHandler, {
+      ...stub,
+      snapshot: handlerSnapshot,
+      triggerType: 'on_failure',
+    });
+    const repos: TriggerRepositories = { ...f.repos, billingHolds: overdue };
+    const svc = createTriggerService({
+      uow: { transaction: (fn) => fn(repos) },
+      ...ids,
+      billingHold: { graceDays: 7 },
+    });
+    const handled = await svc.failureIn(
+      { ...repos, runs: { ...repos.runs, findFailureHandlerRunId: () => Promise.resolve(null) } },
+      {
+        runId: 'run_failed',
+        workflowId: 'wf_source',
+        handlerId: servingHandler.id,
+        errorCode: 'timeout',
+        nodeId: null,
+        failedAt: new Date(0),
+        input: {},
+        succeeded: [],
+      },
+      log,
+    );
+    expect(handled).toMatchObject({ ok: true });
+    expect(f.created).toHaveLength(1);
+    expect(await svc.rerun('run_handler', { version: 'original' }, log, TEST_SOURCE)).toMatchObject(
+      { ok: false, error: { code: 'forbidden' } },
+    );
+    expect(f.created).toHaveLength(1);
+  });
+
   it('REQ-238: a handler re-run keeps its on_failure trigger type on a current manual version', async () => {
     const snapshot = { ...workflow.definition, on_failure: { workflow_id: 'wf_next_handler' } };
     const f = fakeUow(
@@ -1082,5 +1117,99 @@ describe('concurrency and throttle keys under an intake hold (REQ-264, REQ-266, 
     ]);
     expect(g.f.created[0]?.concurrencyKey).toBe(true);
     expect(g.f.created[0]?.throttleKey).toBe(true);
+  });
+});
+
+describe('billing dunning (REQ-773)', () => {
+  const SINCE = new Date('2026-12-01T00:00:00Z');
+  function overdue(since: Date | null, target: TriggerTarget = workflow) {
+    const f = fakeUow([]);
+    const asked: number[] = [];
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      workflows: { getTriggerTarget: () => Promise.resolve(target) },
+      billingHolds: {
+        readOnlySince: (days) => {
+          asked.push(days);
+          return Promise.resolve(since);
+        },
+      },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+      ...ids,
+      billingHold: { graceDays: 7 },
+    });
+    return { f, svc, asked, repos };
+  }
+
+  it('REQ-773: past the grace a manual trigger, hook, re-run and schedule are 403 and start nothing', async () => {
+    const m = overdue(SINCE);
+    const res = await m.svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(res.ok ? null : res.error).toMatchObject({ code: 'forbidden' });
+    expect(res.ok ? '' : res.error.message).toContain('overdue since 2026-12-01T00:00:00.000Z');
+    expect(m.asked).toEqual([7]);
+    expect(m.f.created).toHaveLength(0);
+    expect(m.f.audited).toHaveLength(0);
+
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const h = overdue(SINCE, hooked);
+    const hook = await h.svc.webhook('wf_a', 'whsec_right', {}, log);
+    expect(hook.ok ? null : hook.error.code).toBe('forbidden');
+    expect(h.f.created).toHaveLength(0);
+
+    const r = overdue(SINCE);
+    const rerun = await r.svc.rerun('run_old', { version: 'current' }, log, TEST_SOURCE);
+    expect(rerun.ok ? null : rerun.error.code).toBe('forbidden');
+    expect(r.f.created).toHaveLength(0);
+
+    const scheduled: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'schedule', cron: '* * * * *' } },
+    };
+    const s = overdue(SINCE, scheduled);
+    const fire = await s.svc.scheduledIn(s.repos, 'wf_a', new Date(0), log);
+    expect(fire.ok ? null : fire.error.code).toBe('forbidden');
+    expect(s.f.created).toHaveLength(0);
+  });
+
+  it('REQ-773: within the grace, or once paid, runs start as before', async () => {
+    const m = overdue(null);
+    expect((await m.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(m.f.committed).toHaveLength(1);
+  });
+
+  it('REQ-773: a call_workflow child of a run already going still starts', async () => {
+    const c = overdue(SINCE);
+    const child = await c.svc.childIn(
+      {
+        ...c.repos,
+        runs: { ...c.repos.runs, findChildRunId: () => Promise.resolve(null) },
+      },
+      { parentRunId: 'run_parent', stepSeq: 2, depth: 1, workflowId: 'wf_a', input: {} },
+      log,
+    );
+    expect(child.ok).toBe(true);
+    expect(c.asked).toEqual([]);
+  });
+
+  it('REQ-773: with billing off the hold is never read', async () => {
+    const f = fakeUow([]);
+    let reads = 0;
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      billingHolds: {
+        readOnlySince: () => {
+          reads += 1;
+          return Promise.resolve(SINCE);
+        },
+      },
+    };
+    const svc = createTriggerService({ uow: { transaction: (fn) => fn(repos) }, ...ids });
+    expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(reads).toBe(0);
   });
 });

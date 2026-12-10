@@ -518,6 +518,22 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **What the numbers say:** one more statement, about 0.3 ms at the median on this busy host (contention included, not the bare round trip) and 0.9 to 1.0 ms at p95 on a busy host; E-031's idle numbers put a round trip near 0.03 to 0.1 ms. A step runs two to four worker transactions, and step p95 in E-013 and E-024 is set by upstream calls of 200 ms, so this stays inside the plan's 5% step-latency budget even under load.
 - **Decision:** ship it (D-2018). Re-measure idle, with the step benchmark, when part three's restrictive policies land.
 
+## E-033 Noisy-neighbour baseline before fair-share claiming (REQ-740)
+- **Question:** when one org floods the queue, how long does another org's run wait to be claimed on today's claim (oldest due job first, `FOR UPDATE SKIP LOCKED`), at 1 and 3 workers? This is the number REQ-742's fair claim has to beat.
+- **Setup:** main at f45471fd plus the drill (no engine change). Postgres 16.16 (`pgvector/pgvector:0.8.7-pg16`, default settings) in Docker, migrated with `pnpm db:migrate`; workers are `apps/worker/src/main.ts` processes run from source with the compose defaults (concurrency 1, claim batch 1, poll 500 ms, `LOG_LEVEL=info`), and the pack's mock world on the host. Each phase seeds tenant A and tenant B with a published one-node workflow (a chat `notify`), starts the workers, inserts A's 10,000 due runs and jobs in batches of 1,000, then triggers one B run a second until A has drained. Both tenants' workflows sit in `ws_default` (`--workspaces default`): on main the worker writes steps only there until REQ-714, and today's claim reads neither workspace nor org. 4 vCPU (Xeon 2.1 GHz), 15 GB cloud container, Docker 29; Postgres, workers, mock world and the drill share the box.
+- **Command:** `DATABASE_URL=postgres://relay:relay@127.0.0.1:55440/relay pnpm drill:noisy-neighbour` (defaults `--runs 10000 --workers 1,3 --b-interval-ms 1000 --batch 1000`); 4 min 18 s for both phases.
+- **Result:** B's wait is its claim time (`runs.started_at`) less the time its job became due; A's drain is its first run due to its last run finished. Every run of both tenants succeeded.
+
+  | Workers | A runs | B runs | B p50 | B p95 | B max | A drain | A runs/s |
+  |---|---|---|---|---|---|---|---|
+  | 1 | 10,000 | 154 | 81.7 s | 146.8 s | 153.7 s | 154.4 s | 64.8 |
+  | 3 | 10,000 | 89 | 46.5 s | 83.8 s | 87.8 s | 89.1 s | 112.3 |
+
+- **What the numbers say:** B queues behind the whole flood. A run of B that becomes due at second t waits for the A jobs still ahead of it, so its wait falls linearly from the full drain time to zero: p50 is about half the drain and p95 almost all of it, at both worker counts. Three workers drain A 1.7 times as fast (not 3: they share 4 vCPUs with Postgres and the mock world), and B's waits shrink by the same factor, but stay in minutes for a tenant sending one run a second. Adding workers scales the queue; it doesn't stop one tenant's backlog from delaying another's.
+- **Decision:** this is the bar for REQ-742 (D-2102): with the fair claim on, B's p95 at these settings should be about one claim cycle, not a fraction of A's drain. Rerun the drill with `--workspaces own` once REQ-714 lands, and with `RELAY_FAIR_CLAIM` on after REQ-742. Raw output (the drill's table and JSON line) is kept outside the repository with the other run output.
+- **Cross-check:** the worker-tenancy lane measured org B on another 4-core host with tenants in their own workspaces: p50 79 s and p95 105 s at 1 worker, p50 5.8 s and p95 32 s at 3 workers (E-031). Both runs show the same shape: B waits behind A's flood, and the wait only shrinks as fast as the drain does.
+
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

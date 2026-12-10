@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { errorBody, PrismError } from '../domain/errors.js';
+import { plausibleProviderKey, PROVIDER_KEY_HEADER } from '../services/byok-targets.js';
 import type { CallPhase, ChatReply, GatewayService } from '../services/gateway-service.js';
 
 // OpenAI-compatible, and only fields whose cost the hold covers (D-237, D-1524). A field that could
@@ -131,6 +132,15 @@ export function createChatController(gateway: GatewayService) {
         );
         return { status: err.status, headers: {}, body: errorBody(err) };
       }
+      const providerKey = input.header(PROVIDER_KEY_HEADER);
+      // Named, never quoted: the value is someone's paid key.
+      if (providerKey !== undefined && !plausibleProviderKey(providerKey)) {
+        const err = new PrismError(
+          'invalid_request',
+          `${PROVIDER_KEY_HEADER} must be 8 to 512 printable characters with no spaces`,
+        );
+        return { status: err.status, headers: {}, body: errorBody(err) };
+      }
       const { model, messages, max_tokens: maxTokens, stream, ...rest } = parsed.data;
       // The upstream client sets the stream fields itself (REQ-523).
       const forward = Object.fromEntries(
@@ -152,6 +162,7 @@ export function createChatController(gateway: GatewayService) {
         stream: stream === true,
         ...(routeVersion === undefined ? {} : { routeVersion }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),
+        ...(providerKey === undefined ? {} : { providerKey }),
       });
     },
   };
