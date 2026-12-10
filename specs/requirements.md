@@ -5305,7 +5305,7 @@ Part one (D-2006): webhooks.
 - The `workspace_id` default on `workflows`, `runs`, `steps`, `approvals` and `jobs` follows the transaction's `relay.workspace_id` and falls back to `ws_default` where none is set, so a job enqueued for a webhook's run lands in the run's workspace. Single mode writes the same rows as before.
 
 Part two (D-2017): the other routes without a workspace in the request.
-- In multi mode a Slack or Teams approval press acts in its run's workspace, a sample capture URL in its capture's, and invitation acceptance in the invitation's, each found through an owner's function that returns only the workspace id (migration 0137: `relay_run_workspace`, `relay_capture_workspace`, `relay_invite_workspace`). An invite token that matches in two workspaces names neither.
+- In multi mode a Slack or Teams approval press acts in its run's workspace, a sample capture URL in its capture's, and invitation acceptance in the invitation's, each found through an owner's function that returns only the workspace id (migration 0137: `relay_run_workspace`, `relay_capture_workspace`, `relay_invite_workspace`). An invite token that matches no workspace, or two, is refused as not found; an unknown capture token is a 404 before the rate limiter runs.
 - When nothing matches, the call acts in the default workspace, where the same id or token finds nothing either, so each route answers as it does for an unknown id today.
 - Teams install and removal events name no workspace and act in the default workspace until bots are bound per workspace (part three). Single mode does no lookup.
 

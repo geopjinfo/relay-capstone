@@ -25,4 +25,20 @@ describe('inbound tenant (REQ-713 part two)', () => {
       setTenancyMode('single');
     }
   });
+
+  it('REQ-713: an inbound call that names no workspace answers onMissing without running', async () => {
+    let ran = false;
+    const accept = inWorkspaceOf(
+      ([token]) => Promise.resolve(token === 'good' ? 'ws_b' : null),
+      (token: string) => {
+        expect(token).toBe('good');
+        ran = true;
+        return Promise.resolve('accepted');
+      },
+      () => Promise.resolve('refused'),
+    );
+    await expect(accept('ambiguous')).resolves.toBe('refused');
+    expect(ran).toBe(false);
+    await expect(accept('good')).resolves.toBe('accepted');
+  });
 });

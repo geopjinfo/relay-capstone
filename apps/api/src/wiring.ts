@@ -230,6 +230,7 @@ import {
 import { createTeamsActivityService } from './services/teams-activity-service.js';
 import { createTeamsPressService, type TeamsPress } from './services/teams-press-service.js';
 import { inDefaultWorkspace, inWorkspaceOf } from './tenancy/inbound.js';
+import { fail } from './services/result.js';
 import type { AuthTrail } from './lib/audit-source.js';
 import { createTeamsLinkService } from './services/teams-link-service.js';
 import { createDemoController } from './controllers/demo-controller.js';
@@ -362,10 +363,7 @@ import { createSampleController } from './controllers/sample-controller.js';
 import { createSampleService } from './services/sample-service.js';
 import { captureRoutes, sampleCaptureRoutes } from './routes/sample-capture-routes.js';
 import { createSampleCaptureController } from './controllers/sample-capture-controller.js';
-import {
-  createSampleCaptureService,
-  type SampleCaptureService,
-} from './services/sample-capture-service.js';
+import { createSampleCaptureService } from './services/sample-capture-service.js';
 import { testCaseRoutes } from './routes/test-case-routes.js';
 import { createTestCaseController } from './controllers/test-case-controller.js';
 import { createTestCaseService } from './services/test-case-service.js';
@@ -2029,7 +2027,7 @@ export function wireApi(w: Wiring): WiredApi {
   // Sample capture sessions (REQ-336): the builder's routes and the public URL, both behind the flag.
   const sampleCaptures =
     production && w.catalogFiles !== undefined && flagOn(flags.flags, 'RELAY_SAMPLE_CAPTURE')
-      ? createSampleCaptureController(inboundCaptures(createSampleCaptureService({ uow }), w.db))
+      ? createSampleCaptureController(createSampleCaptureService({ uow }))
       : undefined;
   // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
   const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
@@ -2545,7 +2543,15 @@ export function wireApi(w: Wiring): WiredApi {
       ...demo,
       ...(sampleCaptures === undefined
         ? []
-        : [captureRoutes(sampleCaptures, { limiter: rateLimiter ?? null, ...eventsDep })]),
+        : [
+            captureRoutes(sampleCaptures, {
+              limiter: rateLimiter ?? null,
+              ...(tenancyMode() === 'multi'
+                ? { tenantOf: (token: string) => tenantLookup.workspaceOfCapture(sha256(token)) }
+                : {}),
+              ...eventsDep,
+            }),
+          ]),
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -3096,6 +3102,7 @@ function slackRoutesFor(
     publicUrl: w.slack.publicUrl,
     ...(deps.mustEnrolTotp === undefined ? {} : { mustEnrolTotp: deps.mustEnrolTotp }),
   });
+  const runLookup = createTenantLookupRepository(w.db);
   return {
     platform: [slackLinkRoutes(createSlackLinkController(links))],
     open: [
@@ -3105,7 +3112,7 @@ function slackRoutesFor(
           tenancyMode() === 'multi'
             ? {
                 press: inWorkspaceOf(
-                  ([c]) => createTenantLookupRepository(w.db).workspaceOfRun(c.runId),
+                  ([c]) => runLookup.workspaceOfRun(c.runId),
                   (c: SlackClick, log: Logger) => service.press(c, log),
                 ),
               }
@@ -3186,22 +3193,6 @@ function rateLimitBucketsFor(w: Wiring): RateLimitBuckets {
 
 const sha256 = (token: string): Buffer => createHash('sha256').update(token).digest();
 
-/** Multi mode (REQ-713 part two): a capture URL's token names its workspace. */
-function inboundCaptures(
-  service: SampleCaptureService,
-  db: Kysely<Database>,
-): SampleCaptureService {
-  if (tenancyMode() !== 'multi') return service;
-  const lookup = createTenantLookupRepository(db);
-  return {
-    ...service,
-    receive: inWorkspaceOf(
-      ([token]) => lookup.workspaceOfCapture(sha256(token)),
-      (token: string, body: Record<string, unknown>) => service.receive(token, body),
-    ),
-  };
-}
-
 /**
  * Multi mode (REQ-713 part two): an invitation's token names its workspace. The person accepting
  * isn't a member yet, so the route can't take the workspace from their session.
@@ -3214,6 +3205,8 @@ function inboundInvites(service: MembersService, db: Kysely<Database>): MembersS
     accept: inWorkspaceOf(
       ([, token]) => lookup.workspaceOfInvite(sha256(token)),
       (session: string, token: string, trail: AuthTrail) => service.accept(session, token, trail),
+      // A token found in no workspace, or in two, names neither: refuse it rather than guess.
+      () => fail('not_found', 'Invitation is invalid or expired'),
     ),
   };
 }

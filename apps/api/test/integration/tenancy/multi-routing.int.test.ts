@@ -81,6 +81,7 @@ describe('multi mode tenant routing (REQ-710)', () => {
         RELAY_DEMO_TOKEN: '',
         RELAY_DEMO_TOKEN_DISABLED: 'true',
         RELAY_LOCAL_LOGIN: 'true',
+        RELAY_SAMPLE_CAPTURE: 'true',
       },
     });
     await h.db.insertInto('organizations').values({ id: 'org_tb', name: 'B' }).execute();
@@ -249,5 +250,47 @@ describe('multi mode tenant routing (REQ-710)', () => {
       .where('user_id', '=', userId)
       .execute();
     expect(rows).toEqual([{ workspace_id: B, role: 'viewer' }]);
+  });
+  it('REQ-713: a capture URL lands in its own workspace with no session, and an unknown token is a 404', async () => {
+    const admin = {
+      ...(await member(B)),
+      [WORKSPACE_HEADER]: B,
+      'content-type': 'application/json',
+    };
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/workflows',
+      headers: admin,
+      payload: JSON.stringify(definition('wf_tenant_b_capture')),
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const opened = await h.app.inject({
+      method: 'POST',
+      url: '/workflows/wf_tenant_b_capture/sample-captures',
+      headers: admin,
+      payload: JSON.stringify({ name: 'From B' }),
+    });
+    expect(opened.statusCode, opened.body).toBe(201);
+    const { path, id } = opened.json<{ path: string; id: string }>();
+    const send = (url: string) =>
+      h.app.inject({
+        method: 'POST',
+        url,
+        remoteAddress: '192.0.2.71',
+        headers: { 'content-type': 'application/json' },
+        payload: JSON.stringify({ order: 7 }),
+      });
+    const wrong = `${path.slice(0, -1)}${path.endsWith('A') ? 'B' : 'A'}`;
+    const miss = await send(wrong);
+    expect(miss.statusCode, miss.body).toBe(404);
+    const sent = await send(path);
+    expect(sent.statusCode, sent.body).toBe(202);
+    const rows = await h.db
+      .selectFrom('sample_captures')
+      .select(['workspace_id'])
+      .where('id', '=', id)
+      .where('used_at', 'is not', null)
+      .execute();
+    expect(rows).toEqual([{ workspace_id: B }]);
   });
 });
