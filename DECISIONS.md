@@ -6545,3 +6545,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** in a shared install a line without its tenant can't be filtered or handed to the tenant it concerns. The mixin already carries `request_id`, so this rides the same path with no change at call sites. Keeping single mode's lines as they were avoids churn in dashboards and the graded log tests.
 - **Trade-off:** `org_id` needs a lookup the request doesn't do yet, so it comes with the worker's lines and span attributes in part two. Lines logged before authentication carry no workspace, which is right: none is known then.
 
+## D-2011 Api caches stay keyed by install-unique ids or the workspace; a test lists them (REQ-716 part one)
+- **Date:** 2026-12-09
+- **Decision:** no api cache changes shape. The audit found four `createMemoryCache` uses: settings (already keyed by the workspace read per call, D-2004), route permissions (by route), session last-touch (by token hash) and the node catalog (install-wide files). Rate-limit buckets and input-schema caches key on ids unique across the install. A unit test lists each cache with its reason and fails on a new unlisted one.
+- **Why:** a per-tenant cache bug is a silent leak, and new caches are added often. Listing them where a reviewer has to touch the list is cheaper than re-auditing later.
+- **Trade-off:** the guard only sees `createMemoryCache`, not a module-level `Map` used as a cache; part two adds SSE subscriptions and dedupe sets with the side-channel suite (REQ-762).
+

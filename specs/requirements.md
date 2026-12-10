@@ -5572,3 +5572,10 @@ Part one (D-2010): api log lines.
 - In multi mode every api log line written inside a request or a per-workspace task carries `workspace_id`, once: a value the logger binds or the call passes wins. Lines before authentication carry none.
 - Single mode's lines are unchanged.
 - Part two adds `org_id`, the worker's lines and span attributes; metrics keep no workspace label.
+
+### REQ-716 Per-tenant in-memory state (v3 Must, T1)
+Part one (D-2011): the api's caches.
+- Every long-lived api cache is listed with why one tenant can't read another's entry, and a unit test fails when a new one appears unlisted: settings by the workspace read at each call, route permissions by route, session touches by token hash, the node catalog install-wide.
+- Rate-limit buckets key on install-unique ids (API key id, workflow id, client address); their limits are read per workspace. Input-schema checks key on workflow id and version, unique across the install.
+- In multi mode a runtime setting written in one workspace, read through the cache, never answers another workspace (integration test).
+- Part two covers SSE subscriptions and outbound change-feed dedupe sets, with REQ-762's side-channel suite.
