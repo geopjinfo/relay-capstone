@@ -136,6 +136,9 @@ function AdminNav({
 }): JSX.Element {
   const searchId = useId();
   const [filter, setFilter] = useState('');
+  // The count's live region mounts on first focus, so only people who search get one and the
+  // page's own announcements keep the first polite region.
+  const [searching, setSearching] = useState(false);
   const query = filter.trim();
   const foldedQuery = query.toLocaleLowerCase();
   const groups = GROUPS.filter(({ pages }) => ai || !pages.includes('ai'))
@@ -189,6 +192,9 @@ function AdminNav({
           type="search"
           className="min-h-8 min-w-0 rounded-control border border-border-strong bg-surface px-2 text-sm"
           value={filter}
+          onFocus={() => {
+            setSearching(true);
+          }}
           onChange={(event) => {
             setFilter(event.currentTarget.value);
           }}
@@ -197,9 +203,11 @@ function AdminNav({
           }}
         />
         {/* aria-live, not role=status: pages under this nav own the one status line. */}
-        <span aria-live="polite" className="sr-only">
-          {query === '' ? '' : countLabel}
-        </span>
+        {searching && (
+          <span aria-live="polite" className="sr-only">
+            {query === '' ? '' : countLabel}
+          </span>
+        )}
       </div>
       {filteredGroups.length === 0 ? (
         <p className="col-span-full m-0 px-2 text-sm text-fg-muted">
