@@ -4,7 +4,13 @@ import { Button, buttonClass } from '../../components/button.js';
 import { Loading } from '../../components/loading.js';
 import { Time } from '../../components/time.js';
 import { useAccessActions, useInvitePreview } from '../../hooks/use-access.js';
-import { AccessLayout, failureText, forgetToken, holdInvite } from './access-shared.js';
+import {
+  AccessLayout,
+  failureText,
+  forgetToken,
+  holdInvite,
+  FailureLine,
+} from './access-shared.js';
 
 const ORG_ROLE_NAMES = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const;
 
@@ -96,7 +102,7 @@ export function InvitePage(props: { token: string }): JSX.Element {
       <p className="text-sm text-fg-muted">
         This invite expires on <Time value={invite.expires_at} />.
       </p>
-      {failure !== null && <p role="alert">{failure}</p>}
+      <FailureLine text={failure} />
       {state === 'needs_sign_in' && (
         <p role="alert">Sign in as {invite.email} first, then open this invite link again.</p>
       )}

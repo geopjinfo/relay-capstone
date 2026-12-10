@@ -5367,6 +5367,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - `POST /signup` answers 202 with `{ status: "verification_sent" }` whether or not the address has an account, so the form reveals nothing about who has signed up.
 - `GET /auth/options` tells the console the tenancy mode, the sign-in methods, whether sign-up is open, the Turnstile site key (or null) and the current terms version.
 - Console `#/signup` (D-2091): name, email, password and terms on one form, checked before sending (name, email shape, 12 to 256 characters, terms ticked); a Google or GitHub button per provider the options list. Without the v3 routes (404 on `/auth/options`), or with sign-up closed and no invite, the page says the install joins people by invite. A sent form shows the check-your-inbox page.
+- The signed-out pages (sign-up, verify, reset, invite) move focus to the new heading when a step swaps the page, and to the failure line when a submit fails. An answer with an HTTP status but no Relay error body says Relay couldn't answer, with the status, instead of blaming the connection (D-2120).
 - Console sign-in adds Continue with Google or GitHub, Forgot your password? and Create an account when `/auth/options` lists them, read outside the query cache so signing out still leaves it empty; without the route sign-in looks as before.
 
 ### REQ-721 Email verification (v3 Must, T2)

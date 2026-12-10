@@ -2,6 +2,7 @@ import type { AccountDelete } from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { use } from 'react';
 import { useApi } from '../api/api-context.js';
+import { queryKeys } from './query-keys.js';
 import { SessionsContext } from '../app/shell.js';
 import {
   changePassword,
@@ -11,12 +12,10 @@ import {
   type PasswordChangeBody,
 } from '../api/account-settings.js';
 
-const KEY = ['account'] as const;
-
 export function useAccount() {
   const { client } = useApi();
   return useQuery({
-    queryKey: KEY,
+    queryKey: queryKeys.account(),
     queryFn: ({ signal }) => getAccount(client, signal),
     retry: false,
   });
@@ -32,7 +31,7 @@ export function useAccountChange() {
     mutationFn: (c: AccountChange) =>
       c.kind === 'rename' ? renameAccount(client, c.displayName) : changePassword(client, c.body),
     onSettled: async () => {
-      await cache.invalidateQueries({ queryKey: KEY });
+      await cache.invalidateQueries({ queryKey: queryKeys.account() });
     },
   });
 }

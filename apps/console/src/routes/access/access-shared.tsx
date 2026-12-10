@@ -1,14 +1,41 @@
 import type { EmailTokenError } from '@relay/contract';
-import { useId, type JSX, type ReactNode } from 'react';
+import { MIN_PASSWORD_LENGTH } from '@relay/contract/tenancy-rules';
+import { useEffect, useId, useRef, type JSX, type ReactNode } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
 
-/** The signed-out pages share the sign-in page's narrow column and one heading. */
+/**
+ * The signed-out pages share the sign-in page's narrow column and one heading. When a step
+ * swaps the page (sent, confirmed, joined), focus moves to the new heading so a screen reader
+ * reads where the user now is instead of staying on a button that is gone.
+ */
 export function AccessLayout(props: { title: string; children: ReactNode }): JSX.Element {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    if (shown.current !== null && shown.current !== props.title) heading.current?.focus();
+    shown.current = props.title;
+  }, [props.title]);
   return (
     <main className="mx-auto grid max-w-[28rem] gap-4 px-4 py-8">
-      <h1>{props.title}</h1>
+      <h1 ref={heading} tabIndex={-1} className="outline-none">
+        {props.title}
+      </h1>
       {props.children}
     </main>
+  );
+}
+
+/** Why a submit failed, taking focus so it is heard and the user starts from it. */
+export function FailureLine(props: { text: string | null }): JSX.Element | null {
+  const line = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (props.text !== null) line.current?.focus();
+  }, [props.text]);
+  if (props.text === null) return null;
+  return (
+    <p ref={line} role="alert" tabIndex={-1}>
+      {props.text}
+    </p>
   );
 }
 
@@ -47,7 +74,7 @@ export function Field(props: {
   );
 }
 
-export const PASSWORD_HINT = 'At least 12 characters. A long phrase is easiest to remember.';
+export const PASSWORD_HINT = `At least ${String(MIN_PASSWORD_LENGTH)} characters. A long phrase is easiest to remember.`;
 
 const TOKEN_ERRORS: Record<EmailTokenError, string> = {
   token_invalid: "That link isn't valid. Copy the whole link from the email, or ask for a new one.",
@@ -61,6 +88,9 @@ export function failureText(error: unknown): string {
     for (const [code, text] of Object.entries(TOKEN_ERRORS)) if (code === error.code) return text;
     if (error.status === 429) return 'Too many tries. Wait a minute and try again.';
     if (error.code !== null) return error.message;
+    // An answer without Relay's error body came from a proxy or a restart, not the network.
+    if (error.status !== null)
+      return `Relay couldn't answer just now (HTTP ${String(error.status)}). Try again in a moment.`;
   }
   return "Couldn't reach Relay. Check your connection and try again.";
 }

@@ -29,14 +29,7 @@ import {
   type OrgMemberUpdate,
 } from '../api/org-settings.js';
 import { useApi } from '../api/api-context.js';
-
-const KEYS = {
-  myOrgs: ['me', 'orgs'] as const,
-  usage: (org: string) => ['orgs', org, 'usage'] as const,
-  access: ['settings', 'access'] as const,
-  members: (org: string) => ['orgs', org, 'members'] as const,
-  workspaces: (org: string) => ['orgs', org, 'workspaces'] as const,
-};
+import { queryKeys } from './query-keys.js';
 
 const NO_STORE = {
   get: (): string | null => null,
@@ -111,7 +104,7 @@ export function currentOrgSlug(orgs: MyOrgs, active: string | null = null): stri
 export function useMyOrgs() {
   const { client } = useApi();
   return useQuery({
-    queryKey: KEYS.myOrgs,
+    queryKey: queryKeys.myOrgs(),
     queryFn: ({ signal }) => getMyOrgs(client, signal),
     retry: false,
     // The header reads it on every page; it changes only through this console's own creates,
@@ -125,7 +118,7 @@ export function useMyOrgs() {
 export function useOrgUsage(orgSlug: string | null) {
   const { client } = useApi();
   return useQuery({
-    queryKey: KEYS.usage(orgSlug ?? ''),
+    queryKey: queryKeys.orgUsage(orgSlug ?? ''),
     queryFn: ({ signal }) => getOrgUsage(client, orgSlug ?? '', signal),
     enabled: orgSlug !== null,
     retry: false,
@@ -136,14 +129,14 @@ export function useAccessPolicy() {
   const { client } = useApi();
   const cache = useQueryClient();
   const policy = useQuery({
-    queryKey: KEYS.access,
+    queryKey: queryKeys.accessPolicy(),
     queryFn: ({ signal }) => getAccessPolicy(client, signal),
     retry: false,
   });
   const save = useMutation({
     mutationFn: (write: AccessPolicyWrite) => putAccessPolicy(client, write),
     onSuccess: (saved) => {
-      cache.setQueryData(KEYS.access, saved);
+      cache.setQueryData(queryKeys.accessPolicy(), saved);
     },
   });
   return { policy, save };
@@ -160,7 +153,7 @@ export type OrgMemberChange =
 export function useOrgMembers(orgSlug: string | null) {
   const { client } = useApi();
   const cache = useQueryClient();
-  const key = KEYS.members(orgSlug ?? '');
+  const key = queryKeys.orgMembers(orgSlug ?? '');
   const members = useQuery({
     queryKey: key,
     queryFn: ({ signal }) => getOrgMembers(client, orgSlug ?? '', signal),
@@ -202,7 +195,7 @@ export function useOrgWorkspaces(orgSlug: string | null) {
   const cache = useQueryClient();
   const org = orgSlug ?? '';
   const workspaces = useQuery({
-    queryKey: KEYS.workspaces(org),
+    queryKey: queryKeys.orgWorkspaces(org),
     queryFn: ({ signal }) => getOrgWorkspaces(client, org, signal),
     enabled: orgSlug !== null,
     retry: false,
@@ -215,8 +208,8 @@ export function useOrgWorkspaces(orgSlug: string | null) {
     },
     // The switcher lists workspaces too, so both reads refresh.
     onSettled: async () => {
-      await cache.invalidateQueries({ queryKey: KEYS.workspaces(org) });
-      await cache.invalidateQueries({ queryKey: KEYS.myOrgs });
+      await cache.invalidateQueries({ queryKey: queryKeys.orgWorkspaces(org) });
+      await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
     },
   });
   return { workspaces, change };
@@ -229,8 +222,8 @@ export function useCreateWorkspace(orgSlug: string | null) {
   return useMutation({
     mutationFn: (body: SpaceCreate) => createWorkspace(client, org, body),
     onSettled: async () => {
-      await cache.invalidateQueries({ queryKey: KEYS.workspaces(org) });
-      await cache.invalidateQueries({ queryKey: KEYS.myOrgs });
+      await cache.invalidateQueries({ queryKey: queryKeys.orgWorkspaces(org) });
+      await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
     },
   });
 }
@@ -241,7 +234,7 @@ export function useCreateOrg() {
   return useMutation({
     mutationFn: (body: SpaceCreate) => createOrg(client, body),
     onSettled: async () => {
-      await cache.invalidateQueries({ queryKey: KEYS.myOrgs });
+      await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
     },
   });
 }

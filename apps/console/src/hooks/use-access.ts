@@ -1,5 +1,5 @@
 import type { PasswordResetConfirm, SignInOptions, SignupRequest } from '@relay/contract';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import {
   acceptInvite,
@@ -12,12 +12,13 @@ import {
   verifyEmail,
 } from '../api/accounts.js';
 import { useApi } from '../api/api-context.js';
+import { queryKeys } from './query-keys.js';
 
 /** What sign-up offers on this install; null when the api has no v3 access routes. */
 export function useSignInOptions() {
   const { client } = useApi();
   return useQuery({
-    queryKey: ['auth-options'],
+    queryKey: queryKeys.authOptions(),
     queryFn: ({ signal }) => getSignInOptions(client, signal),
     retry: false,
   });
@@ -46,7 +47,7 @@ export function useSignInExtras(): SignInOptions | null {
 export function useInvitePreview(token: string) {
   const { client } = useApi();
   return useQuery({
-    queryKey: ['invite-preview', token],
+    queryKey: queryKeys.invitePreview(token),
     queryFn: ({ signal }) => getInvitePreview(client, token, signal),
     retry: false,
   });
@@ -54,10 +55,12 @@ export function useInvitePreview(token: string) {
 
 /**
  * The one-shot calls of the signed-out pages. They are plain promises, not mutations, since
- * each page keeps its own busy and failure state and nothing in the cache changes.
+ * each page keeps its own busy and failure state. Only an accepted invite changes what a signed-in
+ * console has cached: the org list.
  */
 export function useAccessActions() {
   const { client } = useApi();
+  const cache = useQueryClient();
   return useMemo(
     () => ({
       signUp: (request: SignupRequest) => signUp(client, request),
@@ -66,8 +69,11 @@ export function useAccessActions() {
       requestPasswordReset: (email: string) => requestPasswordReset(client, email),
       confirmPasswordReset: (request: PasswordResetConfirm) =>
         confirmPasswordReset(client, request),
-      acceptInvite: (token: string) => acceptInvite(client, token),
+      acceptInvite: async (token: string) => {
+        await acceptInvite(client, token);
+        await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
+      },
     }),
-    [client],
+    [client, cache],
   );
 }
