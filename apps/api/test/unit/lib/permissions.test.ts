@@ -82,7 +82,7 @@ const ALLOWED: Record<WorkspaceRole, readonly Action[]> = {
     'slack:link',
     'teams:link',
   ],
-  admin: ACTIONS.filter((action) => action !== 'setup:manage'),
+  admin: ACTIONS.filter((action) => action !== 'setup:manage' && action !== 'billing:manage'),
   owner: [...ACTIONS],
 };
 
@@ -117,6 +117,15 @@ describe('can(actor, action, resource)', () => {
     // Workspace-wide actions ignore grants: a grant can't create workflows or manage keys.
     expect(can(viewer, 'workflows:write', { workspaceId: WS })).toBe(false);
     expect(can(session('viewer', { wf_a: 'editor' }), 'keys:manage', onA)).toBe(false);
+  });
+
+  it('REQ-771: only an owner manages billing, never through a grant or any key', () => {
+    for (const role of WORKSPACE_ROLES) {
+      expect(can(session(role), 'billing:manage', { workspaceId: WS }), role).toBe(
+        role === 'owner',
+      );
+    }
+    expect(KEY_SCOPE['billing:manage']).toBe('no_key');
   });
 
   it('REQ-424: only owners and admins manage the AI gateway, never through a grant or any key', () => {

@@ -22,6 +22,7 @@ import { loadCatalogs, type Embedder } from '@relay/engine';
 import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
+import type { BillingGateway } from '../../src/services/billing-service.js';
 import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
 import { loadApiConfig, purgeDatabaseOf } from '../../src/config.js';
 import { catalogFilesFor, omittedNodeTypes } from '../../src/lib/catalog-files.js';
@@ -32,6 +33,7 @@ import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
 import { readApiVersion } from '../../src/version.js';
+import { byokServiceFor } from '../../src/byok-provider.js';
 import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
 import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
@@ -137,6 +139,8 @@ export async function startApi(
     readonly eventStream?: Partial<EventStreamTuning>;
     /** Where Slack replies go (REQ-461); by default they are dropped. */
     readonly slackRespond?: SlackResponder;
+    /** Stands in for Stripe behind the billing routes (REQ-771). */
+    readonly billingGateway?: BillingGateway;
     /** Serves the Bot Framework metadata and keys (REQ-462); by default nothing is reachable. */
     readonly teamsFetchJson?: (url: string, signal: AbortSignal) => Promise<unknown>;
     /** false leaves DATABASE_PURGE_URL unset; by default the test login acts as relay_purge. */
@@ -199,6 +203,7 @@ export async function startApi(
       absoluteSeconds: config.auth.sessionAbsoluteSeconds,
     },
     loginThrottle: config.auth.loginThrottle,
+    demoAccountEmail: config.demoAccountEmail,
     rateLimits: config.rateLimits,
     ...(opts.redisRateLimitBuckets === undefined
       ? {}
@@ -230,6 +235,8 @@ export async function startApi(
     publicUrl: config.publicUrl,
     environment: config.environment,
     demo: config.demo,
+    // As main.ts does, with RELAY_BYOK on (REQ-653).
+    ...(config.byok === null ? {} : { byok: byokServiceFor(config.byok, catalogs) }),
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
@@ -250,6 +257,14 @@ export async function startApi(
           slack: {
             ...config.slack,
             respond: opts.slackRespond ?? (() => Promise.resolve()),
+          },
+        }),
+    ...(config.billing === null
+      ? {}
+      : {
+          billing: {
+            ...config.billing,
+            ...(opts.billingGateway === undefined ? {} : { stripe: opts.billingGateway }),
           },
         }),
     ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),

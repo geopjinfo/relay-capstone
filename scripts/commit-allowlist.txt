@@ -40,6 +40,8 @@ compose.prism.yaml
 compose.faults.yaml
 compose.demo.yaml
 compose.bench.yaml
+# Multi-tenant mode override (REQ-782)
+compose.multi.yaml
 Dockerfile
 *.Dockerfile
 .dockerignore

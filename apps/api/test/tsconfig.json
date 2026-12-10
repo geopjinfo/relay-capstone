@@ -15,6 +15,7 @@
     "../../../test/harness/refused-port.ts",
     "../../../test/harness/platform-contract.ts",
     "../../../test/harness/test-db.ts",
+    "../../../test/harness/two-tenant.ts",
     "../../../test/harness/valkey.ts",
     "../../../test/harness/worker-process.ts"
   ],

@@ -24,7 +24,7 @@ export const InviteWrite = z.strictObject({
 });
 export type InviteWrite = z.infer<typeof InviteWrite>;
 
-const InviteToken = z.string().regex(/^rly_inv_[A-Za-z0-9_-]{43}$/);
+export const InviteToken = z.string().regex(/^rly_inv_[A-Za-z0-9_-]{43}$/);
 export const InviteAccept = z.strictObject({ token: InviteToken });
 export const InviteCreated = z.strictObject({
   id: z.string(),

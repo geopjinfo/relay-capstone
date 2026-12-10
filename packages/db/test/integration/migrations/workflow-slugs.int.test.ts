@@ -13,7 +13,7 @@ afterAll(async () => {
   await db.drop();
 });
 
-describe('workflow slugs (0132)', () => {
+describe('workflow slugs (0140)', () => {
   it('REQ-705: an insert that names no slug gets its id as the slug, as single mode needs', async () => {
     const id = await insertWorkflow(db.pool);
     const { rows } = await db.pool.query<{ slug: string }>(

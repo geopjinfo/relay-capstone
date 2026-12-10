@@ -1,7 +1,8 @@
 import type { AiProvider, AiResponse, LoadedCatalogs } from '@relay/engine';
 import { activeCatalog, compile, type CompileResult } from '@relay/nl-compiler';
 import type { ApiConfig } from '../config.js';
-import type { CompileAnswer, CompileFn } from './compile-service.js';
+import type { ByokCompile } from './byok-service.js';
+import { newDraftIdentity, type CompileAnswer, type CompileFn } from './compile-service.js';
 
 /** Reads a replayed answer's "Recorded on <slug>, <date>" label from its meta, if it has one. */
 export type RecordedLabelOf = (response: AiResponse) => string | undefined;
@@ -55,4 +56,25 @@ export async function labelledCompile(
   };
   const result = await run(seen);
   return recorded === undefined ? result : { ...result, recorded };
+}
+
+/**
+ * The NL compiler on the caller's own key and model (REQ-653): the same catalog and prompt as the
+ * platform's, a provider made for one call, and nothing written anywhere.
+ */
+export function bindByokCompile(
+  catalogs: LoadedCatalogs,
+  limits: { readonly maxTokens: number; readonly timeoutMs: number },
+): ByokCompile {
+  const catalog = activeCatalog(catalogs.pack, catalogs.extension);
+  return (description, provider, model) =>
+    compile(description, {
+      ai: provider,
+      catalog,
+      model,
+      maxTokens: limits.maxTokens,
+      timeoutMs: limits.timeoutMs,
+      identity: newDraftIdentity(),
+      questions: true,
+    });
 }

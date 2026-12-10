@@ -37,6 +37,8 @@ git worktree add --quiet --detach "$tmp" HEAD
 cd "$tmp"
 
 export AI_PROVIDER=mock
+# Every v3 change is checked in single mode, the graded and default mode (REQ-702).
+export RELAY_TENANCY=single
 export DATABASE_URL=${DATABASE_URL:-postgres://relay:relay@localhost:5432/relay}
 
 results=()

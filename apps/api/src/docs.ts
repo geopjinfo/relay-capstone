@@ -160,6 +160,8 @@ function securityFor(url: string): Record<string, string[]>[] {
     url.startsWith('/teams/links/')
   )
     return [{ session: [] }];
+  // Stripe's signature is the credential, checked by the route itself (REQ-771).
+  if (url === '/billing/stripe/webhook') return [];
   // Slack's request signature is the credential, checked by the route itself (REQ-461).
   if (url === '/integrations/slack/interactions') return [];
   // The Bot Framework token is the credential, checked by the route itself (REQ-462).
