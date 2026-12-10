@@ -472,7 +472,9 @@ describe('plan AI spend limit in the worker (REQ-752)', () => {
       for (let i = 0; i < 200 && both < 2; i += 1) {
         await new Promise((r) => setTimeout(r, 25));
         const waiting = await db.pool.query<{ n: number }>(
-          `SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`,
+          `SELECT count(*)::int AS n FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted
+              AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
         );
         both = waiting.rows[0]?.n ?? 0;
       }
