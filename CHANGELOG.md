@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Initials avatar (REQ-241, D-2287): the user button leads with the person's initials on the accent, as in the app preview. The overview's change against the window before now follows the window as it rolls, isn't hidden for ten minutes after one failed read, and shows "from 0" when there was nothing before.
 - Runs chart in status colours (REQ-248, D-2286): the overview's bars stack failed, needs approval, succeeded and other runs in their own colours, as in the app preview.
 - Overview colour (REQ-248, D-2285): per-metric trend colours, changes against the previous window, a headline sentence, and status-coloured icon squares on the attention and recent lists, as in the app preview.
 - Overview panels and KPI strip (REQ-248, D-2283): the KPI tiles join into one strip with trend lines under Runs and Failed, and the chart, Needs attention and Recent runs sit in titled panels, as in the app preview.

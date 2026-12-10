@@ -114,17 +114,28 @@ function Tile(props: {
 
 /** Each bucket's share of ended runs that succeeded; a bucket with none keeps the last share. */
 function successRates(columns: readonly Column[]): number[] {
-  let last = 1;
-  return columns.map((c) => {
+  const rate = (c: Column): number | null => {
     const ended = c.by_status.succeeded + c.by_status.failed + c.by_status.cancelled;
-    if (ended > 0) last = c.by_status.succeeded / ended;
+    return ended === 0 ? null : c.by_status.succeeded / ended;
+  };
+  // Starts from the first bucket that has one, so an empty start isn't drawn as 100%; a range
+  // with no ended run draws no line at all.
+  const first = columns.map(rate).find((r) => r !== null);
+  if (first === undefined) return [];
+  let last = first;
+  return columns.map((c) => {
+    last = rate(c) ?? last;
     return last;
   });
 }
 
-/** Percent change; null when there was nothing before to compare with. */
-function percentChange(now: number, before: number): number | null {
-  return before === 0 ? null : ((now - before) / before) * 100;
+/**
+ * Percent change. From nothing to something has no percentage, so it is "from 0"; nothing to
+ * nothing is no change.
+ */
+function percentChange(now: number, before: number): number | 'from_zero' {
+  if (before === 0) return now === 0 ? 0 : 'from_zero';
+  return ((now - before) / before) * 100;
 }
 
 const CHANGE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
@@ -136,16 +147,16 @@ const CHANGE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
  * only cue, since the arrow and the words carry the direction too.
  */
 function Change(props: {
-  delta: number | null;
+  delta: number | 'from_zero';
   unit: string;
   good: 'up' | 'down';
   versus: string;
-}): JSX.Element | null {
+}): JSX.Element {
   const { delta } = props;
-  if (delta === null) return null;
-  const size = `${CHANGE.format(Math.abs(delta))}${props.unit}`;
-  if (CHANGE.format(Math.abs(delta)) === '0') return <>no change {props.versus}</>;
-  const up = delta > 0;
+  const amount = delta === 'from_zero' ? null : CHANGE.format(Math.abs(delta));
+  if (amount === '0') return <>no change {props.versus}</>;
+  const size = amount === null ? 'from 0' : `${amount}${props.unit}`;
+  const up = delta === 'from_zero' || delta > 0;
   const good = up === (props.good === 'up');
   return (
     <>
@@ -228,7 +239,7 @@ function Tiles(props: {
   const failures = columns.map((c) => c.by_status.failed);
   const rates = successRates(columns);
   // Short, so the line fits a tile on one row, as in the preview: "vs prior 24h".
-  const versus = `vs prior ${range}`;
+  const versus = `vs prior ${OVERVIEW_RANGES[range].short}`;
   const before = stats === undefined ? null : previous;
   const count = (n: number): JSX.Element => (
     <CountUp value={n} format={(v) => COUNT.format(v)} run={countUp} />
@@ -382,8 +393,9 @@ function RangePicker(props: { range: OverviewRange }): JSX.Element {
 }
 
 /** A list row's icon square in its status colours (D-2285); literal classes for Tailwind. */
+const QUEUED_TONE = 'bg-status-queued-bg text-status-queued-fg';
 const ICON_TONE: Readonly<Record<string, string>> = {
-  queued: 'bg-status-queued-bg text-status-queued-fg',
+  queued: QUEUED_TONE,
   running: 'bg-status-running-bg text-status-running-fg',
   waiting_approval: 'bg-status-waiting-approval-bg text-status-waiting-approval-fg',
   succeeded: 'bg-status-succeeded-bg text-status-succeeded-fg',
@@ -410,7 +422,7 @@ function ListRow(props: {
     >
       <span
         aria-hidden="true"
-        className={`row-span-2 grid size-7 place-items-center rounded-control ${ICON_TONE[props.status] ?? ICON_TONE.queued ?? ''}`}
+        className={`row-span-2 grid size-7 place-items-center rounded-control ${ICON_TONE[props.status] ?? QUEUED_TONE}`}
       >
         <Icon {...ICON} size={16} />
       </span>
@@ -651,7 +663,7 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   const { range } = props;
   const { bucket, label } = OVERVIEW_RANGES[range];
   const stats = useOverviewStats(range);
-  const previous = usePreviousStats(range);
+  const previous = usePreviousStats(range, stats.data?.now ?? null);
   // After a failed poll the old numbers stay cached, but the page no longer vouches for them.
   const known = stats.data !== undefined && !stats.isError ? stats.data : undefined;
   const chartLabel = `Runs created in the last ${label}, per ${bucket}`;
