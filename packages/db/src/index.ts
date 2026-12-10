@@ -198,6 +198,8 @@ export {
   type ClaimContended,
   type ClaimOutcome,
   type DueByOrg,
+  ORG_DUE_BUDGET,
+  ORG_DUE_CAP,
   type JobConcurrency,
   type JobThrottle,
   type JobRepository,
