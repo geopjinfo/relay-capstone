@@ -167,6 +167,7 @@ export const queryKeys = {
   accessPolicy: () => ['settings', 'access'] as const,
   /** Under one org, so leaving or switching orgs can drop all of them by prefix. */
   orgUsage: (org: string) => ['orgs', org, 'usage'] as const,
+  orgAccessPolicy: (org: string) => ['orgs', org, 'access'] as const,
   orgMembers: (org: string) => ['orgs', org, 'members'] as const,
   orgWorkspaces: (org: string) => ['orgs', org, 'workspaces'] as const,
   orgSso: (org: string) => ['orgs', org, 'sso'] as const,

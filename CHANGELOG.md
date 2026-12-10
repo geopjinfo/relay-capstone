@@ -817,6 +817,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Changed
 - Sign-in lists Google and GitHub first with company SSO as a quieter option; password reset shows its three steps (D-2293).
 - Invite links work end to end on the invite-accept API: provider sign-up from an invite on invite-only installs, clear accept failures, and workspace roles in words (REQ-732, D-2294).
+- Sign-in and access in multi mode reads and saves the current org's policy (REQ-729, D-2441): "Anyone" is hidden for an org, each allowed domain shows Verified, Waiting for DNS or Not claimed, and domains not proved yet list their TXT record or where to claim them. The SSO line names SAML too.
 - The org and workspace switcher has a search box, lists archived workspaces greyed out, and keeps arrow keys and Esc (REQ-731, D-2295).
 - Org admin: the create dialogs offer a free slug in one click, who-may-join options are cards with the allowed domains as chips, and the usage page says what happens at each limit (REQ-729, REQ-730, REQ-755, D-2296).
 - Pending org invites show how much of their week is left as a small meter that turns amber in the last quarter (REQ-732, D-2297).

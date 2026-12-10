@@ -7779,3 +7779,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** a confirmed email and a joined invite draw a check (`DrawnCheck`, stroke-dashoffset) and rise in (`useEntrance`); usage meters fill once from `scaleX(0)`; workspace member and run counts use `CountUp` on first mount. All of it goes through `animate`/`CountUp`, so the Motion setting, Reduced motion and a hidden tab cut every effect, and nothing about the text or state depends on it.
 - **Why:** App Preview audit P2 motion rows; George asked for more motion.
 - **Trade-off:** parallax art, the envelope flap and the switcher spring are left out: the art isn't in the console, and the switcher is being rebuilt in #1121.
+
+## D-2441 The access page follows the org in multi mode and shows domain proof
+- **Date:** 2026-12-10
+- **Decision:** in multi mode Admin > Sign-in and access reads and writes `/orgs/{slug}/access` for the shown workspace's org (query key `['orgs', slug, 'access']`), and only that org's owners and admins get the form. The "Anyone" card is left out for an org. Each domain chip carries its saved `domain_status`, and a "Domains not proved yet" panel gives a pending domain's TXT record and tells an unclaimed one to be claimed under Single sign-on. Single mode is unchanged.
+- **Why:** the multi-mode policy api (#1126) answers 400 for `anyone` on an org and only lets verified domains admit people. The App Preview audit asked for domain chips with their verification state and the DNS step.
+- **Trade-off:** verifying happens on the Single sign-on page (D-2440), not here, so a pending domain names the page rather than offering a Verify button. That keeps one place that writes domain claims.
