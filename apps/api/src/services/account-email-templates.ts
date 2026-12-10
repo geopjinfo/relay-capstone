@@ -1,3 +1,5 @@
+import { ACCOUNT_EXPORT_ID_PATTERN } from '@relay/contract';
+
 /**
  * Verify, reset and invite emails (REQ-728 part two, D-2058). Plain text first, with a small
  * HTML version beside it; every value is escaped for HTML, and nothing a person typed reaches
@@ -17,6 +19,12 @@ export type AccountEmail =
       /** The inviter's display name, never their email (contract `OrgInvite.invited_by`). */
       readonly invitedBy: string;
       readonly role: string;
+    }
+  | {
+      /** An export of the person's data is ready (REQ-726 part three); the link needs a session. */
+      readonly template: 'data_export';
+      readonly exportId: string;
+      readonly expiresAt: Date;
     };
 
 export interface RenderedEmail {
@@ -47,12 +55,16 @@ const line = (s: string, max: number): string => s.replace(CONTROLS, ' ').trim()
 // A token is base64url plus an optional `rly_inv_`; anything else never makes it into a link.
 const TOKEN = /^(?:rly_inv_)?[A-Za-z0-9_-]{43}$/;
 
-function link(opts: RenderOptions, path: string, token: string): string {
-  if (!TOKEN.test(token)) throw new Error('account email token is not a minted token');
+function consoleUrl(opts: RenderOptions, route: string): string {
   const base = new URL(opts.publicUrl);
   if (base.protocol !== 'https:' && base.hostname !== 'localhost' && base.hostname !== '127.0.0.1')
     throw new Error('account email links need an https RELAY_PUBLIC_URL');
-  return `${opts.publicUrl.replace(/\/+$/, '')}/console/#/${path.replace('{token}', token)}`;
+  return `${opts.publicUrl.replace(/\/+$/, '')}/console/#/${route}`;
+}
+
+function link(opts: RenderOptions, path: string, token: string): string {
+  if (!TOKEN.test(token)) throw new Error('account email token is not a minted token');
+  return consoleUrl(opts, path.replace('{token}', token));
 }
 
 function wrap(paragraphs: readonly string[], url: string, button: string): string {
@@ -109,6 +121,22 @@ export function renderAccountEmail(email: AccountEmail, opts: RenderOptions): Re
         subject: `You're invited to ${org} on ${product}`,
         text: `${lines.join('\n\n')}\n\n${url}\n`,
         html: wrap(lines, url, 'Accept invitation'),
+      };
+    }
+    case 'data_export': {
+      if (!ACCOUNT_EXPORT_ID_PATTERN.test(email.exportId))
+        throw new Error('account email export id is not a minted id');
+      const url = consoleUrl(opts, `settings/account?export=${email.exportId}`);
+      const until = email.expiresAt.toISOString().slice(0, 10);
+      const lines = [
+        `The export of your ${product} account data is ready.`,
+        `Sign in to download it. It can be downloaded until ${until} (UTC), then it is deleted.`,
+        "If you didn't ask for it, change your password: someone signed in as you asked for it.",
+      ];
+      return {
+        subject: `Your ${product} data export is ready`,
+        text: `${lines.join('\n\n')}\n\n${url}\n`,
+        html: wrap(lines, url, 'Download export'),
       };
     }
   }
