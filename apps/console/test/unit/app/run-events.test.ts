@@ -389,6 +389,65 @@ describe('run feed ownership', () => {
     }
   });
 
+  it('REQ-731: tabs share a stream only within one workspace, and sign-out still reaches all', async () => {
+    const held = new Map<string, Promise<void>>();
+    const request = vi.fn((name: string, options: LockOptions, hold: () => Promise<void>) => {
+      // One queue per lock name, like the browser.
+      const next = (held.get(name) ?? Promise.resolve()).then(async () => {
+        options.signal?.throwIfAborted();
+        await hold();
+      });
+      held.set(name, next);
+      return next;
+    });
+    vi.stubGlobal('navigator', { locks: { request } });
+    vi.stubGlobal('BroadcastChannel', NodeBroadcastChannel);
+    const one = stream();
+    const two = stream();
+    const first = setup(() => one.response);
+    const second = setup(() => two.response);
+    const firstEnded = vi.fn();
+    const secondEnded = vi.fn();
+    vi.useRealTimers();
+    const stopFirst = followSharedRunEvents(first.client, first.cursor, {
+      ...first,
+      session,
+      workspace: 'ws_one',
+      onSessionEnded: firstEnded,
+    });
+    const stopSecond = followSharedRunEvents(second.client, second.cursor, {
+      ...second,
+      session,
+      workspace: 'ws_two',
+      onSessionEnded: secondEnded,
+    });
+    try {
+      await vi.waitFor(() => {
+        expect(first.calls).toHaveLength(1);
+        expect(second.calls).toHaveLength(1);
+      });
+      expect(request.mock.calls.map(([name]) => name)).toEqual([
+        'relay-run-events:ws:ws_one',
+        'relay-run-events:ws:ws_two',
+      ]);
+      one.send(`id: 1-2\nevent: run\ndata: ${JSON.stringify(run)}\n\n`);
+      await vi.waitFor(() => {
+        expect(first.onRun).toHaveBeenCalledWith(target, '1-2');
+      });
+      expect(second.onRun).not.toHaveBeenCalled();
+      notifyRunEventSignOut(session);
+      await vi.waitFor(() => {
+        expect(firstEnded).toHaveBeenCalledOnce();
+        expect(secondEnded).toHaveBeenCalledOnce();
+      });
+      expect(first.calls[0]?.signal?.aborted).toBe(true);
+      expect(second.calls[0]?.signal?.aborted).toBe(true);
+    } finally {
+      stopFirst();
+      stopSecond();
+    }
+  });
+
   it('REQ-253b: without Web Locks a tab polls without opening a stream', () => {
     vi.stubGlobal('navigator', {});
     const feed = setup(() => stream().response);

@@ -164,6 +164,11 @@ interface SharedFeedCallbacks extends Omit<FeedCallbacks, 'onRun'> {
   session: string | undefined;
   onRun: (event: RunEventTarget, id: string) => void;
   onSessionEnded?: () => void;
+  /**
+   * The tab's picked workspace (REQ-731). The stream carries one workspace's runs, so tabs share
+   * a stream only within a workspace; sign-out still reaches every tab of the session.
+   */
+  workspace?: string | null;
 }
 
 function sessionChannel(session: string): BroadcastChannel {
@@ -190,7 +195,12 @@ export function followSharedRunEvents(
   if (session === undefined || locks === undefined || typeof BroadcastChannel === 'undefined')
     return () => {};
 
-  const channel = sessionChannel(session);
+  const scope =
+    callbacks.workspace === undefined || callbacks.workspace === null
+      ? ''
+      : `:ws:${callbacks.workspace}`;
+  const channel = new BroadcastChannel(`${CHANNEL_NAME}:${session}${scope}`);
+  const sessionOnly = scope === '' ? null : sessionChannel(session);
   const queued = new AbortController();
   let stopStream: (() => void) | undefined;
   let leaderStatus: RunFeedStatus = 'connecting';
@@ -214,14 +224,24 @@ export function followSharedRunEvents(
       }, IDLE_TIMEOUT_MS);
   }
 
+  function signedOut(): void {
+    stop();
+    callbacks.onSessionEnded?.();
+  }
+
+  if (sessionOnly !== null) {
+    sessionOnly.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (!queued.signal.aborted && data === 'signed-out') signedOut();
+    };
+  }
+
   channel.onmessage = ({ data }: MessageEvent<unknown>) => {
     if (queued.signal.aborted) return;
     const parsed = RunEventRelayMessage.safeParse(data);
     if (!parsed.success) return;
     const message = parsed.data;
     if (message === 'signed-out') {
-      stop();
-      callbacks.onSessionEnded?.();
+      signedOut();
       return;
     }
     if (stopStream !== undefined) {
@@ -248,11 +268,12 @@ export function followSharedRunEvents(
     stopStream?.();
     if (stopStream !== undefined) publish('polling');
     channel.close();
+    sessionOnly?.close();
     clearTimeout(leaderTimeout);
   }
 
   void locks
-    .request(CHANNEL_NAME, { signal: queued.signal }, async () => {
+    .request(`${CHANNEL_NAME}${scope}`, { signal: queued.signal }, async () => {
       if (queued.signal.aborted) return;
       clearTimeout(leaderTimeout);
       callbacks.onStatus(leaderStatus);
