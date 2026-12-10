@@ -20,10 +20,35 @@ const writes = { ...always, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody, 429:
  */
 export function accountRoutes(
   controller: AccountController,
-  opts: { readonly events?: SecurityEventSink } = {},
+  opts: {
+    readonly events?: SecurityEventSink;
+    /** Deletes lapsed TOTP set-ups every `everyMs` while the api runs (REQ-725). */
+    readonly sweep?: {
+      readonly run: () => Promise<number>;
+      readonly everyMs: number;
+      readonly log: { warn(obj: object, msg: string): void };
+    };
+  } = {},
 ): RouteRegistrar {
   return (root) => {
     void root.register((app: RelayFastify, _opts, done) => {
+      const sweep = opts.sweep;
+      if (sweep !== undefined) {
+        let timer: NodeJS.Timeout | undefined;
+        app.addHook('onReady', (hookDone) => {
+          timer = setInterval(() => {
+            sweep.run().catch((err: unknown) => {
+              sweep.log.warn({ err }, 'could not sweep lapsed TOTP set-ups; the next pass retries');
+            });
+          }, sweep.everyMs);
+          timer.unref();
+          hookDone();
+        });
+        app.addHook('onClose', (_instance, hookDone) => {
+          clearInterval(timer);
+          hookDone();
+        });
+      }
       app.addHook('onRequest', async (req, reply) => {
         if (csrfHeaderOk(req)) return;
         opts.events?.record(req, 'csrf_rejected', { reason: 'account_route' });

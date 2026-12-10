@@ -1883,7 +1883,7 @@ export function wireApi(w: Wiring): WiredApi {
                 ok: true,
                 must: await totp.mustEnrol(userId),
               }));
-              if (must) return true;
+              if (must) return 'shared_org' as const;
             }
             if (
               !roleAllows(role, 'settings:manage') ||
@@ -2002,21 +2002,27 @@ export function wireApi(w: Wiring): WiredApi {
         ]
       : [];
   // The account page's own routes (REQ-725): production only, with local login, either mode.
+  // Lapsed TOTP set-ups go within ten minutes of their hour's grace.
+  const TOTP_SWEEP_MS = 10 * 60_000;
+  const totpEnrolment = createTotpEnrolmentService({
+    uow: totpUow,
+    vault: createTotpVault(w.totpSealer ?? null),
+    hasher: w.passwords ?? createArgon2Hasher(),
+    tenancy: tenancyMode(),
+    log: w.logger,
+  });
   const accountRouteList =
     production && localOn
       ? [
           accountRoutes(
             createAccountController({
               sessions: loginService,
-              totp: createTotpEnrolmentService({
-                uow: totpUow,
-                vault: createTotpVault(w.totpSealer ?? null),
-                hasher: w.passwords ?? createArgon2Hasher(),
-                tenancy: tenancyMode(),
-                log: w.logger,
-              }),
+              totp: totpEnrolment,
             }),
-            eventsDep,
+            {
+              ...eventsDep,
+              sweep: { run: () => totpEnrolment.sweep(), everyMs: TOTP_SWEEP_MS, log: w.logger },
+            },
           ),
         ]
       : [];
@@ -2646,8 +2652,8 @@ export function wireApi(w: Wiring): WiredApi {
     ...(sessions.requiresTotpEnrolment === undefined
       ? {}
       : {
-          mustEnrolTotp: (userId: string, role: WorkspaceRole) =>
-            sessions.requiresTotpEnrolment?.(userId, role) ?? Promise.resolve(false),
+          mustEnrolTotp: async (userId: string, role: WorkspaceRole) =>
+            ((await sessions.requiresTotpEnrolment?.(userId, role)) ?? false) !== false,
         }),
   };
   const teams = teamsRoutesFor(w, hooks, {

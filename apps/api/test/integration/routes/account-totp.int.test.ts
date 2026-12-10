@@ -278,6 +278,7 @@ describe('account TOTP in multi mode (REQ-725, D-2130)', () => {
       headers: { cookie, [WORKSPACE_HEADER]: ws },
     });
     expect(shared.statusCode).toBe(403);
+    expect(ErrorBody.parse(JSON.parse(shared.body)).error.message).toMatch(/account page/);
     // The account page stays open, so the set-up can happen.
     const secret = await enrol(cookie);
     await inject(h, 'POST', '/account/totp/confirm', cookie, { code: totpAt(secret, step()) });

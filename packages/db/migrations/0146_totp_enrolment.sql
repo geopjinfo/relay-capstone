@@ -44,6 +44,7 @@ BEGIN
            SET totp_secret = p_secret, totp_sealed = p_sealed, totp_kek_id = p_kek_id,
                totp_last_step = p_step, updated_at = now()
          WHERE user_id = p_user_id AND totp_secret IS NULL AND totp_sealed IS NULL
+           AND (p_secret IS NULL) <> (p_sealed IS NULL)
         RETURNING 1
       )
       SELECT EXISTS (SELECT 1 FROM done)

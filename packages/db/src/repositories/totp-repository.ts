@@ -28,8 +28,11 @@ export interface TotpRepository {
   /** Starts a set-up, replacing any unfinished one, and says when it lapses. */
   begin(userId: string, totp: StoredTotp, ttlSeconds: number): Promise<Date>;
   pending(userId: string): Promise<PendingTotp | null>;
-  /** Drops an unfinished set-up; true when there was one. */
-  abandon(userId: string): Promise<boolean>;
+  /**
+   * Drops an unfinished set-up; true when there was one. `lapsedOnly` leaves one that a
+   * newer begin just replaced.
+   */
+  abandon(userId: string, opts?: { readonly lapsedOnly?: boolean }): Promise<boolean>;
   /** Deletes up to `limit` set-ups that lapsed over an hour ago, so no unused secret lingers. */
   sweep(limit: number): Promise<number>;
   /**
@@ -105,11 +108,10 @@ export function createTotpRepository(db: Kysely<Database>): TotpRepository {
       return { totp, expiresAt: row.expires_at, expired: row.expired };
     },
 
-    async abandon(userId) {
-      const res = await db
-        .deleteFrom('totp_enrolments')
-        .where('user_id', '=', userId)
-        .executeTakeFirst();
+    async abandon(userId, opts) {
+      let q = db.deleteFrom('totp_enrolments').where('user_id', '=', userId);
+      if (opts?.lapsedOnly === true) q = q.where(sql<boolean>`expires_at <= now()`);
+      const res = await q.executeTakeFirst();
       return Number(res.numDeletedRows) === 1;
     },
 

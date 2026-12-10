@@ -37,6 +37,8 @@ export interface TotpEnrolmentService {
   begin(user: AccountUser, password: string): Promise<Result<TotpSetup>>;
   confirm(user: AccountUser, code: string, trail?: AuthTrail): Promise<Result<null>>;
   disable(user: AccountUser, code: string, trail?: AuthTrail): Promise<Result<null>>;
+  /** Deletes set-ups that lapsed over an hour ago, a batch at a time; how many went. */
+  sweep(): Promise<number>;
 }
 
 /** Ten minutes to scan the code and type one back; then the set-up starts again. */
@@ -157,7 +159,7 @@ export function createTotpEnrolmentService(deps: {
         // A lapsed secret is never needed again, so it goes now rather than at the next sweep.
         await deps.uow.transaction(async ({ totp }) => ({
           ok: true,
-          gone: await totp.abandon(user.id),
+          gone: await totp.abandon(user.id, { lapsedOnly: true }),
         }));
       }
       if (pending === null || pending.expired) return wrongCode(user.id, LAPSED);
@@ -191,6 +193,14 @@ export function createTotpEnrolmentService(deps: {
         return ok<'done'>('done');
       });
       return done.ok ? ok(null) : done;
+    },
+
+    async sweep() {
+      const { count } = await deps.uow.transaction(async ({ totp }) => ({
+        ok: true,
+        count: await totp.sweep(SWEEP_BATCH),
+      }));
+      return count;
     },
 
     async disable(user, code, trail = NO_TRAIL) {
