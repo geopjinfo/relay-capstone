@@ -1144,6 +1144,7 @@ Depends on REQ-237. Decision D-1140.
 - Once signed in or holding a token, every console page sits in one frame: a skip link, a top bar, the main navigation (`<nav aria-label="Main">`) and one `<main>`.
 - The skip link is the first thing Tab reaches. Activating it moves focus to `<main>` and leaves the route unchanged.
 - The navigation links Workflows, Runs and Approvals, in that order. The section of the current route, detail pages included, carries `aria-current="page"`. A page outside every section marks none.
+- Each navigation link leads with one icon hidden from screen readers, so its name stays the bare label. A signed-in session's links after Approvals sit under mono caps group labels, Build (Templates, Integrations), AI (requests, usage, evals, add-ons) and Admin (Audit log, Settings), shown only where the nav is a column (md and up). Rows are 32 px, muted until current (D-1983).
 - The top bar shows who is signed in, by display name or email, with "Sign out <name>". A token tab shows "API token" with "Forget token". Both buttons are always in view, never behind a menu.
 - For a signed-in session, the top bar shows the api's profile from `GET /ops/flags` as the environment badge, read by screen readers as "Environment: <profile>". The flags call is made once and never retried. If it fails, the badge is left out, with no banner. A token tab never calls it, so its calls are v1's.
 - Each page's title is its only `<h1>`, and the browser tab reads "<page> · Relay", for example "Run run_1 · Relay" or "Page not found · Relay".
@@ -5381,6 +5382,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - The policy is `anyone`, `allowed_domains` or `invite_only`, a list of up to 50 bare email domains and a default workspace role of editor, approver or viewer.
 - `allowed_domains` needs at least one domain and each domain appears once; a domain is lower-cased, takes punycode TLDs, and refuses schemes, wildcards, emails, single labels and a trailing dot.
 - The read adds whether env pins the policy and the SSO provider status, so the settings page can say why a field is read-only.
+- Console Admin > Access > Sign-in and access (D-2092): radio choice of invite only, allowed email domains or anyone; domains one per line or comma-separated, lower-cased and checked before saving; the role people get when they join this way; the SSO provider in force. A policy pinned by env is shown read-only; an api without the route says people join by invite. Graded installs show a line that it is a production setting.
 
 ### REQ-730 Org and workspace APIs (v3 Must, T3)
 - A slug is 3 to 40 lower-case letters, digits or single hyphens, starts and ends with a letter or digit, and is not a reserved route word (`settings`, `signup`, `invite` and the like).
@@ -5393,14 +5395,17 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 ### REQ-732 Invites across orgs (v3 Must, T3)
 - An invite names an email, an org role of admin or member (never owner) and optional workspace roles, each workspace once.
 - `GET /invites/{token}` previews the org, the inviter's display name (never an email), the roles and the expiry. It says nothing about other members or whether the invited email has an account; the accept page offers both sign in and sign up.
+- Console Admin > Access > Organization members (D-2093): an invite form with email, org role (member or admin) and a role per active workspace (or no access); pending invites listed with who sent them and when they expire, each with Revoke.
 
 ### REQ-733 Membership management (v3 Must, T3)
 - A member update changes the org role (never to owner) or the workspace roles, and must change at least one; ownership moves only through `POST /orgs/{slug}/transfer` to an existing member.
 - The members list returns members with their org and workspace roles and TOTP state, and the pending invites.
+- Console Admin > Access > Organization members: each member with org role, workspace access and two-step state; the org role of anyone but the owner and yourself changes in place; Remove asks first and says API keys in the org stop working; only the owner sees Make owner, which needs the member's email typed. An api without the route points to Members.
 
 ### REQ-755 Usage page (v3 Must, T5)
 - `GET /orgs/{slug}/usage` returns the plan, the period, when the counters were last rolled up, and one line per metric (runs, steps, AI spend in micro-dollars (`ai_spend_micros`, as the AI cost ledger), members, workspaces, workflows, storage) with its use, its limit or null, and its use by workspace.
 - `usageLevel` is `warning` from 80% of a limit, `over` at 100% and always `ok` with no limit.
+- Console Admin > Limits > Usage and limits (D-2092): the plan and period, one card per metric with its use against its limit on a native meter (high mark at 80%), the 80% warning and the at-limit line, use by workspace when there is more than one, AI spend in dollars and storage in MB or GB. An api without org plans says so.
 
 ## v3 T6 isolation and the leak suite
 

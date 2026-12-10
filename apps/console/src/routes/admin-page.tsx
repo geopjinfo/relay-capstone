@@ -19,6 +19,9 @@ import { SchedulesPage } from './schedules-page.js';
 import { SecretsPage } from './secrets-page.js';
 import { WorkspaceSetupLink } from './setup-context.js';
 import { MembersPage } from './members-page.js';
+import { AccessPolicyPage } from './org/access-policy-page.js';
+import { OrgMembersPage } from './org/org-members-page.js';
+import { UsagePage } from './org/usage-page.js';
 import { OrganizationPage } from './organization-page.js';
 import { ProjectsPage } from './projects-page.js';
 import { SystemHealthPanel } from './system-health.js';
@@ -28,10 +31,10 @@ type AdminPageId = 'admin' | AdminSectionId;
 
 const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = [
   { label: 'Workspace', pages: ['admin', 'organization', 'projects'] },
-  { label: 'Access', pages: ['members', 'api-keys', 'security'] },
+  { label: 'Access', pages: ['members', 'org-members', 'api-keys', 'security', 'access'] },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
-  { label: 'Limits', pages: ['limits'] },
+  { label: 'Limits', pages: ['limits', 'usage'] },
   { label: 'System', pages: ['system', 'features'] },
   { label: 'AI', pages: ['ai'] },
 ];
@@ -201,6 +204,9 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       page === 'security' ||
       page === 'members' ||
       page === 'ai' ||
+      page === 'usage' ||
+      page === 'access' ||
+      page === 'org-members' ||
       isManagementPage(page)
     ) {
       if (settings.isError) return null;
@@ -265,6 +271,15 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
             </p>
           );
         return <OrganizationPage writable={writable} />;
+      case 'org-members':
+        if (graded) return <p>Organization members are available in production.</p>;
+        return <OrgMembersPage />;
+      case 'usage':
+        if (graded) return <p>Usage and limits are available in production.</p>;
+        return <UsagePage />;
+      case 'access':
+        if (graded) return <p>Sign-in and access settings are available in production.</p>;
+        return <AccessPolicyPage writable={writable} />;
       case 'members':
         if (graded) return <MemberRoleGuidance />;
         return writable ? <MembersPage /> : <p>Only admins and owners can manage members.</p>;
