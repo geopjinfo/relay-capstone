@@ -222,18 +222,26 @@ describe('export my data (REQ-726 part three, D-2407)', () => {
     const first = await newUser();
     const a = await apiPool.connect();
     const b = await apiPool.connect();
+    const bPid = (await b.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+    // True once b's backend is blocked on a lock; only b is looked at, so other tests can't count.
+    const waitsOnLock = async (pid: number | undefined): Promise<boolean> => {
+      for (let i = 0; i < 50; i += 1) {
+        const r = await db.pool.query(
+          `SELECT 1 FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock'`,
+          [pid],
+        );
+        if (r.rowCount === 1) return true;
+        await new Promise((res) => setTimeout(res, 20));
+      }
+      return false;
+    };
     try {
       await a.query('BEGIN');
       await a.query('SELECT relay_create_account_export($1, $2)', [first, newId()]);
       const deleting = b.query<{ outcome: string }>('SELECT relay_delete_account($1) AS outcome', [
         first,
       ]);
-      await new Promise((r) => setTimeout(r, 300));
-      const waiting = await db.pool.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE wait_event_type = 'Lock' AND query LIKE 'SELECT relay_delete_account%'`,
-      );
-      expect(waiting.rows[0]?.n).toBe(1);
+      expect(await waitsOnLock(bPid)).toBe(true);
       await a.query('COMMIT');
       expect((await deleting).rows[0]?.outcome).toBe('deleted');
       const left = await db.pool.query('SELECT 1 FROM account_exports WHERE user_id = $1', [first]);
@@ -250,7 +258,7 @@ describe('export my data (REQ-726 part three, D-2407)', () => {
         'SELECT relay_create_account_export($1, $2) AS outcome',
         [second, newId()],
       );
-      await new Promise((r) => setTimeout(r, 300));
+      expect(await waitsOnLock(bPid)).toBe(true);
       await a.query('COMMIT');
       expect((await exporting).rows[0]?.outcome).toBe('not_found');
     } finally {

@@ -2456,7 +2456,16 @@ export function wireApi(w: Wiring): WiredApi {
             {
               ...eventsDep,
               sweep: {
-                run: async () => (await totpEnrolment.sweep()) + (await accountExports.purge()),
+                // Each sweep runs even when the other fails; any failure is still logged.
+                run: async () => {
+                  const [totp, exp] = await Promise.allSettled([
+                    totpEnrolment.sweep(),
+                    accountExports.purge(),
+                  ]);
+                  if (totp.status === 'rejected') throw totp.reason;
+                  if (exp.status === 'rejected') throw exp.reason;
+                  return totp.value + exp.value;
+                },
                 everyMs: TOTP_SWEEP_MS,
                 log: w.logger,
               },
