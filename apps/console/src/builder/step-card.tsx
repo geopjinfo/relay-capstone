@@ -7,7 +7,7 @@ import { nudge } from '../motion/nudge.js';
 import { TestCardLine, TestRunContext } from './test-run-overlay.js';
 import { IntegrationMark } from '../components/integration-mark.js';
 import { useStepMarkFiles } from './imported-marks.js';
-import { CategoryContext, CategoryMark } from './categories.js';
+import { CardHead, CategoryContext, CategoryMark } from './categories.js';
 import { branchKey, groupFoldKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
 import { DraftedContext } from './drafted-steps.js';
@@ -242,7 +242,24 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       {data.kind !== 'trigger' && (
         <Handle type="target" position={Position.Top} isConnectable={false} />
       )}
-      {data.name === undefined ? (
+      {categoryOf !== null && (data.kind === 'step' || data.kind === 'trigger') ? (
+        // The builder's card reads as the app preview's: tile, category, name (D-2356).
+        <CardHead
+          category={data.kind === 'trigger' ? 'trigger' : category}
+          kicker={
+            data.kind === 'trigger'
+              ? null
+              : data.name === undefined
+                ? data.type
+                : `${data.label} · ${data.type ?? ''}`
+          }
+          title={data.name ?? data.label}
+          mono={data.kind === 'step' && data.name === undefined}
+          {...(data.vendor === undefined
+            ? {}
+            : { mark: <IntegrationMark name={data.vendor} files={markFiles} /> })}
+        />
+      ) : data.name === undefined ? (
         <>
           <span className="flex min-w-0 items-center justify-between gap-2">
             <span className="truncate font-mono text-sm font-medium" title={data.label}>
