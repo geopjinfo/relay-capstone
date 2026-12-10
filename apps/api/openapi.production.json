@@ -106603,6 +106603,15 @@
                   {
                     "type": "object",
                     "properties": {
+                      "action": { "type": "string", "enum": ["back"] },
+                      "version": { "type": "integer", "minimum": 0, "maximum": 2147483646 }
+                    },
+                    "required": ["action", "version"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
                       "action": { "type": "string", "enum": ["finish"] },
                       "version": { "type": "integer", "minimum": 0, "maximum": 2147483646 },
                       "choice": { "type": "string", "enum": ["showcase", "blank"] }

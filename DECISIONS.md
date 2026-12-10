@@ -7913,3 +7913,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** The overview's Needs attention rows keep their title links and add one row action: Review for a waiting approval, Acknowledge for a failed or cancelled production run, and Open run for failed or cancelled runs elsewhere. Approval rows also say approving or rejecting lets the run continue, and the stats query keeps the previous chart data visible while the next range loads.
 - **Why:** The audit found that rows named the object but not what to do next, and range switches could replace the chart with a loading skeleton.
 - **Trade-off:** During a range switch, the previous chart stays visible under the new range control until the new stats arrive, so the chart label follows the data rather than the selected control for that short interval.
+
+## D-2389 Setup wizard Back step
+- **Date:** 2026-12-10
+- **Context:** D-2386 left the wizard without Back because `PUT /workspace/setup` only moved forward. The App Preview audit asks for Back with the typed values kept.
+- **Decision:** add a `back` write action that moves setup one step back (workflow to invite to sign-in to name) under the same version check as every other write, and refuse it with 409 on the first step, while paused and once complete. The name is stored in the setup state, so going back to the first step shows the saved name. The console shows Back after the first step and slides the step in from the left; the direction lives in the setup gate, since the wizard remounts per step.
+- **Trade-off:** going back to sign-in or invite asks the owner to confirm that step again; nothing done on it (an invitation already issued) is undone.

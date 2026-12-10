@@ -201,3 +201,36 @@ it('REQ-431: a step strip marks where setup is, and each step slides in from the
     body,
   );
 });
+
+it('REQ-431: Back returns to the step before with the saved name, and that step slides in from the left', async () => {
+  const user = userEvent.setup();
+  let progress = { step: 'sign_in', paused: false, version: 1, workflow_id: null };
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin',
+    routes: {
+      'GET /ops/flags': () => json(200, { profile: 'production', flags: [flag(true)] }),
+      [`GET ${path}`]: () => json(200, { name: 'Operations', progress }),
+      [`PUT ${path}`]: () => json(200, { name: 'Operations', progress }),
+    },
+  });
+  await screen.findByRole('button', { name: 'Confirm sign-in' });
+  const confirm = screen.getByRole('button', { name: 'Confirm sign-in' });
+  expect(confirm.closest('.step-slide')).not.toHaveAttribute('data-direction', 'back');
+  progress = { ...progress, step: 'name', version: 2 };
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  const name = await screen.findByRole('textbox', { name: 'Workspace name' });
+  expect(name).toHaveValue('Operations');
+  expect(name.closest('.step-slide')).toHaveAttribute('data-direction', 'back');
+  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  expect(calls).toContainEqual(
+    expect.objectContaining({
+      method: 'PUT',
+      path,
+      body: JSON.stringify({ action: 'back', version: 1 }),
+    }),
+  );
+  progress = { ...progress, step: 'sign_in', version: 3 };
+  await user.click(screen.getByRole('button', { name: 'Save and continue' }));
+  const again = await screen.findByRole('button', { name: 'Confirm sign-in' });
+  expect(again.closest('.step-slide')).not.toHaveAttribute('data-direction', 'back');
+});

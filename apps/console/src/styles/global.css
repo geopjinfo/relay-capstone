@@ -618,6 +618,17 @@
   }
 }
 
+.step-slide[data-direction='back'] {
+  animation-name: step-slide-back;
+}
+
+@keyframes step-slide-back {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
 .step-fill {
   transform-origin: 0 50%;
   animation: step-fill calc(var(--dur-watch) * 2) var(--ease) 1 both;

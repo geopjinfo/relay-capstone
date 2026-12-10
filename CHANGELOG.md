@@ -8,6 +8,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Changed
 - Token prompt in the app preview's frame (REQ-038, D-2380): the logo over one panel on the dot grid, and a pasted token is checked at once, so the prompt says the api accepts it, or that it was refused under the field (with a short glow or shake, none under reduced motion), before Continue.
 - The Integrations page now groups ready integrations first under Connected with a count, followed by the remaining Catalog items (REQ-476, D-2382).
+- Setup wizard Back (REQ-431, D-2389): `PUT /workspace/setup` takes `back` to return one step with the saved name kept, and the wizard shows a Back button after the first step; the step slides in from the left.
 - Setup wizard steps (REQ-431, D-2386): a four-step strip shows where setup is and fills as each step opens, and each step slides in from the right (none under reduced motion).
 - Chaos demo counters as tiles (REQ-490, D-2387): each counter is a KPI tile that flashes once when its number moves, and the duplicates tile is green at 0 and red above it.
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).

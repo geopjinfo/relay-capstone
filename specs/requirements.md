@@ -3322,6 +3322,7 @@ Depends on REQ-430 and REQ-435. Decision D-930.
 - The owner can pick a showcase or blank workflow to finish setup.
 - The owner can skip setup and resume from the last saved step. Completion suppresses the first-run prompt for the workspace.
 - The wizard shows a four-step strip (Workspace name, Check sign-in, Invite teammates, Choose a workflow) as an ordered list with the current step marked; done steps are filled and the current one fills as it opens. Each step slides 16 px in from the right. Reduced motion shows both at once.
+- After the first step the wizard offers Back. `PUT /workspace/setup` takes `{action: "back"}` and moves setup one step back, keeping the saved name; it is refused with 409 on the first step, while setup is paused and once it is complete. A step reached by Back slides in from the left.
 
 ### REQ-432 Admin shell and navigation (v2 Must, G9, size M)
 
