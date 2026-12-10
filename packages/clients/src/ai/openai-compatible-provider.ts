@@ -54,6 +54,11 @@ export interface OpenAiCompatibleConfig {
   readonly reasoningEffort?: ReasoningEffort;
   /** AI_SEED (REQ-288): sent as `seed` only when set; best effort upstream. */
   readonly seed?: number;
+  /**
+   * Sent on every call of this instance, after the provider's own; for a gateway header such
+   * as the caller's own provider key (REQ-653). Never logged here.
+   */
+  readonly extraHeaders?: Readonly<Record<string, string>>;
 }
 
 type JsonSchema = Readonly<Record<string, unknown>>;
@@ -228,6 +233,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
           ...(req.route?.version === undefined
             ? {}
             : { [ROUTE_VERSION_HEADER]: String(req.route.version) }),
+          ...this.config.extraHeaders,
         },
         json: {
           model: req.route === undefined ? req.model : req.route.name,

@@ -30,7 +30,7 @@ async function asApi<T>(ws: string | null, fn: (c: pg.PoolClient) => Promise<T>)
   }
 }
 
-describe('tenant lookups (0131)', () => {
+describe('tenant lookups (0135)', () => {
   it("REQ-713: the api role learns a workflow's workspace from its id and nothing else", async () => {
     const found = await asApi('ws_default', async (c) => {
       const ws = await c.query<{ ws: string | null }>('SELECT relay_workflow_workspace($1) AS ws', [

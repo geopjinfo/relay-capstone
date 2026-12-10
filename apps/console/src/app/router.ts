@@ -29,6 +29,8 @@ export type Route =
   | { name: 'ai_usage' }
   /** Eval suites and their runs (REQ-283); a signed-in session's page. */
   | { name: 'ai_evals' }
+  /** The add-ons on the caller's own model key (REQ-653); a signed-in session's page. */
+  | { name: 'ai_addons' }
   /** The integrations catalog (REQ-476); a signed-in session only, so not v1's. */
   | { name: 'integrations' }
   /** Changes between two versions of an imported integration (REQ-495); a signed-in session only. */
@@ -90,6 +92,7 @@ export function parseHash(hash: string): Route {
     case 'ai':
       if (id === 'requests') return { name: 'ai_requests' };
       if (id === 'evals') return { name: 'ai_evals' };
+      if (id === 'addons') return { name: 'ai_addons' };
       return id === 'usage' ? { name: 'ai_usage' } : notFound;
     case 'settings':
       // The audit log (REQ-257); its filters are page state, not part of the route.
@@ -152,6 +155,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/ai/usage';
     case 'ai_evals':
       return '#/ai/evals';
+    case 'ai_addons':
+      return '#/ai/addons';
     case 'integrations':
       return '#/integrations';
     case 'integration_changes': {

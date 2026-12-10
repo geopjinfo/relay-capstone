@@ -14,6 +14,7 @@ import type { Logger } from '../observability/logger.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import type { AuthTrail } from '../services/auth-audit.js';
 import type { LoginService, SessionDetails } from '../services/login-service.js';
+import { addressBucket } from '../lib/rate-limiter.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 /** The request as the controller needs it: where it came from, and its logger. */
@@ -107,6 +108,7 @@ export function createAuthController(
       const res = await service.login({
         ...body,
         userAgent: req.userAgent,
+        address: addressBucket(req.ip),
         ...(req.trail === undefined ? {} : { trail: req.trail }),
       });
       if (!res.ok) {

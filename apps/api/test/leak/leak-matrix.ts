@@ -143,6 +143,30 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /demo/runs/{runId}/recover': exempt(
     'Hosted-trial visitor routes, authenticated by a visitor token, not a tenant token (REQ-486).',
   ),
+  'GET /demo/addons': exempt(
+    'Hosted-trial visitor routes, authenticated by a visitor token, not a tenant token (REQ-486).',
+  ),
+  'POST /demo/addons/compile': exempt(
+    'Hosted-trial visitor routes, authenticated by a visitor token, not a tenant token (REQ-486).',
+  ),
+  'POST /demo/addons/chat': exempt(
+    'Hosted-trial visitor routes, authenticated by a visitor token, not a tenant token (REQ-486).',
+  ),
+  'GET /addons': exempt(
+    "Add-ons on the caller's own model key (REQ-653): answered through the BYOK gateway, which this suite does not run, and they read or write no tenant rows.",
+  ),
+  'POST /addons/compile': exempt(
+    "Add-ons on the caller's own model key (REQ-653): answered through the BYOK gateway, which this suite does not run, and they read or write no tenant rows.",
+  ),
+  'POST /addons/chat': exempt(
+    "Add-ons on the caller's own model key (REQ-653): answered through the BYOK gateway, which this suite does not run, and they read or write no tenant rows.",
+  ),
+  'POST /billing/stripe/webhook': exempt(
+    'Inbound vendor callback authenticated by the Stripe signature, not a tenant token (REQ-771).',
+  ),
+  'GET /billing': list(session),
+  'POST /billing/checkout': write(session),
+  'POST /billing/portal': write(session),
   'GET /ops/flags': list(),
   'GET /workspace/setup': list(),
   'PUT /workspace/setup': write({

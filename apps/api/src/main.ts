@@ -35,6 +35,7 @@ import { catalogFilesFor, omittedNodeTypes } from './lib/catalog-files.js';
 import { loadTemplates } from './lib/template-store.js';
 import { CONSOLE_DIST } from './console.js';
 import { compilerProviderFor, recordedLabelOf } from './compiler-provider.js';
+import { byokServiceFor } from './byok-provider.js';
 import {
   ConfigError,
   demoSweepProblem,
@@ -70,6 +71,7 @@ import {
   wireDemoSweep,
   wireLimitsSweeper,
   wireRetentionJob,
+  wireUsageRollupJob,
 } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
@@ -272,6 +274,7 @@ const wired = wireApi({
     absoluteSeconds: config.auth.sessionAbsoluteSeconds,
   },
   loginThrottle: config.auth.loginThrottle,
+  demoAccountEmail: config.demoAccountEmail,
   rateLimits: config.rateLimits,
   ...(redis === null || config.rateLimits === null
     ? {}
@@ -319,6 +322,7 @@ const wired = wireApi({
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   ...(config.aiGateway === null ? {} : { routeChat: createGatewayRouteChat(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
+  ...(config.billing === null ? {} : { billing: config.billing }),
   ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
   demo: config.demo,
   ...(config.teams === null
@@ -345,6 +349,7 @@ const wired = wireApi({
     : {}),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
   ...compiler,
+  ...(config.byok === null ? {} : { byok: byokServiceFor(config.byok, catalogs) }),
 });
 const app = buildApi(config, {
   ...wired,
@@ -416,6 +421,17 @@ const retentionJob =
         metrics,
         retention: config.retention,
       });
+// Usage metering (REQ-751, D-2072): RELAY_USAGE_METERING on only. Replicas may overlap; the
+// rollup's upsert keeps the larger count, so a second pass changes nothing.
+const usageRollup =
+  config.usageMetering === null
+    ? null
+    : wireUsageRollupJob({
+        db,
+        logger,
+        everyMs: config.usageMetering.everyMs,
+        ...(config.usageMetering.meters === null ? {} : { meters: config.usageMetering.meters }),
+      });
 // The hosted trial's sweep (REQ-486 part three): it erases through the purge login, so a trial
 // without one would keep every visitor's runs; say so loudly rather than fail the start.
 const demoProblem = demoSweepProblem(config);
@@ -457,6 +473,7 @@ const shutdown = createShutdown({
     // A purge batch in flight commits or rolls back before its pool goes.
     async () => {
       await retentionJob?.stop();
+      await usageRollup?.stop();
       await demoSweep?.stop();
       await purgePool?.end();
     },
@@ -511,6 +528,7 @@ await runAsTenant(DEFAULT_TENANT, async () => {
   wired.spendAnomalies?.start();
   wired.aiDrift?.start();
   wired.insightDigests?.start();
+  usageRollup?.start();
   // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
   retentionJob?.start();
   // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.

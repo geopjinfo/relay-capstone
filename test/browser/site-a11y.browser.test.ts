@@ -40,7 +40,7 @@ afterAll(async () => {
   await site?.close();
 });
 
-async function open(scheme: 'light' | 'dark', width = 1280): Promise<Page> {
+async function open(scheme: 'light' | 'dark', width = 1280, path = '/'): Promise<Page> {
   if (browser === undefined || site === undefined) throw new Error('not started');
   // CDP evaluation isn't subject to the page CSP, so axe runs without loosening it. Reduced
   // motion shows every section at full opacity, so axe measures all of it, not just the fold.
@@ -49,7 +49,7 @@ async function open(scheme: 'light' | 'dark', width = 1280): Promise<Page> {
     reducedMotion: 'reduce',
     viewport: { width, height: 900 },
   });
-  await page.goto(site.url);
+  await page.goto(new URL(path, site.url).href);
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
@@ -74,6 +74,20 @@ describe('landing page accessibility (REQ-401)', () => {
         const page = await open(scheme, width);
         expect(await axeViolations(page), `${scheme} at ${String(width)} px`).toEqual([]);
         await page.close();
+      }
+    },
+    60_000,
+  );
+
+  it.each(['/terms.html', '/privacy.html', '/acceptable-use.html'])(
+    'REQ-784: axe finds no WCAG 2.2 AA issue on %s in either theme',
+    async (path) => {
+      for (const scheme of ['light', 'dark'] as const) {
+        for (const width of [1280, 375]) {
+          const page = await open(scheme, width, path);
+          expect(await axeViolations(page), `${scheme} at ${String(width)} px`).toEqual([]);
+          await page.close();
+        }
       }
     },
     60_000,

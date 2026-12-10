@@ -169,7 +169,16 @@ describe('initial migration', () => {
       '0128_ai_budget_holds_api_read',
       '0129_ai_ledger_simulations',
       '0130_validate_ai_ledger_origin',
-      '0131_tenant_lookups',
+      '0131_account_tokens',
+      '0132_email_outbox',
+      '0133_signup_rate_scopes',
+      '0134_terms_acceptances',
+      '0135_tenant_lookups',
+      '0136_org_plans',
+      '0137_org_usage_daily',
+      '0138_org_billing',
+      '0139_stripe_meter_reports',
+      '0140_workflow_slugs',
     ]);
   });
 

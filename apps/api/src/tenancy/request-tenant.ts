@@ -65,6 +65,11 @@ export function currentTenant(): TenantContext {
   throw new UnscopedError();
 }
 
+/** The tenant set so far, or null; never throws. For log lines only (REQ-717). */
+export function peekTenant(): TenantContext | null {
+  return slots.getStore()?.tenant ?? null;
+}
+
 /**
  * The request's tenant, or the install's default workspace before one is known. Only for steps
  * that run ahead of tenant resolution, such as login (D-2007); everything else uses currentTenant.
