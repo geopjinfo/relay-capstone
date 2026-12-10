@@ -3132,6 +3132,7 @@ Moves are edits (D-1759):
 - Adding, deleting and writing notes are undo steps; writing one note without another edit in between is one step.
 - A step that comes back under an id a deleted step had starts on the layout, not where the old card was left; undoing the edit that added it gives the old card its place back.
 - Moves still save the layout as in REQ-326 part three, and so does an undone or redone move.
+- On a large flow (visible-only drawing) the view follows an arrow-key move at once, not with an eased pan, so the moved card stays drawn and focused however fast the presses come; if it does drop out of the page for a frame, it takes focus back as soon as it is drawn (D-2353).
 - Not in part one: notes anchored to a step, so a note moves with it (part two).
 
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
