@@ -54,7 +54,7 @@ const GATED = {
 
 /** A published approval-only workflow and a due run of it, both in `workspaceId`. */
 async function queuedRun(workspaceId: string): Promise<string> {
-  const workflowId = `wf_scope_${workspaceId}`;
+  const workflowId = `wf_scope_${workspaceId}_${randomBytes(3).toString('hex')}`;
   const runId = `run_${randomUUID()}`;
   const definition = { ...GATED, id: workflowId };
   await db.pool.query(
@@ -137,4 +137,61 @@ it("REQ-714: every lease transaction acts in the run's workspace, and only the c
     expect(leased.every((r) => r.setting === ws)).toBe(true);
   }
   expect(rows.every((r) => r.setting === '*' || r.setting === r.row_workspace)).toBe(true);
+}, 30_000);
+
+// A batch claim under '*' can take capped runs from two workspaces; ending the first scopes its
+// transaction to that workspace, so each is ended in its own transaction instead (REQ-714).
+it('REQ-714, REQ-058: a batch claim ends capped runs from two workspaces, as the worker role', async () => {
+  await db.pool.query(
+    `UPDATE jobs SET state = 'done', lease_owner = NULL, lease_expires_at = NULL`,
+  );
+  const runs = [await queuedRun('ws_default'), await queuedRun('ws_tb')];
+  await db.pool.query(
+    `UPDATE runs SET status = 'running', started_at = now(), reclaim_count = 10 WHERE id = ANY($1)`,
+    [runs],
+  );
+  await db.pool.query(
+    `UPDATE jobs SET state = 'leased', lease_owner = 'dead', lease_version = 3,
+                     lease_expires_at = now() - interval '1 second'
+      WHERE run_id = ANY($1)`,
+    [runs],
+  );
+  const worker = composeWorker(
+    loadWorkerConfig({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'warn',
+      DATABASE_URL: workerUrl(),
+      WORKER_ID: 'scope-batch',
+      WORKER_POLL_MS: '50',
+      WORKER_DRAIN_MS: '1000',
+      WORKER_CONCURRENCY: '4',
+      RELAY_CLAIM_BATCH: '4',
+      AI_MODEL: 'alpha-small',
+      AI_API_KEY: 'mock-key',
+    }),
+  );
+  try {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      const { rows } = await db.pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM runs WHERE id = ANY($1) AND status = 'failed'`,
+        [runs],
+      );
+      if (rows[0]?.n === runs.length) break;
+      if (Date.now() > deadline) throw new Error('capped runs were not ended');
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  } finally {
+    await worker.shutdown.stop();
+    await worker.shutdown.close();
+  }
+  const { rows } = await db.pool.query<{ workspace_id: string; code: string; state: string }>(
+    `SELECT r.workspace_id, r.error->>'code' AS code, j.state
+       FROM runs r JOIN jobs j ON j.run_id = r.id WHERE r.id = ANY($1) ORDER BY 1`,
+    [runs],
+  );
+  expect(rows).toEqual([
+    { workspace_id: 'ws_default', code: 'max_reclaims_exceeded', state: 'done' },
+    { workspace_id: 'ws_tb', code: 'max_reclaims_exceeded', state: 'done' },
+  ]);
 }, 30_000);

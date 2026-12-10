@@ -15,7 +15,7 @@ import {
 } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
-import { acrossWorkspaces } from '../tenancy/worker-scope.js';
+import { acrossWorkspaces, inWorkspace } from '../tenancy/worker-scope.js';
 
 /** A claimed lease and the workspace its run belongs to (REQ-714 part two). */
 export type ClaimedLease = Lease & { readonly workspaceId: string };
@@ -98,7 +98,7 @@ export interface LeaseService {
    * ended in the claim transaction and never returned.
    */
   claim(): Promise<ClaimedLease | null>;
-  /** Claims up to limit runs and ends any that are past the reclaim cap in the same transaction. */
+  /** Claims up to limit runs; each one past the reclaim cap is ended in its own transaction. */
   claimMany(limit: number): Promise<ClaimedLease[]>;
   /** Throws LeaseLostError when another claim owns the run or the job was released. */
   heartbeat(lease: Lease): Promise<void>;
@@ -152,9 +152,9 @@ export function createLeaseService(
     const { lease, reclaimCount, lastError } = claim;
     if (!reclaimCapExceeded(reclaimCount, settings.maxReclaims)) return false;
     const error = maxReclaimsError(settings.maxReclaims, lastError);
-    // Lock order under the claimed job row (D-067): runs was taken by the claim, then steps.
+    // Under the job row, which the claim or the fence holds (D-067), so every other writer of
+    // these steps, waitpoints and the run waits on the job row first and the order below is safe.
     await repos.steps.closeOpen(lease, 'failed', error);
-    // After runs here, unlike the usual order: safe, every waitpoint writer holds the job row first.
     await repos.waitpoints.closeOpen(lease);
     await repos.runs.advance(lease, { status: 'failed', error });
     await repos.jobs.finish(lease);
@@ -171,27 +171,53 @@ export function createLeaseService(
     );
   }
 
+  /**
+   * Ends a claimed run past the cap in its own transaction, in its run's workspace. A batch can
+   * hold runs from several workspaces, and ending one scopes its transaction to that workspace
+   * (the fence's set_config), so the next one's rows would be out of sight (REQ-714 part three).
+   * False if it could not be ended: its lease then expires and the next claim tries again.
+   */
+  async function endCappedAlone(claim: ClaimOutcome): Promise<boolean> {
+    try {
+      const { ended } = await inWorkspace(claim.workspaceId, () =>
+        uow.transaction(async (repos) => {
+          // A checkpoint like any other: the fenced job row first, then the run's rows.
+          // The fence clears jobs.last_error; the claim's copy already went into the run's error.
+          await repos.jobs.fence(claim.lease);
+          return { ok: true, ended: await endIfCapped(repos, claim) };
+        }),
+      );
+      return ended;
+    } catch (err) {
+      deps.log.error(
+        { run_id: claim.lease.runId, lease_version: claim.lease.leaseVersion, err },
+        'ending a run past max_reclaims failed; it is retried when its lease expires',
+      );
+      return false;
+    }
+  }
+
   /** The leases to run, or null when every claimed job was past the cap. */
   async function claimBatchOnce(limit: number): Promise<ClaimedLease[] | null> {
-    const { batch } = await uow.transaction(async (repos) => {
-      const claims = await repos.jobs.claimBatch(
+    const { claims } = await uow.transaction(async (repos) => ({
+      ok: true,
+      claims: await repos.jobs.claimBatch(
         settings.owner,
         settings.leaseMs,
         limit,
         settings.features ?? [],
-      );
-      const batch: { claim: ClaimOutcome; capped: boolean }[] = [];
-      for (const claim of claims) {
-        batch.push({ claim, capped: await endIfCapped(repos, claim) });
-      }
-      return { ok: true, batch };
-    });
+      ),
+    }));
     const leases: ClaimedLease[] = [];
-    for (const { claim, capped } of batch) {
-      recordClaim(claim, capped);
-      if (!capped) leases.push(leaseOf(claim));
+    for (const claim of claims) {
+      if (!reclaimCapExceeded(claim.reclaimCount, settings.maxReclaims)) {
+        recordClaim(claim, false);
+        leases.push(leaseOf(claim));
+      } else if (await endCappedAlone(claim)) {
+        recordClaim(claim, true);
+      }
     }
-    return batch.length > 0 && leases.length === 0 ? null : leases;
+    return claims.length > 0 && leases.length === 0 ? null : leases;
   }
 
   /** One claim transaction; the keyed claim re-polls a few times while contended. */

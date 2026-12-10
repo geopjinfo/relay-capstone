@@ -85,6 +85,8 @@ beforeAll(async () => {
     [WS],
   );
   await db.pool.query(`CREATE ROLE ${LOGIN} LOGIN PASSWORD '${PASSWORD}' IN ROLE relay_worker`);
+  // The worker names the run's workspace on every transaction (REQ-714); this login stands for it.
+  await db.pool.query(`ALTER ROLE ${LOGIN} SET relay.workspace_id = '${WS}'`);
   const url = new URL(db.url);
   url.username = LOGIN;
   url.password = PASSWORD;

@@ -5583,6 +5583,7 @@ Part three (D-2019): the worker role is held to that workspace.
 - No workspace can have `*` as its id.
 - The worker's imported-operation and knowledge-base reads run in a transaction that names the lease's workspace.
 - The eval and audit tables keep only their permissive worker policies until the eval runner and the audit sealer act per workspace. A test lists exactly those six as the tables without the rule.
+- A batch claim ends each run past the reclaim cap in its own transaction, in that run's workspace, so capped runs from two workspaces in one batch both end `failed`; an end that fails skips only that run.
 - The composed worker, connected as a `relay_worker` login, still runs leases in two workspaces to their gates. The policy cost is measured in E-035.
 
 ### REQ-717 Tenant ids in logs and spans (v3 Must, T1)

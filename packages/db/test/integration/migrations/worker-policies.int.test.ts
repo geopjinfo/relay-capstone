@@ -105,6 +105,8 @@ describe('worker workspace policies (REQ-714 part three)', () => {
          FROM pg_class c
          JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = current_schema()
         WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity
+          AND EXISTS (SELECT 1 FROM pg_attribute a
+                       WHERE a.attrelid = c.oid AND a.attname = 'workspace_id' AND NOT a.attisdropped)
           AND EXISTS (SELECT 1 FROM pg_policies p
                        WHERE p.schemaname = n.nspname AND p.tablename = c.relname
                          AND 'relay_worker' = ANY (p.roles) AND p.permissive = 'PERMISSIVE')

@@ -60,7 +60,7 @@ afterAll(async () => {
 
 describe('worker knowledge reads (REQ-475 part three)', () => {
   it("REQ-475: the worker role reads a base's model only in the run's workspace, and searches it nearest first", async () => {
-    const reader = createKnowledgeReader(createDb(workerPool));
+    const reader = createKnowledgeReader(createDb(workerPool), () => HOME);
     expect(await reader.available()).toBe(true);
     const ref = { workspaceId: HOME, knowledgeBase: 'handbook' };
     expect(await reader.model(ref)).toBe('relay-mock-embed-1536');

@@ -9,9 +9,6 @@
 -- unchanged.
 SET lock_timeout = '5s';
 
--- '*' is the worker's cross-workspace value; no workspace may have it as its id.
-ALTER TABLE workspaces ADD CONSTRAINT workspaces_id_not_all CHECK (id <> '*');
-
 DO $$
 DECLARE
   t text;
@@ -36,3 +33,7 @@ BEGIN
   END LOOP;
 END
 $$;
+
+-- '*' is the worker's cross-workspace value; no workspace may have it as its id. Last, so the
+-- table locks follow the app's order: jobs, approvals, runs, the rest, then workspaces.
+ALTER TABLE workspaces ADD CONSTRAINT workspaces_id_not_all CHECK (id <> '*');
