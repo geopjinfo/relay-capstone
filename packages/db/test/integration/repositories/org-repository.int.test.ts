@@ -526,6 +526,17 @@ describe('org members (REQ-733)', () => {
         ('ws_m_o', '${MEM}', 'owner');
     `);
     expect(await orgs.removeMember(ADM, 'org_m3', MEM)).toBe('last_owner');
+    // A workspace-only member may still leave on their own.
+    await db.pool.query(`
+      INSERT INTO users (id, email) VALUES ('usr_m_solo', 'solo@example.com');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role)
+        VALUES ('ws_m_o', 'usr_m_solo', 'viewer');
+    `);
+    expect(await orgs.removeMember('usr_m_solo', 'org_m3', 'usr_m_solo')).toBe('done');
+    const gone = await db.pool.query(
+      `SELECT count(*)::int AS n FROM workspace_memberships WHERE user_id = 'usr_m_solo'`,
+    );
+    expect(gone.rows[0]).toEqual({ n: 0 });
     const kept = await db.pool.query(
       `SELECT count(*)::int AS n FROM org_memberships WHERE org_id = 'org_m3' AND user_id = '${MEM}'`,
     );

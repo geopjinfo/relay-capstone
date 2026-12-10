@@ -4,7 +4,8 @@
 -- an owner's function that checks the caller's org role itself and touches only that org's rows.
 --
 -- Lock order, the same in every function here: the caller's and the target's org_memberships
--- rows together in user id order, then the workspace member advisory locks in workspace id order
+-- rows together in user id order, then a per-org, per-target advisory lock, then the workspace
+-- member advisory locks in workspace id order
 -- (the ones 0043's trigger tries), then workspace_memberships, api_keys and users rows. Taking
 -- the advisory locks before any workspace_memberships row lock is what 0043 asks of writers.
 --
@@ -87,6 +88,9 @@ BEGIN
         FROM (SELECT user_id, role FROM org_memberships
                WHERE org_id = p_org_id AND user_id IN (p_user, p_target)
                ORDER BY user_id FOR UPDATE) locked;
+      -- A workspace-only member has no org row to lock, so changes to one person in one org
+      -- queue on this lock too; the check that they belong comes after it.
+      PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_member:' || p_org_id || ':' || p_target, 0));
       IF v_caller IS NULL OR v_caller NOT IN ('owner', 'admin') THEN
         RETURN 'denied';
       END IF;
@@ -186,14 +190,21 @@ BEGIN
         FROM (SELECT user_id, role FROM org_memberships
                WHERE org_id = p_org_id AND user_id IN (p_user, p_target)
                ORDER BY user_id FOR UPDATE) locked;
-      IF v_caller IS NULL OR (p_target <> p_user AND v_caller NOT IN ('owner', 'admin')) THEN
-        RETURN 'denied';
-      END IF;
+      -- A workspace-only member has no org row to lock, so changes to one person in one org
+      -- queue on this lock too; the check that they belong comes after it.
+      PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_member:' || p_org_id || ':' || p_target, 0));
       IF v_target IS NULL AND EXISTS (
         SELECT 1 FROM workspace_memberships m JOIN workspaces w ON w.id = m.workspace_id
          WHERE w.org_id = p_org_id AND m.user_id = p_target)
       THEN
         v_target := 'member';
+      END IF;
+      -- Leaving needs only membership, a workspace-only one included.
+      IF p_target = p_user THEN
+        v_caller := v_target;
+      END IF;
+      IF v_caller IS NULL OR (p_target <> p_user AND v_caller NOT IN ('owner', 'admin')) THEN
+        RETURN 'denied';
       END IF;
       IF v_target IS NULL THEN
         RETURN 'not_member';
@@ -273,6 +284,9 @@ BEGIN
         FROM (SELECT user_id, role FROM org_memberships
                WHERE org_id = p_org_id AND user_id IN (p_user, p_target)
                ORDER BY user_id FOR UPDATE) locked;
+      -- A workspace-only member has no org row to lock, so changes to one person in one org
+      -- queue on this lock too; the check that they belong comes after it.
+      PERFORM pg_advisory_xact_lock(hashtextextended('relay.org_member:' || p_org_id || ':' || p_target, 0));
       IF v_caller IS DISTINCT FROM 'owner' THEN
         RETURN 'denied';
       END IF;

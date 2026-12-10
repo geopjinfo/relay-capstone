@@ -151,6 +151,22 @@ export function createOrgService(deps: {
     return org === null ? fail('not_found', NO_ORG) : ok(org);
   }
 
+  /**
+   * The org id a person may leave: any org they are in, one reached only through a workspace
+   * role included, which the switcher lists but org pages don't open (D-2141).
+   */
+  async function leavable(user: OrgUser, orgSlug: string): Promise<Result<string>> {
+    const org = await deps.orgs.orgBySlug(user.id, orgSlug);
+    if (org !== null) return ok(org.orgId);
+    const listed = (await deps.orgs.myOrgs(user.id)).find((o) => o.slug === orgSlug);
+    return listed === undefined ? fail('not_found', NO_ORG) : ok(listed.orgId);
+  }
+
+  async function adminOrgId(user: OrgUser, orgSlug: string): Promise<Result<string>> {
+    const org = await adminOf(user, orgSlug);
+    return org.ok ? ok(org.value.orgId) : org;
+  }
+
   /** The org a slug names for an owner or admin; a stranger's is missing, a member refused. */
   async function adminOf(user: OrgUser, orgSlug: string): Promise<Result<OrgAccess>> {
     const org = await deps.orgs.orgBySlug(user.id, orgSlug);
@@ -314,9 +330,9 @@ export function createOrgService(deps: {
     async removeMember(user, orgSlug, userId) {
       const leaving = userId === user.id;
       // Anyone may leave; removing someone else needs an owner or admin.
-      const org = leaving ? await memberOf(user, orgSlug) : await adminOf(user, orgSlug);
-      if (!org.ok) return org;
-      const res = await deps.orgs.removeMember(user.id, org.value.orgId, userId);
+      const orgId = leaving ? await leavable(user, orgSlug) : await adminOrgId(user, orgSlug);
+      if (!orgId.ok) return orgId;
+      const res = await deps.orgs.removeMember(user.id, orgId.value, userId);
       if (res === 'done') return ok(null);
       return memberRefused(
         res,

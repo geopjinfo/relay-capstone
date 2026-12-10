@@ -282,6 +282,21 @@ describe('org service (REQ-730, REQ-731)', () => {
       newId,
     }).removeMember(ANA, 'acme', ANA.id);
     expect(owner.ok ? null : owner.error.message).toMatch(/before leaving/);
+    // Reached only through a workspace role: org pages stay shut, but leaving works.
+    const wsOnly = repo({ access: null, orgs: [{ ...org('acme', false), role: 'member' }] });
+    const left = await createOrgService({
+      orgs: wsOnly.orgs,
+      multi: () => true,
+      newId,
+    }).removeMember(ANA, 'acme', ANA.id);
+    expect(left.ok).toBe(true);
+    expect(wsOnly.calls.at(-1)).toEqual(['removeMember', 'usr_ana', 'org_acme', 'usr_ana']);
+    const missing = await createOrgService({
+      orgs: repo({ access: null }).orgs,
+      multi: () => true,
+      newId,
+    }).removeMember(ANA, 'acme', ANA.id);
+    expect(missing.ok ? null : missing.error.code).toBe('not_found');
   });
 
   it('REQ-733: member changes answer each refusal with its own status, and only the owner transfers', async () => {
