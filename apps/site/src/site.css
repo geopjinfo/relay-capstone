@@ -692,6 +692,34 @@ code {
   font-weight: 600;
 }
 
+/*
+ * A measured number's count-up (D-2160): the real figure keeps its box and its place in the
+ * reading order, transparent while the script's aria-hidden copy counts over it.
+ */
+.count {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+
+.count.counting {
+  color: transparent;
+}
+
+.count-shown {
+  position: absolute;
+  inset: 0;
+  color: var(--fg);
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* Forced colours paint the transparent figure in system ink, so the copy would sit on top of it. */
+@media (forced-colors: active) {
+  .count-shown {
+    display: none;
+  }
+}
+
 .measured-meta {
   display: grid;
   grid-template-columns: max-content 1fr;

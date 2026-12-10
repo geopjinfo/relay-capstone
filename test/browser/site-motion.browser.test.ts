@@ -75,6 +75,50 @@ describe('landing motion (REQ-399)', () => {
     await page.close();
   }, 60_000);
 
+  it('REQ-399: a measured number counts up once in view, over the real figure, without moving it', async () => {
+    const page = await open('no-preference');
+    const target = '#measured-throughput-ten-workers .measured-figure';
+    // Records, on the figure itself, each count copy added and each distinct box it had.
+    await page.locator(target).evaluate((figure) => {
+      const box = () => {
+        const r = figure.getBoundingClientRect();
+        return `${String(r.width)}x${String(r.height)}`;
+      };
+      figure.dataset.copies = '0';
+      figure.dataset.boxes = box();
+      new MutationObserver((records) => {
+        for (const r of records) {
+          for (const n of r.addedNodes) {
+            if (n instanceof HTMLElement && n.classList.contains('count-shown')) {
+              figure.dataset.copies = String(Number(figure.dataset.copies) + 1);
+            }
+          }
+        }
+        const seen = new Set((figure.dataset.boxes ?? '').split(' '));
+        seen.add(box());
+        figure.dataset.boxes = [...seen].join(' ');
+      }).observe(figure, { subtree: true, childList: true, characterData: true });
+    });
+    await page.locator(target).scrollIntoViewIfNeeded();
+    const data = (key: string) => page.locator(target).getAttribute(`data-${key}`);
+    await expect.poll(() => data('copies')).toBe('3');
+    await expect.poll(() => page.locator(`${target} .count-shown`).count()).toBe(0);
+    // One box throughout: the count never moves the text around it.
+    expect((await data('boxes'))?.split(' ')).toHaveLength(1);
+    expect(await page.locator(target).innerText()).toBe(
+      '81 to 85 runs/s peak, 0 duplicates in 19,726 runs',
+    );
+    await page.close();
+  }, 60_000);
+
+  it('REQ-399: under reduced motion the measured numbers never count', async () => {
+    const page = await open('reduce');
+    await page.locator('#measured-throughput-ten-workers').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+    expect(await page.locator('.counting, .count-shown').count()).toBe(0);
+    await page.close();
+  }, 60_000);
+
   it('REQ-399: no animation on the page repeats, and the page loads only the demo script', async () => {
     const page = await open('no-preference');
     const timings = await page.evaluate(() =>

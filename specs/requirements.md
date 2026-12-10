@@ -2140,6 +2140,7 @@ Depends on REQ-340 and REQ-327. Decision D-1758.
 - Proof points and FAQ answers settle in as they scroll into view: a fade and an 8 px rise driven by `animation-timeline: view()`, so they follow the scroll and never play on their own. Browsers without scroll timelines, and reduced motion, show them as they are.
 - Every animation on the page runs once; nothing loops, and the page still loads no script. Only `opacity`, `transform` and `stroke-dashoffset` move (ADR-0005 rule 3).
 - When the live demo arrives (REQ-392) it uses `motion/mini` `animate` only, inside the 30 KB script cap, with a Live/Paused control.
+- Each whole number of 10 or more in a measured figure counts up from 0 once, in 420 ms, the first time it is fully in view. The real figure keeps its box and its place in the reading order (it turns transparent under an `aria-hidden` copy that counts), so nothing shifts and screen readers, no-JS readers and reduced motion only ever get the measured value. The count lives in the page's one script; forced colours hide the copy (D-2160).
 
 ### REQ-400 Performance and SEO (v2 Must, G7h)
 - On Lighthouse's mobile profile (412 px screen, 4x CPU slowdown, slow 4G at 150 ms and 1.6 Mbit/s), the page's largest contentful paint is under 1.5 s and its cumulative layout shift is 0. A browser test measures both.
