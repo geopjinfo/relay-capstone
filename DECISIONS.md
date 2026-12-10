@@ -7220,3 +7220,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `FacetGroup` takes `layout="bar"`: the fieldset becomes a wrapping row with a floated legend and each option a bordered chip (native input kept visible inside, count beside it, ink edge when picked). Runs and the audit log use it in a bar above the search form and list. Under `md` each row is one sideways-scrolling strip; under 24rem it wraps, the same rule as the phone nav (D-1987). Approvals and AI requests keep the column layout.
 - **Why:** the design re-score ranked facets third: long radio and checkbox columns took a 13rem column at 1440 and filled the whole first screen on a phone. Keeping the same fieldsets and inputs keeps every label, count name and keyboard path the tests and screen readers already rely on; popovers like the app preview's would hide them behind a click.
 - **Trade-off:** the bar costs some height at 1440 (three rows on Runs, five on the audit log), and the audit facets still have no counts, which needs a new api read.
+
+## D-2276 The approval detail names the step that runs after approval
+- **Date:** 2026-12-10
+- **Decision:** the inbox detail reads the gate's `next` from the run's own definition snapshot (the run summary it already loads for the context) and shows one line under Approve and Reject: the next step's id, plus its type and step number in the Developer view, or that the run finishes; rejecting always ends the run as cancelled. The buttons take the line as `aria-describedby`. No line when the snapshot lacks the gate.
+- **Why:** the app preview audit asked approvers to see what their decision does before they press it. The snapshot is the version the run executes, so the line can't drift from what actually runs, and it costs no extra request.
+- **Trade-off:** the line names a step by id because definitions carry no display names; it shows no fade-in, so the page's axe checks never meet it mid-animation.
