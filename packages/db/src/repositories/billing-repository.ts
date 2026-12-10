@@ -79,6 +79,8 @@ export function createBillingHoldRepository(
 export interface BillingAccount {
   readonly orgId: string;
   readonly customerId: string | null;
+  /** The subscription Stripe last reported for the org, live or not. */
+  readonly subscriptionId: string | null;
   readonly status: BillingStatus;
   readonly pastDueSince: Date | null;
 }
@@ -97,13 +99,20 @@ export function createBillingAccountRepository(
       const row = await db
         .selectFrom('workspaces as w')
         .leftJoin('org_billing as b', 'b.org_id', 'w.org_id')
-        .select(['w.org_id', 'b.stripe_customer_id', 'b.status', 'b.past_due_since'])
+        .select([
+          'w.org_id',
+          'b.stripe_customer_id',
+          'b.stripe_subscription_id',
+          'b.status',
+          'b.past_due_since',
+        ])
         .where('w.id', '=', scope.workspaceId)
         .executeTakeFirst();
       if (row === undefined) throw new Error(`workspace ${scope.workspaceId} is not readable`);
       return {
         orgId: row.org_id,
         customerId: row.stripe_customer_id,
+        subscriptionId: row.stripe_subscription_id,
         status: row.status ?? 'none',
         pastDueSince: row.past_due_since,
       };
