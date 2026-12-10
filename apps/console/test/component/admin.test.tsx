@@ -60,7 +60,7 @@ it('REQ-437: filters Admin navigation links by label', async () => {
 
   expect(nav.getByRole('link', { name: 'Runtime limits' })).toBeInTheDocument();
   expect(nav.queryByRole('link', { name: 'Workspace overview' })).not.toBeInTheDocument();
-  expect(nav.getByRole('status')).toHaveTextContent('1 setting');
+  expect(nav.getByText('1 setting')).toHaveAttribute('aria-live', 'polite');
 });
 
 it('REQ-437: filters Admin navigation by group label', async () => {
@@ -82,7 +82,7 @@ it('REQ-437: reports no matching Admin settings', async () => {
   await user.type(nav.getByRole('searchbox', { name: 'Find a setting' }), 'nonesuch');
 
   expect(nav.getByText('No settings match “nonesuch”.')).toBeInTheDocument();
-  expect(nav.getByRole('status')).toHaveTextContent('0 settings');
+  expect(nav.getByText('0 settings')).toHaveAttribute('aria-live', 'polite');
   expect(nav.queryByRole('link')).not.toBeInTheDocument();
 });
 

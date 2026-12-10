@@ -174,13 +174,14 @@ function AdminNav({
       aria-label="Admin"
       className="grid content-start grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3 rounded-control border border-border bg-surface p-3 lg:grid-cols-1"
     >
-      <div className="grid gap-1 lg:col-span-1">
+      <div className="col-span-full grid gap-1">
         <label htmlFor={searchId} className="label-caps text-fg-muted">
           Find a setting
         </label>
         <input
           id={searchId}
           type="search"
+          className="min-h-8 min-w-0 rounded-control border border-border-strong bg-surface px-2 text-sm"
           value={filter}
           onChange={(event) => {
             setFilter(event.currentTarget.value);
@@ -189,12 +190,15 @@ function AdminNav({
             if (event.key === 'Escape') setFilter('');
           }}
         />
-        <span role="status" className="sr-only">
-          {countLabel}
+        {/* aria-live, not role=status: pages under this nav own the one status line. */}
+        <span aria-live="polite" className="sr-only">
+          {query === '' ? '' : countLabel}
         </span>
       </div>
       {filteredGroups.length === 0 ? (
-        <p className="m-0 text-fg-muted">No settings match “{filter}”.</p>
+        <p className="col-span-full m-0 px-2 text-sm text-fg-muted">
+          No settings match “{filter}”.
+        </p>
       ) : (
         filteredGroups.map(({ label, items }) => (
           <div key={label} className="min-w-0">
