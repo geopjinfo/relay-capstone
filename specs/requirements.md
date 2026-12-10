@@ -5412,6 +5412,11 @@ Part one (D-2032) builds the suite and the matrix and runs it in single mode; la
 - `apps/api/test/integration/cross-tenant-leak.int.test.ts` starts the api with every production route on, seeds two tenants (REQ-704) with A in the workspace the demo token serves, and calls every probe, list, write and upsert as A with B's ids, in declaration order with upserts last. Required headers, query and a JSON body are sampled from the operation's schema, so the call reaches the lookup instead of stopping at validation; an entry can override a field.
 - No answer may contain B's org, workspace, user, email, key, workflow, run, approval, secret or connection id or name, other than one the request itself carried. After every call, B's rows in every table with a `workspace_id` (from the catalog), plus B's org, workspace, org memberships and user, are byte-for-byte what they were.
 - A canary test plants B's name in A's workflow list and shows the check catches it.
+Part two (D-2034) runs the suite in multi mode (REQ-710) as A's owner session.
+- The api starts with `RELAY_TENANCY=multi`, no demo token and the hosted trial off, so B's workspace is served by the same api. A calls with its owner's session cookie and `X-Relay-Workspace` naming A's workspace.
+- The 43 entries the demo token was refused on are plain probes, lists and writes again. Where one still answers non-2xx, the entry says why with the status: a setup write after A has workflows (409), settings rollback and import checked against A's own versions (400), a live simulation of the sampled definition (422), Slack, Teams and email link routes that act on a one-time token in the body (422), and the billing portal for an org with no Stripe customer (404). Billing checkout calls Stripe for the session's own org and is exempt.
+- Routes answered by the AI gateway (provider connections, gateway keys, named routes, the run key mint, the default route) are exempt with the gateway's own isolation as the reason, as the other gateway routes were; 11 of them leave `unseeded`.
+- The entries still `unseeded` wait until the fixture seeds their resources (part three).
 
 ### REQ-761 Database leak suite (v3 Must, T6)
 Part one (D-2033) is the `relay_api` half; the `relay_worker` half follows the worker running under RLS (REQ-714).
