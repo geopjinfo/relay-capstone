@@ -6298,3 +6298,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the design audit measured graph labels at 5 to 8 px and found no depth anywhere next to the mock-ups. The secondary outline stays because REQ-240's test holds it to 3:1 against the page (WCAG 1.4.11), and the audit's hairline suggestion would drop it to 1.2:1.
 - **Trade-off:** dark mode stays flat, relying on its borders, as REQ-303 already does for popovers.
 
+## D-1983 The main nav gets icons and Build, AI and Admin groups
+- **Date:** 2026-12-10
+- **Decision:** every main-nav link leads with a 16 px Lucide icon (hidden from screen readers) and rows become 32 px, muted until current. A signed-in nav groups the sections after Approvals under mono caps labels as in the app preview: Build (Templates, Integrations), AI (AI requests, AI usage, AI evals) and Admin (Audit log, Settings). Audit log moves from after Approvals to Admin. The labels are plain text shown from md up; the wrapped mobile row has no room for them.
+- **Why:** the design audit ranked the ungrouped, icon-less text list as the biggest chrome gap against the preview. Keeping the icon `aria-hidden` and the label as the link's only text leaves every link name, and every test that finds a link by name, unchanged.
+- **Trade-off:** the approvals count badge and the workspace switcher from the preview are left to later passes, because the badge adds a call on every page.

@@ -280,4 +280,37 @@ describe('app shell', () => {
       expect(source).not.toMatch(/position:\s*(sticky|fixed)/);
     }
   });
+
+  it('REQ-241: a signed-in nav groups its sections under Build, AI and Admin labels, each link with an icon', async () => {
+    renderSignedIn({ 'GET /ops/flags': () => json(200, FLAGS) });
+    const main = await screen.findByRole('navigation', { name: 'Main' });
+    await within(main).findByRole('link', { name: 'Settings' });
+    // Labels and links in DOM order: the four everyday sections first, then each group.
+    const order = [...main.querySelectorAll('a, [data-nav-group]')].map((el) =>
+      el.tagName === 'A' ? el.textContent : `[${el.textContent ?? ''}]`,
+    );
+    expect(order).toEqual([
+      'Overview',
+      'Workflows',
+      'Runs',
+      'Approvals',
+      '[Build]',
+      'Integrations',
+      '[Admin]',
+      'Audit log',
+      'Settings',
+    ]);
+    // A label is mono caps and only shows where the nav is a column (md and up).
+    const label = within(main).getByText('Build');
+    expect(label).toHaveClass('label-caps', 'hidden', 'md:block');
+    // Every link carries one decorative icon, so its name stays the bare label.
+    for (const link of within(main).getAllByRole('link')) {
+      const icons = link.querySelectorAll('svg');
+      expect(icons).toHaveLength(1);
+      expect(icons[0]).toHaveAttribute('aria-hidden', 'true');
+    }
+    // Rows are 32px, muted until current (brand C nav).
+    const workflows = within(main).getByRole('link', { name: 'Workflows' });
+    expect(workflows).toHaveClass('min-h-8', 'text-fg-muted', 'aria-[current=page]:text-fg');
+  });
 });

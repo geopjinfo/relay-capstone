@@ -15,7 +15,20 @@ import { useApi } from '../api/api-context.js';
 import { notifyRunEventSignOut } from '../api/run-events.js';
 import { probeSession } from '../api/session-probe.js';
 import type { SessionStore } from '../api/session-store.js';
-import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
+import { AppShell, EnvironmentBadge, type NavItem } from '../components/app-shell.js';
+import {
+  ChartColumn,
+  FlaskConical,
+  House,
+  LayoutTemplate,
+  List,
+  Play,
+  Plug,
+  ScrollText,
+  Settings,
+  UserCheck,
+  Workflow,
+} from '../components/icons.js';
 import { Button, buttonClass } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
 import {
@@ -259,7 +272,8 @@ export function Shell(): JSX.Element {
     ) : null;
 
   const section = sectionOf(route);
-  const nav = [
+  // Grouped as in the app preview (D-1983): the everyday sections, then Build, AI and Admin.
+  const nav: NavItem[] = [
     // The overview is a v2 page (REQ-248): a token tab's nav and home stay v1's.
     ...(signedIn
       ? [
@@ -267,20 +281,50 @@ export function Shell(): JSX.Element {
             label: 'Overview',
             href: hrefFor({ name: 'overview' }),
             current: section === 'overview',
+            icon: House,
           },
         ]
       : []),
-    { label: 'Workflows', href: hrefFor({ name: 'workflows' }), current: section === 'workflows' },
+    {
+      label: 'Workflows',
+      href: hrefFor({ name: 'workflows' }),
+      current: section === 'workflows',
+      icon: Workflow,
+    },
     {
       label: 'Runs',
       href: hrefFor({ name: 'runs', workflowId: null }),
       current: section === 'runs',
+      icon: Play,
     },
-    { label: 'Approvals', href: hrefFor({ name: 'approvals' }), current: section === 'approvals' },
+    {
+      label: 'Approvals',
+      href: hrefFor({ name: 'approvals' }),
+      current: section === 'approvals',
+      icon: UserCheck,
+    },
     // v2 pages only for a signed-in session, so a token tab's nav stays v1's (REQ-257).
     ...(signedIn
       ? [
-          { label: 'Audit log', href: hrefFor({ name: 'audit' }), current: section === 'audit' },
+          // Only where the api serves templates: production with RELAY_TEMPLATES on (REQ-342).
+          ...(templatesNav
+            ? [
+                {
+                  label: 'Templates',
+                  href: hrefFor({ name: 'templates' }),
+                  current: section === 'templates',
+                  icon: LayoutTemplate,
+                  group: 'Build',
+                },
+              ]
+            : []),
+          {
+            label: 'Integrations',
+            href: hrefFor({ name: 'integrations' }),
+            current: section === 'integrations',
+            icon: Plug,
+            group: 'Build',
+          },
           // Only where the api serves the log: production with RELAY_AI_GATEWAY on (REQ-419).
           ...(aiNav
             ? [
@@ -288,6 +332,8 @@ export function Shell(): JSX.Element {
                   label: 'AI requests',
                   href: hrefFor({ name: 'ai_requests' }),
                   current: route.name === 'ai_requests',
+                  icon: List,
+                  group: 'AI',
                 },
               ]
             : []),
@@ -298,6 +344,8 @@ export function Shell(): JSX.Element {
                   label: 'AI usage',
                   href: hrefFor({ name: 'ai_usage' }),
                   current: route.name === 'ai_usage',
+                  icon: ChartColumn,
+                  group: 'AI',
                 },
               ]
             : []),
@@ -308,28 +356,24 @@ export function Shell(): JSX.Element {
                   label: 'AI evals',
                   href: hrefFor({ name: 'ai_evals' }),
                   current: route.name === 'ai_evals',
-                },
-              ]
-            : []),
-          // Only where the api serves templates: production with RELAY_TEMPLATES on (REQ-342).
-          ...(templatesNav
-            ? [
-                {
-                  label: 'Templates',
-                  href: hrefFor({ name: 'templates' }),
-                  current: section === 'templates',
+                  icon: FlaskConical,
+                  group: 'AI',
                 },
               ]
             : []),
           {
-            label: 'Integrations',
-            href: hrefFor({ name: 'integrations' }),
-            current: section === 'integrations',
+            label: 'Audit log',
+            href: hrefFor({ name: 'audit' }),
+            current: section === 'audit',
+            icon: ScrollText,
+            group: 'Admin',
           },
           {
             label: 'Settings',
             href: hrefFor({ name: 'settings', page: 'admin' }),
             current: route.name === 'settings' && route.page !== 'appearance',
+            icon: Settings,
+            group: 'Admin',
           },
         ]
       : []),
