@@ -108,6 +108,7 @@ import {
   type LoginThrottlePolicy,
   type TriggerType,
   type RunEvent,
+  newWorkflowId,
 } from '@relay/db';
 import {
   AUDIT_EXPORT_MAX,
@@ -536,7 +537,6 @@ import { createProviderKeyService } from './services/provider-key-service.js';
 import { createGatewayKeyService } from './services/gateway-key-service.js';
 import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
-import { newWorkflowId } from './lib/workflow-id.js';
 import { newTenantId } from './lib/tenant-id.js';
 import { createAuditReadService } from './services/audit-read-service.js';
 import {
@@ -2114,7 +2114,13 @@ export function wireApi(w: Wiring): WiredApi {
           demoAccount: {
             email: w.demoAccountEmail,
             // Editor at most: the password-only path must never reach admin or owner powers.
+            // Multi mode signs in before any workspace is named, so it asks across all (D-2196).
             mayUsePasswordOnly: async (userId: string) => {
+              if (tenancyMode() === 'multi') {
+                // A platform operator never signs in on the shared password (REQ-780).
+                if ((w.operatorUserIds ?? []).includes(userId)) return false;
+                return tenantLookup.passwordOnlyAllowed(userId);
+              }
               const role = (await access.accessOf(userId))?.role;
               return role === 'editor' || role === 'approver' || role === 'viewer';
             },

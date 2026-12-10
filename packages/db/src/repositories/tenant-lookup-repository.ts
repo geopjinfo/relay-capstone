@@ -20,6 +20,11 @@ export interface TenantLookupRepository {
   workspaceOfInvite(tokenSha256: Buffer): Promise<string | null>;
   /** How many orgs the install holds, for single mode's startup check (REQ-783). */
   orgCount(): Promise<number>;
+  /**
+   * Whether a user may sign in on a password alone as the shared demo account (REQ-719): a member
+   * of some workspace, admin or owner of none, and of no org. Read before any workspace is named.
+   */
+  passwordOnlyAllowed(userId: string): Promise<boolean>;
 }
 
 export function createTenantLookupRepository(db: Kysely<Database>): TenantLookupRepository {
@@ -59,6 +64,12 @@ export function createTenantLookupRepository(db: Kysely<Database>): TenantLookup
     async orgCount() {
       const res = await sql<{ n: string }>`SELECT relay_org_count() AS n`.execute(db);
       return Number(res.rows[0]?.n ?? 0);
+    },
+    async passwordOnlyAllowed(userId) {
+      const res = await sql<{
+        ok: boolean;
+      }>`SELECT relay_password_only_allowed(${userId}) AS ok`.execute(db);
+      return res.rows[0]?.ok === true;
     },
   };
 }

@@ -829,6 +829,13 @@ export { needsReindex, reindexAfterLibcChange, type DatabaseCollation } from './
 export type { Database } from './schema/tables.js';
 export { CANCEL_REASON_ERRORS, CANCEL_REASONS, type CancelReason } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';
+export { newWorkflowId } from './seed/workflow-id.js';
+export {
+  orgOfWorkspace,
+  provisionOrg,
+  type ProvisionOrgInput,
+  type ProvisionOrgResult,
+} from './seed/provision-org.js';
 export {
   createSettingsRepository,
   type SettingsRepository,

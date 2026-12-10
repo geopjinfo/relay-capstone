@@ -1540,6 +1540,8 @@ To move the mock GitHub or change the token after the first deploy, start from a
 
 #### Demo account and add-ons on the VPS
 
+**Deprecated (REQ-719, D-2196).** The separate account stack below keeps working until you cut over to the demo org on the shared multi-mode stack (next section); deleting it is a later change.
+
 With `RELAY_VPS_ACCOUNT=true` in the env file (REQ-652, REQ-653, D-1974), `deploy.sh` also loads `compose.vps-account.yaml`:
 
 - **The demo account.** A small Relay of its own in the same project: database `relay_account` on the trial's Postgres, `account-api`, one `account-worker`, `account-mock-world` and `account-chaos` (email relay, scripted model, mock GitHub), on the internal network `relay-trial_account`, which has no route out. Anyone with the shared login can build a workflow, so its worker can't reach the internet. The edge switches to `vps/edge-account.Caddyfile`: `/demo/*` and `/chaos/*` go to the trial as before, every other path to `account-api`, so the domain's `/console/` opens the sign-in page and `#/try` still works. About 1.5 GB more at the caps.
@@ -1551,6 +1553,37 @@ With `RELAY_VPS_ACCOUNT=true` in the env file (REQ-652, REQ-653, D-1974), `deplo
 4. Check the add-ons: on `#/try`, the add-ons panel lists the models; a call with a real key answers with the provider and cost. A model the allowlist doesn't price is refused by the gateway (403), so keep `RELAY_BYOK_MODELS` and `PRISM_BYOK_ALLOWLIST` in step and run `deploy.sh up` after changing either. Lower `RELAY_BYOK_CALLS_PER_HOUR` (20 per visitor and per address) if the host gets busy.
 
 To turn it off, empty `RELAY_VPS_ACCOUNT` and run `deploy.sh up`; `--remove-orphans` stops the account's services and Prism-lite, and `relay_account` stays until you drop it.
+
+#### Demo account as an org
+
+REQ-719 (D-2195, D-2196) moves the demo account off its own stack and into an ordinary org, `org_trial` with workspace `ws_trial`, on the shared multi-mode stack (Multi mode, below). The anonymous Try page stays on the trial stack, since `RELAY_HOSTED_DEMO` is single mode only. The org runs on the free plan with the trial override (D-2195 lists each old limit and where it went); the operator console (REQ-780) shows it and can change it.
+
+Before cutting over, check the gaps: on the shared stack the SSRF guard denies the stack's own mock world, scripted model and mock GitHub (REQ-764), so the showcases' email, refund, model and GitHub steps fail there (REQ-719 part two); the console needs the org switcher's `/me/orgs` (REQ-731) to pick `ws_trial` by itself; and the limits are recorded but only enforced once REQ-752 lands.
+
+1. Copy `deploy/hosted-trial/trial-org.env.example` outside the checkout (mode 600) and fill it: the multi-mode values, then `RELAY_DEMO_ACCOUNT_EMAIL` and `RELAY_DEMO_ACCOUNT_PASSWORD` (reuse the old env file's pair so graders keep their login).
+2. Start the stack with `vps/compose.vps-org-stack.yaml` over it, which, as `compose.vps.yaml` does for the trial, publishes no host port and runs the GHCR images the trial runs instead of building on the VPS (D-1845). Take the image names and tag from the file the last pulling `deploy.sh up` wrote, so both stacks run one commit; compose refuses to start without them:
+   ```sh
+   set -a; . ~/.config/relay-trial/deployed-images; set +a
+   docker compose -p relay-multi -f compose.yaml -f compose.multi.yaml \
+     -f deploy/hosted-trial/compose.trial-org.yaml -f deploy/hosted-trial/vps/compose.vps-org-stack.yaml \
+     --env-file <env file> up -d --wait --no-build
+   ```
+   The stack makes the network the trial edge reaches its api on, `relay-trial-org`, with the fixed subnet `172.31.219.0/24` (`RELAY_TRIAL_ORG_SUBNET` in the env file changes it, if that range is taken on the host), and the api trusts `X-Forwarded-For` from that subnet only. The trial's edge overwrites the header with the visitor's address (`header_up X-Forwarded-For {client_ip}` in `edge-account.Caddyfile`). Anything else you attach to `relay-trial-org`, or any other proxy you put in front of this api, must overwrite `X-Forwarded-For` the same way, never append to it, or a visitor can pick the address the sign-in lockout and rate limits count.
+   `trial-org` runs after `migrate` on every start and logs `trial org ready` with what it made (`created` or `existing`, and the seeds inserted). Run it again at any time with `... run --rm trial-org` (the same files and env); it adds only what is missing. After each trial `deploy.sh up`, run step 2 again to move this stack to the same images.
+3. Make the shared login once, an editor and org member, with the password on stdin and the owner's login (the api's own role can't make users):
+   ```sh
+   printf '%s\n' "$RELAY_DEMO_ACCOUNT_PASSWORD" | docker compose -p relay-multi -f compose.yaml \
+     -f compose.multi.yaml -f deploy/hosted-trial/compose.trial-org.yaml \
+     -f deploy/hosted-trial/vps/compose.vps-org-stack.yaml --env-file <env file> \
+     run --rm -T --no-deps -e DATABASE_URL=postgres://relay:relay@postgres:5432/relay api \
+     node dist/user-create.js --org org_trial --workspace ws_trial --email "$RELAY_DEMO_ACCOUNT_EMAIL" \
+     --name "Demo account" --org-role member --role editor
+   ```
+   It refuses a workspace that doesn't exist or belongs to another org. Ignore the TOTP lines it prints: the shared login signs in on its password alone while it is admin or owner nowhere and is not a platform operator (D-2196).
+4. Cut over: in the trial's env file, empty `RELAY_VPS_ACCOUNT` and set `RELAY_VPS_ORG_NETWORK=relay-trial-org`, then `deploy.sh up`. The edge now sends every path but `/demo/*` and `/chaos/*` to the multi api, and `--remove-orphans` stops the account's services; `relay_account` stays. `deploy.sh status` should show the edge's `/ready` answering. Removing the `relay-trial-reset` line (`crontab -e`) that `deploy.sh install-reset` added is optional: with the account off, `reset-account` exits at once with a message and changes nothing.
+5. Check: sign in at `https://trial.example.com/console/` with the shared login, pick the demo workspace, and see the seven workflows; `#/try` still runs the showcases on the trial stack.
+
+**Roll back:** empty `RELAY_VPS_ORG_NETWORK`, set `RELAY_VPS_ACCOUNT=true` again, and run `deploy.sh up` (and `install-reset`). The account stack comes back on its kept database; the demo org stays on the multi stack untouched.
 
 #### Hosted trial images
 

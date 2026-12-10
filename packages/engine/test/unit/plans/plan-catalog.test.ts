@@ -4,6 +4,9 @@ import {
   catalogPlan,
   PLAN_CATALOG,
   SELF_SERVE_PLAN_KEYS,
+  TRIAL_LIMITS_OVERRIDE,
+  TRIAL_PLAN_KEY,
+  trialOrgLimits,
 } from '../../../src/plans/plan-catalog.js';
 import {
   PLAN_LIMIT_KEYS,
@@ -64,5 +67,20 @@ describe('plan catalog (REQ-770)', () => {
       null,
       null,
     ]);
+  });
+
+  it('REQ-719: the trial org is free with an override no looser than free on any key free sets', () => {
+    expect(TRIAL_PLAN_KEY).toBe('free');
+    expect(planLimitsSchema.partial().strict().parse(TRIAL_LIMITS_OVERRIDE)).toEqual(
+      TRIAL_LIMITS_OVERRIDE,
+    );
+    const free = catalogPlan('free').limits;
+    const trial = trialOrgLimits();
+    for (const key of PLAN_LIMIT_KEYS) {
+      const cap = free[key];
+      const value = trial[key];
+      if (cap !== null) expect(value !== null && value <= cap, key).toBe(true);
+    }
+    expect(Object.isFrozen(TRIAL_LIMITS_OVERRIDE)).toBe(true);
   });
 });
