@@ -4,9 +4,9 @@ import type { Cache } from '@relay/platform';
 /** An org's request limits for one window in multi mode (REQ-756, D-2189). */
 export interface OrgRateLimits {
   readonly orgId: string;
-  /** The org bucket's limit: the plan's `requests_per_window`, else the operator's default. */
+  /** The org bucket's limit: the operator's override, else the plan's `requests_per_window`, else the install default. */
   readonly requests: number;
-  /** The plan's per-key default (`api_key_requests_per_window`); null when the plan sets none. */
+  /** The per-key default (`api_key_requests_per_window`), override before plan; null when neither sets one. */
   readonly apiKeyRequests: number | null;
 }
 
@@ -16,7 +16,7 @@ export interface OrgRatePlans {
 }
 
 export interface OrgRatePlansDeps {
-  /** The request workspace's org and its plan's stored limits, unparsed; null limits is no plan. */
+  /** The request workspace's org and its stored limits with the operator's override merged over the plan, unparsed; null limits is no plan. */
   readonly read: () => Promise<{ readonly orgId: string; readonly limits: unknown } | null>;
   readonly workspaceId: () => string;
   /** `RELAY_RATE_ORG`. */

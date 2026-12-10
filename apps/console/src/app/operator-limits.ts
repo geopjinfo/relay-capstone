@@ -1,9 +1,9 @@
-import type { OperatorLimitsOverride } from '@relay/contract';
+import type { OperatorOverride } from '@relay/contract';
 
 // The operator's limits override editor (REQ-780): the contract's keys and ranges as plain
 // TypeScript, since the console can't run the Zod schema; a unit test holds the two together.
 
-export type LimitKey = keyof OperatorLimitsOverride;
+export type LimitKey = keyof OperatorOverride;
 
 interface LimitSpec {
   readonly key: LimitKey;
@@ -25,6 +25,14 @@ export const LIMIT_SPECS: readonly LimitSpec[] = [
   { key: 'retention_days', label: 'Run retention (days)', min: 1, max: 3650 },
   { key: 'running_jobs', label: 'Running jobs', ...COUNT },
   { key: 'queued_jobs', label: 'Queued jobs', ...COUNT },
+  // Null here means the install's default (RELAY_RATE_ORG), not unlimited (REQ-756).
+  { key: 'requests_per_window', label: 'Requests a window', min: 1, max: 1_000_000 },
+  {
+    key: 'api_key_requests_per_window',
+    label: 'API key requests a window',
+    min: 1,
+    max: 1_000_000,
+  },
 ];
 
 /** Each key keeps the plan's limit, has no limit, or is set to a number typed as text. */
@@ -66,12 +74,12 @@ function problem(spec: LimitSpec, text: string): string | null {
 }
 
 export type LimitsParse =
-  | { ok: true; limits: OperatorLimitsOverride | null }
+  | { ok: true; limits: OperatorOverride | null }
   | { ok: false; errors: Partial<Record<LimitKey, string>> };
 
 /** The body for `PUT /operator/orgs/{orgId}/limits`, or each field's problem. No keys clears it. */
 export function parseLimits(draft: LimitsDraft): LimitsParse {
-  const limits: OperatorLimitsOverride = {};
+  const limits: OperatorOverride = {};
   const errors: Partial<Record<LimitKey, string>> = {};
   for (const spec of LIMIT_SPECS) {
     const { mode, value } = draftOf(draft, spec.key);

@@ -987,6 +987,10 @@ export {
   OrgDomainCreate,
   OrgDomainParams,
   OrgSsoStartQuery,
+  OrgOidcWrite,
+  OrgSamlIdp,
+  OrgSamlServiceProvider,
+  OrgSamlWrite,
   OrgSso,
   OrgSsoEnforce,
   OrgSsoWrite,
@@ -1016,13 +1020,18 @@ export {
   BillingWebhookAck,
 } from './billing.js';
 export {
+  OperatorActiveGrant,
   OperatorLimitsOverride,
   OperatorLimitsRequest,
+  OperatorOverride,
+  OperatorRequestLimitsOverride,
   OperatorOrg,
+  OperatorOrgDetail,
   OperatorOrgList,
   OperatorOrgListQuery,
   OperatorOrgParams,
   OperatorSuspendRequest,
+  SUPPORT_GRANT_SCOPE,
 } from './operator.js';
 export {
   SUPPORT_GRANT_MAX_HOURS,

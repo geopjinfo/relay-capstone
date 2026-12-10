@@ -1,5 +1,12 @@
 import type { SignInError } from '@relay/contract';
-import { clearedSsoFlowCookie, ssoFlowCookie, ssoFlowFrom } from '../lib/oidc-flow.js';
+import {
+  clearedOrgSamlFlowCookie,
+  clearedSsoFlowCookie,
+  orgSamlFlowCookie,
+  orgSamlFlowFrom,
+  ssoFlowCookie,
+  ssoFlowFrom,
+} from '../lib/oidc-flow.js';
 import { addressBucket } from '../lib/rate-limiter.js';
 import { sessionCookie, sessionTokenFrom } from '../lib/session-token.js';
 import type { Logger } from '../observability/logger.js';
@@ -41,7 +48,17 @@ export interface OrgSsoLoginController {
     log: Logger,
     trail?: AuthTrail,
   ): Promise<HttpResult<null>>;
+  /** An org's SAML IdP posting its Response (REQ-737 part two); `form` is the urlencoded body. */
+  acs(
+    form: string,
+    cookieHeader: string | undefined,
+    userAgent: string | null,
+    log: Logger,
+    trail?: AuthTrail,
+  ): Promise<HttpResult<null>>;
 }
+
+const CLEARED = [clearedSsoFlowCookie(), clearedOrgSamlFlowCookie()];
 
 /**
  * The browser side of signing in through an org's own provider (REQ-736 part two), shaped as
@@ -74,7 +91,56 @@ export function createOrgSsoLoginController(
     return seen.count <= STARTS_PER_MINUTE;
   };
   const failed = (reason: OrgSsoFailureReason, status: number): HttpResult<null> =>
-    redirect(status, `${SIGN_IN_PATH}?error=${ERROR_PARAM[reason]}`, [clearedSsoFlowCookie()]);
+    redirect(status, `${SIGN_IN_PATH}?error=${ERROR_PARAM[reason]}`, CLEARED);
+
+  async function finish(
+    protocol: 'oidc' | 'saml',
+    callbackQuery: string,
+    cookieHeader: string | undefined,
+    userAgent: string | null,
+    log: Logger,
+    trail: AuthTrail | undefined,
+  ): Promise<HttpResult<null>> {
+    let res: OrgSsoOutcome;
+    try {
+      res = await service.finish({
+        callbackQuery,
+        protocol,
+        started:
+          protocol === 'saml'
+            ? orgSamlFlowFrom(cookieHeader, now())
+            : ssoFlowFrom(cookieHeader, now()),
+        userAgent,
+        ...(trail === undefined ? {} : { trail }),
+      });
+    } catch (err) {
+      log.error({ err }, 'org sso sign-in failed');
+      return failed('unavailable', SUCCESS_STATUS.orgSsoCallback);
+    }
+    if (!res.ok) {
+      log.info({ reason: res.reason, detail: res.detail }, 'org sso sign-in refused');
+      return failed(res.reason, SUCCESS_STATUS.orgSsoCallback);
+    }
+    const { session, sessionId, token } = res.signedIn;
+    await endPriorSession(sessions, sessionTokenFrom(cookieHeader), log, trail);
+    log.info(
+      {
+        user_id: session.user.id,
+        session_id: sessionId,
+        method: protocol === 'saml' ? 'org_saml' : 'org_sso',
+        org_id: res.orgId,
+        linked: res.linked,
+        joined: res.joined,
+        created: res.created,
+      },
+      'signed in',
+    );
+    return redirect(SUCCESS_STATUS.orgSsoCallback, SIGNED_IN_PATH, [
+      sessionCookie(token, (session.expiresAt.getTime() - now()) / 1_000),
+      ...CLEARED,
+    ]);
+  }
+
   return {
     async start(email, ip, log) {
       if (!startAllowed(ip)) {
@@ -87,45 +153,16 @@ export function createOrgSsoLoginController(
         return failed(res.reason, SUCCESS_STATUS.orgSsoStart);
       }
       return redirect(SUCCESS_STATUS.orgSsoStart, res.url.href, [
-        ssoFlowCookie(res.orgId, res.flow, now()),
+        res.protocol === 'saml'
+          ? orgSamlFlowCookie(res.orgId, res.flow, now())
+          : ssoFlowCookie(res.orgId, res.flow, now()),
       ]);
     },
 
-    async callback(callbackQuery, cookieHeader, userAgent, log, trail) {
-      let res: OrgSsoOutcome;
-      try {
-        res = await service.finish({
-          callbackQuery,
-          started: ssoFlowFrom(cookieHeader, now()),
-          userAgent,
-          ...(trail === undefined ? {} : { trail }),
-        });
-      } catch (err) {
-        log.error({ err }, 'org sso sign-in failed');
-        return failed('unavailable', SUCCESS_STATUS.orgSsoCallback);
-      }
-      if (!res.ok) {
-        log.info({ reason: res.reason, detail: res.detail }, 'org sso sign-in refused');
-        return failed(res.reason, SUCCESS_STATUS.orgSsoCallback);
-      }
-      const { session, sessionId, token } = res.signedIn;
-      await endPriorSession(sessions, sessionTokenFrom(cookieHeader), log, trail);
-      log.info(
-        {
-          user_id: session.user.id,
-          session_id: sessionId,
-          method: 'org_sso',
-          org_id: res.orgId,
-          linked: res.linked,
-          joined: res.joined,
-          created: res.created,
-        },
-        'signed in',
-      );
-      return redirect(SUCCESS_STATUS.orgSsoCallback, SIGNED_IN_PATH, [
-        sessionCookie(token, (session.expiresAt.getTime() - now()) / 1_000),
-        clearedSsoFlowCookie(),
-      ]);
-    },
+    callback: (callbackQuery, cookieHeader, userAgent, log, trail) =>
+      finish('oidc', callbackQuery, cookieHeader, userAgent, log, trail),
+
+    acs: (form, cookieHeader, userAgent, log, trail) =>
+      finish('saml', form, cookieHeader, userAgent, log, trail),
   };
 }

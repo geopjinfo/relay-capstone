@@ -218,6 +218,12 @@ describe('initial migration', () => {
       '0179_plan_member_count',
       '0180_ai_operator_usage',
       '0181_saml_replay',
+      '0182_plan_ai_spend',
+      '0183_operator_request_limits',
+      '0184_suspended_org_claim',
+      '0185_operator_active_grant',
+      '0186_org_queued_jobs',
+      '0187_org_sso_saml',
     ]);
   });
 

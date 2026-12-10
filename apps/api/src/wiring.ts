@@ -443,11 +443,15 @@ import { createMembersService, type MembersService } from './services/members-se
 import { createOrgService } from './services/org-service.js';
 import { createOrgSsoService } from './services/org-sso-service.js';
 import { createTxtResolver, type TxtLookup } from './lib/dns-txt.js';
-import { createOrgProviderFactory, type OrgProviderFactory } from './lib/org-sso-providers.js';
+import {
+  createOrgProviderFactory,
+  createOrgSamlProviderFactory,
+  type OrgProviderFactory,
+} from './lib/org-sso-providers.js';
 import { createOrgSsoLoginController } from './controllers/org-sso-login-controller.js';
 import { orgSsoLoginRoutes } from './routes/org-sso-login-routes.js';
 import { samlRoutes } from './routes/saml-routes.js';
-import { createSamlProvider, type SamlSettings } from './lib/saml-client.js';
+import { createSamlProvider, orgSamlSp, type SamlSettings } from './lib/saml-client.js';
 import { createOrgSsoLoginService } from './services/org-sso-login-service.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
@@ -1687,7 +1691,9 @@ export function wireApi(w: Wiring): WiredApi {
         : {}),
       ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
       ...(suspensionOn ? { orgSuspension: true } : {}),
-      ...(plansOn ? { planLimits: true } : {}),
+      ...(plansOn
+        ? { planLimits: true, orgQueue: { retryAfterSeconds: QUEUE_FULL_RETRY_AFTER_SECONDS } }
+        : {}),
     });
   const triggerService = triggerServiceFor(triggerUow);
   // Support access (REQ-781): multi mode only. The operator's reads run as each workspace of the
@@ -3237,6 +3243,10 @@ export function wireApi(w: Wiring): WiredApi {
                 sessions: loginService,
                 sso: createOrgSsoService({
                   orgs: orgStore,
+                  samlSp: (orgId) =>
+                    w.publicUrl === undefined || w.publicUrl === null
+                      ? null
+                      : orgSamlSp(w.publicUrl, orgId),
                   multi: () => tenancyMode() === 'multi',
                   sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
                   sealer: w.totpSealer,
@@ -3277,6 +3287,15 @@ export function wireApi(w: Wiring): WiredApi {
                         maxBytes: 1_000_000,
                       }),
                     }),
+                  // An org's SAML IdP (REQ-737 part two): replays refused through the database
+                  // as the install-wide ACS does.
+                  samlProviders: createOrgSamlProviderFactory({
+                    publicUrl: w.publicUrl,
+                    replay: guardDatabase(
+                      createSamlReplayRepository(w.db),
+                      'SAML replay check failed',
+                    ),
+                  }),
                   uow: createUnitOfWork(
                     w.db,
                     (ex) => ({

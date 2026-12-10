@@ -24,6 +24,26 @@ export const OperatorLimitsOverride = z.strictObject({
 });
 export type OperatorLimitsOverride = z.infer<typeof OperatorLimitsOverride>;
 
+// Requests per rate window, the plan's own range (REQ-756): 0 would lock the org or its keys out.
+const requests = z.int().min(1).max(1_000_000).nullable();
+
+/**
+ * The org's request limits laid over the plan's (REQ-780 with REQ-756); null means the install's
+ * default. A contract test keeps them equal to `REQUEST_LIMIT_KEYS` and the plan's schema.
+ */
+export const OperatorRequestLimitsOverride = z.strictObject({
+  requests_per_window: requests.optional(),
+  api_key_requests_per_window: requests.optional(),
+});
+export type OperatorRequestLimitsOverride = z.infer<typeof OperatorRequestLimitsOverride>;
+
+/** Everything the operator may override: the counted limits and the request limits. */
+export const OperatorOverride = z.strictObject({
+  ...OperatorLimitsOverride.shape,
+  ...OperatorRequestLimitsOverride.shape,
+});
+export type OperatorOverride = z.infer<typeof OperatorOverride>;
+
 const Limits = z.record(z.string(), z.int().nullable());
 
 export const OperatorOrg = z.object({
@@ -48,6 +68,27 @@ export const OperatorOrg = z.object({
 });
 export type OperatorOrg = z.infer<typeof OperatorOrg>;
 
+/** Every support grant is read-only access to the whole org (REQ-781, D-2193). */
+export const SUPPORT_GRANT_SCOPE = 'org_read_only';
+
+/** The org's active support grant as the operator sees it: who granted it and when, no secret. */
+export const OperatorActiveGrant = z.strictObject({
+  id: z.string(),
+  granted_by: z.string().describe('The user id of the org owner or admin who granted it'),
+  scope: z.literal(SUPPORT_GRANT_SCOPE).describe('Read-only access to every workspace of the org'),
+  created_at: Timestamp,
+  expires_at: Timestamp,
+});
+export type OperatorActiveGrant = z.infer<typeof OperatorActiveGrant>;
+
+/** `GET /operator/orgs/{orgId}` and the change routes: the org and its active grant (REQ-781). */
+export const OperatorOrgDetail = OperatorOrg.extend({
+  active_grant: OperatorActiveGrant.nullable().describe(
+    'The active support grant ending last; null when none is given, expired or revoked',
+  ),
+});
+export type OperatorOrgDetail = z.infer<typeof OperatorOrgDetail>;
+
 export const OperatorOrgListQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z
@@ -67,7 +108,7 @@ export type OperatorOrgList = z.infer<typeof OperatorOrgList>;
 export const OperatorOrgParams = z.object({ orgId: z.string().regex(/^org_[A-Za-z0-9_-]{1,64}$/) });
 
 /** `PUT /operator/orgs/{orgId}/limits`: the whole override; null clears it. */
-export const OperatorLimitsRequest = z.strictObject({ limits: OperatorLimitsOverride.nullable() });
+export const OperatorLimitsRequest = z.strictObject({ limits: OperatorOverride.nullable() });
 export type OperatorLimitsRequest = z.infer<typeof OperatorLimitsRequest>;
 
 /** `POST /operator/orgs/{orgId}/suspend`: the reason is shown to the operator and audited. */
