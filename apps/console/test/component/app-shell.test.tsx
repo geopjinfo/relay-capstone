@@ -25,14 +25,18 @@ const SESSION: SessionView = {
 const FLAGS: FlagsResponse = { profile: 'production', flags: [] };
 
 /** A signed-in session, as main.tsx wires it. */
-function renderSignedIn(routes: Record<string, Responder>, hash = '#/workflows') {
+function renderSignedIn(
+  routes: Record<string, Responder>,
+  hash = '#/workflows',
+  session: SessionView = SESSION,
+) {
   window.location.hash = hash;
   const tokens = createTokenStore(window.sessionStorage);
   const sessions = createSessionStore();
   const fake = fakeFetch({
     ...LANDING_ROUTES,
     'GET /auth/methods': () => json(200, { local: true, oidc: false }),
-    'GET /auth/session': () => json(200, SESSION),
+    'GET /auth/session': () => json(200, session),
     'GET /workflows': () => json(200, []),
     ...routes,
   });
@@ -284,7 +288,7 @@ describe('app shell', () => {
   it('REQ-241: a signed-in nav groups its sections under Build, AI and Admin labels, each link with an icon', async () => {
     renderSignedIn({ 'GET /ops/flags': () => json(200, FLAGS) });
     const main = await screen.findByRole('navigation', { name: 'Main' });
-    await within(main).findByRole('link', { name: 'Settings' });
+    await within(main).findByRole('link', { name: 'Templates, Off' });
     // Labels and links in DOM order: the four everyday sections first, then each group.
     const order = [...main.querySelectorAll('a, [data-nav-group]')].map((el) =>
       el.tagName === 'A' ? el.textContent : `[${el.textContent}]`,
@@ -295,10 +299,18 @@ describe('app shell', () => {
       'Runs',
       'Approvals',
       '[Build]',
+      'Builder',
+      'Templates, Off',
       'Integrations',
+      '[AI]',
+      'Usage and cost, Off',
+      'Request log, Off',
+      'Evals, Off',
+      'AI add-ons, Off',
       '[Admin]',
-      'Audit log',
       'Settings',
+      'Organization, Off',
+      'Audit log',
     ]);
     // A label is mono caps and only shows where the nav is a column (md and up).
     const label = within(main).getByText('Build');
@@ -312,6 +324,26 @@ describe('app shell', () => {
     // Rows are 32px, muted until current (brand C nav).
     const workflows = within(main).getByRole('link', { name: 'Workflows' });
     expect(workflows).toHaveClass('min-h-8', 'text-fg-muted', 'aria-[current=page]:text-fg');
+  });
+
+  it('REQ-241: a viewer gets no Builder or Audit log, and Tab walks the nav in the order shown', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ 'GET /ops/flags': () => json(200, FLAGS) }, '#/workflows', {
+      ...SESSION,
+      workspace_role: 'viewer',
+    });
+    const main = await screen.findByRole('navigation', { name: 'Main' });
+    await within(main).findByRole('link', { name: 'Templates, Off' });
+    const links = within(main).getAllByRole('link');
+    expect(links.map((a) => a.textContent)).not.toContain('Builder');
+    expect(links.map((a) => a.textContent)).not.toContain('Audit log');
+    links[0]?.focus();
+    const reached = [document.activeElement];
+    for (let i = 1; i < links.length; i++) {
+      await user.tab();
+      reached.push(document.activeElement);
+    }
+    expect(reached).toEqual(links);
   });
 
   it('REQ-241: a session gets the sidebar layout, the page title in the top bar, and a search box that opens the palette', async () => {

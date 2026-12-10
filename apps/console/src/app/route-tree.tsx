@@ -26,6 +26,8 @@ import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
+import { FeatureOff } from '../components/feature-off.js';
+import { byokEnabled, useCachedBootFlags } from '../hooks/use-profile.js';
 import { markBuilderOpened } from '../getting-started/checklist.js';
 import { pageTransition } from '../motion/transitions.js';
 import { rememberCheckoutOutcome } from './billing-return.js';
@@ -838,10 +840,20 @@ const aiAddonsRoute = createRoute({
   component: function AiAddonsRoute(): JSX.Element {
     const signedIn = useSignedIn();
     const { client } = useApi();
+    // From the cache the shell fills, so this page asks for nothing more; unknown is not off.
+    const boot = useCachedBootFlags();
+    const offHere = boot !== undefined && !byokEnabled(boot);
     return (
       <section aria-labelledby="ai-addons-title" className="flex flex-col gap-4">
         <h1 id="ai-addons-title">AI add-ons</h1>
-        {signedIn ? (
+        {signedIn && offHere ? (
+          <FeatureOff
+            name="AI add-ons"
+            what="The workflow compiler and a gateway chat that run on your own model key."
+          >
+            The AI add-ons are off. They need the production profile with RELAY_BYOK on.
+          </FeatureOff>
+        ) : signedIn ? (
           <Suspense fallback={<Loading />}>
             <AddonsPanel client={client} base="/addons" />
           </Suspense>

@@ -175,7 +175,9 @@ describe('REQ-418: AI usage page', () => {
         "The AI usage page needs a signed-in session. A token tab can't open it.",
       ),
     ).toBeInTheDocument();
-    expect(within(mainNav()).queryByRole('link', { name: 'AI usage' })).not.toBeInTheDocument();
+    expect(
+      within(mainNav()).queryByRole('link', { name: 'Usage and cost' }),
+    ).not.toBeInTheDocument();
     expect(calls.map((c) => c.path)).not.toContain('/ops/flags');
     expect(spendCalls(calls)).toEqual([]);
   });
@@ -183,19 +185,25 @@ describe('REQ-418: AI usage page', () => {
   it.each([
     ['production with the flag off', flags('production', false)],
     ['graded', flags('graded', true)],
-  ])('REQ-418: %s shows the page as off, with no nav link and no call', async (_name, response) => {
-    const { calls } = renderSignedIn({
-      hash: '#/ai/usage',
-      routes: { 'GET /ops/flags': () => response.clone() },
-    });
-    expect(
-      await screen.findByText(
-        'The AI usage page is off. It needs the production profile with RELAY_COST_LEDGER on.',
-      ),
-    ).toBeInTheDocument();
-    expect(within(mainNav()).queryByRole('link', { name: 'AI usage' })).not.toBeInTheDocument();
-    expect(spendCalls(calls)).toEqual([]);
-  });
+  ])(
+    'REQ-418: %s shows the page as off, with its nav link marked Off and no call',
+    async (_name, response) => {
+      const { calls } = renderSignedIn({
+        hash: '#/ai/usage',
+        routes: { 'GET /ops/flags': () => response.clone() },
+      });
+      expect(
+        await screen.findByText(
+          'The AI usage page is off. It needs the production profile with RELAY_COST_LEDGER on.',
+        ),
+      ).toBeInTheDocument();
+      // Off still links the page (D-2350), marked, so it can be found.
+      expect(
+        await within(mainNav()).findByRole('link', { name: 'Usage and cost, Off' }),
+      ).toBeInTheDocument();
+      expect(spendCalls(calls)).toEqual([]);
+    },
+  );
 
   it('REQ-418: with the ledger on, the nav links the page and it shows totals, workflows and runs', async () => {
     const { calls } = renderSignedIn({
@@ -203,7 +211,7 @@ describe('REQ-418: AI usage page', () => {
       routes: { ...ON, [MONTH]: () => json(200, spend) },
     });
     await pageHeading('AI usage');
-    const link = await within(mainNav()).findByRole('link', { name: 'AI usage' });
+    const link = await within(mainNav()).findByRole('link', { name: 'Usage and cost' });
     expect(link).toHaveAttribute('href', '#/ai/usage');
     expect(link).toHaveAttribute('aria-current', 'page');
     const tiles = await screen.findByText('Spend');
@@ -387,9 +395,9 @@ describe('REQ-418: AI usage page', () => {
       routes: { 'GET /ops/flags': both, [MONTH]: () => json(200, spend) },
     });
     await pageHeading('AI usage');
-    const usage = await within(mainNav()).findByRole('link', { name: 'AI usage' });
+    const usage = await within(mainNav()).findByRole('link', { name: 'Usage and cost' });
     expect(usage).toHaveAttribute('aria-current', 'page');
-    expect(within(mainNav()).getByRole('link', { name: 'AI requests' })).not.toHaveAttribute(
+    expect(within(mainNav()).getByRole('link', { name: 'Request log' })).not.toHaveAttribute(
       'aria-current',
     );
   });
