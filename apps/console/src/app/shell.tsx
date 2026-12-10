@@ -15,35 +15,15 @@ import { useApi } from '../api/api-context.js';
 import { notifyRunEventSignOut } from '../api/run-events.js';
 import { probeSession } from '../api/session-probe.js';
 import type { SessionStore } from '../api/session-store.js';
-import { AppShell, EnvironmentBadge, type NavItem } from '../components/app-shell.js';
-import {
-  ChartColumn,
-  CircleQuestionMark,
-  ICON,
-  FlaskConical,
-  Globe,
-  House,
-  LayoutTemplate,
-  List,
-  Play,
-  Plug,
-  Puzzle,
-  ScrollText,
-  Settings,
-  UserCheck,
-  Workflow,
-} from '../components/icons.js';
+import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
+import { CircleQuestionMark, ICON } from '../components/icons.js';
 import { Button, buttonClass } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
 import {
-  useAiRequestsNav,
-  useAiEvalsNav,
-  useAiAddonsNav,
-  useAiUsageNav,
   useBootFlags,
+  useCachedBootFlags,
   multiTenancyEnabled,
   useProfile,
-  useTemplatesNav,
 } from '../hooks/use-profile.js';
 import { useOperatorNav } from '../hooks/use-operator-nav.js';
 import { useToken } from '../hooks/use-token.js';
@@ -54,6 +34,7 @@ import { TokenPage } from '../routes/token-page.js';
 import { LiveIndicator } from '../components/live-indicator.js';
 import { AnnouncerProvider } from './announcer.js';
 import { useCurrentRoute } from './current-route.js';
+import { mainNav } from './main-nav.js';
 import { KeyboardShortcuts } from './keyboard-shortcuts.js';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { ViewShortcut } from './view-shortcut.js';
@@ -61,7 +42,6 @@ import { defaultViewFor } from './view.js';
 import { LiveProvider } from './live.js';
 import { clearFreshSignIn } from './fresh-sign-in.js';
 import { barTitleFor, sectionOf, titleFor } from './page-title.js';
-import { hrefFor } from './router.js';
 import {
   confirmLeavingDuringKeyCreation,
   confirmLeavingDuringWebhookIssuance,
@@ -133,11 +113,8 @@ export function Shell(): JSX.Element {
   const session = useSession(sessions);
   const signedIn = token === null && session.status === 'signed_in';
   const route = useCurrentRoute(signedIn);
-  const aiNav = useAiRequestsNav(signedIn);
-  const usageNav = useAiUsageNav(signedIn);
-  const evalsNav = useAiEvalsNav(signedIn);
-  const addonsNav = useAiAddonsNav(signedIn);
-  const templatesNav = useTemplatesNav(signedIn);
+  // From the cache the shell's badge fills, so a token tab asks for nothing (REQ-257).
+  const cachedBoot = useCachedBootFlags();
   const operatorNav = useOperatorNav(signedIn);
   const role =
     token === null && session.status === 'signed_in' ? session.session.workspace_role : undefined;
@@ -320,137 +297,7 @@ export function Shell(): JSX.Element {
     ) : null;
 
   const section = sectionOf(route);
-  // Grouped as in the app preview (D-1983): the everyday sections, then Build, AI and Admin.
-  const nav: NavItem[] = [
-    // The overview is a v2 page (REQ-248): a token tab's nav and home stay v1's.
-    ...(signedIn
-      ? [
-          {
-            label: 'Overview',
-            href: hrefFor({ name: 'overview' }),
-            current: section === 'overview',
-            icon: House,
-          },
-        ]
-      : []),
-    {
-      label: 'Workflows',
-      href: hrefFor({ name: 'workflows' }),
-      current: section === 'workflows',
-      icon: Workflow,
-    },
-    {
-      label: 'Runs',
-      href: hrefFor({ name: 'runs', workflowId: null }),
-      current: section === 'runs',
-      icon: Play,
-    },
-    {
-      label: 'Approvals',
-      href: hrefFor({ name: 'approvals' }),
-      current: section === 'approvals',
-      icon: UserCheck,
-    },
-    // v2 pages only for a signed-in session, so a token tab's nav stays v1's (REQ-257).
-    ...(signedIn
-      ? [
-          // Only where the api serves templates: production with RELAY_TEMPLATES on (REQ-342).
-          ...(templatesNav
-            ? [
-                {
-                  label: 'Templates',
-                  href: hrefFor({ name: 'templates' }),
-                  current: section === 'templates',
-                  icon: LayoutTemplate,
-                  group: 'Build',
-                },
-              ]
-            : []),
-          {
-            label: 'Integrations',
-            href: hrefFor({ name: 'integrations' }),
-            current: section === 'integrations',
-            icon: Plug,
-            group: 'Build',
-          },
-          // Only where the api serves the log: production with RELAY_AI_GATEWAY on (REQ-419).
-          ...(aiNav
-            ? [
-                {
-                  label: 'AI requests',
-                  href: hrefFor({ name: 'ai_requests' }),
-                  current: route.name === 'ai_requests',
-                  icon: List,
-                  group: 'AI',
-                },
-              ]
-            : []),
-          // Only where the api serves spend: production with RELAY_COST_LEDGER on (REQ-418).
-          ...(usageNav
-            ? [
-                {
-                  label: 'AI usage',
-                  href: hrefFor({ name: 'ai_usage' }),
-                  current: route.name === 'ai_usage',
-                  icon: ChartColumn,
-                  group: 'AI',
-                },
-              ]
-            : []),
-          // Only where the api serves suites: production with RELAY_EVAL_SUITES on (REQ-283).
-          ...(evalsNav
-            ? [
-                {
-                  label: 'AI evals',
-                  href: hrefFor({ name: 'ai_evals' }),
-                  current: route.name === 'ai_evals',
-                  icon: FlaskConical,
-                  group: 'AI',
-                },
-              ]
-            : []),
-          // Only where the api offers them: production with RELAY_BYOK on (REQ-653).
-          ...(addonsNav
-            ? [
-                {
-                  label: 'AI add-ons',
-                  href: hrefFor({ name: 'ai_addons' }),
-                  current: route.name === 'ai_addons',
-                  icon: Puzzle,
-                  group: 'AI',
-                },
-              ]
-            : []),
-          {
-            label: 'Audit log',
-            href: hrefFor({ name: 'audit' }),
-            current: section === 'audit',
-            icon: ScrollText,
-            group: 'Admin',
-          },
-          {
-            label: 'Settings',
-            href: hrefFor({ name: 'settings', page: 'admin' }),
-            current:
-              route.name === 'settings' && route.page !== 'appearance' && route.page !== 'account',
-            icon: Settings,
-            group: 'Admin',
-          },
-          // Only for a platform operator on a multi-mode install (REQ-780, D-2237).
-          ...(operatorNav
-            ? [
-                {
-                  label: 'Operator',
-                  href: hrefFor({ name: 'operator_orgs' }),
-                  current: section === 'operator',
-                  icon: Globe,
-                  group: 'Admin',
-                },
-              ]
-            : []),
-        ]
-      : []),
-  ];
+  const nav = mainNav({ signedIn, route, section, boot: cachedBoot, role, operator: operatorNav });
 
   // Keyed by route, so moving to another page clears a caught error.
   const page = (

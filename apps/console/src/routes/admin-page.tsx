@@ -1,3 +1,4 @@
+import { FeatureOff } from '../components/feature-off.js';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import type { FlagName, FlagsResponse } from '@relay/contract';
@@ -288,13 +289,24 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
           );
         return <ProjectsPage writable={writable} />;
       case 'organization':
-        if (graded) return <p>Organization settings are available in production.</p>;
+        if (graded)
+          return (
+            <FeatureOff
+              name="Organization"
+              what="The organization above your workspaces: its name, members, workspaces and projects."
+            >
+              Organization settings are available in production.
+            </FeatureOff>
+          );
         if (verified === undefined || !bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS'))
           return (
-            <p>
+            <FeatureOff
+              name="Organization"
+              what="The organization above your workspaces: its name, members, workspaces and projects."
+            >
               Organization settings are disabled for this deployment. Enable{' '}
               <code>RELAY_WORKSPACE_PROJECTS</code> on the api, then restart it.
-            </p>
+            </FeatureOff>
           );
         return <OrganizationPage writable={writable} />;
       case 'workspaces':

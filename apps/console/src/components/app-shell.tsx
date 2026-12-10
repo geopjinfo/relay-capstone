@@ -12,6 +12,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** The group label the item sits under; the everyday sections have none. */
   group?: string;
+  /** The feature is off here: the item still shows, marked, and its page says how to turn it on. */
+  off?: boolean;
 }
 
 /**
@@ -143,6 +145,15 @@ export function AppShell(props: {
                   {/* Words only on a phone, so the four everyday sections fit the strip without scrolling. */}
                   <Icon {...ICON} size={16} className="shrink-0 max-sm:hidden" />
                   {item.label}
+                  {item.off === true && (
+                    <>
+                      {/* A real space between, so every reader names it "Templates, Off". */}
+                      <span className="sr-only">,</span>{' '}
+                      <span className="ml-auto rounded-control border border-border px-1 label-caps font-normal text-fg-muted max-md:ml-1">
+                        Off
+                      </span>
+                    </>
+                  )}
                   {item.current && (
                     <span
                       data-nav-mark=""
