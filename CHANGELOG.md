@@ -757,6 +757,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Empty-state drawings (REQ-306, D-2157): the developer approvals drawing keeps its dashed "still to run" line now that its shapes are measured as length 1; the dashes are scaled to that length instead of drawing solid.
 - v3 Plan and billing (REQ-774, D-2098): the console follows a payment link only to Stripe's Checkout or Portal host over https and shows an error for anything else, and the return from Checkout no longer says the payment went through until the plan reads active.
 - v3 workspace switcher (REQ-731, D-2099): live run updates now follow the tab's workspace and reconnect when it switches, a tab that never picked a workspace stays in the one it shows when another tab switches, and the org list picks up other people's changes after a minute.
 - v3 org admin pages (REQ-729, 730, 733, 755, D-2121): a refused invite keeps what was typed, an ownership transfer updates the organization menu, an Anyone policy saves even with an old domain list, domain errors sit on the field, Remove and Make owner name the member, and focus returns to Rename after a rename.
