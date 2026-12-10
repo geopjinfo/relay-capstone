@@ -22,7 +22,9 @@ export function createTxtResolver(opts: {
       const resolver = new Resolver({ timeout: opts.timeoutMs, tries: 1 });
       if (opts.servers !== undefined) resolver.setServers([...opts.servers]);
       // Cancelling fails the pending query with ECANCELLED, which reads as unreadable.
-      const timer = setTimeout(() => resolver.cancel(), opts.timeoutMs);
+      const timer = setTimeout(() => {
+        resolver.cancel();
+      }, opts.timeoutMs);
       try {
         const records = await resolver.resolveTxt(name);
         // A long record arrives as several strings; DNS means them joined.
