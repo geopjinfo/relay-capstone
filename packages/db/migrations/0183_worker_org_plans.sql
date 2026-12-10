@@ -1,3 +1,4 @@
+-- Up Migration
 -- REQ-744 (D-2024). In multi mode the fair claim holds each org to its plan's running_jobs live
 -- leases, an implicit org-wide concurrency key, so the worker reads the plans while it claims.
 -- Read only, and only under '*': the claim is the one worker transaction that spans orgs, and a

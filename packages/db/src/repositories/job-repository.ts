@@ -722,11 +722,19 @@ export function createJobRepository(
             FROM org_ids o
             LEFT JOIN live l ON l.org_id = o.org_id
             LEFT JOIN org_claim_marks m ON m.org_id = o.org_id
-            LEFT JOIN org_plans p ON ${planCaps}::boolean AND p.org_id = o.org_id
+            -- The worker sees plans only under '*', which every claim sets; scoped, the join
+            -- finds nothing and the org runs uncapped. The override wins key by key (REQ-780).
+            -- CASE keeps the cast to a number value: plan limits allow up to 2^53 - 1, so numeric.
+            LEFT JOIN LATERAL (
+              SELECT (p.limits || coalesce(p.limits_override, '{}'::jsonb)) -> 'running_jobs' AS cap
+                FROM org_plans p
+               WHERE ${planCaps}::boolean AND p.org_id = o.org_id
+            ) pc ON true
            WHERE o.org_id IS NOT NULL
              AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)
-             AND (p.limits ->> 'running_jobs' IS NULL
-                  OR coalesce(l.n, 0) < (p.limits ->> 'running_jobs')::int)
+             AND CASE WHEN jsonb_typeof(pc.cap) = 'number'
+                      THEN coalesce(l.n, 0) < (pc.cap #>> '{}')::numeric
+                      ELSE true END
              AND (SELECT min(j.run_at) FROM jobs j
                    WHERE j.state = 'ready' AND j.org_id = o.org_id) <= now()
            ORDER BY coalesce(l.n, 0), m.served_at NULLS FIRST, o.org_id

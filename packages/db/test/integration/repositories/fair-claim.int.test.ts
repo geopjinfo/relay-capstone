@@ -185,6 +185,56 @@ describe('fair claim', () => {
     }
   });
 
+  it('REQ-744: the operator override wins over the plan, a cap past int4 is read, and the lower of plan and env cap wins', async () => {
+    const setPlan = (limits: string, override: string | null) =>
+      db.pool.query(
+        `INSERT INTO org_plans (org_id, plan_key, limits, limits_override)
+         VALUES ('org_fc_a', 'free', $1::jsonb, $2::jsonb)
+         ON CONFLICT (org_id) DO UPDATE SET limits = EXCLUDED.limits,
+                                            limits_override = EXCLUDED.limits_override`,
+        [limits, override],
+      );
+    try {
+      const a1 = await queue('a', 60_000);
+      const a2 = await queue('a', 59_000);
+      await db.pool.query(
+        `UPDATE jobs SET state = 'leased', lease_owner = 'w-other',
+                lease_expires_at = now() + interval '1 minute' WHERE run_id = $1`,
+        [a1],
+      );
+      const next = async (orgCap: number | null) => {
+        const c = await claim(orgCap, [], '5s', true);
+        if (c !== null) {
+          await db.pool.query(
+            `UPDATE jobs SET state = 'ready', lease_owner = NULL, lease_expires_at = NULL,
+                    run_at = now() - interval '59 seconds' WHERE run_id = $1`,
+            [c.lease.runId],
+          );
+        }
+        return c?.lease.runId ?? null;
+      };
+      // The plan caps at 5; the override lowers it to 1.
+      await setPlan('{"running_jobs": 5}', '{"running_jobs": 1}');
+      expect(await next(null)).toBeNull();
+      // The plan caps at 1; the override lifts it to no cap.
+      await setPlan('{"running_jobs": 1}', '{"running_jobs": null}');
+      expect(await next(null)).toBe(a2);
+      // A cap past int4 is a number like any other, not an error that stops every claim.
+      await setPlan('{"running_jobs": 3000000000}', null);
+      expect(await next(null)).toBe(a2);
+      // Plan 5, env 1: the env cap wins. Plan 1, env 5: the plan wins.
+      await setPlan('{"running_jobs": 5}', null);
+      expect(await next(1)).toBeNull();
+      await setPlan('{"running_jobs": 1}', null);
+      expect(await next(5)).toBeNull();
+      expect(await next(2)).toBeNull();
+      await setPlan('{"running_jobs": 2}', null);
+      expect(await next(5)).toBe(a2);
+    } finally {
+      await db.pool.query(`DELETE FROM org_plans WHERE org_id = 'org_fc_a'`);
+    }
+  });
+
   it('REQ-744: an expired lease of a capped org is still reclaimed', async () => {
     await db.pool.query(
       `INSERT INTO org_plans (org_id, plan_key, limits) VALUES ('org_fc_a', 'free', '{"running_jobs": 1}')
