@@ -211,7 +211,9 @@ describe('legal pages (REQ-784)', () => {
     const site = /:8080 \{([\s\S]*)\}\s*$/.exec(caddy)?.[1] ?? '';
     // The header set is imported at the top of the one site block, not under a path matcher.
     expect(site).toMatch(/^\s*import headers\n/);
-    expect(caddy).toContain(`Content-Security-Policy "${CONSOLE_CSP_STRICT}"`);
+    // The CSP belongs to the imported (headers) snippet, not to some other block of the file.
+    const snippet = /^\(headers\) \{\n([\s\S]*?)\n\}$/m.exec(caddy)?.[1] ?? '';
+    expect(snippet).toContain(`Content-Security-Policy "${CONSOLE_CSP_STRICT}"`);
   });
 
   it('REQ-784: the landing page footer links each legal page and the abuse address', () => {
@@ -238,13 +240,17 @@ describe('legal pages (REQ-784)', () => {
   });
 
   it('REQ-784: the privacy notice lists every cookie the api sets, and no other', () => {
-    const files = [
-      'packages/contract/src/auth.ts',
-      'apps/api/src/lib/oidc-flow.ts',
-      'apps/api/src/lib/oauth-consent-flow.ts',
-    ];
+    // Every cookie name in the api and contract sources, so a new cookie anywhere fails here.
+    const files = ['apps/api/src', 'packages/contract/src'].flatMap((dir) =>
+      readdirSync(join(repoDir, dir), { recursive: true, encoding: 'utf8' })
+        .filter((f) => f.endsWith('.ts'))
+        .map((f) => join(dir, f)),
+    );
+    expect(files.length).toBeGreaterThan(50);
     const set = new Set(
-      files.flatMap((f) => [...source(f).matchAll(/'(__Host-relay_\w+)'/g)].map((m) => m[1])),
+      files.flatMap((f) =>
+        [...source(f).matchAll(/['"`](__Host-relay_\w+)['"`]/g)].map((m) => m[1]),
+      ),
     );
     const listed = new Set([...prose('privacy.html').matchAll(/__Host-\w+/g)].map((m) => m[0]));
     expect(set.size).toBe(3);
@@ -304,6 +310,50 @@ describe('legal pages (REQ-784)', () => {
     }
     expect(privacy).not.toMatch(/From the account settings you can/);
     expect(privacy).not.toMatch(/7-day grace period/);
+  });
+
+  it("REQ-784: sessions keep the browser's user agent, and the notice says so", () => {
+    expect(source('packages/db/migrations/0007_local_login.sql')).toMatch(
+      /CREATE TABLE sessions \((?:(?!\n\);)[\s\S])*\n\s+user_agent\s+text\b/,
+    );
+    expect(source('apps/api/src/routes/auth-routes.ts')).toMatch(/req\.headers\['user-agent'\]/);
+    expect(source('apps/api/src/services/login-service.ts')).toMatch(
+      /userAgent: opts\.userAgent\?\.slice\(0, MAX_USER_AGENT\)/,
+    );
+    expect(prose('privacy.html')).toMatch(/Sign-in sessions: [^.]*your browser’s user agent/);
+  });
+
+  it('REQ-784: a password account keeps a TOTP secret, encrypted under a secrets key, and the notice says so', () => {
+    expect(source('packages/db/migrations/0007_local_login.sql')).toMatch(
+      /CREATE TABLE user_credentials \((?:(?!\n\);)[\s\S])*\n\s+totp_secret\s+bytea\b/,
+    );
+    expect(source('packages/db/migrations/0032_sealed_totp.sql')).toMatch(
+      /ADD COLUMN totp_sealed bytea/,
+    );
+    // Created with every password account, and sealed only when a KEK is configured.
+    expect(source('apps/api/src/services/user-admin-service.ts')).toMatch(
+      /totp: vault\.seal\(userId, secret\)/,
+    );
+    expect(source('apps/api/src/lib/totp-vault.ts')).toMatch(
+      /if \(sealer === null\) return \{ kind: 'raw', secret \}/,
+    );
+    const privacy = prose('privacy.html');
+    expect(privacy).toMatch(
+      /Your account: [^.]*the secret behind your authenticator app’s one-time codes/,
+    );
+    expect(privacy).toMatch(
+      /second factor is set up when a password account is created, and the secret is encrypted when the install has a secrets key configured/,
+    );
+    expect(privacy).not.toMatch(/no second factor|no two-factor/i);
+  });
+
+  it('REQ-784: prompt capture is described as one gateway-wide switch from the default workspace', () => {
+    expect(source('apps/prism-lite/src/services/gateway-service.ts')).toMatch(
+      /Capture is one gateway-wide switch read back through the default workspace/,
+    );
+    const privacy = prose('privacy.html');
+    expect(privacy).toMatch(/one switch for the whole AI gateway[^.]*default workspace/);
+    expect(privacy).not.toMatch(/a workspace owner or admin turns it on/);
   });
 
   it('REQ-784: one version per document, as a date', () => {
