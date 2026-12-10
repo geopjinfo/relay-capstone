@@ -66,7 +66,7 @@ describe('cross-tenant leak matrix', () => {
     }
   });
 
-  it('REQ-760: every path parameter of every probe resolves, and nothing waits on seed data', () => {
+  it('REQ-760: no entry waits on seed data', () => {
     const unseeded = Object.entries(LEAK_MATRIX).filter(([, c]) => c.kind === 'unseeded');
     expect(unseeded.map(([op]) => op)).toEqual([]);
   });
