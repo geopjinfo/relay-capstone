@@ -9,6 +9,7 @@ import { apiError, json, type Recorded, type Responder } from '../support/fake-a
 import { pageHeading, renderSignedIn } from '../support/render.js';
 import { currentSpace } from '../../src/hooks/use-org-settings.js';
 import { clearFreshSignIn, markFreshSignIn } from '../../src/app/fresh-sign-in.js';
+import { cacheWorkspace } from '../../src/app/query-client.js';
 
 afterEach(() => {
   clearFreshSignIn();
@@ -381,5 +382,99 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     expect(currentSpace(MY_ORGS, 'gone')?.org.slug).toBe('acme');
     expect(currentSpace({ ...MY_ORGS, last_used: null })?.workspace?.name).toBe('Production');
     expect(currentSpace({ ...MY_ORGS, orgs: [] })).toBeNull();
+  });
+});
+
+describe('console tenancy (REQ-718)', () => {
+  it('REQ-718: after a switch every call carries the new workspace, and none goes out under the old one', async () => {
+    const user = userEvent.setup();
+    const view = open();
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    await user.click(await screen.findByRole('menuitemradio', { name: /Main/ }));
+    await waitFor(() => {
+      expect(workspaceOf(view.calls, '/runs')).toBe('ws_9');
+    });
+    expect(cacheWorkspace(view.queryClient)).toBe('ws_9');
+    const first = view.calls.findIndex((c) => c.headers.get('x-relay-workspace') === 'ws_9');
+    const after = view.calls.slice(first).map((c) => c.headers.get('x-relay-workspace'));
+    expect(new Set(after)).toEqual(new Set(['ws_9']));
+  });
+
+  it('REQ-718: switching reconnects the run event stream under the new workspace', async () => {
+    const opened: (string | null)[] = [];
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: (_name: string, options: LockOptions, hold: () => Promise<void>) =>
+          Promise.resolve().then(() => {
+            options.signal?.throwIfAborted();
+            return hold();
+          }),
+      },
+    });
+    try {
+      open({
+        'GET /events': (call) => {
+          opened.push(call.headers.get('x-relay-workspace'));
+          return new Response(new ReadableStream(), {
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        },
+      });
+      const user = userEvent.setup();
+      await pageHeading(/./);
+      await waitFor(() => {
+        expect(opened.at(-1)).toBe('ws_1');
+      });
+      await user.click(await switcher(/Acme \/ Production/));
+      await user.click(await screen.findByRole('menuitemradio', { name: /Staging/ }));
+      await waitFor(() => {
+        expect(opened.at(-1)).toBe('ws_2');
+      });
+    } finally {
+      Reflect.deleteProperty(navigator, 'locks');
+    }
+  });
+
+  it('REQ-718: signing out leaves the cache with no workspace and nothing read in one', async () => {
+    const user = userEvent.setup();
+    const view = open({ 'POST /auth/logout': () => new Response(null, { status: 204 }) });
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    await user.click(await screen.findByRole('menuitemradio', { name: /Staging/ }));
+    await waitFor(() => {
+      expect(cacheWorkspace(view.queryClient)).toBe('ws_2');
+    });
+    await user.click(screen.getByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    await screen.findByRole('button', { name: /Sign in/ });
+    expect(cacheWorkspace(view.queryClient)).toBe('');
+    const leftover = view.queryClient
+      .getQueryCache()
+      .getAll()
+      .filter((q) => q.queryHash.includes('ws_2'));
+    expect(leftover).toEqual([]);
+  });
+
+  it('REQ-718: a pick that is no longer usable moves the cache to the workspace shown', async () => {
+    window.sessionStorage.setItem('relay.workspace', 'ws_3');
+    const view = open();
+    expect(cacheWorkspace(view.queryClient)).toBe('ws_3');
+    expect(await switcher(/Acme \/ Production/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(cacheWorkspace(view.queryClient)).toBe('ws_1');
+    });
+  });
+
+  it('REQ-718: outside multi-tenant mode a leftover pick is dropped and the cache follows', async () => {
+    window.sessionStorage.setItem('relay.workspace', 'ws_9');
+    const view = renderSignedIn({ hash: '#/' });
+    expect(cacheWorkspace(view.queryClient)).toBe('ws_9');
+    await pageHeading(/./);
+    await waitFor(() => {
+      expect(cacheWorkspace(view.queryClient)).toBe('');
+    });
+    expect(window.sessionStorage.getItem('relay.workspace')).toBeNull();
   });
 });

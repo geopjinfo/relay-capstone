@@ -1,6 +1,7 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { RunWaitReason } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
+import { fromThisWorkspace } from '../app/query-client.js';
 import { getRunWaitReason } from '../api/endpoints.js';
 import { queryKeys } from './query-keys.js';
 
@@ -14,6 +15,7 @@ export function useWaitReason(
   enabled: boolean,
 ): UseQueryResult<RunWaitReason> {
   const { client } = useApi();
+  const cache = useQueryClient();
   return useQuery({
     queryKey: queryKeys.runWaitReason(runId, polledAt),
     queryFn: ({ signal }) => getRunWaitReason(client, runId, signal),
@@ -22,6 +24,6 @@ export function useWaitReason(
     // One entry per poll; old polls are never read again.
     gcTime: 30_000,
     refetchOnWindowFocus: false,
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, query) => (fromThisWorkspace(cache, query) ? previous : undefined),
   });
 }

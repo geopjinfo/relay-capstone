@@ -3,7 +3,8 @@ import { readFields, type Field, type FieldValue } from './fields.js';
 
 const LOCAL = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 const TERM = 'text-fg-muted';
-const VALUE = 'm-0 min-w-0 break-words';
+// Each value is a container, so a nested group stacks once its own column gets narrow (D-2281).
+const VALUE = '@container m-0 min-w-0 break-words';
 const MUTED = 'text-fg-muted';
 
 function More(props: { count: number; noun: string }): JSX.Element | null {
@@ -19,7 +20,7 @@ function More(props: { count: number; noun: string }): JSX.Element | null {
 function Rows(props: { fields: Field[]; more: number }): JSX.Element {
   return (
     <>
-      <dl className="m-0 grid grid-cols-[minmax(6rem,12rem)_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+      <dl className="m-0 grid grid-cols-1 gap-x-3 gap-y-1 text-sm @[22rem]:grid-cols-[minmax(6rem,12rem)_minmax(0,1fr)]">
         {props.fields.map((f, i) => (
           // Keys are unique within an object, but the index keeps React's key stable and safe.
           <div key={`${String(i)}:${f.key}`} className="contents">
@@ -118,7 +119,12 @@ export function FieldsView(props: {
   const value = readFields(props.value, props.schema);
   return (
     // Focusable like JsonView, so a keyboard user can reach and scroll a long body.
-    <div role="group" aria-label={props.label} tabIndex={0} className="grid min-w-0 gap-1">
+    <div
+      role="group"
+      aria-label={props.label}
+      tabIndex={0}
+      className="@container grid min-w-0 gap-1"
+    >
       {value.kind === 'group' ? (
         value.fields.length === 0 && value.more === 0 ? (
           <p className={`m-0 text-sm ${MUTED}`}>No fields</p>

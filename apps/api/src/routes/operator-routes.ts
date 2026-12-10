@@ -8,6 +8,8 @@ import {
   OperatorOrgListQuery,
   OperatorOrgParams,
   OperatorSuspendRequest,
+  SupportGrantHistory,
+  SupportGrantHistoryQuery,
   SupportRunDetail,
   SupportRunList,
   SupportRunParams,
@@ -158,6 +160,23 @@ export function operatorRoutes(
           },
         },
         async (req, reply) => sendResult(reply, await controller.get(req.params.orgId)),
+      );
+      // Grant metadata only, never tenant data, so it needs no active grant and writes no audit row.
+      scope.get(
+        '/operator/orgs/:orgId/support/grants',
+        {
+          schema: {
+            tags,
+            description:
+              "The organization's support-access grants, newest first: who granted each, when, " +
+              'until when, whether it was revoked, and its state now.',
+            params: OperatorOrgParams,
+            querystring: SupportGrantHistoryQuery,
+            response: { 200: SupportGrantHistory, ...ERRORS },
+          },
+        },
+        async (req, reply) =>
+          sendResult(reply, await controller.grantHistory(req.params.orgId, req.query)),
       );
       scope.put(
         '/operator/orgs/:orgId/limits',

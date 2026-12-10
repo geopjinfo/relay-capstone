@@ -88,7 +88,7 @@ export function renderSignedIn(
     onSessionEnded: sessions.ended,
     workspace,
   });
-  const queryClient = createQueryClient();
+  const queryClient = createQueryClient(workspace.get());
   const view = render(
     <App services={{ client, tokens, sessions, workspace }} queryClient={queryClient} />,
   );

@@ -61,6 +61,7 @@ import { defaultViewFor } from './view.js';
 import { LiveProvider } from './live.js';
 import { clearFreshSignIn } from './fresh-sign-in.js';
 import { takePendingInvite } from './pending-invite.js';
+import { moveCacheToWorkspace } from './query-client.js';
 import { sectionOf, titleFor } from './page-title.js';
 import { hrefFor } from './router.js';
 import {
@@ -90,14 +91,18 @@ const HelpMenu = lazy(async () => {
 function SwitcherSlot(): JSX.Element | null {
   const boot = useBootFlags();
   const { workspace } = useApi();
+  const cache = useQueryClient();
   const multi = multiTenancyEnabled(boot);
   // Outside multi mode nothing may pick a workspace, so a leftover pick is dropped.
   useEffect(() => {
     if (boot !== undefined && !multi) {
-      workspace?.clear();
+      if (workspace !== undefined && workspace.get() !== null) {
+        workspace.clear();
+        moveCacheToWorkspace(cache, null);
+      }
       clearFreshSignIn();
     }
-  }, [boot, multi, workspace]);
+  }, [boot, multi, workspace, cache]);
   if (!multi) return null;
   return (
     <SectionBoundary fallback="The workspace menu couldn’t load. Reload the page to use it.">
