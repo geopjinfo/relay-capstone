@@ -18,7 +18,7 @@ export function FeatureOff(props: {
 }): JSX.Element {
   return (
     <EmptyState
-      title={`${props.name} is off`}
+      title={`${props.name}: off`}
       action={
         <a
           href={hrefFor({ name: 'settings', page: 'features' })}
