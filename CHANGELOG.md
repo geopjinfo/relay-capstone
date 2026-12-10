@@ -754,6 +754,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- v3 Plan and billing (REQ-774, D-2098): the console follows a payment link only to Stripe's Checkout or Portal host over https and shows an error for anything else, and the return from Checkout no longer says the payment went through until the plan reads active.
 - The builder uses the whole window: the nav column steps aside and the title and way back sit in the builder's own bar, so the canvas, Steps and form fit side by side from 1280 px (D-1984, REQ-315).
 - Dunning holds read the request's org in multi mode, with a two-tenant test that one org's overdue invoice never holds another org's triggers (REQ-773, REQ-711).
 - The Audit log table no longer collapses at 1280 px: it scrolls in its own region when narrow, and the event detail only takes a column while it is open and there is room (D-1985, REQ-257).

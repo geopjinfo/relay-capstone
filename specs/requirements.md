@@ -5418,7 +5418,8 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 
 ### REQ-774 Plan and billing screen (v3 Could, T7)
 - Console Admin > Limits > Plan and billing (D-2097), listed only when `RELAY_BILLING` is on: reads `GET /billing` on the signed-in session (never the token). No subscription or a canceled one shows the free plan with Upgrade to Team (`POST /billing/checkout` with `team`); active shows the Team plan with Manage billing (`POST /billing/portal`); past due says when the payment failed, the date the org turns read-only (7 days later, REQ-773) and Update payment method; a canceled plan with a customer keeps Past invoices. Each button sends the browser to the Stripe URL the api answers.
-- Stripe's return `#/billing?checkout=done|cancelled` opens the page with a line saying the payment was taken or nothing was charged; after a paid Checkout it re-reads every 5 s, for a minute at most, until the plan is active.
+- Stripe's return `#/billing?checkout=done|cancelled` opens the page with a line saying the browser is back from Stripe or nothing was charged; after Checkout it re-reads every 5 s, for a minute at most, and says the payment is confirmed only once the plan reads active (D-2098).
+- The browser leaves only for an `https:` URL on `checkout.stripe.com` or `billing.stripe.com` with no port; any other URL the api answers is refused with a message and not followed (D-2098).
 - A 403 says only a signed-in org owner can manage billing; a 404 says billing isn't on; a refusal (a live subscription) shows the api's words.
 
 ## v3 T6 isolation and the leak suite

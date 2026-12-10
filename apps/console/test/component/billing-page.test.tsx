@@ -111,12 +111,26 @@ describe('v3 plan and billing (REQ-774)', () => {
       },
       '#/billing?checkout=done',
     );
-    expect(await screen.findByText(/Stripe took the payment/)).toBeInTheDocument();
+    // The return URL can be typed by hand, so it claims no payment until the api reads active.
+    expect(await screen.findByText(/Back from Stripe/)).toBeInTheDocument();
+    expect(screen.queryByText(/confirmed/)).toBeNull();
     expect(
       await screen.findByRole('heading', { name: 'Team plan' }, { timeout: 8000 }),
     ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Stripe confirmed the payment.');
     expect(window.location.hash).toBe('#/settings/admin/billing');
   }, 15_000);
+
+  it('REQ-774: a payment link that isn’t on Stripe is refused, not followed', async () => {
+    const user = userEvent.setup();
+    const went = leaving();
+    open(NONE, {
+      'POST /billing/checkout': () => json(200, { url: 'https://checkout.stripe.com.evil.test/x' }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Upgrade to Team' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/isn’t on Stripe/);
+    expect(went).toEqual([]);
+  });
 
   it('REQ-774: a cancelled Checkout says nothing was charged', async () => {
     open(NONE, {}, '#/billing?checkout=cancelled');
