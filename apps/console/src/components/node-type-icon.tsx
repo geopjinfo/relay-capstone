@@ -27,13 +27,26 @@ export const NODE_TYPE_ICONS: Readonly<Record<string, LucideIcon>> = {
   order_action: PackageCheck,
 };
 
-/** The node type's icon, then its name; the icon repeats the name, so it is hidden. */
-export function NodeTypeIcon(props: { type: string }): JSX.Element {
+/**
+ * The node type's icon, then its name; the icon repeats the name, so it is hidden. `tile` sets
+ * the icon on a small square, as the preview marks each timeline row (D-2352).
+ */
+export function NodeTypeIcon(props: { type: string; tile?: boolean }): JSX.Element {
   const Icon = NODE_TYPE_ICONS[props.type] ?? Box;
+  if (props.tile !== true) {
+    return (
+      <span className="inline-flex items-center gap-1">
+        <Icon {...ICON} />
+        {props.type}
+      </span>
+    );
+  }
   return (
-    <span className="inline-flex items-center gap-1">
-      <Icon {...ICON} />
-      {props.type}
+    <span className="inline-flex items-center gap-2">
+      <span className="inline-grid size-6 shrink-0 place-items-center rounded-control bg-subtle text-fg-muted">
+        <Icon {...ICON} />
+      </span>
+      <span className="text-xs text-fg-muted">{props.type}</span>
     </span>
   );
 }

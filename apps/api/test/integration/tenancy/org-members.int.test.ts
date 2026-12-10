@@ -1,6 +1,13 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MyOrgs, OrgMember, OrgMembers, SwitcherOrg, WORKSPACE_HEADER } from '@relay/contract';
+import {
+  MyOrgs,
+  OrgMember,
+  OrgMemberRemoval,
+  OrgMembers,
+  SwitcherOrg,
+  WORKSPACE_HEADER,
+} from '@relay/contract';
 import { createApiKeyRepository, createSessionRepository } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
@@ -197,6 +204,73 @@ describe('org members (REQ-733)', () => {
     expect(left.members.map((m) => m.email)).toEqual(['ana@example.com']);
   });
 
+  it('REQ-733: the remove dialog reads what removal touches, and Undo brings the member back with their keys', async () => {
+    await team('team-undo');
+    const minted = mintApiKey('test');
+    await createApiKeyRepository(owner.db, { workspaceId: defaultWs }).create({
+      id: `key_ou${randomBytes(4).toString('hex')}`,
+      name: 'mo',
+      prefix: minted.prefix,
+      secretSha256: minted.secretSha256,
+      scopes: ['workflows:read'],
+      createdByUserId: mo.id,
+      expiresAt: null,
+    });
+    const key = { authorization: `Bearer ${minted.key}` };
+    const impact = await send(zed, 'GET', `/orgs/team-undo/members/${mo.id}/removal`);
+    expect(impact.statusCode, impact.body).toBe(200);
+    expect(impact.headers['cache-control']).toBe('private, no-store');
+    expect(OrgMemberRemoval.parse(JSON.parse(impact.body))).toEqual({
+      user_id: mo.id,
+      blocked: null,
+      api_keys: 1,
+      approvals: { named: 0, stalled: 0, voted: 0 },
+      undo_seconds: 900,
+    });
+    const own = OrgMemberRemoval.parse(
+      JSON.parse((await send(zed, 'GET', `/orgs/team-undo/members/${ana.id}/removal`)).body),
+    );
+    expect(own.blocked).toBe('protected');
+    expect((await send(mo, 'GET', `/orgs/team-undo/members/${zed.id}/removal`)).statusCode).toBe(
+      403,
+    );
+    expect(
+      (await send(zed, 'GET', `/orgs/team-undo/members/${stranger.id}/removal`)).statusCode,
+    ).toBe(404);
+    expect(
+      (await send(stranger, 'GET', `/orgs/team-undo/members/${mo.id}/removal`)).statusCode,
+    ).toBe(404);
+
+    expect((await send(zed, 'POST', `/orgs/team-undo/members/${mo.id}/restore`)).statusCode).toBe(
+      404,
+    );
+    expect((await send(zed, 'DELETE', `/orgs/team-undo/members/${mo.id}`)).statusCode).toBe(204);
+    expect((await h.app.inject({ url: '/workflows', headers: key })).statusCode).toBe(401);
+    expect((await send(mo, 'POST', `/orgs/team-undo/members/${mo.id}/restore`)).statusCode).toBe(
+      404,
+    );
+    const back = await send(ana, 'POST', `/orgs/team-undo/members/${mo.id}/restore`);
+    expect(back.statusCode, back.body).toBe(200);
+    expect(OrgMember.parse(JSON.parse(back.body))).toMatchObject({
+      user_id: mo.id,
+      org_role: 'member',
+      workspaces: [{ workspace_id: defaultWs, role: 'editor' }],
+    });
+    expect((await h.app.inject({ url: '/workflows', headers: key })).statusCode).toBe(200);
+    expect((await send(ana, 'POST', `/orgs/team-undo/members/${mo.id}/restore`)).statusCode).toBe(
+      404,
+    );
+    // Back another way since the removal: the undo has nothing to do.
+    expect((await send(zed, 'DELETE', `/orgs/team-undo/members/${mo.id}`)).statusCode).toBe(204);
+    await owner.db
+      .insertInto('org_memberships')
+      .values({ user_id: mo.id, org_id: orgId, role: 'member' })
+      .execute();
+    const again = await send(ana, 'POST', `/orgs/team-undo/members/${mo.id}/restore`);
+    expect(again.statusCode, again.body).toBe(409);
+    expect(JSON.parse(again.body)).toMatchObject({ error: { code: 'already_member' } });
+  });
+
   it('REQ-733: only the owner hands the org to an existing member, and stays on as an admin', async () => {
     await team('team-move');
     expect(
@@ -227,6 +301,7 @@ describe('org members (REQ-733)', () => {
       ['PATCH', `/orgs/team-csrf/members/${mo.id}`, { org_role: 'admin' }],
       ['DELETE', `/orgs/team-csrf/members/${mo.id}`, undefined],
       ['POST', '/orgs/team-csrf/transfer', { user_id: zed.id }],
+      ['POST', `/orgs/team-csrf/members/${mo.id}/restore`, undefined],
     ];
     for (const [method, url, body] of calls) {
       const res = await h.app.inject({
