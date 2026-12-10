@@ -141,6 +141,8 @@ export function paramValue(path: string, param: string, b: LeakTenant): string |
       return under('/orgs/') ? b.orgSlug : undefined;
     case 'workspaceSlug':
       return b.workspaceSlug;
+    case 'domain':
+      return under('/orgs/') ? b.ssoDomain : undefined;
     default:
       return undefined;
   }
@@ -263,6 +265,15 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'PATCH /orgs/{slug}/members/{userId}': probe({ body: { org_role: 'member' } }),
   'DELETE /orgs/{slug}/members/{userId}': probe(),
   'POST /orgs/{slug}/transfer': probe({ body: { user_id: 'usr_leak_probe' } }),
+  'GET /orgs/{slug}/sso': probe(),
+  'PUT /orgs/{slug}/sso': probe({
+    body: { issuer: 'https://idp.leak.example', client_id: 'leak', client_secret: 'leak-probe' },
+  }),
+  'PATCH /orgs/{slug}/sso': probe({ body: { enforced: false } }),
+  'DELETE /orgs/{slug}/sso': probe(),
+  'POST /orgs/{slug}/sso/domains': probe({ body: { domain: 'leak-probe.example' } }),
+  'POST /orgs/{slug}/sso/domains/{domain}/verify': probe(),
+  'DELETE /orgs/{slug}/sso/domains/{domain}': probe(),
   'POST /billing/checkout': exempt(
     "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
   ),

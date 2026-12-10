@@ -977,6 +977,18 @@ export {
   WorkspaceUpdate,
 } from './orgs.js';
 export {
+  DOMAIN_CHALLENGE_PREFIX,
+  DOMAIN_CHALLENGE_VALUE_PREFIX,
+  OrgDomain,
+  OrgDomainCreate,
+  OrgDomainParams,
+  OrgSso,
+  OrgSsoEnforce,
+  OrgSsoWrite,
+  SSO_JOIN_ROLES,
+  SsoJoinRole,
+} from './org-sso.js';
+export {
   EMAIL_TOKEN_ERRORS,
   EMAIL_TOKEN_PATTERN,
   MAX_PASSWORD_LENGTH,

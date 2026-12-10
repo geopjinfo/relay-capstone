@@ -59,6 +59,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   test_case_limit_reached: 409,
   template_exists: 409,
   slug_taken: 409,
+  domain_taken: 409,
   template_limit_reached: 409,
   template_preview_stale: 409,
   template_needs_sample: 409,
@@ -207,6 +208,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Saving a workspace template under an id that a checked-in or saved template already has (production profile)',
   slug_taken:
     'Creating or renaming an org or workspace with an address another one already has; pick another (production profile)',
+  domain_taken:
+    'Claiming or verifying an email domain that another org has already proved it owns (production profile, multi mode)',
   template_limit_reached:
     'Saving a workspace template when the workspace already keeps 100; delete one first (production profile)',
   template_preview_stale:

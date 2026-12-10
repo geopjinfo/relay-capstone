@@ -199,6 +199,7 @@ describe('initial migration', () => {
       '0158_inbound_lookups',
       '0161_audit_org_id',
       '0162_audit_org_validate',
+      '0163_org_sso',
     ]);
   });
 

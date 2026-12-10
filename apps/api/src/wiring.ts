@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
   createSsrfGuardedAgent,
@@ -85,6 +85,7 @@ import {
   createPurgeRepository,
   createOrgPlanRepository,
   createOrgRepository,
+  createOrgSsoRepository,
   createUsageRepository,
   createMeterReportRepository,
   type UsageMeter,
@@ -296,6 +297,7 @@ import { providerRoutes } from './routes/provider-routes.js';
 import type { SignInProviderClient } from './lib/sign-in-providers.js';
 import { createTotpEnrolmentService } from './services/totp-enrolment-service.js';
 import { orgRoutes } from './routes/org-routes.js';
+import { orgSsoRoutes } from './routes/org-sso-routes.js';
 import {
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -416,9 +418,12 @@ import { createBillingController } from './controllers/billing-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
 import { createOrgController } from './controllers/org-controller.js';
+import { createOrgSsoController } from './controllers/org-sso-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
 import { createMembersService, type MembersService } from './services/members-service.js';
 import { createOrgService } from './services/org-service.js';
+import { createOrgSsoService } from './services/org-sso-service.js';
+import { createTxtResolver, type TxtLookup } from './lib/dns-txt.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
 import { createHierarchyService } from './services/hierarchy-service.js';
@@ -690,6 +695,8 @@ export interface Wiring {
     readonly hostedDomain?: string;
     readonly groupRoles?: GroupRoles;
   };
+  /** TXT lookups for org domain proof (REQ-736); the system resolver unless a test passes one. */
+  readonly orgSsoDns?: TxtLookup;
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
   /** Chat through a workspace route on the gateway, for worded digests (REQ-599 part three). */
@@ -2901,6 +2908,29 @@ export function wireApi(w: Wiring): WiredApi {
                   orgs: orgStore,
                   multi: () => tenancyMode() === 'multi',
                   newId: newTenantId,
+                }),
+              }),
+              eventsDep,
+            ),
+          ]
+        : []),
+      // Per-org SSO settings (REQ-736): RELAY_ORG_SSO, secrets sealed under the KEK. Registered in
+      // both modes like POST /orgs; single mode refuses, since there SSO is install-wide.
+      ...(production &&
+      loginRoutes.length > 0 &&
+      flagOn(flags.flags, 'RELAY_ORG_SSO') &&
+      w.totpSealer !== undefined
+        ? [
+            orgSsoRoutes(
+              createOrgSsoController({
+                sessions: loginService,
+                sso: createOrgSsoService({
+                  orgs: orgStore,
+                  multi: () => tenancyMode() === 'multi',
+                  sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
+                  sealer: w.totpSealer,
+                  dns: w.orgSsoDns ?? createTxtResolver({ timeoutMs: 3_000 }),
+                  newChallenge: () => randomBytes(24).toString('base64url'),
                 }),
               }),
               eventsDep,

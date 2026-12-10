@@ -285,6 +285,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_ORG_SSO',
+    description:
+      'Per-org SSO in multi mode: an org brings its own OIDC provider and proves its email domains in DNS (REQ-736)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_BILLING',
     description:
       'Stripe billing: a signed Stripe webhook keeps each org subscription and plan (REQ-771)',
@@ -738,6 +747,7 @@ export const FLAG_NAMES = [
   'RELAY_PRIORITY',
   'RELAY_RETENTION',
   'RELAY_USAGE_METERING',
+  'RELAY_ORG_SSO',
   'RELAY_BILLING',
   'RELAY_NOTIFY_WAKE',
   'RELAY_WEBHOOKS',

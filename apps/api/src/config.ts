@@ -748,6 +748,12 @@ export function loadApiConfig(
     ...(multi && profile.ok && flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
       ? [{ path: 'RELAY_HOSTED_DEMO', message: 'must be off with RELAY_TENANCY=multi' }]
       : []),
+    // Per-org SSO seals client secrets under the secrets KEK (REQ-736).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_ORG_SSO') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_ORG_SSO', message: 'needs RELAY_SECRETS=true and a secrets KEK' }]
+      : []),
     ...files.issues,
     // A missing production override is resolved from workspace settings before sign-in starts.
     ...(parsed.success &&

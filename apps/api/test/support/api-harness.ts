@@ -26,6 +26,7 @@ import type { BillingGateway } from '../../src/services/billing-service.js';
 import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
 import { loadApiConfig, purgeDatabaseOf } from '../../src/config.js';
 import { catalogFilesFor, omittedNodeTypes } from '../../src/lib/catalog-files.js';
+import type { TxtLookup } from '../../src/lib/dns-txt.js';
 import { loadTemplates } from '../../src/lib/template-store.js';
 import { createGatewayRouteChat } from '../../src/adapters/gateway-chat-client.js';
 import { createGatewayAdmin } from '../../src/adapters/gateway-admin-client.js';
@@ -134,6 +135,8 @@ export async function startApi(
     readonly signInProviders?: readonly SignInProviderClient[];
     /** A Google Workspace domain to require, for a test whose mock issuer can't be Google's. */
     readonly oidcHostedDomain?: string;
+    /** TXT answers for org domain proof (REQ-736), so a test never asks real DNS. */
+    readonly orgSsoDns?: TxtLookup;
     /** Another harness's database, so a second api (a restart, a rotated KEK) shares it. */
     readonly database?: TestDatabase;
     /** The built console to serve under /console/ in browser tests. */
@@ -251,6 +254,7 @@ export async function startApi(
     ...(config.byok === null ? {} : { byok: byokServiceFor(config.byok, catalogs) }),
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),
+    ...(opts.orgSsoDns === undefined ? {} : { orgSsoDns: opts.orgSsoDns }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(opts.signInProviders === undefined ? {} : { signInProviders: opts.signInProviders }),
     ...(config.oidc === null
