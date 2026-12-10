@@ -60,6 +60,7 @@ export const SETTINGS_PAGES = {
   'org-members': 'Organization members',
   workspaces: 'Workspaces',
   access: 'Sign-in and access',
+  sso: 'Single sign-on',
   'support-access': 'Support access',
   'org-audit': 'Org audit',
 } as const;
@@ -89,6 +90,7 @@ export function isAdminSection(value: string | undefined): value is AdminSection
     value === 'org-members' ||
     value === 'workspaces' ||
     value === 'access' ||
+    value === 'sso' ||
     value === 'support-access' ||
     value === 'org-audit' ||
     (isLegacySettingsPage(value) && value !== 'appearance' && value !== 'account')

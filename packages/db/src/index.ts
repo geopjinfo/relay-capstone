@@ -88,6 +88,7 @@ export {
 export {
   createApprovalSlaRepository,
   type ApprovalSlaRepository,
+  type PendingGatePolicy,
   type PendingGateSla,
   type WorkflowDecisionStats,
 } from './repositories/approval-sla-repository.js';
@@ -476,17 +477,32 @@ export {
   type OrgRepository,
   type OrgRoleColumn,
   type OrgWorkspaceRow,
+  type RemovalBlock,
+  type RemovalImpactRow,
   type SpaceChange,
   type SpaceWrite,
+  type UndoRemoval,
 } from './repositories/org-repository.js';
 export {
   createOrgInviteRepository,
+  type InviteAccept,
+  type InvitePreviewRow,
   type InviteWrite,
   type OrgInviteRepository,
   type OrgInviteRow,
 } from './repositories/org-invite-repository.js';
 export {
+  createAccessPolicyRepository,
+  type AccessPolicyRepository,
+  type AccessPolicyRow,
+  type AccessPolicyWriteRow,
+  type JoinModeColumn,
+  type JoinRoleColumn,
+  type OrgAccessPolicyRead,
+} from './repositories/access-policy-repository.js';
+export {
   createOrgSsoRepository,
+  type BreakGlassOwnerRow,
   type OrgDomainRow,
   type OrgSamlSettings,
   type OrgSsoRepository,

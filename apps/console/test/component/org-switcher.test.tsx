@@ -65,7 +65,7 @@ function open(routes: Record<string, Responder> = {}) {
 
 // A closing dialog or menu keeps the page inert for its exit animation, which can outlast
 // findByRole's default second on a busy run.
-const switcher = (name: RegExp) => screen.findByRole('button', { name }, { timeout: 3_000 });
+const switcher = (name: RegExp) => screen.findByRole('combobox', { name }, { timeout: 3_000 });
 const workspaceOf = (calls: Recorded[], path: string): string | null =>
   calls.findLast((c) => c.path === path)?.headers.get('x-relay-workspace') ?? null;
 
@@ -77,19 +77,149 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     const trigger = await switcher(/Organization and workspace:\s*Acme \/ Production/);
     expect(await axeViolations(document.body)).toEqual([]);
     await user.click(trigger);
-    const menu = within(await screen.findByRole('menu'));
-    expect(menu.getByRole('menuitemradio', { name: /Production/ })).toHaveAttribute(
-      'aria-checked',
+    const popup = await screen.findByRole('listbox');
+    const list = within(popup);
+    expect(list.getByRole('option', { name: /Production/ })).toHaveAttribute(
+      'aria-selected',
       'true',
     );
-    expect(menu.getByRole('menuitemradio', { name: /Staging/ })).toHaveAttribute(
-      'aria-checked',
-      'false',
+    expect(list.getByRole('option', { name: /Staging/ })).toHaveAttribute('aria-selected', 'false');
+    expect(list.getByRole('option', { name: /Old \(archived\)/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
     );
-    expect(menu.queryByRole('menuitemradio', { name: /Old/ })).not.toBeInTheDocument();
-    expect(menu.getByText('Ada (personal)')).toBeInTheDocument();
-    expect(menu.getByRole('menuitem', { name: 'New workspace in Acme' })).toBeInTheDocument();
-    expect(menu.getByRole('menuitem', { name: 'New organization' })).toBeInTheDocument();
+    expect(list.getByText('Ada (personal)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New workspace in Acme' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New organization' })).toBeInTheDocument();
+  });
+
+  it('REQ-731: typing filters workspaces by workspace or org name', async () => {
+    const user = userEvent.setup();
+    open();
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    const input = await screen.findByRole('combobox', { name: 'Find a workspace' });
+    await user.type(input, 'stag');
+    expect(screen.getByRole('option', { name: /Staging/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Production/ })).not.toBeInTheDocument();
+
+    await user.clear(input);
+    await user.type(input, 'ada');
+    expect(screen.getByRole('option', { name: /Main/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Production/ })).not.toBeInTheDocument();
+
+    await user.clear(input);
+    await user.type(input, 'acme');
+    expect(screen.getByRole('option', { name: /Production/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Staging/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Old \(archived\)/ })).toBeInTheDocument();
+  });
+
+  it("REQ-731: archived workspaces are shown greyed and can't be picked", async () => {
+    const user = userEvent.setup();
+    open();
+    await pageHeading(/./);
+    const trigger = await switcher(/Acme \/ Production/);
+    await user.click(trigger);
+    const old = await screen.findByRole('option', { name: /Old \(archived\)/ });
+    expect(old).toHaveAttribute('aria-disabled', 'true');
+    expect(old).toHaveAttribute('data-disabled');
+    await user.click(old);
+    expect(await switcher(/Acme \/ Production/)).toBeInTheDocument();
+    expect(window.sessionStorage.getItem('relay.workspace')).toBe('ws_1');
+  });
+
+  it('REQ-731: orgs keep the order the api sends, last used first, not sorted by name', async () => {
+    const user = userEvent.setup();
+    const reversed: MyOrgs = { ...MY_ORGS, orgs: [...MY_ORGS.orgs].reverse() };
+    open({ 'GET /me/orgs': () => json(200, reversed) });
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    const listbox = await screen.findByRole('listbox');
+    const labels = within(listbox)
+      .getAllByRole('group')
+      .map((group) => group.getAttribute('aria-labelledby'))
+      .map((id) => (id === null ? '' : (document.getElementById(id)?.textContent ?? '')));
+    expect(labels).toEqual(['Ada (personal)', 'Acme']);
+  });
+
+  it('REQ-731: the create entries are reached with Tab and open their dialog after the list closes', async () => {
+    const user = userEvent.setup();
+    open();
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    const search = await screen.findByRole('combobox', { name: 'Find a workspace' });
+    await waitFor(() => {
+      expect(search).toHaveFocus();
+    });
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'New workspace in Acme' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    const dialog = await screen.findByRole('alertdialog', {}, { timeout: 3_000 });
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    });
+  });
+
+  it('REQ-730: a taken org slug offers the next one in one click', async () => {
+    const user = userEvent.setup();
+    open({
+      'GET /slugs/check?kind=org&slug=globex': () =>
+        json(200, { slug: 'globex', available: false, reason: 'taken' }),
+      'GET /slugs/check?kind=org&slug=globex-2': () =>
+        json(200, { slug: 'globex-2', available: true, reason: null }),
+    });
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    await user.click(await screen.findByRole('button', { name: 'New organization' }));
+    const dialog = within(
+      await screen.findByRole('alertdialog', { name: 'New organization' }, { timeout: 3_000 }),
+    );
+    await user.type(dialog.getByLabelText('Name'), 'Globex');
+    expect(await dialog.findByText('Already taken. Try another.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Use globex-2' }));
+    expect(dialog.getByLabelText('Address')).toHaveValue('globex-2');
+    expect(await dialog.findByText('Available.')).toBeInTheDocument();
+  });
+
+  it('REQ-731: arrow keys and Enter switch; Esc closes and returns focus to the button', async () => {
+    const user = userEvent.setup();
+    open();
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    const input = await screen.findByRole('combobox', { name: 'Find a workspace' });
+    await user.type(input, 'ada');
+    await user.keyboard('{ArrowDown}{Enter}');
+    const moved = await switcher(/Ada \/ Main/);
+
+    await user.click(moved);
+    const search = await screen.findByRole('combobox', { name: 'Find a workspace' });
+    await waitFor(() => {
+      expect(search).toHaveFocus();
+    });
+    await user.keyboard('{Escape}');
+    await waitFor(
+      () => {
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      },
+      { timeout: 3_000 },
+    );
+    await waitFor(() => {
+      expect(moved).toHaveFocus();
+    });
+  });
+
+  it('REQ-731: no match says so', async () => {
+    const user = userEvent.setup();
+    open();
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    await user.type(await screen.findByRole('combobox', { name: 'Find a workspace' }), 'nomatch');
+    expect(await screen.findByText('No workspace matches.')).toBeInTheDocument();
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
   });
 
   it('REQ-731: picking a workspace sends it on every later call and reloads the pages', async () => {
@@ -98,7 +228,7 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     await pageHeading(/./);
     expect(workspaceOf(view.calls, '/runs')).toBeNull();
     await user.click(await switcher(/Acme \/ Production/));
-    await user.click(await screen.findByRole('menuitemradio', { name: /Main/ }));
+    await user.click(await screen.findByRole('option', { name: /Main/ }));
     expect(await switcher(/Ada \/ Main/)).toBeInTheDocument();
     await waitFor(() => {
       expect(workspaceOf(view.calls, '/runs')).toBe('ws_9');
@@ -219,7 +349,7 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
       },
     });
     await user.click(await switcher(/Acme \/ Production/));
-    await user.click(await screen.findByRole('menuitem', { name: 'New workspace in Acme' }));
+    await user.click(await screen.findByRole('button', { name: 'New workspace in Acme' }));
     const dialog = within(await screen.findByRole('alertdialog', { name: 'New workspace' }));
     await user.type(dialog.getByLabelText('Name'), 'Europe');
     expect(await dialog.findByText('Available.')).toBeInTheDocument();
@@ -237,7 +367,7 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     open({ 'POST /auth/logout': () => new Response(null, { status: 204 }) });
     await pageHeading(/./);
     await user.click(await switcher(/Acme \/ Production/));
-    await user.click(await screen.findByRole('menuitemradio', { name: /Staging/ }));
+    await user.click(await screen.findByRole('option', { name: /Staging/ }));
     await waitFor(() => {
       expect(window.sessionStorage.getItem('relay.workspace')).toBe('ws_2');
     });
@@ -257,15 +387,15 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     const user = userEvent.setup();
     const before = view.calls.length;
     await user.click(await switcher(/Acme \/ Production/));
-    // Escape before the menu has opened and taken focus would be lost on a busy run.
+    // Escape before the popup has opened and taken focus would be lost on a busy run.
     await waitFor(() => {
-      expect(screen.getByRole('menu')).toHaveFocus();
+      expect(screen.getByRole('combobox', { name: 'Find a workspace' })).toHaveFocus();
     });
     await user.keyboard('{Escape}');
-    // The menu's exit animation can outlast waitFor's default second when the suite is busy.
+    // The popup's exit animation can outlast waitFor's default second when the suite is busy.
     await waitFor(
       () => {
-        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       },
       { timeout: 3_000 },
     );
@@ -300,7 +430,7 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
         expect(opened.at(-1)).toBe('ws_1');
       });
       await user.click(await switcher(/Acme \/ Production/));
-      await user.click(await screen.findByRole('menuitemradio', { name: /Main/ }));
+      await user.click(await screen.findByRole('option', { name: /Main/ }));
       await waitFor(() => {
         expect(opened.at(-1)).toBe('ws_9');
       });
@@ -342,7 +472,7 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
       'POST /orgs': () => new Response(null, { status: 201 }),
     });
     await user.click(await switcher(/Acme \/ Production/));
-    await user.click(await screen.findByRole('menuitem', { name: 'New workspace in Acme' }));
+    await user.click(await screen.findByRole('button', { name: 'New workspace in Acme' }));
     const dialog = within(await screen.findByRole('alertdialog', { name: 'New workspace' }));
     await user.type(dialog.getByLabelText('Name'), 'Europe');
     expect(await dialog.findByText('Available.')).toBeInTheDocument();
@@ -352,7 +482,7 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
 
     const readsBefore = orgReads;
     await user.click(await switcher(/Acme \/ Production/));
-    await user.click(await screen.findByRole('menuitem', { name: 'New organization' }));
+    await user.click(await screen.findByRole('button', { name: 'New organization' }));
     const org = within(await screen.findByRole('alertdialog', { name: 'New organization' }));
     expect(org.queryByRole('alert')).toBeNull();
     await user.type(org.getByLabelText('Name'), 'Globex');
@@ -368,12 +498,12 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
       routes: { 'GET /me/orgs': () => json(200, MY_ORGS) },
     });
     await pageHeading(/./);
-    expect(screen.queryByRole('button', { name: /Organization and workspace/ })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /Organization and workspace/ })).toBeNull();
     expect(single.calls.some((c) => c.path === '/me/orgs')).toBe(false);
     single.unmount();
     renderSignedIn({ hash: '#/', routes: { 'GET /ops/flags': multiTenant } });
     await pageHeading(/./);
-    expect(screen.queryByRole('button', { name: /Organization and workspace/ })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /Organization and workspace/ })).toBeNull();
   });
 
   it('REQ-731: a picked workspace wins, then last used, and archived ones never count', () => {
@@ -391,7 +521,7 @@ describe('console tenancy (REQ-718)', () => {
     const view = open();
     await pageHeading(/./);
     await user.click(await switcher(/Acme \/ Production/));
-    await user.click(await screen.findByRole('menuitemradio', { name: /Main/ }));
+    await user.click(await screen.findByRole('option', { name: /Main/ }));
     await waitFor(() => {
       expect(workspaceOf(view.calls, '/runs')).toBe('ws_9');
     });
@@ -428,7 +558,7 @@ describe('console tenancy (REQ-718)', () => {
         expect(opened.at(-1)).toBe('ws_1');
       });
       await user.click(await switcher(/Acme \/ Production/));
-      await user.click(await screen.findByRole('menuitemradio', { name: /Staging/ }));
+      await user.click(await screen.findByRole('option', { name: /Staging/ }));
       await waitFor(() => {
         expect(opened.at(-1)).toBe('ws_2');
       });
@@ -442,7 +572,7 @@ describe('console tenancy (REQ-718)', () => {
     const view = open({ 'POST /auth/logout': () => new Response(null, { status: 204 }) });
     await pageHeading(/./);
     await user.click(await switcher(/Acme \/ Production/));
-    await user.click(await screen.findByRole('menuitemradio', { name: /Staging/ }));
+    await user.click(await screen.findByRole('option', { name: /Staging/ }));
     await waitFor(() => {
       expect(cacheWorkspace(view.queryClient)).toBe('ws_2');
     });

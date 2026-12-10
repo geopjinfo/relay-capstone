@@ -1,7 +1,9 @@
 import type {
   AccessPolicyWrite,
   MyOrgs,
+  OrgSsoWrite,
   OrgInviteCreate,
+  OrgMemberRemoval,
   SwitcherOrg,
   SwitcherWorkspace,
 } from '@relay/contract';
@@ -9,26 +11,36 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { localSlugProblem } from '@relay/contract/tenancy-rules';
 import {
+  addOrgSsoDomain,
   checkSlug,
   createOrg,
   createWorkspace,
+  deleteOrgSso,
+  deleteOrgSsoDomain,
+  getOrgSso,
   getOrgWorkspaces,
+  patchOrgSsoEnforced,
+  putOrgSso,
   renameWorkspace,
   setWorkspaceArchived,
   type SpaceCreate,
+  verifyOrgSsoDomain,
   getAccessPolicy,
+  getMemberRemoval,
   getMyOrgs,
   getOrgMembers,
   getOrgUsage,
   inviteToOrg,
   putAccessPolicy,
   removeOrgMember,
+  restoreOrgMember,
   revokeOrgInvite,
   transferOrgOwnership,
   updateOrgMember,
   type OrgMemberUpdate,
 } from '../api/org-settings.js';
 import { useApi } from '../api/api-context.js';
+import { ApiError } from '../api/api-fetch.js';
 import { moveCacheToWorkspace } from '../app/query-client.js';
 import { queryKeys } from './query-keys.js';
 
@@ -134,18 +146,20 @@ export function useOrgUsage(orgSlug: string | null) {
   });
 }
 
-export function useAccessPolicy() {
+/** The join policy: the install's in single mode (`orgSlug` null), the org's in multi mode. */
+export function useAccessPolicy(orgSlug: string | null = null) {
   const { client } = useApi();
   const cache = useQueryClient();
+  const key = orgSlug === null ? queryKeys.accessPolicy() : queryKeys.orgAccessPolicy(orgSlug);
   const policy = useQuery({
-    queryKey: queryKeys.accessPolicy(),
-    queryFn: ({ signal }) => getAccessPolicy(client, signal),
+    queryKey: key,
+    queryFn: ({ signal }) => getAccessPolicy(client, orgSlug, signal),
     retry: false,
   });
   const save = useMutation({
-    mutationFn: (write: AccessPolicyWrite) => putAccessPolicy(client, write),
+    mutationFn: (write: AccessPolicyWrite) => putAccessPolicy(client, orgSlug, write),
     onSuccess: async (saved) => {
-      cache.setQueryData(queryKeys.accessPolicy(), saved);
+      cache.setQueryData(key, saved);
       // The change is an audit event, so an open audit log shows it.
       await cache.invalidateQueries({ queryKey: queryKeys.audit() });
     },
@@ -158,8 +172,55 @@ export type OrgMemberChange =
   | { kind: 'invite'; invite: OrgInviteCreate }
   | { kind: 'revoke'; inviteId: string }
   | { kind: 'update'; userId: string; update: OrgMemberUpdate }
-  | { kind: 'remove'; userId: string }
+  | { kind: 'remove'; userId: string; undo?: { who: string; email: string; seconds: number } }
+  | { kind: 'restore'; userId: string }
   | { kind: 'transfer'; userId: string };
+
+/** A removal that can still be taken back (REQ-733): who, and until when by the api's window. */
+export interface RemovalUndo {
+  userId: string;
+  who: string;
+  email: string;
+  until: number;
+}
+
+// One offer per org, outside any component: a removal that answers after the page was left
+// still leaves its Undo for when the page opens again, and another org never sees it.
+const undoOffers = new Map<string, RemovalUndo>();
+const undoListeners = new Set<() => void>();
+function setUndo(org: string, offer: RemovalUndo | null): void {
+  if (offer === null) undoOffers.delete(org);
+  else undoOffers.set(org, offer);
+  for (const listener of undoListeners) listener();
+}
+function subscribeUndo(listener: () => void): () => void {
+  undoListeners.add(listener);
+  return () => {
+    undoListeners.delete(listener);
+  };
+}
+
+/** Forgets every Undo offer when a session ends, so the next person at the browser has none. */
+export function endRemovalUndos(): void {
+  undoOffers.clear();
+  for (const listener of undoListeners) listener();
+}
+
+/** The org's open Undo offer, and a way to drop it. */
+export function useRemovalUndo(orgSlug: string | null): {
+  offer: RemovalUndo | null;
+  drop: () => void;
+} {
+  const offer = useSyncExternalStore(subscribeUndo, () =>
+    orgSlug === null ? null : (undoOffers.get(orgSlug) ?? null),
+  );
+  return {
+    offer,
+    drop: () => {
+      if (orgSlug !== null) setUndo(orgSlug, null);
+    },
+  };
+}
 
 export function useOrgMembers(orgSlug: string | null) {
   const { client } = useApi();
@@ -185,9 +246,32 @@ export function useOrgMembers(orgSlug: string | null) {
           return;
         case 'remove':
           return removeOrgMember(client, org, c.userId);
+        case 'restore':
+          await restoreOrgMember(client, org, c.userId);
+          return;
         case 'transfer':
           return transferOrgOwnership(client, org, c.userId);
       }
+    },
+    // On the mutation, not the call: these run even when the page unmounted meanwhile.
+    onSuccess: (_result, c) => {
+      const org = orgSlug ?? '';
+      // The api's window starts at the delete, and each removal ends the org's earlier undo.
+      if (c.kind === 'remove' && c.undo !== undefined)
+        setUndo(org, {
+          userId: c.userId,
+          who: c.undo.who,
+          email: c.undo.email,
+          until: Date.now() + c.undo.seconds * 1000,
+        });
+      if (c.kind === 'restore') setUndo(org, null);
+    },
+    onError: (error, c) => {
+      // 404: nothing left to undo; 409 already_member: they're back by another way.
+      const ended =
+        error instanceof ApiError &&
+        (error.status === 404 || (error.status === 409 && error.code === 'already_member'));
+      if (c.kind === 'restore' && ended) setUndo(orgSlug ?? '', null);
     },
     onSettled: async () => {
       await cache.invalidateQueries({ queryKey: key });
@@ -195,7 +279,10 @@ export function useOrgMembers(orgSlug: string | null) {
       await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
     },
   });
-  return { members, change };
+  // Read fresh each time the dialog opens, so the counts match the moment of the confirm.
+  const checkRemoval = (userId: string): Promise<OrgMemberRemoval> =>
+    getMemberRemoval(client, orgSlug ?? '', userId);
+  return { members, change, checkRemoval };
 }
 
 export type WorkspaceChange =
@@ -226,6 +313,56 @@ export function useOrgWorkspaces(orgSlug: string | null) {
     },
   });
   return { workspaces, change };
+}
+
+/** Every org SSO change except setting the provider, which can carry a client secret. */
+export type OrgSsoChange =
+  | { kind: 'remove-provider' }
+  | { kind: 'set-enforced'; enforced: boolean }
+  | { kind: 'add-domain'; domain: string }
+  | { kind: 'verify-domain'; domain: string }
+  | { kind: 'remove-domain'; domain: string };
+
+export function useOrgSso(orgSlug: string | null, enabled: boolean) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const org = orgSlug ?? '';
+  const key = queryKeys.orgSso(org);
+  const sso = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => getOrgSso(client, org, signal),
+    enabled: enabled && orgSlug !== null,
+    retry: false,
+  });
+  const change = useMutation({
+    mutationFn: async (c: OrgSsoChange): Promise<void> => {
+      switch (c.kind) {
+        case 'remove-provider':
+          return deleteOrgSso(client, org);
+        case 'set-enforced':
+          await patchOrgSsoEnforced(client, org, c.enforced);
+          return;
+        case 'add-domain':
+          await addOrgSsoDomain(client, org, c.domain);
+          return;
+        case 'verify-domain':
+          await verifyOrgSsoDomain(client, org, c.domain);
+          return;
+        case 'remove-domain':
+          return deleteOrgSsoDomain(client, org, c.domain);
+      }
+    },
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: key });
+    },
+  });
+  // A plain call, not a mutation: the client secret must never sit in mutation variables or
+  // devtools (as with secrets, use-secrets.ts). Resolves once the page reads the provider again.
+  const saveProvider = async (body: OrgSsoWrite): Promise<void> => {
+    await putOrgSso(client, org, body);
+    await cache.invalidateQueries({ queryKey: key });
+  };
+  return { sso, change, saveProvider };
 }
 
 export function useCreateWorkspace(orgSlug: string | null) {

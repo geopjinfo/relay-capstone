@@ -2,10 +2,14 @@ import type {
   AccessPolicy,
   AccessPolicyWrite,
   MyOrgs,
+  OrgDomain,
   OrgInvite,
   OrgInviteCreate,
   OrgMember,
+  OrgMemberRemoval,
   OrgMembers,
+  OrgSso,
+  OrgSsoWrite,
   OrgUsage,
   OrgWorkspace,
   SlugCheck,
@@ -34,20 +38,25 @@ export function getOrgUsage(
   return orNull(client.request<OrgUsage>(`/orgs/${encodeURIComponent(orgSlug)}/usage`, { signal }));
 }
 
-/** Single mode's install-wide policy (REQ-729); multi mode reads the org's instead. */
+/** Single mode's policy is the install's; in multi mode each org has its own (REQ-729, D-2441). */
+const accessPath = (orgSlug: string | null): string =>
+  orgSlug === null ? '/settings/access' : `/orgs/${encodeURIComponent(orgSlug)}/access`;
+
 export function getAccessPolicy(
   client: ApiClient,
+  orgSlug: string | null,
   signal: AbortSignal,
 ): Promise<AccessPolicy | null> {
-  return orNull(client.request<AccessPolicy>('/settings/access', { signal }));
+  return orNull(client.request<AccessPolicy>(accessPath(orgSlug), { signal }));
 }
 
 export async function putAccessPolicy(
   client: ApiClient,
+  orgSlug: string | null,
   write: AccessPolicyWrite,
 ): Promise<AccessPolicy> {
   const init = { method: 'PUT', body: write } as const;
-  return (await client.request<AccessPolicy>('/settings/access', init)).body;
+  return (await client.request<AccessPolicy>(accessPath(orgSlug), init)).body;
 }
 
 /** `PATCH /orgs/{slug}/members/{userId}`: the contract's body as a type (its schema is Zod). */
@@ -103,6 +112,26 @@ export async function removeOrgMember(
   await client.request(path, { method: 'DELETE' });
 }
 
+/** What removing this member would do (REQ-733): blocked, API keys, approvals it leaves waiting. */
+export async function getMemberRemoval(
+  client: ApiClient,
+  orgSlug: string,
+  userId: string,
+): Promise<OrgMemberRemoval> {
+  const path = orgPath(orgSlug, `/members/${encodeURIComponent(userId)}/removal`);
+  return (await client.request<OrgMemberRemoval>(path)).body;
+}
+
+/** Puts back the org's latest removal within its undo window (REQ-733). */
+export async function restoreOrgMember(
+  client: ApiClient,
+  orgSlug: string,
+  userId: string,
+): Promise<OrgMember> {
+  const path = orgPath(orgSlug, `/members/${encodeURIComponent(userId)}/restore`);
+  return (await client.request<OrgMember>(path, { method: 'POST' })).body;
+}
+
 export async function transferOrgOwnership(
   client: ApiClient,
   orgSlug: string,
@@ -122,6 +151,67 @@ export function getOrgWorkspaces(
   signal: AbortSignal,
 ): Promise<OrgWorkspaceList | null> {
   return orNull(client.request<OrgWorkspaceList>(orgPath(orgSlug, '/workspaces'), { signal }));
+}
+
+export function getOrgSso(
+  client: ApiClient,
+  orgSlug: string,
+  signal: AbortSignal,
+): Promise<OrgSso> {
+  return client.request<OrgSso>(orgPath(orgSlug, '/sso'), { signal }).then(({ body }) => body);
+}
+
+export async function putOrgSso(
+  client: ApiClient,
+  orgSlug: string,
+  body: OrgSsoWrite,
+): Promise<OrgSso> {
+  return (await client.request<OrgSso>(orgPath(orgSlug, '/sso'), { method: 'PUT', body })).body;
+}
+
+export async function deleteOrgSso(client: ApiClient, orgSlug: string): Promise<void> {
+  await client.request(orgPath(orgSlug, '/sso'), { method: 'DELETE' });
+}
+
+export async function patchOrgSsoEnforced(
+  client: ApiClient,
+  orgSlug: string,
+  enforced: boolean,
+): Promise<OrgSso> {
+  const body = { enforced };
+  return (await client.request<OrgSso>(orgPath(orgSlug, '/sso'), { method: 'PATCH', body })).body;
+}
+
+export async function addOrgSsoDomain(
+  client: ApiClient,
+  orgSlug: string,
+  domain: string,
+): Promise<OrgDomain> {
+  return (
+    await client.request<OrgDomain>(orgPath(orgSlug, '/sso/domains'), {
+      method: 'POST',
+      body: { domain },
+    })
+  ).body;
+}
+
+export async function verifyOrgSsoDomain(
+  client: ApiClient,
+  orgSlug: string,
+  domain: string,
+): Promise<OrgDomain> {
+  const path = orgPath(orgSlug, `/sso/domains/${encodeURIComponent(domain)}/verify`);
+  return (await client.request<OrgDomain>(path, { method: 'POST' })).body;
+}
+
+export async function deleteOrgSsoDomain(
+  client: ApiClient,
+  orgSlug: string,
+  domain: string,
+): Promise<void> {
+  await client.request(orgPath(orgSlug, `/sso/domains/${encodeURIComponent(domain)}`), {
+    method: 'DELETE',
+  });
 }
 
 /** Name and slug for a new org (multi mode) or workspace (org admin) (REQ-730). */

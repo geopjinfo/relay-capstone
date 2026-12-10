@@ -1,4 +1,5 @@
 import {
+  use,
   useCallback,
   useEffect,
   useId,
@@ -10,7 +11,10 @@ import {
 } from 'react';
 import type { WorkflowDefinition, WorkflowUi } from '@relay/contract';
 import type { UndoAction } from '@relay/contract/undo-handler';
+import { createPortal } from 'react-dom';
 import { Button } from '../components/button.js';
+import { Braces, Command, ICON, Redo2, TriangleAlert, Undo2 } from '../components/icons.js';
+import { BarSlotsContext } from './bar-slots.js';
 import { PresenceBar } from './presence-bar.js';
 import { useBuilderPresence } from './use-presence.js';
 import { StepComments } from './step-comments.js';
@@ -123,6 +127,9 @@ const CHOICES: readonly { value: BranchChoice; label: string }[] = [
   { value: 'end', label: 'Keep neither: the path ends here' },
 ];
 const SMALL = 'px-2! py-0.5! text-xs';
+// The bar's tools row, as the app preview draws it: quiet buttons, icon-only for undo and redo.
+const TOOL = 'min-h-8 px-2! text-sm';
+const TOOL_ICON = 'size-8 px-0! aria-disabled:border-transparent! aria-disabled:bg-transparent!';
 
 /** The step's last simulated attempt in a result, for the code editor (REQ-498). */
 function lastStepEvent(result: SimulationResult | null, node: string): CodeStepEvent | null {
@@ -389,6 +396,9 @@ export function BuilderEditor(props: {
   );
   const [publishing, setPublishing] = useState(false);
   const checks = useValidation(definition);
+  const toFix = checks.issues.filter((i) => i.severity === 'error').length;
+  const toCheck = checks.issues.length - toFix;
+  const bar = use(BarSlotsContext);
   // REQ-562: a description drafted on the server, shown here until it is kept or discarded.
   const canDescribe = nlCompilerEnabled(useBootFlags());
   const review = useDescribeReview(props.workflowId);
@@ -826,56 +836,117 @@ export function BuilderEditor(props: {
         mayEdit={presence.mayEdit}
         onTakeOver={presence.takeOver}
       />
-      <div role="toolbar" aria-label="Edit" className="flex flex-wrap gap-1">
-        {/* Never disabled: a button disabled under focus drops focus to the page. */}
-        <Button
-          variant="secondary"
-          className={SMALL}
-          aria-disabled={!canUndo(history)}
-          onClick={() => {
-            step(undo, 'Undo');
-          }}
-        >
-          Undo
-        </Button>
-        <Button
-          variant="secondary"
-          className={SMALL}
-          aria-disabled={!canRedo(history)}
-          onClick={() => {
-            step(redo, 'Redo');
-          }}
-        >
-          Redo
-        </Button>
-        <Button
-          className={SMALL}
-          aria-disabled={review.described !== null}
-          onClick={() => {
-            // Publish saves the editor's copy over the workflow, around the draft under review.
-            if (review.described !== null) {
-              setStatus('Keep or discard the drafted workflow first.');
-              return;
-            }
-            setPublishing(true);
-          }}
-        >
-          Publish…
-        </Button>
-        {/* The JSON view is a Developer view tool (REQ-324); Simple view never offers it. */}
-        {view === 'developer' && (
-          <Button
-            variant="secondary"
-            className={SMALL}
-            aria-pressed={jsonOpen}
-            onClick={() => {
-              setJsonOpen(!jsonOpen);
-            }}
-          >
-            JSON
-          </Button>
+      {bar.actions !== null &&
+        createPortal(
+          // A portal's keys still bubble to the editor's root through React, but that handler
+          // only takes keys from inside its own DOM, so these groups carry it themselves.
+          <div className="flex flex-wrap items-center gap-2" onKeyDown={onBuilderKey}>
+            {/* The bar's count of what publish refuses or warns about; it opens the Issues list. */}
+            {(toFix > 0 || toCheck > 0) && (
+              <Button
+                variant="ghost"
+                className={`${SMALL} min-h-8 border-current! ${toFix > 0 ? 'bg-danger-subtle! text-danger-text' : 'bg-warning-subtle! text-warning-text'}`}
+                onClick={() => {
+                  setIssuesFocus((n) => n + 1);
+                }}
+              >
+                <TriangleAlert {...ICON} />
+                {[
+                  toFix > 0 ? `${String(toFix)} to fix` : '',
+                  toCheck > 0 ? `${String(toCheck)} to check` : '',
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              </Button>
+            )}
+            <Button
+              className="min-h-8 text-sm"
+              aria-disabled={review.described !== null}
+              onClick={() => {
+                // Publish saves the editor's copy over the workflow, around the draft under review.
+                if (review.described !== null) {
+                  setStatus('Keep or discard the drafted workflow first.');
+                  return;
+                }
+                setPublishing(true);
+              }}
+            >
+              Publish…
+            </Button>
+          </div>,
+          bar.actions,
         )}
-      </div>
+      {bar.tools !== null &&
+        createPortal(
+          <div
+            role="toolbar"
+            aria-label="Edit"
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-1"
+            onKeyDown={onBuilderKey}
+          >
+            {/* Never disabled: a button disabled under focus drops focus to the page. */}
+            <Button
+              variant="ghost"
+              className={TOOL_ICON}
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+              aria-keyshortcuts="Control+Z Meta+Z"
+              aria-disabled={!canUndo(history)}
+              onClick={() => {
+                step(undo, 'Undo');
+              }}
+            >
+              <Undo2 {...ICON} size={16} />
+            </Button>
+            <Button
+              variant="ghost"
+              className={TOOL_ICON}
+              aria-label="Redo"
+              title="Redo (Ctrl+Shift+Z)"
+              aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+              aria-disabled={!canRedo(history)}
+              onClick={() => {
+                step(redo, 'Redo');
+              }}
+            >
+              <Redo2 {...ICON} size={16} />
+            </Button>
+            <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
+            <Button
+              variant="ghost"
+              className={TOOL}
+              aria-keyshortcuts="Control+K Meta+K"
+              onClick={() => {
+                if (catalog.isError) void catalog.refetch();
+                setBuilderDialog('palette');
+              }}
+            >
+              <Command {...ICON} />
+              Commands
+              <kbd className="rounded-control border px-1 font-mono text-xs text-fg-muted">
+                Ctrl K
+              </kbd>
+            </Button>
+            {/* The JSON view is a Developer view tool (REQ-324); Simple view never offers it. */}
+            {view === 'developer' && (
+              <Button
+                variant="ghost"
+                className={`${TOOL} aria-pressed:bg-subtle`}
+                aria-pressed={jsonOpen}
+                onClick={() => {
+                  setJsonOpen(!jsonOpen);
+                }}
+              >
+                <Braces {...ICON} />
+                JSON
+              </Button>
+            )}
+            <span className="ms-auto hidden text-xs text-fg-muted lg:inline">
+              Shift+click to select several · <kbd className="font-mono">?</kbd> all keys
+            </span>
+          </div>,
+          bar.tools,
+        )}
       {view === 'developer' && jsonOpen && (
         <DefinitionJsonPanel
           definition={definition}
@@ -965,10 +1036,11 @@ export function BuilderEditor(props: {
        * Three panes when the editor is 72rem wide or more: canvas, Steps, then the selected
        * step's form, the order they come in the document and the tab order (D-1981). The key
        * and clipboard handlers stay on the canvas and Steps only, so the inner grid becomes
-       * `contents` there rather than taking the form inside it.
+       * `contents` there rather than taking the form inside it. There the panes run edge to
+       * edge at the window's height, split by hairlines, each scrolling on its own (D-2355).
        */}
-      <div className="@container">
-        <div className="grid gap-3 @6xl:grid-cols-[minmax(0,1fr)_16rem_22rem] @6xl:items-start">
+      <div className="@container min-[72rem]:-mx-7">
+        <div className="grid gap-3 @6xl:h-[calc(100dvh-10.5rem)] @6xl:min-h-[34rem] @6xl:grid-cols-[minmax(0,1fr)_17rem_24rem] @6xl:grid-rows-[minmax(0,1fr)_auto] @6xl:gap-0 @6xl:border-y @6xl:bg-surface">
           <InsertContext.Provider value={insertHere}>
             <div
               className="grid gap-3 md:grid-cols-[minmax(0,1fr)_22rem] @6xl:contents"
@@ -989,7 +1061,7 @@ export function BuilderEditor(props: {
             >
               <div
                 id={canvasId}
-                className={`@6xl:col-start-1 @6xl:row-start-1 ${showCanvas ? '' : 'hidden md:block'}`}
+                className={`@6xl:col-start-1 @6xl:row-start-1 @6xl:min-h-0 ${showCanvas ? '' : 'hidden md:block'}`}
               >
                 <ImportedMarksContext.Provider value={importedMarks}>
                   <IdempotencyContext.Provider value={badges}>
@@ -1000,7 +1072,7 @@ export function BuilderEditor(props: {
                           label="Builder canvas"
                           mode="edit"
                           developer
-                          heightClass="h-[70vh]"
+                          heightClass="h-[70vh] @6xl:h-full @6xl:rounded-none @6xl:border-0"
                           selected={selected}
                           onSelectionChange={onSelectionChange}
                           {...(definition.on_failure === undefined
@@ -1024,7 +1096,7 @@ export function BuilderEditor(props: {
                   </IdempotencyContext.Provider>
                 </ImportedMarksContext.Provider>
               </div>
-              <div className="order-first md:order-none @6xl:col-start-2 @6xl:row-start-1">
+              <div className="order-first md:order-none @6xl:col-start-2 @6xl:row-span-2 @6xl:row-start-1 @6xl:min-h-0 @6xl:border-l">
                 <ImportedMarksContext.Provider value={importedMarks}>
                   <StepsList
                     definition={definition}
@@ -1045,16 +1117,21 @@ export function BuilderEditor(props: {
           </InsertContext.Provider>
           <p
             role="status"
-            className="m-0 min-h-5 text-sm @6xl:col-span-2 @6xl:col-start-1 @6xl:row-start-2"
+            className="m-0 min-h-5 text-sm @6xl:col-start-1 @6xl:row-start-2 @6xl:border-t @6xl:px-4 @6xl:py-1.5 @6xl:text-xs @6xl:text-fg-muted"
           >
             {said.text}
             {said.n % 2 === 1 ? '\u00a0' : ''}
           </p>
           <section
             aria-labelledby="step-actions"
-            className="grid content-start gap-2 rounded-control border bg-surface p-3 @6xl:col-start-3 @6xl:row-span-2 @6xl:row-start-1 @6xl:max-h-[70vh] @6xl:overflow-auto"
+            className="grid content-start gap-2 rounded-control border bg-surface px-3 pb-3 @6xl:col-start-3 @6xl:row-span-2 @6xl:row-start-1 @6xl:min-h-0 @6xl:overflow-auto @6xl:rounded-none @6xl:border-0 @6xl:border-l @6xl:px-4"
           >
-            <h2 id="step-actions" ref={heading} tabIndex={-1} className="m-0 text-base">
+            <h2
+              id="step-actions"
+              ref={heading}
+              tabIndex={-1}
+              className="-mx-3 my-0 flex min-h-12 items-center border-b px-3 py-2.5 text-sm font-semibold @6xl:-mx-4 @6xl:px-4"
+            >
               {picked.length === 0
                 ? 'No step selected'
                 : picked.length === 1

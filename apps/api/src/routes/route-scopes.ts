@@ -47,6 +47,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /billing': on('billing:manage'),
   'POST /billing/checkout': on('billing:manage'),
   'POST /billing/portal': on('billing:manage'),
+  'GET /billing/prices': on('billing:manage'),
+  'POST /billing/preview': on('billing:manage'),
+  'POST /billing/change': on('billing:manage'),
   'GET /organization': on('hierarchy:read'),
   'PATCH /organization': on('hierarchy:manage'),
   'GET /workspace': on('hierarchy:read'),
@@ -208,6 +211,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'PUT /settings/org/:key': on('hierarchy:manage'),
   'GET /settings/retention': on('data:manage'),
   'PUT /settings/retention': on('data:manage'),
+  // Who may join the install (REQ-729): single mode only, the settings admins'.
+  'GET /settings/access': on('members:manage'),
+  'PUT /settings/access': on('members:manage'),
   // Erasure (REQ-267 part two) is workspace-wide: no per-workflow grant reaches admin.
   'POST /runs/:runId/erase': on('data:manage'),
   'POST /data/erasure': on('data:manage'),

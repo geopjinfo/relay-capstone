@@ -5,6 +5,8 @@
 
 Each claim on the landing page and in the README, with what backs it: the tests or drill, the command to repeat it, the last result, and the commit and date it came from. `test/unit/tooling/claims.test.ts` fails when a claim has no proof, when a result behind it is older than the last release, or when this file drifts from the list. Security claims also cite the [threat model](architecture/threat-model.md).
 
+**0 duplicates in 32 sends.** Produced by `pnpm gate:graded --skip-suite` on 2026-12-08 at [`bac8fe3b`](https://github.com/geopjinfo/relay-capstone/commit/bac8fe3b); record: [Verification report, section 11](https://github.com/geopjinfo/relay-capstone/blob/main/docs/verification-report.md#11-published-proof-gate-run-req-484).
+
 <a id="claim-promise"></a>
 
 ### Every run finishes, and you can show how.

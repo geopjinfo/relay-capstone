@@ -1,4 +1,5 @@
 import { useId, type JSX } from 'react';
+import { useChangeFlash } from '../../motion/use-change-flash.js';
 import { ApiError, type ApiClient } from '../../api/api-fetch.js';
 import type { ChaosStats } from '../../api/demo-endpoints.js';
 import { Button } from '../../components/button.js';
@@ -29,14 +30,7 @@ export function ChaosCounters(props: { stats: ChaosStats }): JSX.Element {
           call, after a retry or a recovery, is answered from the mock services&apos; record instead
           of acting twice.
         </p>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
-          {COUNTERS.filter((c) => c.key !== 'kills').map((c) => (
-            <div key={c.key} className="contents">
-              <dt>{c.label}</dt>
-              <dd className="font-mono">{props.stats[c.key]}</dd>
-            </div>
-          ))}
-        </dl>
+        <CounterTiles stats={props.stats} counters={COUNTERS.filter((c) => c.key !== 'kills')} />
         <p>Side effects carried out twice should stay at 0, for every visitor.</p>
       </section>
     );
@@ -50,16 +44,53 @@ export function ChaosCounters(props: { stats: ChaosStats }): JSX.Element {
         call again with the same key, and the mock services answer from their record instead of
         acting twice.
       </p>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
-        {COUNTERS.map((c) => (
-          <div key={c.key} className="contents">
-            <dt>{c.label}</dt>
-            <dd className="font-mono">{props.stats[c.key]}</dd>
-          </div>
-        ))}
-      </dl>
+      <CounterTiles stats={props.stats} counters={COUNTERS} />
       <p>Side effects carried out twice should stay at 0, for every visitor, however many kills.</p>
     </section>
+  );
+}
+
+const TONE = {
+  good: 'border-success-solid bg-success-subtle',
+  bad: 'border-danger-solid bg-danger-subtle',
+  plain: 'border-border bg-surface',
+} as const;
+
+/**
+ * The counters as KPI tiles (D-2387). A tile whose number moves flashes once, so a kill and the
+ * repeat it causes are seen as they land; the duplicates tile carries its verdict in its tone
+ * and its words, never the tone alone.
+ */
+function CounterTiles(props: {
+  stats: ChaosStats;
+  counters: readonly { key: Counter; label: string }[];
+}): JSX.Element {
+  return (
+    <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2">
+      {props.counters.map((c) => (
+        <CounterTile
+          key={c.key}
+          label={c.label}
+          value={props.stats[c.key]}
+          verdict={c.key === 'duplicates'}
+        />
+      ))}
+    </dl>
+  );
+}
+
+function CounterTile(props: { label: string; value: number; verdict: boolean }): JSX.Element {
+  const { ref } = useChangeFlash<HTMLDivElement>(String(props.value));
+  const tone = !props.verdict ? 'plain' : props.value === 0 ? 'good' : 'bad';
+  return (
+    <div
+      ref={ref}
+      data-tone={tone}
+      className={`grid grid-rows-[auto_1fr] gap-1 rounded-control border px-3 py-2 ${TONE[tone]}`}
+    >
+      <dt className="label-caps text-fg-muted">{props.label}</dt>
+      <dd className="m-0 self-end font-mono text-2xl tabular-nums">{props.value}</dd>
+    </div>
   );
 }
 

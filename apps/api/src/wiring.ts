@@ -89,6 +89,7 @@ import {
   createOrgRepository,
   createOrgInviteRepository,
   createOrgSsoRepository,
+  createAccessPolicyRepository,
   createOrgUsageRepository,
   createOperatorRepository,
   createOrgSuspensionRepository,
@@ -127,6 +128,7 @@ import {
   REVIEW_COMMENTS_MAX,
   STATS_MAX_WINDOW_DAYS,
   teamsBotUrl,
+  type AccessPolicyWrite,
   type ApiKeyEnv,
   type Environment,
   type FlagsResponse,
@@ -319,6 +321,9 @@ import type { SignInProviderClient } from './lib/sign-in-providers.js';
 import { createTotpEnrolmentService } from './services/totp-enrolment-service.js';
 import { orgRoutes } from './routes/org-routes.js';
 import { orgSsoRoutes } from './routes/org-sso-routes.js';
+import { installAccessRoutes, orgAccessRoutes } from './routes/access-policy-routes.js';
+import { createAccessPolicyController } from './controllers/access-policy-controller.js';
+import { createAccessPolicyService } from './services/access-policy-service.js';
 import {
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -644,6 +649,7 @@ export interface Wiring {
     readonly checkout?: {
       readonly secretKey: string;
       readonly teamPriceId: string;
+      readonly teamYearlyPriceId?: string | null;
       readonly returnUrl: string;
     } | null;
     /** Tests stand in for Stripe; otherwise the client is built from the key. */
@@ -744,6 +750,8 @@ export interface Wiring {
   readonly signInProviders?: readonly SignInProviderClient[];
   /** RELAY_TERMS_VERSION, which sign-up asks people to accept (REQ-727). */
   readonly termsVersion?: string;
+  /** RELAY_ACCESS_MODE's policy, which pins single mode's who-may-join (REQ-729). */
+  readonly accessPolicy?: AccessPolicyWrite | null;
   /** Public sign-up (REQ-720, REQ-724): RELAY_SIGNUP and the Turnstile check main.ts builds. */
   readonly signup?: {
     readonly mode: 'open' | 'invite_only';
@@ -2219,9 +2227,15 @@ export function wireApi(w: Wiring): WiredApi {
           orgSsoEnforcement() && (await enforcementLookup.enforcedOrgFor(email)) !== null,
       }
     : {};
+  const breakGlassLookup = orgSsoSignInOn
+    ? {
+        breakGlass: (userId: string, email: string) => enforcementLookup.breakGlass(userId, email),
+      }
+    : {};
   const loginService = createLoginService({
     uow: loginUow,
     ...ssoEnforcement,
+    ...breakGlassLookup,
     hasher: w.passwords ?? createArgon2Hasher(),
     lifetimes,
     ...loginPolicy,
@@ -2343,6 +2357,38 @@ export function wireApi(w: Wiring): WiredApi {
     tenancy: tenancyMode(),
     log: w.logger,
   });
+  // Org invites (REQ-732): multi mode with a public URL to build the emailed link from.
+  const orgInvites =
+    production && tenancyMode() === 'multi' && (w.publicUrl ?? null) !== null
+      ? createOrgInviteService({
+          orgs: orgStore,
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              invites: createOrgInviteRepository(ex),
+              tokens: createAccountTokenRepository(ex),
+              outbox: createEmailOutboxRepository(ex),
+            }),
+            { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+          ),
+          publicUrl: w.publicUrl ?? '',
+          // Invite and accept act in one of the org's workspaces, so its plan can be read
+          // (REQ-752's members gate, D-2185).
+          acceptUow: (workspaceId: string) =>
+            createUnitOfWork(
+              w.db,
+              (ex) => ({
+                invites: createOrgInviteRepository(ex),
+                tokens: createAccountTokenRepository(ex),
+                outbox: createEmailOutboxRepository(ex),
+                plans: createOrgPlanRepository(ex, { workspaceId }),
+                planUsage: createPlanUsageRepository(ex, { counters: planCounters }),
+              }),
+              { ...hooks, workspaceId },
+            ),
+          ...(plansOn ? { planLimits: { log: w.logger } } : {}),
+        })
+      : undefined;
   // Google and GitHub sign-in (REQ-722): production, multi mode, each provider set up in env.
   const providerSignIn =
     production && tenancyMode() === 'multi' && (w.signInProviders?.length ?? 0) > 0
@@ -2361,23 +2407,9 @@ export function wireApi(w: Wiring): WiredApi {
             }),
           },
           ...ssoEnforcement,
-        })
-      : undefined;
-  // Org invites (REQ-732): multi mode with a public URL to build the emailed link from.
-  const orgInvites =
-    production && tenancyMode() === 'multi' && (w.publicUrl ?? null) !== null
-      ? createOrgInviteService({
-          orgs: orgStore,
-          uow: createUnitOfWork(
-            w.db,
-            (ex) => ({
-              invites: createOrgInviteRepository(ex),
-              tokens: createAccountTokenRepository(ex),
-              outbox: createEmailOutboxRepository(ex),
-            }),
-            { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
-          ),
-          publicUrl: w.publicUrl ?? '',
+          ...(orgInvites === undefined
+            ? {}
+            : { invitedAddress: (token: string) => orgInvites.invitedAddress(token) }),
         })
       : undefined;
   const providerRouteList = production
@@ -2465,6 +2497,9 @@ export function wireApi(w: Wiring): WiredApi {
           termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
           publicUrl: w.publicUrl,
           ...ssoEnforcement,
+          ...(orgInvites === undefined
+            ? {}
+            : { invitedAddress: (token: string) => orgInvites.invitedAddress(token) }),
         })
       : undefined;
   const signupMode = w.signup?.mode ?? 'open';
@@ -2808,6 +2843,35 @@ export function wireApi(w: Wiring): WiredApi {
           notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),
           log: w.logger,
         });
+  // Who may join (REQ-729, D-2400): the install's policy in single mode, each org's in multi.
+  const accessPolicyController = createAccessPolicyController({
+    sessions: loginService,
+    policies: createAccessPolicyService({
+      multi: () => tenancyMode() === 'multi',
+      orgs: orgStore,
+      policies: guardDatabase(createAccessPolicyRepository(w.db), 'access policy lookup failed'),
+      sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
+      installUow: createUnitOfWork(
+        w.db,
+        (ex) => ({
+          policies: createAccessPolicyRepository(ex),
+          audit: createAuditRepository(ex, currentScope()),
+        }),
+        hooks,
+      ),
+      installSso: () => ({
+        provider: oidcOn ? 'oidc' : samlOn ? 'saml' : 'none',
+        issuer: oidcOn
+          ? (w.oidcPolicy?.issuer ?? null)
+          : samlOn
+            ? (w.saml?.idpIssuer ?? null)
+            : null,
+        // With local passwords off, everyone signs in through the provider.
+        enforced: (oidcOn || samlOn) && !localOn,
+      }),
+      envPolicy: w.accessPolicy ?? null,
+    }),
+  });
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -3064,12 +3128,17 @@ export function wireApi(w: Wiring): WiredApi {
                           secretKey: w.billing.checkout.secretKey,
                           timeoutMs: STRIPE_TIMEOUT_MS,
                         }),
-                      prices: { team: w.billing.checkout.teamPriceId },
+                      prices: {
+                        team: w.billing.checkout.teamPriceId,
+                        teamYearly: w.billing.checkout.teamYearlyPriceId ?? undefined,
+                      },
                       returnUrl: w.billing.checkout.returnUrl,
                     }),
                   ),
                 ),
               ]),
+          // Who may join the install (REQ-729): registered in both modes; multi mode answers 404.
+          installAccessRoutes(accessPolicyController),
           // Run retention (REQ-267, D-328): production with RELAY_RETENTION on.
           ...(flagOn(flags.flags, 'RELAY_RETENTION')
             ? [
@@ -3340,6 +3409,10 @@ export function wireApi(w: Wiring): WiredApi {
               { ...eventsDep, invites: orgInvites !== undefined },
             ),
           ]
+        : []),
+      // An org's who-may-join policy (REQ-729): both modes, single mode answers 404.
+      ...(production && loginRoutes.length > 0
+        ? [orgAccessRoutes(accessPolicyController, eventsDep)]
         : []),
       // Per-org SSO settings (REQ-736): RELAY_ORG_SSO, secrets sealed under the KEK. Registered in
       // both modes like POST /orgs; single mode refuses, since there SSO is install-wide.

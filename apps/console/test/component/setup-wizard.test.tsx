@@ -170,3 +170,34 @@ it('REQ-431, REQ-435: an invitation that answers after the page was hidden never
   });
   expect(screen.queryByDisplayValue(token)).toBeNull();
 });
+
+it('REQ-431: a step strip marks where setup is, and each step slides in from the next one', async () => {
+  const user = userEvent.setup();
+  let progress = { step: 'name', paused: false, version: 0, workflow_id: null };
+  renderSignedIn({
+    hash: '#/settings/admin',
+    routes: {
+      'GET /ops/flags': () => json(200, { profile: 'production', flags: [flag(true)] }),
+      [`GET ${path}`]: () => json(200, { name: 'Default workspace', progress }),
+      [`PUT ${path}`]: () => json(200, { name: 'Default workspace', progress }),
+    },
+  });
+  const strip = await screen.findByRole('list', { name: 'Setup progress' });
+  const steps = () => [...strip.querySelectorAll('li')];
+  expect(steps()).toHaveLength(4);
+  expect(steps()[0]).toHaveAttribute('aria-current', 'step');
+  expect(steps()[0]).toHaveTextContent('Step 1 of 4: Workspace name');
+  const body = screen.getByRole('textbox', { name: 'Workspace name' }).closest('.step-slide');
+  expect(body).not.toBeNull();
+  progress = { ...progress, step: 'sign_in', version: 1 };
+  await user.click(screen.getByRole('button', { name: 'Save and continue' }));
+  await screen.findByRole('button', { name: 'Confirm sign-in' });
+  const next = screen.getByRole('list', { name: 'Setup progress' });
+  const now = [...next.querySelectorAll('li')];
+  expect(now[1]).toHaveAttribute('aria-current', 'step');
+  expect(now[0]).not.toHaveAttribute('aria-current');
+  expect(now[0]).toHaveAttribute('data-done', '');
+  expect(screen.getByRole('button', { name: 'Confirm sign-in' }).closest('.step-slide')).not.toBe(
+    body,
+  );
+});

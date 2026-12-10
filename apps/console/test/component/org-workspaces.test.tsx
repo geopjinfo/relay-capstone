@@ -115,6 +115,31 @@ describe('v3 organization workspaces (REQ-730)', () => {
     });
   });
 
+  it('REQ-730: a taken slug offers the next free-looking one in one click', async () => {
+    const user = userEvent.setup();
+    const view = open({
+      'GET /slugs/check?kind=workspace&slug=acme&org=acme': () =>
+        json(200, { slug: 'acme', available: false, reason: 'taken' }),
+      'GET /slugs/check?kind=workspace&slug=acme-2&org=acme': () =>
+        json(200, { slug: 'acme-2', available: true, reason: null }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'New workspace' }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'New workspace' }));
+    await user.type(dialog.getByLabelText('Name'), 'Acme');
+    expect(await dialog.findByText('Already taken. Try another.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Use acme-2' }));
+    expect(dialog.getByLabelText('Address')).toHaveValue('acme-2');
+    expect(await dialog.findByText('Available.')).toBeInTheDocument();
+    await user.type(dialog.getByLabelText('Name'), ' Labs');
+    expect(dialog.getByLabelText('Address')).toHaveValue('acme-2');
+    expect(
+      view.calls.some(
+        (call) =>
+          call.method === 'GET' && call.path === '/slugs/check?kind=workspace&slug=acme-2&org=acme',
+      ),
+    ).toBe(true);
+  });
+
   it('REQ-730: a refused create shows inside the dialog, and reopening starts empty', async () => {
     const user = userEvent.setup();
     open({

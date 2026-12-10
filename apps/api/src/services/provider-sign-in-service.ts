@@ -156,6 +156,11 @@ export function createProviderSignInService(deps: {
    * gets no new account and no new link by email here; an existing link keeps working.
    */
   readonly ssoRequired?: (email: string) => Promise<boolean>;
+  /**
+   * The address an open invite went to (REQ-732). A sign-up that carries an invite needs a live
+   * one to this address; without this check every invite in a flow is refused.
+   */
+  readonly invitedAddress?: (token: string) => Promise<string | null>;
 }): ProviderSignInService {
   const now = deps.now ?? Date.now;
   const recent = (signedInAt: Date): boolean =>
@@ -185,7 +190,8 @@ export function createProviderSignInService(deps: {
     ip: string,
   ): Promise<Refusal | null> {
     const signup = deps.signup;
-    if (signup === undefined || !signup.open) {
+    // Invite-only installs (REQ-729) still take a sign-up that comes from an invite link.
+    if (signup === undefined || (!signup.open && flow.invite === null)) {
       return { ok: false, reason: 'no_account', detail: 'sign-up is not open', flow };
     }
     if (ip === '')
@@ -211,6 +217,22 @@ export function createProviderSignInService(deps: {
     // The column's limit; a longer address can't be stored, so it is refused cleanly here.
     if (email.length > 254) {
       return { ok: false, reason: 'signup_refused', detail: 'email too long', flow };
+    }
+    // An unchecked invite would skip the personal org and leave the account in no org at all.
+    if (flow.invite !== null) {
+      const invited =
+        deps.invitedAddress === undefined ? null : await deps.invitedAddress(flow.invite);
+      if (invited === null) {
+        return { ok: false, reason: 'signup_refused', detail: 'invite is not live', flow };
+      }
+      if (invited !== email.trim().toLowerCase()) {
+        return {
+          ok: false,
+          reason: 'signup_refused',
+          detail: 'invite is for another address',
+          flow,
+        };
+      }
     }
     return null;
   }

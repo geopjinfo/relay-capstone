@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import {
+  AccessPolicyWrite,
   ENVIRONMENTS,
   flagOn,
   resolveProfile,
@@ -192,6 +193,12 @@ export const API_ENV_SCHEMA = z
     RELAY_TURNSTILE_SECRET: z.string().min(1).max(255).optional(),
     // Let sign-ups through while Cloudflare can't be reached, rather than pause them.
     RELAY_TURNSTILE_FAIL_OPEN: bool.default(false),
+    // Who may join a single-mode install (REQ-729, D-2400). Set, it pins the policy and the
+    // settings page shows it read-only; unset, admins choose it (invite only until they do).
+    RELAY_ACCESS_MODE: z.enum(['anyone', 'allowed_domains', 'invite_only']).optional(),
+    // Comma-separated email domains for allowed_domains; each checked like the settings page's.
+    RELAY_ACCESS_DOMAINS: z.string().max(13_000).default(''),
+    RELAY_ACCESS_DEFAULT_ROLE: z.enum(['editor', 'approver', 'viewer']).default('viewer'),
     // How SSO sign-in proves MFA (REQ-276): `amr`, the ID token says so (RFC 8176), or `idp`, the
     // operator states the provider enforces it for every Relay user.
     RELAY_OIDC_MFA: z.enum(['amr', 'idp']).default('amr'),
@@ -255,6 +262,11 @@ export const API_ENV_SCHEMA = z
       )
       .optional(),
     STRIPE_TEAM_PRICE_ID: z
+      .string()
+      .regex(/^price_[A-Za-z0-9]{1,64}$/, 'must be a Stripe price id')
+      .optional(),
+    // The yearly price of the same plan (REQ-771 part four); unset offers monthly only.
+    STRIPE_TEAM_YEARLY_PRICE_ID: z
       .string()
       .regex(/^price_[A-Za-z0-9]{1,64}$/, 'must be a Stripe price id')
       .optional(),
@@ -429,6 +441,23 @@ export const API_ENV_SCHEMA = z
     ...SENTRY_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
+    if (env.RELAY_ACCESS_MODE !== undefined) {
+      const policy = AccessPolicyWrite.safeParse(accessPolicyInput(env));
+      if (!policy.success) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['RELAY_ACCESS_DOMAINS'],
+          message: policy.error.issues.map((i) => i.message).join('; '),
+        });
+      }
+    } else if (env.RELAY_ACCESS_DOMAINS.trim() !== '') {
+      // Domains alone would be dropped without a word; the operator meant allowed_domains.
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RELAY_ACCESS_MODE'],
+        message: 'set RELAY_ACCESS_MODE=allowed_domains for RELAY_ACCESS_DOMAINS to apply',
+      });
+    }
     if (env.API_METRICS_PORT === env.RELAY_API_PORT) {
       ctx.addIssue({
         code: 'custom',
@@ -576,6 +605,8 @@ export interface ApiConfig {
   readonly publicUrl: string | null;
   /** RELAY_TERMS_VERSION (REQ-727). */
   readonly termsVersion: string;
+  /** RELAY_ACCESS_MODE and its domains and role (REQ-729); null when admins set the policy. */
+  readonly accessPolicy: AccessPolicyWrite | null;
   /** Public sign-up (REQ-720, REQ-724). The Turnstile secret is never logged. */
   readonly signup: {
     readonly mode: 'open' | 'invite_only';
@@ -594,6 +625,8 @@ export interface ApiConfig {
     readonly checkout: {
       readonly secretKey: string;
       readonly teamPriceId: string;
+      /** Null when only monthly billing is offered. */
+      readonly teamYearlyPriceId: string | null;
       /** The console's billing page, where Stripe sends the browser back. */
       readonly returnUrl: string;
     } | null;
@@ -1237,6 +1270,7 @@ export function loadApiConfig(
     saml: flagOn(profile.flags, 'RELAY_SAML_LOGIN') ? samlSettings(e) : null,
     publicUrl: publicUrlOf(e.RELAY_PUBLIC_URL),
     termsVersion: e.RELAY_TERMS_VERSION,
+    accessPolicy: accessPolicyOf(e),
     signup: {
       mode: e.RELAY_SIGNUP,
       turnstile:
@@ -1574,6 +1608,25 @@ function signInProvidersOf(e: ApiEnv, production: boolean): ApiConfig['signInPro
   return { google: one('google'), github: one('github') };
 }
 
+function accessPolicyInput(e: {
+  readonly RELAY_ACCESS_MODE?: string | undefined;
+  readonly RELAY_ACCESS_DOMAINS: string;
+  readonly RELAY_ACCESS_DEFAULT_ROLE: string;
+}) {
+  return {
+    mode: e.RELAY_ACCESS_MODE,
+    domains: e.RELAY_ACCESS_DOMAINS.split(',')
+      .map((d) => d.trim())
+      .filter((d) => d !== ''),
+    default_role: e.RELAY_ACCESS_DEFAULT_ROLE,
+  };
+}
+
+/** RELAY_ACCESS_MODE's policy (REQ-729), checked at load by the schema; null when unset. */
+function accessPolicyOf(e: Parameters<typeof accessPolicyInput>[0]): AccessPolicyWrite | null {
+  return e.RELAY_ACCESS_MODE === undefined ? null : AccessPolicyWrite.parse(accessPolicyInput(e));
+}
+
 /**
  * RELAY_PUBLIC_URL without a trailing slash, or null when unset or unusable. Unusable is refused
  * at load whenever a feature that needs it is on (PUBLIC_URL_ISSUE), so null means unset there.
@@ -1598,6 +1651,7 @@ function meterEventsOf(raw: string): Partial<Record<'runs' | 'steps' | 'ai_spend
 function checkoutOf(e: {
   readonly STRIPE_SECRET_KEY?: string | undefined;
   readonly STRIPE_TEAM_PRICE_ID?: string | undefined;
+  readonly STRIPE_TEAM_YEARLY_PRICE_ID?: string | undefined;
   readonly RELAY_PUBLIC_URL?: string | undefined;
 }) {
   const base = publicUrlOf(e.RELAY_PUBLIC_URL);
@@ -1606,6 +1660,7 @@ function checkoutOf(e: {
     : {
         secretKey: e.STRIPE_SECRET_KEY,
         teamPriceId: e.STRIPE_TEAM_PRICE_ID,
+        teamYearlyPriceId: e.STRIPE_TEAM_YEARLY_PRICE_ID ?? null,
         returnUrl: `${base}/console/#/billing`,
       };
 }
@@ -1614,8 +1669,21 @@ function checkoutOf(e: {
 function checkoutIssues(e: {
   readonly STRIPE_SECRET_KEY?: string | undefined;
   readonly STRIPE_TEAM_PRICE_ID?: string | undefined;
+  readonly STRIPE_TEAM_YEARLY_PRICE_ID?: string | undefined;
   readonly RELAY_PUBLIC_URL?: string | undefined;
 }): { path: string; message: string }[] {
+  const yearly = e.STRIPE_TEAM_YEARLY_PRICE_ID;
+  if (
+    yearly !== undefined &&
+    (e.STRIPE_TEAM_PRICE_ID === undefined || yearly === e.STRIPE_TEAM_PRICE_ID)
+  ) {
+    return [
+      {
+        path: 'STRIPE_TEAM_YEARLY_PRICE_ID',
+        message: 'needs STRIPE_TEAM_PRICE_ID, and must be a different price',
+      },
+    ];
+  }
   if (e.STRIPE_SECRET_KEY === undefined) {
     return e.STRIPE_TEAM_PRICE_ID === undefined
       ? []

@@ -1399,12 +1399,17 @@ describe('route scopes', () => {
       'PUT /settings/org/:key': 'no_key',
       'GET /settings/retention': 'no_key',
       'PUT /settings/retention': 'no_key',
+      'GET /settings/access': 'no_key',
+      'PUT /settings/access': 'no_key',
       'POST /runs/:runId/erase': 'no_key',
       'POST /data/erasure': 'no_key',
       'GET /admin/features': 'no_key',
       'GET /billing': 'no_key',
       'POST /billing/checkout': 'no_key',
       'POST /billing/portal': 'no_key',
+      'GET /billing/prices': 'no_key',
+      'POST /billing/preview': 'no_key',
+      'POST /billing/change': 'no_key',
     });
   });
 
@@ -1726,12 +1731,17 @@ describe('route scopes', () => {
         'POST /workspace/invites',
         'GET /settings/retention',
         'PUT /settings/retention',
+        'GET /settings/access',
+        'PUT /settings/access',
         'POST /runs/:runId/erase',
         'POST /data/erasure',
         'GET /admin/features',
         'GET /billing',
         'POST /billing/checkout',
         'POST /billing/portal',
+        'GET /billing/prices',
+        'POST /billing/preview',
+        'POST /billing/change',
       ].sort(),
     );
   });

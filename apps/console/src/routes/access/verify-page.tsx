@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useAccessActions } from '../../hooks/use-access.js';
 import { Button } from '../../components/button.js';
+import { DrawnCheck } from '../../motion/drawn-check.js';
+import { useEntrance } from '../../motion/use-entrance.js';
 import { AccessLayout, failureText, forgetToken } from './access-shared.js';
 
 /** The api throttles resends too; this only stops a double click sending two (REQ-721). */
 export const RESEND_COOLDOWN_S = 60;
 
 /** `#/verify?email=…`: after sign-up, "check your inbox" with a resend on a cooldown. */
-export function CheckInboxPage(props: { email: string | null }): JSX.Element {
+export function CheckInboxPage(props: { email: string | null; fromInvite?: boolean }): JSX.Element {
   const actions = useAccessActions();
   const [wait, setWait] = useState(0);
   const [status, setStatus] = useState('');
@@ -42,6 +44,9 @@ export function CheckInboxPage(props: { email: string | null }): JSX.Element {
         A link is on its way to {props.email ?? 'your email address'}. Open it to finish creating
         your account. The link works once and lasts 24 hours.
       </p>
+      {props.fromInvite === true && (
+        <p>After verifying, open the invite link from your email again to join.</p>
+      )}
       {props.email !== null && (
         <p>
           <Button variant="secondary" aria-disabled={wait > 0} onClick={resend}>
@@ -65,6 +70,7 @@ export function VerifyTokenPage(props: { token: string }): JSX.Element {
   >({ kind: 'busy' });
   // StrictMode mounts twice in dev; a second POST would find the token used.
   const sent = useRef(false);
+  const doneEntrance = useEntrance();
 
   useEffect(() => {
     if (sent.current) return;
@@ -90,10 +96,15 @@ export function VerifyTokenPage(props: { token: string }): JSX.Element {
   if (state.kind === 'done') {
     return (
       <AccessLayout title="Email confirmed">
-        <p role="status">Your account is ready.</p>
-        <p>
-          <a href="#/sign-in">Sign in to Relay</a>
-        </p>
+        <div ref={doneEntrance} className="grid gap-3">
+          <p role="status" className="m-0 flex items-center gap-2">
+            <DrawnCheck />
+            <span>Your account is ready.</span>
+          </p>
+          <p className="m-0">
+            <a href="#/sign-in">Sign in to Relay</a>
+          </p>
+        </div>
       </AccessLayout>
     );
   }

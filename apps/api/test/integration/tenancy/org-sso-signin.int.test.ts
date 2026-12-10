@@ -1,11 +1,13 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OrgDomain, SwitcherOrg } from '@relay/contract';
+import { OrgDomain, OrgSso, SwitcherOrg } from '@relay/contract';
 import { createSessionRepository } from '@relay/db';
 import { allowKey, createGuardedFetch, createSsrfGuardedAgent } from '@relay/clients';
 import { createOrgProviderFactory } from '../../../src/lib/org-sso-providers.js';
+import { createArgon2Hasher } from '../../../src/lib/password.js';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
+import { TOTP_STEP_SECONDS, totpAt } from '../../../src/lib/totp.js';
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
 import { startMockIdp, type MockAccount, type MockIdp } from '../../support/mock-oidc.js';
@@ -293,6 +295,45 @@ describe('org SSO enforcement and MFA trust (REQ-736 part three)', () => {
       payload: JSON.stringify({ email, password: 'not-the-password', code: '123456' }),
     });
 
+  const BOSS_PASSWORD = 'correct horse battery staple';
+  const BOSS_TOTP = randomBytes(20);
+  const login = (email: string, password: string, code: string) =>
+    h.app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      headers: { 'content-type': 'application/json', 'x-relay-csrf': '1' },
+      payload: JSON.stringify({ email, password, code }),
+    });
+  const codeNow = () => totpAt(BOSS_TOTP, Math.floor(Date.now() / 1000 / TOTP_STEP_SECONDS));
+
+  // A person in the org's own domain with a password and an authenticator app; once per email.
+  async function inDomain(email: string, role: 'owner' | 'member', totp = true): Promise<string> {
+    const known = await owner.db
+      .selectFrom('users')
+      .select('id')
+      .where('email', '=', email)
+      .executeTakeFirst();
+    if (known !== undefined) return known.id;
+    const id = `usr_${randomUUID()}`;
+    await owner.db
+      .insertInto('users')
+      .values({ id, email, email_verified_at: new Date() })
+      .execute();
+    await owner.db
+      .insertInto('user_credentials')
+      .values({
+        user_id: id,
+        password_hash: await createArgon2Hasher().hash(BOSS_PASSWORD),
+        totp_secret: totp ? BOSS_TOTP : null,
+      })
+      .execute();
+    await owner.db
+      .insertInto('org_memberships')
+      .values({ user_id: id, org_id: orgId, role })
+      .execute();
+    return id;
+  }
+
   it('REQ-736: an org that says its IdP enforces MFA accepts a token with no amr', async () => {
     const put = await admin('PUT', '/orgs/acme-sso/sso', {
       issuer: 'https://idp.acme.test',
@@ -315,6 +356,11 @@ describe('org SSO enforcement and MFA trust (REQ-736 part three)', () => {
       .values({ user_id: id, password_hash: '$argon2id$v=19$x', totp_secret: Buffer.alloc(20, 1) })
       .execute();
     expect((await passwordLogin('pw@acme.test')).statusCode).toBe(401);
+    // No owner could sign in through anything else yet, so enforcing would lock the org out.
+    const early = await admin('PATCH', '/orgs/acme-sso/sso', { enforced: true });
+    expect(early.statusCode).toBe(400);
+    expect(JSON.parse(early.body)).toMatchObject({ error: { message: /an owner needs/ } });
+    await inDomain('boss@acme.test', 'owner');
     const on = await admin('PATCH', '/orgs/acme-sso/sso', { enforced: true });
     expect(on.statusCode, on.body).toBe(200);
     const refused = await passwordLogin('PW@acme.test');
@@ -350,6 +396,64 @@ describe('org SSO enforcement and MFA trust (REQ-736 part three)', () => {
     const off = await admin('PATCH', '/orgs/acme-sso/sso', { enforced: false });
     expect(off.statusCode, off.body).toBe(200);
     expect((await passwordLogin('pw@acme.test')).statusCode).toBe(401);
+  });
+
+  it('REQ-736: under enforcement a break-glass owner signs in with password and code, and nobody else gets past', async () => {
+    await inDomain('boss@acme.test', 'owner');
+    const read = OrgSso.parse(
+      JSON.parse((await h.app.inject({ url: '/orgs/acme-sso/sso', headers: ownerHeaders })).body),
+    );
+    // Ready owners first; Ana has no authenticator app.
+    expect(read.break_glass[0]).toMatchObject({ email: 'boss@acme.test', ready: true });
+    expect(read.break_glass).toContainEqual(
+      expect.objectContaining({ email: 'ana@founders.test', ready: false }),
+    );
+    await inDomain('staff@acme.test', 'member');
+    await inDomain('nocode@acme.test', 'owner', false);
+    expect((await admin('PATCH', '/orgs/acme-sso/sso', { enforced: true })).statusCode).toBe(200);
+    try {
+      // Right password, but not an owner, or an owner with no authenticator app.
+      for (const email of ['staff@acme.test', 'nocode@acme.test']) {
+        const res = await login(email, BOSS_PASSWORD, codeNow());
+        expect(res.statusCode, email).toBe(403);
+        expect(JSON.parse(res.body)).toMatchObject({ error: { code: 'sso_required' } });
+      }
+      // A wrong password reads the same, so the answer doesn't say who could get in.
+      const wrong = await login('boss@acme.test', 'not-the-password', codeNow());
+      expect(wrong.statusCode).toBe(403);
+      expect(JSON.parse(wrong.body)).toMatchObject({ error: { code: 'sso_required' } });
+      // The right password with a wrong code reads the same too.
+      const noCode = await login('boss@acme.test', BOSS_PASSWORD, '000000');
+      expect(noCode.statusCode).toBe(403);
+      expect(JSON.parse(noCode.body)).toMatchObject({ error: { code: 'sso_required' } });
+      const ok = await login('Boss@acme.test', BOSS_PASSWORD, codeNow());
+      expect(ok.statusCode, ok.body).toBe(200);
+      const boss = await membership('boss@acme.test');
+      const audit = await owner.db
+        .selectFrom('audit_events')
+        .select('summary')
+        .where('area', '=', 'auth')
+        .where('action', '=', 'login')
+        .where('outcome', '=', 'success')
+        .where('target_id', '=', boss?.id ?? '')
+        .executeTakeFirstOrThrow();
+      expect(audit.summary).toMatchObject({ method: 'local', break_glass: true });
+      // The wrong password counted toward the lockout like any other.
+      const failed = await owner.db
+        .selectFrom('audit_events')
+        .select('summary')
+        .where('area', '=', 'auth')
+        .where('action', '=', 'login')
+        .where('outcome', '=', 'failure')
+        .where('target_id', '=', boss?.id ?? '')
+        .execute();
+      expect(failed.map((f) => JSON.stringify(f.summary))).toContainEqual(
+        expect.stringContaining('"reason":"wrong_password"'),
+      );
+    } finally {
+      const off = await admin('PATCH', '/orgs/acme-sso/sso', { enforced: false });
+      expect(off.statusCode, off.body).toBe(200);
+    }
   });
 });
 
