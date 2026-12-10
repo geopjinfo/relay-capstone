@@ -287,7 +287,7 @@ describe('app shell', () => {
     await within(main).findByRole('link', { name: 'Settings' });
     // Labels and links in DOM order: the four everyday sections first, then each group.
     const order = [...main.querySelectorAll('a, [data-nav-group]')].map((el) =>
-      el.tagName === 'A' ? el.textContent : `[${el.textContent ?? ''}]`,
+      el.tagName === 'A' ? el.textContent : `[${el.textContent}]`,
     );
     expect(order).toEqual([
       'Overview',
