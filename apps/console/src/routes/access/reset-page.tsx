@@ -6,7 +6,14 @@ import {
 import { useEffect, useState, type JSX, type SubmitEvent } from 'react';
 import { useAccessActions } from '../../hooks/use-access.js';
 import { Button } from '../../components/button.js';
-import { AccessLayout, Field, failureText, forgetToken, PASSWORD_HINT } from './access-shared.js';
+import {
+  AccessLayout,
+  Field,
+  failureText,
+  forgetToken,
+  PASSWORD_HINT,
+  FailureLine,
+} from './access-shared.js';
 
 /** `#/reset`: ask for a link. The answer is the same whether or not the address has an account. */
 export function ResetRequestPage(): JSX.Element {
@@ -55,7 +62,7 @@ export function ResetRequestPage(): JSX.Element {
   return (
     <AccessLayout title="Reset your password">
       <form className="grid gap-3" noValidate onSubmit={submit} aria-label="Reset password">
-        {failure !== null && <p role="alert">{failure}</p>}
+        <FailureLine text={failure} />
         <Field label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} />
         <Button variant="primary" type="submit" aria-disabled={busy}>
           {busy ? 'Sending...' : 'Send reset link'}
@@ -124,12 +131,12 @@ export function ResetConfirmPage(props: { token: string }): JSX.Element {
   return (
     <AccessLayout title="Choose a new password">
       <form className="grid gap-3" noValidate onSubmit={submit} aria-label="Set a new password">
-        {failure !== null && <p role="alert">{failure}</p>}
+        <FailureLine text={failure} />
         <Field
           label="New password"
           type="password"
           autoComplete="new-password"
-          minLength={12}
+          minLength={MIN_PASSWORD_LENGTH}
           hint={PASSWORD_HINT}
           value={password}
           onChange={setPassword}

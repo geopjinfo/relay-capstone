@@ -146,4 +146,16 @@ export const queryKeys = {
   aiRunKey: () => ['ai', 'run-key'] as const,
   aiDefaultRoute: () => ['ai', 'default-route'] as const,
   aiGatewayKeys: () => ['ai', 'gateway-keys'] as const,
+  /** What sign-up offers on this install (REQ-720). */
+  authOptions: () => ['auth-options'] as const,
+  invitePreview: (token: string) => ['invite-preview', token] as const,
+  /** The switcher's orgs and workspaces (REQ-731): any membership change refreshes it. */
+  myOrgs: () => ['me', 'orgs'] as const,
+  account: () => ['account'] as const,
+  /** Single mode's join policy (REQ-729). */
+  accessPolicy: () => ['settings', 'access'] as const,
+  /** Under one org, so leaving or switching orgs can drop all of them by prefix. */
+  orgUsage: (org: string) => ['orgs', org, 'usage'] as const,
+  orgMembers: (org: string) => ['orgs', org, 'members'] as const,
+  orgWorkspaces: (org: string) => ['orgs', org, 'workspaces'] as const,
 };

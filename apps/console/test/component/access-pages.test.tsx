@@ -3,6 +3,7 @@ import '../support/dom.js';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { InvitePreview, SignInOptions } from '@relay/contract';
+import { StrictMode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { RESEND_COOLDOWN_S } from '../../src/routes/access/verify-page.js';
 import { axeViolations } from '../support/axe.js';
@@ -127,6 +128,41 @@ describe('v3 email verification (REQ-721)', () => {
     expect(body(posts[0])).toEqual({ token: TOKEN });
   });
 
+  it('REQ-721: StrictMode mounting twice still spends the link with one POST', async () => {
+    window.location.hash = `#/verify?token=${TOKEN}`;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const tokens = createTokenStore(window.sessionStorage);
+    const sessions = createSessionStore();
+    const fake = fakeFetch({
+      'GET /auth/methods': () => json(200, { local: true, oidc: false }),
+      'GET /auth/session': () => apiError(401, 'unauthorized', 'No active session'),
+      'POST /signup/verify': () => new Response(null, { status: 204 }),
+    });
+    const client = createApiClient({ fetch: fake.fetch, tokens, onSessionEnded: sessions.ended });
+    render(
+      <StrictMode>
+        <App services={{ client, tokens, sessions }} queryClient={createQueryClient()} />
+      </StrictMode>,
+    );
+    await screen.findByRole('heading', { name: 'Email confirmed' });
+    expect(fake.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
+  it('REQ-723: a finished step moves focus to its heading, a failure to its line', async () => {
+    const user = userEvent.setup();
+    let answer: Responder = () => new Response('Bad gateway', { status: 502 });
+    await open('#/reset', { 'POST /auth/reset': (call) => answer(call) });
+    await user.type(await screen.findByLabelText('Email'), 'ada@example.com');
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+    const failure = await screen.findByRole('alert');
+    // A proxy's 502 is not the user's connection.
+    expect(failure).toHaveTextContent('HTTP 502');
+    expect(failure).toHaveFocus();
+    answer = () => json(202, null);
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+    expect(await screen.findByRole('heading', { name: 'Check your inbox' })).toHaveFocus();
+  });
+
   it('REQ-721: an expired link says so in one line', async () => {
     await open(`#/verify?token=${TOKEN}`, {
       'POST /signup/verify': () => apiError(400, 'token_expired', 'expired'),
@@ -194,12 +230,15 @@ describe('v3 accept invite (REQ-732)', () => {
       [`POST ${path}/accept`]: () => new Response(null, { status: 204 }),
     });
     await screen.findByRole('heading', { name: 'Join Acme on Relay' });
+    // A signed-in tab's org list is stale once the invite is accepted.
+    view.queryClient.setQueryData(['me', 'orgs'], { orgs: [] });
     // The live token is dropped from the address bar and history as soon as the page reads it.
     expect(window.location.hash).toBe('#/invite');
     expect(screen.getByText(/Ada Lovelace invited grace@acme.io as member/)).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Production' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Accept invite' }));
-    await screen.findByRole('heading', { name: 'You joined Acme' });
+    expect(await screen.findByRole('heading', { name: 'You joined Acme' })).toHaveFocus();
+    expect(view.queryClient.getQueryState(['me', 'orgs'])?.isInvalidated).toBe(true);
     expect(view.calls.map((c) => `${c.method} ${c.path}`)).toContain(`POST ${path}/accept`);
   });
 
