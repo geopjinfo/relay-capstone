@@ -16,6 +16,7 @@ import {
 import type { ResendPolicy } from './account-token-service.js';
 import { recordAudit } from './audit.js';
 import { authSource, NO_TRAIL, type AuthTrail } from './auth-audit.js';
+import { SSO_REQUIRED } from './login-service.js';
 import { fail, ok, type Result } from './result.js';
 import type { SignupGuard } from './signup-guard.js';
 import { termsAcceptance } from './terms-service.js';
@@ -110,10 +111,7 @@ export function createSignupService(deps: {
         }
       }
       if (deps.ssoRequired !== undefined && (await deps.ssoRequired(email))) {
-        return fail(
-          'sso_required',
-          'Your organization signs you in through its own provider. Use Sign in with SSO.',
-        );
+        return fail('sso_required', SSO_REQUIRED);
       }
       if (request.acceptTermsVersion !== deps.termsVersion) {
         return fail('terms_outdated', 'The terms changed while the form was open; read them again');

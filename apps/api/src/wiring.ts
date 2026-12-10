@@ -2318,8 +2318,8 @@ export function wireApi(w: Wiring): WiredApi {
               buckets: rateLimitBucketsFor(w),
               disposableDomains: loadDisposableDomains(),
             }),
-            ...ssoEnforcement,
           },
+          ...ssoEnforcement,
         })
       : undefined;
   const providerRouteList = production
