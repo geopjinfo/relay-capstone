@@ -180,7 +180,8 @@ export async function openSession(
 // a wrong code, a reused code or a disabled user (REQ-211).
 const WRONG = 'Email, password or code is wrong';
 const THROTTLED = 'Too many sign-in attempts. Try again later.';
-const SSO_REQUIRED =
+/** What every refusal of an address its org signs in through SSO says (REQ-736). */
+export const SSO_REQUIRED =
   'Your organization signs you in through its own provider. Use Sign in with SSO.';
 // Stale throttle rows deleted per login; enough to keep up with any rate one api can serve.
 const SWEEP_BATCH = 50;
