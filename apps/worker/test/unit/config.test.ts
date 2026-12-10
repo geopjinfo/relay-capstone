@@ -804,7 +804,15 @@ describe('worker AI budgets config (REQ-417)', () => {
         RELAY_CLAIM_BATCH: '2',
       }).variables,
     ).toEqual(['RELAY_FAIR_CLAIM']);
-    expect(errorFor({ ...PROD, RELAY_FAIR_ORG_CAP: '0' }).variables).toEqual([
+    const FAIR = { ...PROD, RELAY_FAIR_CLAIM: 'true' };
+    expect(errorFor({ ...FAIR, RELAY_FAIR_ORG_CAP: '0' }).variables).toEqual([
+      'RELAY_FAIR_ORG_CAP',
+    ]);
+    // Above Postgres's int range every claim would fail at the cast, so refuse it at start.
+    expect(errorFor({ ...FAIR, RELAY_FAIR_ORG_CAP: '2147483648' }).variables).toEqual([
+      'RELAY_FAIR_ORG_CAP',
+    ]);
+    expect(errorFor({ ...PROD, RELAY_FAIR_ORG_CAP: '4' }).variables).toEqual([
       'RELAY_FAIR_ORG_CAP',
     ]);
   });

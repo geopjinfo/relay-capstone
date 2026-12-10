@@ -109,4 +109,12 @@ describe('lease service with the fair claim', () => {
     expect((await leases.claimMany(4)).map((l) => l.runId)).toEqual(['a', 'b']);
     expect(claimFair).toHaveBeenCalledTimes(3);
   });
+
+  it('REQ-742: without the flag the worker sends claimNext and never claimFair', async () => {
+    const { uow, claimFair, claimNext } = fakeUow([]);
+    const leases = createLeaseService(uow, keyed, { log: silent });
+    expect(await leases.claim()).toBeNull();
+    expect(claimNext).toHaveBeenCalledTimes(1);
+    expect(claimFair).not.toHaveBeenCalled();
+  });
 });

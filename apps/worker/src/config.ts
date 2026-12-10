@@ -98,7 +98,7 @@ export const WORKER_ENV_SCHEMA = z
     RELAY_WAKE_JITTER_MS: int(0, 50).default(0),
     RELAY_CLAIM_BATCH: int().default(1),
     // REQ-742: live leases one org may hold under the fair claim; unset means no cap.
-    RELAY_FAIR_ORG_CAP: int().optional(),
+    RELAY_FAIR_ORG_CAP: int(1, 2_147_483_647).optional(),
     WORKER_DRAIN_MS: int().default(30_000),
     // REQ-215: how often a worker tries to seal finished audit rows; one wins the lock per pass.
     AUDIT_SEAL_MS: int(1_000, 3_600_000).default(10_000),
@@ -670,6 +670,12 @@ export function loadWorkerConfig(
       : []),
     // The fair claim is its own statement, one job per transaction; it doesn't apply concurrency
     // keys or take batches (REQ-742, D-2015).
+    ...(parsed.success &&
+    profile.ok &&
+    parsed.data.RELAY_FAIR_ORG_CAP !== undefined &&
+    !flagOn(profile.flags, 'RELAY_FAIR_CLAIM')
+      ? [{ path: 'RELAY_FAIR_ORG_CAP', message: 'needs RELAY_FAIR_CLAIM=true' }]
+      : []),
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_FAIR_CLAIM') &&
     flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS')
