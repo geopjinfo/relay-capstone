@@ -104,7 +104,18 @@ describe('check:bundle', () => {
     expect(lazyGroupOf('/w/node_modules/some-lib/src/graph/index.js')).toBeNull();
     // REQ-486: the hosted trial page is its own lazy chunk too.
     expect(lazyGroupOf('/w/apps/console/src/routes/try/try-page.tsx')).toBe('try');
-    expect(LAZY_GROUPS.map((g) => g.name)).toEqual(['builder', 'support-desk', 'try', 'charts']);
+    // REQ-780: the operator pages are their own lazy chunk; the shell's probe stays in the shell.
+    expect(lazyGroupOf('/w/apps/console/src/routes/operator/org-page.tsx')).toBe('operator');
+    expect(lazyGroupOf('/w/apps/console/src/api/operator.ts')).toBe('operator');
+    expect(lazyGroupOf('/w/apps/console/src/api/operator-probe.ts')).toBeNull();
+    expect(lazyGroupOf('/w/apps/console/src/hooks/use-operator-nav.ts')).toBeNull();
+    expect(LAZY_GROUPS.map((g) => g.name)).toEqual([
+      'builder',
+      'support-desk',
+      'try',
+      'charts',
+      'operator',
+    ]);
     expect(
       initialFiles('/nowhere', '<script type="module" src="https://cdn.example/x.js"></script>'),
     ).toEqual({

@@ -930,6 +930,67 @@ const signInRoute = createRoute({
   },
 });
 
+const OperatorOrgsPage = lazy(async () => {
+  const module = await import('../routes/operator/orgs-page.js');
+  return { default: module.OperatorOrgsPage };
+});
+
+const OperatorOrgPage = lazy(async () => {
+  const module = await import('../routes/operator/org-page.js');
+  return { default: module.OperatorOrgPage };
+});
+
+const SIGN_IN_FOR_OPERATOR = 'The operator pages need a signed-in session.';
+
+/** `#/operator/orgs?cursor=…`: the page of orgs (REQ-780), its place in the URL. */
+export interface OperatorOrgsSearch {
+  cursor?: string | undefined;
+}
+
+const operatorOrgsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'operator/orgs',
+  validateSearch: (search: Record<string, unknown>): OperatorOrgsSearch => {
+    return { cursor: text(search['cursor']) };
+  },
+  component: function OperatorOrgsRoute(): JSX.Element {
+    const { cursor } = operatorOrgsRoute.useSearch();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <p>{SIGN_IN_FOR_OPERATOR}</p>;
+    return (
+      <Suspense fallback={<Loading />}>
+        <OperatorOrgsPage cursor={cursor ?? null} />
+      </Suspense>
+    );
+  },
+});
+
+/** `#/operator/orgs/:id?ws=…&run=…`: one org, and the support run open on it (REQ-781). */
+export interface OperatorOrgSearch {
+  ws?: string | undefined;
+  run?: string | undefined;
+}
+
+const operatorOrgRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'operator/orgs/$orgId',
+  validateSearch: (search: Record<string, unknown>): OperatorOrgSearch => {
+    return { ws: text(search['ws']), run: text(search['run']) };
+  },
+  component: function OperatorOrgRoute(): JSX.Element {
+    const { orgId } = operatorOrgRoute.useParams();
+    const { ws, run } = operatorOrgRoute.useSearch();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <p>{SIGN_IN_FOR_OPERATOR}</p>;
+    const open = ws !== undefined && run !== undefined ? { workspace: ws, id: run } : null;
+    return (
+      <Suspense fallback={<Loading />}>
+        <OperatorOrgPage key={orgId} orgId={orgId} run={open} />
+      </Suspense>
+    );
+  },
+});
+
 const SupportDeskGate = lazy(() => import('../routes/support-desk-gate.js'));
 
 const supportDeskRoute = createRoute({
@@ -974,6 +1035,8 @@ export const routeTree = rootRoute.addChildren([
   settingsRoute,
   adminRoute,
   adminSectionRoute,
+  operatorOrgsRoute,
+  operatorOrgRoute,
   signInRoute,
 ]);
 

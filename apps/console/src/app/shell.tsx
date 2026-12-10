@@ -21,6 +21,7 @@ import {
   CircleQuestionMark,
   ICON,
   FlaskConical,
+  Globe,
   House,
   LayoutTemplate,
   List,
@@ -44,6 +45,7 @@ import {
   useProfile,
   useTemplatesNav,
 } from '../hooks/use-profile.js';
+import { useOperatorNav } from '../hooks/use-operator-nav.js';
 import { useToken } from '../hooks/use-token.js';
 import { clearRunLink, handleSkippedTransitions, nameRunLink } from '../motion/transitions.js';
 import { SignInPage } from '../routes/sign-in-page.js';
@@ -136,6 +138,7 @@ export function Shell(): JSX.Element {
   const evalsNav = useAiEvalsNav(signedIn);
   const addonsNav = useAiAddonsNav(signedIn);
   const templatesNav = useTemplatesNav(signedIn);
+  const operatorNav = useOperatorNav(signedIn);
   const role =
     token === null && session.status === 'signed_in' ? session.session.workspace_role : undefined;
   // Before paint, so a viewer's first page never flashes in the Developer view. A token tab has
@@ -433,6 +436,18 @@ export function Shell(): JSX.Element {
             icon: Settings,
             group: 'Admin',
           },
+          // Only for a platform operator on a multi-mode install (REQ-780, D-2237).
+          ...(operatorNav
+            ? [
+                {
+                  label: 'Operator',
+                  href: hrefFor({ name: 'operator_orgs' }),
+                  current: section === 'operator',
+                  icon: Globe,
+                  group: 'Admin',
+                },
+              ]
+            : []),
         ]
       : []),
   ];

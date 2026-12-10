@@ -59,6 +59,10 @@ export function titleFor(route: Route): string {
       return `Use template ${route.templateId} · ${PRODUCT}`;
     case 'support_desk':
       return `Support desk · ${PRODUCT}`;
+    case 'operator_orgs':
+      return `Organizations · Operator · ${PRODUCT}`;
+    case 'operator_org':
+      return `${route.orgId} · Operator · ${PRODUCT}`;
     case 'settings':
       return `${SETTINGS_PAGES[route.page]} · ${PRODUCT}`;
     case 'not_found':
@@ -68,7 +72,15 @@ export function titleFor(route: Route): string {
 
 /** Which main-nav section a route belongs to, so its link shows as current. */
 export type NavSection =
-  'overview' | 'workflows' | 'runs' | 'approvals' | 'audit' | 'ai' | 'integrations' | 'templates';
+  | 'overview'
+  | 'workflows'
+  | 'runs'
+  | 'approvals'
+  | 'audit'
+  | 'ai'
+  | 'integrations'
+  | 'templates'
+  | 'operator';
 
 export function sectionOf(route: Route): NavSection | null {
   switch (route.name) {
@@ -103,6 +115,9 @@ export function sectionOf(route: Route): NavSection | null {
     case 'templates':
     case 'template_use':
       return 'templates';
+    case 'operator_orgs':
+    case 'operator_org':
+      return 'operator';
     case 'slack_link':
     case 'teams_link':
     case 'support_desk':

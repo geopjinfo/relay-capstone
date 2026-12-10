@@ -1,4 +1,5 @@
 import type { RunStatus } from '@relay/contract';
+import type { Query } from '@tanstack/react-query';
 import type { RunListParams } from '../api/endpoints.js';
 
 export const ATTENTION_RUN_STATUSES = [
@@ -158,4 +159,24 @@ export const queryKeys = {
   orgUsage: (org: string) => ['orgs', org, 'usage'] as const,
   orgMembers: (org: string) => ['orgs', org, 'members'] as const,
   orgWorkspaces: (org: string) => ['orgs', org, 'workspaces'] as const,
+  /** The org's support-access grants (REQ-781). */
+  supportGrants: () => ['support-access'] as const,
+  /** The platform operator's views (REQ-780, REQ-781), all under one prefix. */
+  operator: () => ['operator'] as const,
+  isOperator: () => ['operator', 'probe'] as const,
+  operatorOrgs: (cursor: string | null) => ['operator', 'orgs', 'list', cursor] as const,
+  operatorOrg: (orgId: string) => ['operator', 'orgs', orgId] as const,
+  /** Apart from the org's own key, so a change to the org never re-reads (and re-audits) these. */
+  supportWorkflows: (orgId: string) => ['operator', 'support', orgId, 'workflows'] as const,
+  supportRuns: (orgId: string) => ['operator', 'support', orgId, 'runs'] as const,
+  supportRun: (orgId: string, workspaceId: string, runId: string) =>
+    ['operator', 'support', orgId, 'run', workspaceId, runId] as const,
 };
+
+/**
+ * For cache-wide resets: the operator's reads belong to the install, not the workspace, and each
+ * support read writes audit rows in the tenant's workspaces, so a workspace switch leaves them be.
+ */
+export function outsideOperator(query: Query): boolean {
+  return query.queryKey[0] !== queryKeys.operator()[0];
+}
