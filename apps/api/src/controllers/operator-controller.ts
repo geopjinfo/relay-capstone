@@ -1,13 +1,16 @@
 import type {
   ErrorBody,
+  OperatorActiveGrant,
   OperatorLimitsRequest,
   OperatorOrg,
+  OperatorOrgDetail,
   OperatorOrgList,
   OperatorOrgListQuery,
 } from '@relay/contract';
 import type { Logger } from '../observability/logger.js';
 import type {
   OperatorActor,
+  OperatorOrgDetailView,
   OperatorOrgView,
   OperatorService,
 } from '../services/operator-service.js';
@@ -18,19 +21,19 @@ import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js
 /** The platform operator's org admin (REQ-780). */
 export interface OperatorController {
   list(query: OperatorOrgListQuery): Promise<HttpResult<OperatorOrgList | ErrorBody>>;
-  get(orgId: string): Promise<HttpResult<OperatorOrg | ErrorBody>>;
+  get(orgId: string): Promise<HttpResult<OperatorOrgDetail | ErrorBody>>;
   setLimits(
     orgId: string,
     body: OperatorLimitsRequest,
     actor: OperatorActor,
     log: Logger,
-  ): Promise<HttpResult<OperatorOrg | ErrorBody>>;
+  ): Promise<HttpResult<OperatorOrgDetail | ErrorBody>>;
   setSuspended(
     orgId: string,
     reason: string | null,
     actor: OperatorActor,
     log: Logger,
-  ): Promise<HttpResult<OperatorOrg | ErrorBody>>;
+  ): Promise<HttpResult<OperatorOrgDetail | ErrorBody>>;
 }
 
 export function toOperatorOrg(v: OperatorOrgView): OperatorOrg {
@@ -57,10 +60,31 @@ export function toOperatorOrg(v: OperatorOrgView): OperatorOrg {
   };
 }
 
+// Every grant is read-only access to the whole org (D-2193); the contract type pins the value.
+const GRANT_SCOPE: OperatorActiveGrant['scope'] = 'org_read_only';
+
+/** The detail adds the active grant: ids and times only, never a token or secret (REQ-781). */
+export function toOperatorOrgDetail(v: OperatorOrgDetailView): OperatorOrgDetail {
+  const g = v.activeGrant;
+  return {
+    ...toOperatorOrg(v),
+    active_grant:
+      g === null
+        ? null
+        : {
+            id: g.id,
+            granted_by: g.grantedBy,
+            scope: GRANT_SCOPE,
+            created_at: g.createdAt.toISOString(),
+            expires_at: g.expiresAt.toISOString(),
+          },
+  };
+}
+
 export function createOperatorController(service: OperatorService): OperatorController {
   const one = (res: Awaited<ReturnType<OperatorService['get']>>) =>
     res.ok
-      ? { status: SUCCESS_STATUS.getOperatorOrg, body: toOperatorOrg(res.value) }
+      ? { status: SUCCESS_STATUS.getOperatorOrg, body: toOperatorOrgDetail(res.value) }
       : toErrorResult(res.error);
   return {
     async list(query) {

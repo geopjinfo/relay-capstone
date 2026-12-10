@@ -1,3 +1,4 @@
+import { SavedMark } from '../components/saved-mark.js';
 import { useEffect, useState, type JSX } from 'react';
 import type { WorkspaceRole } from '@relay/contract';
 import {
@@ -40,6 +41,8 @@ function PreferenceField(props: { name: Preference; label: string; hint?: string
   const [value, setValue] = useState(
     () => document.documentElement.dataset[name] ?? readPreference(name),
   );
+  // Counts this field's saves, so each one draws the check again.
+  const [saves, setSaves] = useState(0);
   // Another tab saved a choice: storage already holds it, and main.tsx puts it on <html>.
   useEffect(() => {
     const follow = (): void => {
@@ -56,7 +59,7 @@ function PreferenceField(props: { name: Preference; label: string; hint?: string
       stop();
     };
   }, [name]);
-  const field = (
+  const select = (
     <label className="grid max-w-60 gap-1 label-caps">
       {label}
       <select
@@ -67,6 +70,7 @@ function PreferenceField(props: { name: Preference; label: string; hint?: string
           const next = event.currentTarget.value;
           savePreference(name, next);
           setValue(next);
+          setSaves((n) => n + 1);
         }}
       >
         {Object.entries(APPEARANCE[name]).map(([option, text]) => (
@@ -76,6 +80,15 @@ function PreferenceField(props: { name: Preference; label: string; hint?: string
         ))}
       </select>
     </label>
+  );
+  // The choice applies at once, so the field itself says it was kept (D-2272).
+  const field = (
+    <div className="flex flex-wrap items-end gap-2">
+      {select}
+      <span className="min-h-8 content-center">
+        <SavedMark key={saves} show={saves > 0} announce />
+      </span>
+    </div>
   );
   if (hint === undefined) return field;
   // Outside the label, so the select's name stays just the label.

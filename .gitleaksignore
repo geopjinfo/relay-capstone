@@ -11,3 +11,5 @@ d0c1d93f06933bceeadc6c5e593adf882d7471bf:packages/engine/test/unit/executors/ai-
 # passes a test key variable with a model name (REQ-653).
 83c6df5c0b8ebb043d30d24034a0a628c0951bfe:apps/prism-lite/test/unit/byok.test.ts:generic-api-key:28
 bac5a11a421be987f592012814434c79eb3709d9:apps/api/test/unit/services/byok-service.test.ts:generic-api-key:45
+# REQ-780 part two: a sha256 of the single-mode claim SQL, pinned in a test, not a key.
+68b1985024c628615e5cabc821d1325fe3e2665b:packages/db/test/unit/repositories/job-claim-sql.test.ts:generic-api-key:77

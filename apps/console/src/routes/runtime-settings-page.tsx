@@ -1,3 +1,4 @@
+import { SavedMark } from '../components/saved-mark.js';
 import { useId, useState, type JSX } from 'react';
 import {
   RUNTIME_SETTINGS,
@@ -71,10 +72,13 @@ function HistoryToggle({
 function SettingEditor({
   setting,
   busy,
+  saved,
   save,
 }: {
   setting: WorkspaceSetting;
   busy: boolean;
+  /** This setting's save just landed: the editor shows the mark beside Save (D-2272). */
+  saved: boolean;
   save: (write: SettingWrite) => void;
 }): JSX.Element {
   const id = useId();
@@ -137,6 +141,8 @@ function SettingEditor({
         <Button type="submit" variant="secondary" disabled={!canSave}>
           Save
         </Button>
+        {/* The page's status line announces it; the mark only shows which setting. */}
+        <SavedMark show={saved} />
       </div>
     </form>
   );
@@ -156,6 +162,7 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
   if (settings.data === undefined) return <Loading />;
 
   const busy = settings.isFetching || save.isPending || rollingBack;
+  const savedKey = save.isSuccess && save.data !== 'conflict' ? save.variables.key : null;
   const sectionSettings = settings.data.filter(
     (setting): setting is WorkspaceSetting =>
       setting.scope === 'workspace' && RUNTIME_SETTINGS[setting.key].section === section,
@@ -216,6 +223,7 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
                 key={`${String(setting.version)}-${String(setting.value)}`}
                 setting={setting}
                 busy={busy}
+                saved={savedKey === setting.key}
                 save={(write) => {
                   save.mutate({ key: setting.key, write });
                 }}
