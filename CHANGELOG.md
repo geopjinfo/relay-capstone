@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Fair claim for workers (v3, REQ-742 part two, D-2015): `RELAY_FAIR_CLAIM=true` (off by default, refused under graded) makes the worker claim with the fair claim, one job per transaction; `RELAY_FAIR_ORG_CAP` caps one org's live leases. The worker refuses it with concurrency keys or a claim batch above 1. Off, the claim is unchanged.
 - Fair claim statement (v3, REQ-742 part one, D-2014): `claimFair` serves the org with the fewest live leases and, among those, the one served longest ago, with an optional per-org cap, keeping SKIP LOCKED and the expired-lease-first rule. Migration 0136 adds `org_claim_marks`. Nothing calls it yet.
 - Org id on jobs (v3, REQ-741, D-2013): migration 0134 adds `jobs.org_id`, set by a trigger from the job's workspace whatever the writer sends; 0135 fills older rows, validates `NOT NULL` and the org foreign key, and adds the partial index the fair claim will read. The claim statements and their plans are unchanged.
 - Background work per workspace (v3, REQ-715 part one, D-2012): in multi mode the api's schedules, sweepers, retention and AI jobs run one tick per workspace, each as that workspace. Migration 0133 adds `relay_workspace_ids()`. Single mode is unchanged.

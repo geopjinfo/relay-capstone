@@ -97,6 +97,8 @@ export const WORKER_ENV_SCHEMA = z
     WORKER_CONCURRENCY: int().default(1),
     RELAY_WAKE_JITTER_MS: int(0, 50).default(0),
     RELAY_CLAIM_BATCH: int().default(1),
+    // REQ-742: live leases one org may hold under the fair claim; unset means no cap.
+    RELAY_FAIR_ORG_CAP: int().optional(),
     WORKER_DRAIN_MS: int().default(30_000),
     // REQ-215: how often a worker tries to seal finished audit rows; one wins the lock per pass.
     AUDIT_SEAL_MS: int(1_000, 3_600_000).default(10_000),
@@ -546,6 +548,8 @@ export interface WorkerConfig {
   readonly concurrencyKeys: boolean;
   /** RELAY_THROTTLE_KEYS: the keyed claim also holds each throttle key to its starts per window (REQ-266). */
   readonly throttleKeys: boolean;
+  /** RELAY_FAIR_CLAIM on: the claim shares workers across orgs (REQ-742); null claims as before. */
+  readonly fairClaim: { readonly orgCap: number | null } | null;
   /** RELAY_NOTIFY_WAKE on: the LISTEN session's connection (REQ-236); null polls only. */
   readonly notifyWake: {
     readonly connectionString: string;
@@ -663,6 +667,19 @@ export function loadWorkerConfig(
     flagOn(profile.flags, 'RELAY_THROTTLE_KEYS') &&
     !flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS')
       ? [{ path: 'RELAY_THROTTLE_KEYS', message: 'needs RELAY_CONCURRENCY_KEYS=true' }]
+      : []),
+    // The fair claim is its own statement, one job per transaction; it doesn't apply concurrency
+    // keys or take batches (REQ-742, D-2015).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_FAIR_CLAIM') &&
+    flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS')
+      ? [{ path: 'RELAY_FAIR_CLAIM', message: 'cannot be combined with RELAY_CONCURRENCY_KEYS' }]
+      : []),
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_FAIR_CLAIM') &&
+    parsed.data.RELAY_CLAIM_BATCH > 1
+      ? [{ path: 'RELAY_FAIR_CLAIM', message: 'cannot be combined with RELAY_CLAIM_BATCH above 1' }]
       : []),
     // The bot posts approval cards as a delivery (REQ-462 part two).
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS')
@@ -795,6 +812,9 @@ export function loadWorkerConfig(
     retryPolicies: flagOn(profile.flags, 'RELAY_RETRY_POLICIES'),
     concurrencyKeys: flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS'),
     throttleKeys: flagOn(profile.flags, 'RELAY_THROTTLE_KEYS'),
+    fairClaim: flagOn(profile.flags, 'RELAY_FAIR_CLAIM')
+      ? { orgCap: e.RELAY_FAIR_ORG_CAP ?? null }
+      : null,
     notifyWake: flagOn(profile.flags, 'RELAY_NOTIFY_WAKE')
       ? {
           connectionString: e.DATABASE_LISTEN_URL ?? e.DATABASE_URL,
