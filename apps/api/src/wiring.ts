@@ -473,16 +473,16 @@ import {
 } from './tenancy/request-tenant.js';
 
 /** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
-const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
+export const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
 /** How long a parked call_workflow step waits, at most, for the router to start its child. */
-const CHILD_RUN_POLL_MS = 1000;
+export const CHILD_RUN_POLL_MS = 1000;
 /** Reminders are five minutes apart at the least, so a 30 s sweep is close enough. */
-const APPROVAL_REMINDER_SWEEP_MS = 30_000;
+export const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 // The anomaly job judges yesterday; hourly passes catch midnight within the hour (REQ-598).
-const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
-const AI_DRIFT_SWEEP_MS = 3_600_000;
+export const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
+export const AI_DRIFT_SWEEP_MS = 3_600_000;
 // The digest covers the week that ended on Monday; hourly checks catch it within the hour (REQ-599).
-const INSIGHT_DIGEST_SWEEP_MS = 3_600_000;
+export const INSIGHT_DIGEST_SWEEP_MS = 3_600_000;
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -680,7 +680,7 @@ export const DEFAULT_PURGE_BATCH = 500;
 /** RELAY_BULK_MAX_RUNS and RELAY_BULK_RATE_PER_SECOND's defaults. */
 export const DEFAULT_BULK = { maxRuns: 1_000, ratePerSecond: 10 } as const;
 /** The bulk processor ticks once a second, so the per-tick cap is the per-second rate. */
-const BULK_TICK_MS = 1_000;
+export const BULK_TICK_MS = 1_000;
 
 /** How the SSE stream polls, how many it holds, and how often it pings and re-checks. */
 export interface EventStreamTuning {
@@ -787,7 +787,7 @@ export function wireRetentionJob(w: {
       }));
       return result.full;
     },
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
     batch: w.retention.batch,
     everyMs: w.retention.everyMs,
     log: w.logger,
@@ -2048,7 +2048,7 @@ export function wireApi(w: Wiring): WiredApi {
             }),
             hooks,
           ),
-          workspaceId: DEFAULT_SCOPE.workspaceId,
+          workspaceId: currentWorkspaceId,
           everyMs: SPEND_ANOMALY_SWEEP_MS,
           notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),
           log: w.logger,
@@ -2066,7 +2066,7 @@ export function wireApi(w: Wiring): WiredApi {
           }),
           hooks,
         ),
-        workspaceId: DEFAULT_SCOPE.workspaceId,
+        workspaceId: currentWorkspaceId,
         everyMs: AI_DRIFT_SWEEP_MS,
         notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),
         log: w.logger,
@@ -2114,7 +2114,7 @@ export function wireApi(w: Wiring): WiredApi {
           ),
           cipher: w.secretCipher,
           chat: w.routeChat,
-          workspaceId: DEFAULT_SCOPE.workspaceId,
+          workspaceId: currentWorkspaceId,
           log: w.logger,
         })
       : undefined;
@@ -2125,7 +2125,7 @@ export function wireApi(w: Wiring): WiredApi {
           uow: digestUow,
           insights: insightService,
           ...(insightWorder === undefined ? {} : { worder: insightWorder }),
-          workspaceId: DEFAULT_SCOPE.workspaceId,
+          workspaceId: currentWorkspaceId,
           everyMs: INSIGHT_DIGEST_SWEEP_MS,
           notify: flagOn(flags.flags, 'RELAY_WEBHOOKS'),
           log: w.logger,

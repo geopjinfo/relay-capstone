@@ -5320,3 +5320,10 @@ Part one (D-2008): the lease sets the workspace.
 - The worker starts in multi mode (the D-2007 refusal goes). The fence's added cost is measured in E-031.
 - Part two adds restrictive workspace policies for the worker role on every table except the claim on `jobs`.
 
+### REQ-715 Background work per workspace (v3 Must, T1)
+Part one (D-2012): the api's loops.
+- In multi mode each api background job (schedules, the limits sweeper, bulk actions, approval expiry and reminders, the sub-workflow router, spend anomalies, AI drift, insight digests, retention) runs as a loop that lists the workspaces through `relay_workspace_ids()` (migration 0133, an owner's function that returns ids only) and runs one tick per workspace, in turn, with that workspace as the tenant. No transaction spans two workspaces.
+- A failure in one workspace is logged with its `workspace_id` and the pass goes on. Shutdown stops each loop and waits for the pass in flight.
+- Schedule rows are reconciled once per workspace at start.
+- Single mode starts the same loops as before, as the default workspace.
+- Part two: the change feed's fan-out, the audit sealer and the worker's own loops.

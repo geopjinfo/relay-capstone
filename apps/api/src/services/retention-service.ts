@@ -86,7 +86,7 @@ export interface RetentionJobOptions {
   /** The purge role's unit of work (REQ-218): the only one that may delete runs. */
   readonly purgeUow: UnitOfWork<{ readonly purge: Pick<PurgeRepository, 'purgeBatch'> }>;
   readonly purgePrismBatch?: (days: number | null, limit: number) => Promise<boolean>;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   /** Runs per batch, one transaction each. */
   readonly batch: number;
   readonly everyMs: number;
@@ -124,7 +124,7 @@ export function createRetentionJob(opts: RetentionJobOptions): RetentionJob {
         area: 'data',
         action: 'purge_batch',
         targetType: 'workspace',
-        targetId: opts.workspaceId,
+        targetId: workspaceOf(opts.workspaceId),
         summary: { older_than_days: days, purged: b.purged, held: b.held },
       });
       return { ok: true };

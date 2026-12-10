@@ -8,6 +8,8 @@ import type { Database } from '../schema/tables.js';
  */
 export interface TenantLookupRepository {
   workspaceOfWorkflow(workflowId: string): Promise<string | null>;
+  /** Every workspace id, sorted, for multi mode's per-workspace background loops (REQ-715). */
+  workspaceIds(): Promise<readonly string[]>;
 }
 
 export function createTenantLookupRepository(db: Kysely<Database>): TenantLookupRepository {
@@ -17,6 +19,10 @@ export function createTenantLookupRepository(db: Kysely<Database>): TenantLookup
         ws: string | null;
       }>`SELECT relay_workflow_workspace(${workflowId}) AS ws`.execute(db);
       return res.rows[0]?.ws ?? null;
+    },
+    async workspaceIds() {
+      const res = await sql<{ id: string }>`SELECT relay_workspace_ids() AS id`.execute(db);
+      return res.rows.map((r) => r.id);
     },
   };
 }

@@ -75,4 +75,15 @@ describe('tenant lookups (0131)', () => {
       client.release();
     }
   });
+
+  it('REQ-715: the api role lists every workspace id through relay_workspace_ids and reads nothing else', async () => {
+    const ids = await asApi('ws_default', async (c) => {
+      const listed = await c.query<{ id: string }>('SELECT relay_workspace_ids() AS id');
+      const visible = await c.query('SELECT id FROM workspaces');
+      return { listed: listed.rows.map((r) => r.id), visible: visible.rowCount };
+    });
+    expect(ids.listed).toEqual(expect.arrayContaining(['ws_default', 'ws_lk']));
+    expect([...ids.listed].sort()).toEqual(ids.listed);
+    expect(ids.visible).toBe(1);
+  });
 });
