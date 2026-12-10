@@ -46,6 +46,8 @@ function answer(query: Buffer): Buffer | null {
 }
 
 let server: Socket;
+// Binds but never answers: a second distinct server, so c-ares would try it after the first.
+let silent: Socket;
 let servers: string[];
 
 beforeAll(async () => {
@@ -56,10 +58,13 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => server.bind(0, '127.0.0.1', resolve));
   servers = [`127.0.0.1:${String(server.address().port)}`];
+  silent = createSocket('udp4');
+  await new Promise<void>((resolve) => silent.bind(0, '127.0.0.1', resolve));
 });
 
 afterAll(() => {
   server.close();
+  silent.close();
 });
 
 describe('TXT lookups for domain proof', () => {
@@ -76,10 +81,16 @@ describe('TXT lookups for domain proof', () => {
   });
 
   it('REQ-736: a server failure or silence is unreadable, within the timeout overall', async () => {
-    const dns = createTxtResolver({ timeoutMs: 300, servers: [...servers, ...servers] });
-    expect(await dns.txt('fail.test')).toBe('unreadable');
+    expect(await createTxtResolver({ timeoutMs: 300, servers }).txt('fail.test')).toBe(
+      'unreadable',
+    );
+    // Two silent servers at 300 ms a try would take 600 ms or more without the overall bound.
+    const dns = createTxtResolver({
+      timeoutMs: 300,
+      servers: [...servers, `127.0.0.1:${String(silent.address().port)}`],
+    });
     const started = Date.now();
     expect(await dns.txt('slow.test')).toBe('unreadable');
-    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 });
