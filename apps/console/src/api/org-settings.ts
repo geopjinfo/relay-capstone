@@ -1,4 +1,13 @@
-import type { AccessPolicy, AccessPolicyWrite, MyOrgs, OrgUsage } from '@relay/contract';
+import type {
+  AccessPolicy,
+  AccessPolicyWrite,
+  MyOrgs,
+  OrgInvite,
+  OrgInviteCreate,
+  OrgMember,
+  OrgMembers,
+  OrgUsage,
+} from '@relay/contract';
 import { ApiError, type ApiClient } from './api-fetch.js';
 
 /** A 404 means this api has no v3 org routes yet; the pages say so instead of failing. */
@@ -37,4 +46,66 @@ export async function putAccessPolicy(
 ): Promise<AccessPolicy> {
   const init = { method: 'PUT', body: write } as const;
   return (await client.request<AccessPolicy>('/settings/access', init)).body;
+}
+
+/** `PATCH /orgs/{slug}/members/{userId}`: the contract's body as a type (its schema is Zod). */
+export interface OrgMemberUpdate {
+  org_role?: Exclude<OrgMember['org_role'], 'owner'>;
+  workspaces?: OrgMember['workspaces'];
+}
+
+const orgPath = (slug: string, rest = ''): string => `/orgs/${encodeURIComponent(slug)}${rest}`;
+
+export function getOrgMembers(
+  client: ApiClient,
+  orgSlug: string,
+  signal: AbortSignal,
+): Promise<OrgMembers | null> {
+  return orNull(client.request<OrgMembers>(orgPath(orgSlug, '/members'), { signal }));
+}
+
+export async function inviteToOrg(
+  client: ApiClient,
+  orgSlug: string,
+  invite: OrgInviteCreate,
+): Promise<OrgInvite> {
+  const init = { method: 'POST', body: invite } as const;
+  return (await client.request<OrgInvite>(orgPath(orgSlug, '/invites'), init)).body;
+}
+
+export async function revokeOrgInvite(
+  client: ApiClient,
+  orgSlug: string,
+  inviteId: string,
+): Promise<void> {
+  const path = orgPath(orgSlug, `/invites/${encodeURIComponent(inviteId)}`);
+  await client.request(path, { method: 'DELETE' });
+}
+
+export async function updateOrgMember(
+  client: ApiClient,
+  orgSlug: string,
+  userId: string,
+  update: OrgMemberUpdate,
+): Promise<OrgMember> {
+  const path = orgPath(orgSlug, `/members/${encodeURIComponent(userId)}`);
+  return (await client.request<OrgMember>(path, { method: 'PATCH', body: update })).body;
+}
+
+export async function removeOrgMember(
+  client: ApiClient,
+  orgSlug: string,
+  userId: string,
+): Promise<void> {
+  const path = orgPath(orgSlug, `/members/${encodeURIComponent(userId)}`);
+  await client.request(path, { method: 'DELETE' });
+}
+
+export async function transferOrgOwnership(
+  client: ApiClient,
+  orgSlug: string,
+  userId: string,
+): Promise<void> {
+  const init = { method: 'POST', body: { user_id: userId } } as const;
+  await client.request(orgPath(orgSlug, '/transfer'), init);
 }
