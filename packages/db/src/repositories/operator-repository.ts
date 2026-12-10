@@ -21,6 +21,17 @@ export interface OperatorOrg {
   readonly usage: { readonly runs: number; readonly steps: number; readonly aiSpendMicros: number };
 }
 
+/** The org's active support grant (REQ-781) as the operator sees it: who granted it and when. */
+export interface OperatorActiveGrant {
+  readonly id: string;
+  readonly grantedBy: string;
+  readonly createdAt: Date;
+  readonly expiresAt: Date;
+}
+
+/** One org with its active support grant, null when none is active (REQ-781). */
+export type OperatorOrgDetail = OperatorOrg & { readonly activeGrant: OperatorActiveGrant | null };
+
 export type SetLimitsOutcome = 'unknown_org' | 'no_plan' | 'unchanged' | 'set';
 export type SuspendOutcome = 'unknown_org' | 'unchanged' | 'suspended' | 'unsuspended';
 
@@ -65,6 +76,32 @@ const toOrg = (raw: unknown): OperatorOrg => {
   };
 };
 
+const grantRow = z.object({
+  grant_id: z.string().nullable(),
+  granted_by: z.string().nullable(),
+  grant_created_at: z.date().nullable(),
+  grant_expires_at: z.date().nullable(),
+});
+
+const toDetail = (raw: unknown): OperatorOrgDetail => {
+  const g = grantRow.parse(raw);
+  return {
+    ...toOrg(raw),
+    activeGrant:
+      g.grant_id === null ||
+      g.granted_by === null ||
+      g.grant_created_at === null ||
+      g.grant_expires_at === null
+        ? null
+        : {
+            id: g.grant_id,
+            grantedBy: g.granted_by,
+            createdAt: g.grant_created_at,
+            expiresAt: g.grant_expires_at,
+          },
+  };
+};
+
 /**
  * The platform operator's reads and changes across orgs (REQ-780). Every call goes through a
  * definer function, so the api role gains no read of any org's tenant data.
@@ -72,7 +109,8 @@ const toOrg = (raw: unknown): OperatorOrg => {
 export interface OperatorRepository {
   /** Up to `limit` (1 to 201: a page and one more) orgs in id order, after `after` when given. `since`: YYYY-MM-DD. */
   list(after: string | null, limit: number, since: string): Promise<readonly OperatorOrg[]>;
-  get(orgId: string, since: string): Promise<OperatorOrg | null>;
+  /** One org and its active support grant, read in one statement. */
+  get(orgId: string, since: string): Promise<OperatorOrgDetail | null>;
   /** Sets or, with null, clears the org's limits override; audited in the org when it changes. */
   setLimitsOverride(
     orgId: string,
@@ -95,7 +133,15 @@ export function createOperatorRepository(db: Kysely<Database>): OperatorReposito
   return {
     list: (after, limit, since) => orgs(null, after, limit, since),
     async get(orgId, since) {
-      return (await orgs(orgId, null, 1, since))[0] ?? null;
+      // One statement, so the grant and the org come from the same snapshot (REQ-781).
+      const res = await sql`
+        SELECT o.*, g.grant_id, g.granted_by, g.created_at AS grant_created_at,
+               g.expires_at AS grant_expires_at
+          FROM relay_operator_orgs(${orgId}, NULL, 1, ${day.parse(since)}::date) o
+          LEFT JOIN LATERAL relay_operator_active_grant(o.org_id) g ON true
+      `.execute(db);
+      const row = res.rows[0];
+      return row === undefined ? null : toDetail(row);
     },
     async setLimitsOverride(orgId, override, actor) {
       const res = await sql<{ outcome: SetLimitsOutcome }>`

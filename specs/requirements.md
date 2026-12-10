@@ -5784,6 +5784,11 @@ Part one (D-2193, D-2194) is the api; part two is the console screens (the org's
 - Each workspace is read as that workspace: the transaction sets `relay.workspace_id` and the api role's row-level security holds the read to it. The api role finds the org's workspaces and active grant only through `relay_support_access` (migration 0169); `support_grants` is held to the transaction workspace's org, and the operator never writes tenant data.
 - The api role can't set a grant's `created_at`, so the 7-day bound always runs from the database's now, and `expires_at` must be after `created_at`. A revoked grant can't be changed or restored by any role.
 
+Part two, first slice (D-2267): the operator's org detail shows the active grant.
+- `GET /operator/orgs/{orgId}`, and the limits and suspension routes that answer the org, carry `active_grant`: null, or the org's active grant ending last with its `id`, `granted_by` (the user id that granted it), `scope` (`org_read_only`) and `created_at` and `expires_at`. Never a token, a secret or the revoker.
+- The grant is read in the same statement as the org, through `relay_operator_active_grant` (migration 0185), a definer function only the api role may run. An expired or revoked grant shows as null, and one org's grant never shows on another's detail.
+- `GET /operator/orgs` stays a summary without the grant, and is already paged (REQ-780). A non-operator still gets 404 for the detail.
+
 ### REQ-782 Multi-mode deploy and two-org restore (v3 Must, T8)
 Part one (D-2105) is the deploy files and the restore drill; part two, restoring one org from its export, waits on REQ-769 (org export).
 - `compose.multi.yaml`, loaded over `compose.yaml`, runs migrate, the api and the worker with `RELAY_PROFILE=production` and `RELAY_TENANCY=multi`. The api and worker connect as `relay_api` and `relay_worker`, so row-level security holds them; the api has no demo or run token and the demo token is disabled; the worker has the SSRF guard on, an empty `RELAY_SSRF_ALLOWLIST`, no loopback forwarder and an SMTP sender. The KEK, SMTP URL and password, sender and `RELAY_SSRF_DENY` are required `${VAR:?}` placeholders, so compose refuses to start without them. Migrate seeds no pack demo workflows. `compose.yaml` itself never names `RELAY_TENANCY`, so graded stays single.

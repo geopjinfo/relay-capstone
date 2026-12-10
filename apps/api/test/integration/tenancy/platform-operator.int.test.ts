@@ -206,6 +206,8 @@ describe('platform operator (REQ-780)', () => {
       Object.keys(z.record(z.string(), z.unknown()).parse(JSON.parse(got.body))).sort(),
     ).toEqual(
       [
+        // The org's active support grant, or null (REQ-781).
+        'active_grant',
         'created_at',
         'effective_limits',
         'id',

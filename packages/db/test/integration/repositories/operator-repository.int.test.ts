@@ -259,4 +259,55 @@ describe('platform operator repository (REQ-780)', () => {
       await db.pool.query(`DELETE FROM organizations WHERE id = ANY($1::text[])`, [ids]);
     }
   });
+
+  it("REQ-781: the org detail carries the org's active grant ending last, read in the same statement, and never another org's or an ended one", async () => {
+    const repo = createOperatorRepository(createDb(db.pool));
+    expect((await repo.get('org_op_b', SINCE))?.activeGrant).toBeNull();
+    await db.pool.query(`
+      INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at) VALUES
+        ('sgr_op-expired', 'org_op_b', 'usr_owner', now() - interval '2 days', now() - interval '1 day');
+      INSERT INTO support_grants (id, org_id, granted_by, expires_at, revoked_at, revoked_by) VALUES
+        ('sgr_op-revoked', 'org_op_b', 'usr_owner', now() + interval '5 days', now(), 'usr_owner');
+      INSERT INTO support_grants (id, org_id, granted_by, expires_at) VALUES
+        ('sgr_op-short', 'org_op_b', 'usr_owner', now() + interval '1 hour'),
+        ('sgr_op-long', 'org_op_b', 'usr_admin', now() + interval '2 days')`);
+    const b = await repo.get('org_op_b', SINCE);
+    expect(b?.activeGrant).toMatchObject({ id: 'sgr_op-long', grantedBy: 'usr_admin' });
+    const hours =
+      ((b?.activeGrant?.expiresAt.getTime() ?? 0) - (b?.activeGrant?.createdAt.getTime() ?? 0)) /
+      3_600_000;
+    expect(hours).toBeCloseTo(48, 3);
+    expect(Object.keys(b?.activeGrant ?? {}).sort()).toEqual(
+      ['createdAt', 'expiresAt', 'grantedBy', 'id'].sort(),
+    );
+    expect(b?.planKey).toBeNull();
+    // org_op_a's detail never shows org_op_b's grant; the list carries no grant at all.
+    expect((await repo.get('org_op_a', SINCE))?.activeGrant).toBeNull();
+    expect((await repo.list(null, 50, SINCE)).every((o) => !('activeGrant' in o))).toBe(true);
+    await db.pool.query(`UPDATE support_grants SET revoked_at = now(), revoked_by = 'usr_owner'
+      WHERE org_id = 'org_op_b' AND revoked_at IS NULL`);
+    expect((await repo.get('org_op_b', SINCE))?.activeGrant).toBeNull();
+    expect(await repo.get('org_missing', SINCE)).toBeNull();
+  });
+
+  it('REQ-781: only the api role may run relay_operator_active_grant, a definer function with a pinned path', async () => {
+    const fn = 'relay_operator_active_grant(text)';
+    const res = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, $1, 'EXECUTE') AS ok
+         FROM unnest(ARRAY['relay_api', 'relay_worker', 'relay_purge', 'public']) r ORDER BY r`,
+      [fn],
+    );
+    expect(res.rows).toEqual([
+      { role: 'public', ok: false },
+      { role: 'relay_api', ok: true },
+      { role: 'relay_purge', ok: false },
+      { role: 'relay_worker', ok: false },
+    ]);
+    const def = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+      `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE oid = $1::regprocedure`,
+      [fn],
+    );
+    expect(def.rows[0]?.definer).toBe(true);
+    expect(def.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
+  });
 });
