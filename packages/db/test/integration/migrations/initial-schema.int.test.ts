@@ -206,6 +206,7 @@ describe('initial migration', () => {
       '0167_org_rate_scope',
       '0168_org_count',
       '0169_support_access',
+      '0170_run_agent_turns',
     ]);
   });
 

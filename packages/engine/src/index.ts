@@ -443,6 +443,7 @@ export {
 export {
   extensionRefusal,
   runRuntimeLimitsSchema,
+  typesOutsidePlan,
   type RunRuntimeLimits,
 } from './plans/runtime-limits.js';
 export {

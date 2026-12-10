@@ -1,8 +1,8 @@
-import { parsePlanLimits, type OrgPlan } from '@relay/engine';
+import { parsePlanLimits, planLimitsSchema, type OrgPlan } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import type { Database } from '../schema/tables.js';
-import type { WorkspaceScope } from './tenancy.js';
+import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 
 /** The plan of the org that owns the scope's workspace (REQ-750). */
 export interface OrgPlanRepository {
@@ -13,13 +13,30 @@ export interface OrgPlanRepository {
    * the workspace isn't visible. Unparsed, so a rate check can fall back on a malformed plan.
    */
   orgLimits(): Promise<{ readonly orgId: string; readonly limits: unknown } | null>;
+  /**
+   * Only the plan's `extension_nodes`, read as leniently as the run stamp (0154): null when the
+   * org has no plan row, no list, or a list off its shape, so a bad key elsewhere can't block
+   * a publish (REQ-765).
+   */
+  extensionNodes(): Promise<readonly string[] | null>;
 }
 
 export function createOrgPlanRepository(
   db: Kysely<Database>,
-  scope: WorkspaceScope,
+  scope: WorkspaceScope = DEFAULT_SCOPE,
 ): OrgPlanRepository {
+  const extensionList = planLimitsSchema.shape.extension_nodes;
   return {
+    async extensionNodes() {
+      const row = await db
+        .selectFrom('org_plans as p')
+        .innerJoin('workspaces as w', 'w.org_id', 'p.org_id')
+        .select(sql`p.limits -> 'extension_nodes'`.as('list'))
+        .where('w.id', '=', scope.workspaceId)
+        .executeTakeFirst();
+      const parsed = extensionList.safeParse(row?.list ?? null);
+      return parsed.success ? parsed.data : null;
+    },
     async current() {
       const row = await db
         .selectFrom('org_plans as p')

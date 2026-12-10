@@ -92,7 +92,7 @@ export interface RunsTable {
   ai_node_models: ColumnType<unknown, string | null | undefined, string | null>;
   /** The tenant and the names its bindings replaced (REQ-384); null for every other run. */
   secret_binding: ColumnType<unknown, string | null | undefined, string | null>;
-  /** Stamped by the insert trigger from the org plan (REQ-765, 0143); never written by code. */
+  /** Stamped by the insert trigger from the org plan (REQ-765, 0154); never written by code. */
   runtime_limits: ColumnType<unknown, never, never>;
   /** A child run's parent and the call_workflow step that started it (REQ-285); null otherwise. */
   parent_run_id: Defaulted<string | null>;

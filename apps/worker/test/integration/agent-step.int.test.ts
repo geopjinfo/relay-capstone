@@ -361,6 +361,28 @@ describe('agent step in the worker', () => {
     ]);
   });
 
+  it("REQ-765: an org plan's agent_turns of 2 makes the second turn the last, so a tool call there fails", async () => {
+    await db.pool.query(
+      `UPDATE org_plans SET limits = '{"agent_turns": 2}' WHERE org_id = 'org_default'`,
+    );
+    let runId: string;
+    try {
+      runId = await start(definition());
+    } finally {
+      await db.pool.query(`UPDATE org_plans SET limits = '{}' WHERE org_id = 'org_default'`);
+    }
+    const provider = new ScriptedProvider([
+      call('lookup_order'),
+      call('lookup_order'),
+      call('lookup_order'),
+    ]);
+    await drive(runId, provider, new Receiver());
+    expect((await rows(runId)).map((r) => r.node_type)).toEqual(['agent', 'agent_tool', 'agent']);
+    expect(await run(runId)).toMatchObject({ status: 'failed' });
+    // Its last turn was told so, though the node itself allows the default of more.
+    expect(provider.requests[1]?.messages[0]?.content).toContain('This is your last turn');
+  });
+
   it('REQ-286: a tool that writes parks on its own approval with nothing sent, then sends once under its key', async () => {
     const runId = await start(definition());
     const receiver = new Receiver();

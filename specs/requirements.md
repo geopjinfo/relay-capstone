@@ -5393,7 +5393,10 @@ Part one (D-2172): code steps and extension nodes, enforced by the worker from a
 - A code step runs with the stamp's time and memory instead of the sandbox's defaults; past them it fails `code_error` with reason `time_limit` or `memory_limit`.
 - A step whose type is an extension type that the stamp's `extension_nodes` leaves out fails permanently with `not_in_plan` before any dispatch row, budget hold or secret. The pack's node types are never refused.
 - A plan change after a run was created doesn't change that run.
-- Part two covers agent turns and tool calls, and refuses at publish time a workflow its org's plan can't run.
+
+Part two (D-2173): agent turns and the publish check.
+- The plan limits gain `agent_turns` (1 to 20). Migration 0170 adds it to the run's stamp, with the same range check. An agent step's turn cap is the lower of the stamp's and the node's own `max_turns`, so its last allowed turn may only finish; this bounds its tool calls, MCP ones included, since each follows a turn.
+- Publish (and so rollback, promotion and git deploys) refuses, with 422 `invalid_node_type` naming the node, a workflow with an extension node type that the org plan's `extension_nodes` leaves out. Only a definition with an extension step reads the plan, and only that key: a plan with no list, a list off its shape, or no plan row publishes as before.
 
 ### REQ-768 Threat model rows for tenancy (v3 Must, T6)
 Part one is the threat model rows (D-2103). Part two is the ASVS L2 re-run in multi mode (D-2109).
