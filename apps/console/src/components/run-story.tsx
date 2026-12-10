@@ -1,6 +1,7 @@
 import { useId, type JSX } from 'react';
 import type { StoryLine } from '../narrator/run-story.js';
 import { plainText } from '@relay/contract/narrate';
+import { Panel } from './panel.js';
 
 /**
  * The run story (REQ-361): what each step did in one sentence, linked to the step, with the
@@ -14,10 +15,7 @@ export function RunStory(props: {
   const { lines, stepHref } = props;
   const id = useId();
   return (
-    <section aria-labelledby={id} className="grid gap-2">
-      <h2 id={id} className="m-0 text-base">
-        What happened
-      </h2>
+    <Panel titleId={id} title="What happened">
       {/* list-none drops the list role in Safari, so it is put back. */}
       <ol role="list" className="m-0 grid list-none gap-1 p-0 text-sm">
         {lines.map((l) => {
@@ -42,6 +40,6 @@ export function RunStory(props: {
           );
         })}
       </ol>
-    </section>
+    </Panel>
   );
 }

@@ -9,6 +9,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Added
+- Run page in the app preview's frame (REQ-245, D-2352): eyebrow with the workflow and version, status beside the title, one joined fact strip, and titled panels for what happened, the timeline, the open step, trigger input and the graph.
 - Runs list in the app preview's layout (REQ-246, D-2351): a count eyebrow, a facet column with status colours beside the list from 64rem of page, the list in a panel, and status-first columns.
 - Full nav with Off marks (REQ-241, D-2350): the main nav always lists every feature in the app preview's groups and order, marks one that is off with an "Off" badge and opens a page that says how to turn it on, and keeps role-only links (Builder, Audit log, Operator) to the roles that can use them.
 - Initials avatar (REQ-241, D-2287): the user button leads with the person's initials on the accent, as in the app preview. The overview's change against the window before now follows the window as it rolls, isn't hidden for ten minutes after one failed read, and shows "from 0" when there was nothing before.
