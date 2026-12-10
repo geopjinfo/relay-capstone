@@ -553,6 +553,39 @@
   }
 }
 
+/*
+ * The line under a toast with Undo runs down over the toast's 8 s (TOAST_TIMEOUT.withAction,
+ * which a test keeps equal), so people can see how long Undo lasts (D-2154). Base UI pauses the
+ * timer while the stack is hovered or focused, and marks the viewport expanded; the line waits
+ * too. Under cut motion it isn't shown: the toast still lasts its 8 s.
+ */
+.toast-countdown {
+  display: block;
+  block-size: 2px;
+  background: var(--primary);
+  transform-origin: 0 50%;
+  animation: toast-countdown 8000ms linear 1 both;
+}
+
+[data-expanded] .toast-countdown {
+  animation-play-state: paused;
+}
+
+.toast-countdown {
+  @variant motion-cut {
+    display: none;
+  }
+}
+
+@keyframes toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 /* The dimmed page behind a modal dialog (REQ-303). */
 @utility scrim {
   background: var(--scrim);
