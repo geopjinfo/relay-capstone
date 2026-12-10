@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type RefObject } from 'react';
-import { MiniMap, Panel, useReactFlow } from '@xyflow/react';
+import { MiniMap, Panel, useReactFlow, useStore } from '@xyflow/react';
 import { Button } from '../components/button.js';
+import { ICON, Maximize, Minus, Plus } from '../components/icons.js';
 import {
   FIT_PADDING,
   VIEW_KEYS,
@@ -9,7 +10,8 @@ import {
   type ViewAction,
 } from './canvas-view.js';
 
-const SMALL = 'px-2! py-0.5! text-xs';
+// The zoom group's quiet square buttons, as the app preview draws them (D-2355).
+const ZOOM = 'size-7 px-0! py-0!';
 
 /**
  * Zoom in, out and fit, and Tidy when the canvas can be edited, as named buttons in a toolbar.
@@ -27,6 +29,7 @@ export function CanvasToolbar(props: {
   const flow = useReactFlow();
   const { onTidy, keysRef } = props;
   const [said, setSaid] = useState('');
+  const zoom = useStore((s) => s.transform[2]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const act = (action: ViewAction, repeat = false): void => {
@@ -65,12 +68,12 @@ export function CanvasToolbar(props: {
       position="top-right"
       role="toolbar"
       aria-label="Canvas"
-      className="flex max-w-[calc(100%-2rem)] flex-wrap justify-end gap-1"
+      className="flex max-w-[calc(100%-2rem)] flex-wrap items-center justify-end gap-1.5"
     >
       {onTidy !== undefined && (
         <Button
           variant="secondary"
-          className={SMALL}
+          className="min-h-8 px-2.5! py-0! text-xs shadow-card"
           onClick={() => {
             onTidy();
             // After the tidy positions render, so the fit sees them.
@@ -82,36 +85,48 @@ export function CanvasToolbar(props: {
           Tidy
         </Button>
       )}
-      <Button
-        variant="secondary"
-        className={SMALL}
-        aria-keyshortcuts={VIEW_KEYS.in}
-        onClick={() => {
-          act('in');
-        }}
-      >
-        Zoom in
-      </Button>
-      <Button
-        variant="secondary"
-        className={SMALL}
-        aria-keyshortcuts={VIEW_KEYS.out}
-        onClick={() => {
-          act('out');
-        }}
-      >
-        Zoom out
-      </Button>
-      <Button
-        variant="secondary"
-        className={SMALL}
-        aria-keyshortcuts={VIEW_KEYS.fit}
-        onClick={() => {
-          act('fit');
-        }}
-      >
-        Fit
-      </Button>
+      <div className="flex items-center gap-0.5 rounded-control border bg-surface p-0.5 shadow-card">
+        <Button
+          variant="ghost"
+          className={ZOOM}
+          aria-label="Zoom out"
+          title="Zoom out"
+          aria-keyshortcuts={VIEW_KEYS.out}
+          onClick={() => {
+            act('out');
+          }}
+        >
+          <Minus {...ICON} />
+        </Button>
+        {/* The live region below says the zoom after each move; this is the glance. */}
+        <span aria-hidden="true" className="w-10 text-center font-mono text-xs text-fg-muted">
+          {`${String(Math.round(zoom * 100))}%`}
+        </span>
+        <Button
+          variant="ghost"
+          className={ZOOM}
+          aria-label="Zoom in"
+          title="Zoom in"
+          aria-keyshortcuts={VIEW_KEYS.in}
+          onClick={() => {
+            act('in');
+          }}
+        >
+          <Plus {...ICON} />
+        </Button>
+        <Button
+          variant="ghost"
+          className={ZOOM}
+          aria-label="Fit"
+          title="Fit to view"
+          aria-keyshortcuts={VIEW_KEYS.fit}
+          onClick={() => {
+            act('fit');
+          }}
+        >
+          <Maximize {...ICON} />
+        </Button>
+      </div>
       <span className="sr-only" aria-live="polite" aria-atomic="true">
         {said}
       </span>

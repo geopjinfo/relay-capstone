@@ -1407,6 +1407,9 @@ describe('route scopes', () => {
       'GET /billing': 'no_key',
       'POST /billing/checkout': 'no_key',
       'POST /billing/portal': 'no_key',
+      'GET /billing/prices': 'no_key',
+      'POST /billing/preview': 'no_key',
+      'POST /billing/change': 'no_key',
     });
   });
 
@@ -1736,6 +1739,9 @@ describe('route scopes', () => {
         'GET /billing',
         'POST /billing/checkout',
         'POST /billing/portal',
+        'GET /billing/prices',
+        'POST /billing/preview',
+        'POST /billing/change',
       ].sort(),
     );
   });
