@@ -10,6 +10,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { workspaceDataKey } from './workspace-key.js';
 import { fail, ok, type Result } from './result.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 /** A version as controllers see it; they never import the db package. */
 export type SecretVersionView = SecretVersion;
@@ -48,12 +49,14 @@ export interface SecretService {
 export function createSecretService(deps: {
   readonly uow: UnitOfWork<SecretRepositories>;
   readonly cipher: SecretCipher;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
 }): SecretService {
-  const { cipher, workspaceId: ws } = deps;
+  const { cipher } = deps;
+  // Read when used, so each request acts in its own workspace (REQ-711).
+  const ws = (): string => workspaceOf(deps.workspaceId);
   const notFound = (name: string) => fail('not_found', `secret ${name} not found`);
 
-  const dataKey = (secrets: SecretRepository) => workspaceDataKey(secrets, cipher, ws);
+  const dataKey = (secrets: SecretRepository) => workspaceDataKey(secrets, cipher, ws());
 
   return {
     async put(name, value, source) {
@@ -63,7 +66,7 @@ export function createSecretService(deps: {
           let added: SecretVersionView;
           try {
             const version = await secrets.nextVersion(name);
-            const sealed = cipher.seal(key, { workspaceId: ws, name, version }, value);
+            const sealed = cipher.seal(key, { workspaceId: ws(), name, version }, value);
             added = await secrets.addVersion(name, version, sealed);
           } finally {
             key.fill(0);

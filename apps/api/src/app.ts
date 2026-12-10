@@ -24,6 +24,7 @@ import { registerDocs } from './docs.js';
 import { errorBody } from './controllers/http-result.js';
 import { ERROR_STATUS } from './controllers/error-map.js';
 import { withLogFields } from './observability/log-context.js';
+import { withTenantSlot } from './tenancy/request-tenant.js';
 import { REDACTED, type Logger } from './observability/logger.js';
 import type { ApiMetrics } from './observability/metrics.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
@@ -289,7 +290,10 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     );
     spans.set(req, span);
     context.with(ctx, () => {
-      withLogFields({ request_id: req.id }, done);
+      // The platform hook fills the tenant slot later in this same context (REQ-710).
+      withLogFields({ request_id: req.id }, () => {
+        withTenantSlot(done);
+      });
     });
   });
   app.addHook('onResponse', (req, reply, done) => {

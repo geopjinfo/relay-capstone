@@ -75,6 +75,8 @@ export function routeOf(
       return { name: 'ai_usage' };
     case '/ai/evals':
       return { name: 'ai_evals' };
+    case '/ai/addons':
+      return { name: 'ai_addons' };
     case '/integrations':
       if (signedIn) return { name: 'integrations' };
       break;

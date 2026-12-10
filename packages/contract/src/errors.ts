@@ -76,6 +76,8 @@ export const API_ERROR_CODES = [
   'range_too_large',
   'compile_failed',
   'compile_upstream_failed',
+  'provider_key_required',
+  'model_upstream_failed',
   'secrets_unavailable',
   'secret_missing',
   'connection_secrets_required',
@@ -212,6 +214,9 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'token_invalid',
   'token_expired',
   'token_used',
+  // The add-ons on the caller's own key are production-only (REQ-653).
+  'provider_key_required',
+  'model_upstream_failed',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

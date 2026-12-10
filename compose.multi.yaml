@@ -1,0 +1,45 @@
+# Multi-tenant mode (REQ-782, D-2105; RUNBOOK "Multi mode"). Many orgs on one stack:
+#   docker compose -f compose.yaml -f compose.multi.yaml up -d
+# RELAY_TENANCY=multi refuses to start without the production profile, a database role that RLS
+# holds, the SSRF guard, an email sender and with a shared token set; each is set here. Secrets
+# are required placeholders, so a missing one stops compose before anything starts. The graded
+# stack never loads this file.
+services:
+  migrate:
+    environment:
+      RELAY_PROFILE: production
+      RELAY_TENANCY: multi
+      # The pack's demo workflows carry public webhook secrets.
+      RELAY_SEED_DEMO: ""
+
+  api:
+    environment:
+      RELAY_PROFILE: production
+      RELAY_TENANCY: multi
+      # The owner login skips the workspace policies, and multi refuses a role that does.
+      DATABASE_URL: postgres://relay:relay@postgres:5432/relay?options=-c%20role%3Drelay_api
+      # Shared tokens act as ws_default with no person behind them.
+      RELAY_DEMO_TOKEN: ""
+      RELAY_DEMO_TOKEN_DISABLED: "true"
+      RELAY_RUN_TOKEN: ""
+      RELAY_SECRETS: "true"
+      RELAY_SECRETS_KEK: ${RELAY_SECRETS_KEK:?set RELAY_SECRETS_KEK for multi mode}
+
+  worker:
+    environment:
+      RELAY_PROFILE: production
+      RELAY_TENANCY: multi
+      DATABASE_URL: postgres://relay:relay@postgres:5432/relay?options=-c%20role%3Drelay_worker
+      # Tenants' steps never reach the stack's own network: no allowlist, no mock-world pass.
+      RELAY_SSRF_GUARD: "true"
+      RELAY_SSRF_ALLOWLIST: ""
+      RELAY_SSRF_DENY: ${RELAY_SSRF_DENY:?set RELAY_SSRF_DENY to this host's public address}
+      WORKER_LOOPBACK_TARGET: !reset null
+      RELAY_SECRETS: "true"
+      RELAY_SECRETS_KEK: ${RELAY_SECRETS_KEK:?set RELAY_SECRETS_KEK for multi mode}
+      # Sign-up and invite mail must go out.
+      RELAY_EMAIL_TRANSPORT: smtp
+      # smtp[s]://user@host:port with no password; the password is the channel credential.
+      RELAY_SMTP_URL: ${RELAY_SMTP_URL:?set RELAY_SMTP_URL for multi mode}
+      RELAY_EMAIL_CHANNEL_CREDENTIAL: ${RELAY_EMAIL_CHANNEL_CREDENTIAL:?set RELAY_EMAIL_CHANNEL_CREDENTIAL for multi mode}
+      RELAY_EMAIL_FROM: ${RELAY_EMAIL_FROM:?set RELAY_EMAIL_FROM for multi mode}

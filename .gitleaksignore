@@ -7,3 +7,7 @@ d0c1d93f06933bceeadc6c5e593adf882d7471bf:packages/engine/test/unit/executors/ai-
 255364c9b338e4f8958cf3acc8ceea0c8c2d5266:apps/api/test/integration/routes/auth-routes.int.test.ts:generic-api-key:337
 # A Prism-lite test key, written out in a test before the test built it instead (REQ-280).
 4ac7a850e2b1aea36e35d381f04079ce8707c55e:apps/prism-lite/test/unit/gateway-service.test.ts:generic-api-key:375
+# Byok test fixtures: a made-up gateway key (since replaced by a plain one) and a line that only
+# passes a test key variable with a model name (REQ-653).
+83c6df5c0b8ebb043d30d24034a0a628c0951bfe:apps/prism-lite/test/unit/byok.test.ts:generic-api-key:28
+bac5a11a421be987f592012814434c79eb3709d9:apps/api/test/unit/services/byok-service.test.ts:generic-api-key:45

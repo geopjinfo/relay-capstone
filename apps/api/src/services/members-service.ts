@@ -19,6 +19,7 @@ import { hashSessionToken } from '../lib/session-token.js';
 import { recordAudit } from './audit.js';
 import type { SessionLifetimes } from './login-service.js';
 import { fail, ok, type Result } from './result.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 type Repos = {
   access: Pick<AccessRepository, 'removeMember'>;
@@ -65,7 +66,7 @@ export function createMembersService({
   uow,
   lifetimesFor,
 }: {
-  workspaceId: string;
+  workspaceId: WorkspaceRef;
   uow: UnitOfWork<Repos>;
   lifetimesFor: () => Promise<SessionLifetimes>;
 }): MembersService {
@@ -82,7 +83,9 @@ export function createMembersService({
       const current = await repos.members.member(actor.userId);
       if (
         current === undefined ||
-        !can({ ...actor, role: current.role }, 'members:manage', { workspaceId })
+        !can({ ...actor, role: current.role }, 'members:manage', {
+          workspaceId: workspaceOf(workspaceId),
+        })
       )
         return denied();
       return run(repos, current);

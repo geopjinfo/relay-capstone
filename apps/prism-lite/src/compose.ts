@@ -23,6 +23,7 @@ import { createRequestRepository } from './repositories/request-repository.js';
 import { createRouteRepository } from './repositories/route-repository.js';
 import { createRunKeyRepository } from './repositories/run-key-repository.js';
 import { createSemanticCacheRepository } from './repositories/semantic-cache-repository.js';
+import { createByokTargets } from './services/byok-targets.js';
 import { createExternalKeys } from './services/external-keys.js';
 import { createGatewayService } from './services/gateway-service.js';
 import { createProviderConnections } from './services/provider-connections.js';
@@ -76,14 +77,24 @@ export async function composeGateway(
     'alias chains loaded',
   );
   const connectionSettings = config.providerConnections;
+  // The byok allowlist calls out through the same guarded client as workspace connections.
   const connectionClient =
-    connectionSettings === undefined
+    connectionSettings === undefined && config.byok === undefined
       ? undefined
       : createConnectionClient({
           timeoutMs: config.gateway.attemptTimeoutMs,
           maxResponseBytes: config.upstream.maxResponseBytes,
           ...(options.connectionAllow === undefined ? {} : { allow: options.connectionAllow }),
         });
+  const byok =
+    config.byok === undefined || connectionClient === undefined
+      ? undefined
+      : createByokTargets({
+          allowlist: config.byok.allowlist,
+          complete: (baseUrl, apiKey, request, api) =>
+            connectionClient.complete(baseUrl, apiKey, request, api),
+        });
+  if (byok !== undefined) logger.info({ byok_models: byok.models }, 'byok targets loaded');
   const connections =
     connectionSettings === undefined || connectionClient === undefined
       ? undefined
@@ -150,6 +161,7 @@ export async function composeGateway(
     externalKeys: config.externalKeys,
     ...(connections === undefined ? {} : { connections: connections.service }),
     ...(health === undefined ? {} : { health }),
+    ...(byok === undefined ? {} : { byok }),
     ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
     ...(routeRepo === undefined ? {} : { routes: routeRepo }),
     meter,
