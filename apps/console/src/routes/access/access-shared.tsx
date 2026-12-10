@@ -39,6 +39,27 @@ export function FailureLine(props: { text: string | null }): JSX.Element | null 
   );
 }
 
+const RESET_STEPS = ['Email', 'Check your inbox', 'New password'] as const;
+
+/** The reset flow's three steps as bars; an ordered list, since the steps are discrete. */
+export function StepStrip(props: { step: 1 | 2 | 3 }): JSX.Element {
+  return (
+    <ol aria-label="Reset progress" className="m-0 grid list-none grid-cols-3 gap-1 p-0">
+      {RESET_STEPS.map((name, index) => (
+        <li
+          key={name}
+          aria-current={index + 1 === props.step ? 'step' : undefined}
+          className={`block h-[3px] rounded-full ${index < props.step ? 'bg-accent' : 'bg-border'}`}
+        >
+          <span className="sr-only">
+            Step {index + 1} of 3: {name}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function Field({
   ref,
   ...props

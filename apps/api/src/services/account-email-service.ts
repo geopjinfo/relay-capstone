@@ -13,6 +13,7 @@ import { accountTokens, type ResendPolicy } from './account-token-service.js';
 import { renderAccountEmail } from './account-email-templates.js';
 import { recordAudit } from './audit.js';
 import { authSource, NO_TRAIL, type AuthTrail } from './auth-audit.js';
+import { SSO_REQUIRED } from './login-service.js';
 import { fail, ok, type Result } from './result.js';
 
 export interface AccountEmailRepositories {
@@ -91,9 +92,6 @@ export async function queueFollowUpLink(
   await repos.tokens.retire('verify_email', user.id);
   return queueAccountLink(repos, links, 'reset_password', user, resendPolicy);
 }
-
-const SSO_REQUIRED =
-  'Your organization signs you in through its own provider. Use Sign in with SSO.';
 
 export interface AccountEmailService {
   /**

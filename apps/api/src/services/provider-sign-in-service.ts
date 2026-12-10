@@ -150,9 +150,12 @@ export function createProviderSignInService(deps: {
     readonly newUserId?: () => string;
     /** `org_` or `ws_` plus a ULID (REQ-730); wiring passes @relay/db's newTenantId. */
     readonly newTenantId: (prefix: 'org' | 'ws') => string;
-    /** True when an org enforces its own provider for the address (REQ-736, D-2204). */
-    readonly ssoRequired?: (email: string) => Promise<boolean>;
   };
+  /**
+   * True when an org enforces its own provider for the address (REQ-736, D-2204): such an address
+   * gets no new account and no new link by email here; an existing link keeps working.
+   */
+  readonly ssoRequired?: (email: string) => Promise<boolean>;
 }): ProviderSignInService {
   const now = deps.now ?? Date.now;
   const recent = (signedInAt: Date): boolean =>
@@ -189,9 +192,6 @@ export function createProviderSignInService(deps: {
       return { ok: false, reason: 'signup_refused', detail: 'no caller address', flow };
     const verdict = await signup.guard({ ip, email, captchaToken: null });
     if (!verdict.ok) return { ok: false, reason: 'signup_refused', detail: verdict.reason, flow };
-    if (signup.ssoRequired !== undefined && (await signup.ssoRequired(email))) {
-      return { ok: false, reason: 'sso_required', detail: 'org enforces its own provider', flow };
-    }
     if (flow.terms !== signup.termsVersion) {
       return {
         ok: false,
@@ -345,14 +345,25 @@ export function createProviderSignInService(deps: {
       // limits use their own connection, which a transaction must not wait on.
       let vetted = false;
       const email = account.verifiedEmail;
-      if (flow.intent === 'signup' && deps.signup !== undefined && email !== null) {
-        const unknown = await deps.uow.transaction(async ({ users }) =>
-          ok(
-            (await users.findByIdentity(account.issuer, account.subject)) === null &&
-              (await users.findByEmail(email)) === null,
-          ),
+      const signingUp = flow.intent === 'signup' && deps.signup !== undefined;
+      if (email !== null && (signingUp || deps.ssoRequired !== undefined)) {
+        const known = await deps.uow.transaction(async ({ users }) =>
+          ok({
+            linked: (await users.findByIdentity(account.issuer, account.subject)) !== null,
+            byEmail: (await users.findByEmail(email)) !== null,
+          }),
         );
-        if (unknown.ok && unknown.value) {
+        const unlinked = known.ok && !known.value.linked;
+        // A new account or a new link by email would walk around the org's own sign-in; an
+        // existing link stays the org's to remove. Asked outside the write transaction, as login does.
+        if (
+          unlinked &&
+          deps.ssoRequired !== undefined &&
+          (await deps.ssoRequired(email.trim().toLowerCase()))
+        ) {
+          return refuse('sso_required', 'org enforces its own provider', flow);
+        }
+        if (signingUp && unlinked && !known.value.byEmail) {
           const refusal = await vet(account, email, flow, attempt.ip ?? '');
           if (refusal !== null) return refusal;
           vetted = true;

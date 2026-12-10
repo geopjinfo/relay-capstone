@@ -361,7 +361,7 @@ describe('OpenAiCompatibleProvider on OpenRouter (REQ-288)', () => {
       model: 'alpha-small',
       messages: request.messages,
       temperature: 0,
-      max_tokens: 1024,
+      max_completion_tokens: 1024,
       provider: routing,
       reasoning_effort: 'none',
       seed: 7,
@@ -373,6 +373,24 @@ describe('OpenAiCompatibleProvider on OpenRouter (REQ-288)', () => {
       'temperature',
       'max_tokens',
     ]);
+  });
+
+  // OpenAI answers 400 to max_tokens on its reasoning models; OpenRouter takes either field.
+  it.each(['none', 'high'] as const)(
+    'REQ-288: with reasoning effort %s the limit goes as max_completion_tokens, never max_tokens',
+    async (effort) => {
+      const { pool, ai } = provider(undefined, { reasoningEffort: effort });
+      const body = bodyOf(await wireBody(ai, pool, request));
+      expect(body['max_completion_tokens']).toBe(1024);
+      expect(body).not.toHaveProperty('max_tokens');
+    },
+  );
+
+  it('REQ-288: without a reasoning effort the body keeps max_tokens', async () => {
+    const { pool, ai } = provider();
+    const body = bodyOf(await wireBody(ai, pool, request));
+    expect(body['max_tokens']).toBe(1024);
+    expect(body).not.toHaveProperty('max_completion_tokens');
   });
 
   it('REQ-288: an error body on HTTP 200 is upstream_http classed by its code, not an invalid reply', async () => {
