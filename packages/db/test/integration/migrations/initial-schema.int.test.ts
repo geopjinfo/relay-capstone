@@ -201,6 +201,7 @@ describe('initial migration', () => {
       '0162_audit_org_validate',
       '0163_org_sso',
       '0164_platform_operator',
+      '0165_plan_usage',
     ]);
   });
 

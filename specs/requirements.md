@@ -5646,6 +5646,15 @@ Decision D-2072.
 - With `RELAY_USAGE_METERING` on (off by default, refused under graded) the api rolls up today and the 7 days before it every `RELAY_USAGE_ROLLUP_EVERY_SECONDS` (900), so a day is still counted and closed after an outage of up to a week, then recounts the latest closed day and logs an error when usage was missed. A pass that fails is logged as an error.
 - Through the table the api reads only its own org's counters and writes them only through the rollup. The rollup and recount functions are the rollup job's system calls and see every org; the worker can't call either.
 
+### REQ-752 Enforcement points (v3 Must, T5)
+Part one (D-2183, D-2184) holds runs and workflows to the org's plan; part two adds AI spend, storage, members and workspaces.
+- In multi mode a manual trigger, hook, schedule fire, re-run (single or bulk) or recovery counts against the plan's `runs_per_month` (REQ-750) before the run is inserted, in the api's own transaction and never in a worker checkpoint. A refused schedule fire is recorded as a failed occurrence and the schedule moves on; a refused bulk re-run item is marked failed with the code. A failed run's handler and a call_workflow child still start, as they belong to a run already going.
+- A new workflow (create, compile, template, promotion import, the setup wizard's starter) counts against the plan's `workflows`.
+- Use is the whole org's across its workspaces, read through the owner's function `relay_plan_usage` (migration 0165) for the transaction's org only: runs this UTC month are the REQ-751 counters for days before yesterday plus a live count from yesterday on, or with `RELAY_USAGE_METERING` off a live count of the whole month; workflows, members and workspaces are counted live.
+- At 100% of a limit the call is refused with 409 `plan_limit_reached`, a message saying what the plan allows, what is used and how to get past it (runs: the next UTC month or a larger plan; workflows: a larger plan, as no route deletes one), and one detail with the path `plan.limits.<key>` and "used of limit used" (the recover route's 409 has no details, so its message alone carries them). Nothing is written.
+- From 80% (REQ-755's `usageLevel`, counting the one just admitted) a successful trigger, hook or workflow create answers with `Relay-Plan-Warning: <key>; used=<n>; limit=<n>`.
+- No limit on the key, or no plan row for the org, reads no usage and refuses nothing. Single mode never reads the plan, so a single-mode install behaves as before whatever its plan row says.
+
 ## v3 T7 plans and billing
 
 ### REQ-770 Plan catalog (v3 Could, T7)

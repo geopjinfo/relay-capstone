@@ -462,6 +462,11 @@ const usageRollup =
         everyMs: config.usageMetering.everyMs,
         ...(config.usageMetering.meters === null ? {} : { meters: config.usageMetering.meters }),
       });
+// Plan run limits (REQ-752, D-2183) read the rollup's counters for closed days; without it each
+// check counts the org's whole month live, which is exact but grows with the month's runs.
+if (config.tenancy === 'multi' && config.usageMetering === null) {
+  logger.warn('RELAY_USAGE_METERING is off: plan runs per month are counted live over the month');
+}
 // The hosted trial's sweep (REQ-486 part three): it erases through the purge login, so a trial
 // without one would keep every visitor's runs; say so loudly rather than fail the start.
 const demoProblem = demoSweepProblem(config);

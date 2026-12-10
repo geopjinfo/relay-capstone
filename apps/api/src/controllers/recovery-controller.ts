@@ -62,6 +62,11 @@ export function toConfirmResponse(
   if (plan.reason === ORG_SUSPENDED && value.suspendedAt !== undefined) {
     return toErrorResult(orgSuspendedFailure(value.suspendedAt));
   }
+  if (value.planRefusal !== undefined) {
+    // The recover 409 has no details in its schema; the message carries the use and the limit.
+    const { code, message } = value.planRefusal;
+    return toErrorResult({ code, message });
+  }
   if (plan.reason === PAYMENT_OVERDUE) {
     return toErrorResult({
       code: 'forbidden',

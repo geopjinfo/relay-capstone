@@ -88,6 +88,7 @@ import {
   createOrgSsoRepository,
   createOperatorRepository,
   createOrgSuspensionRepository,
+  createPlanUsageRepository,
   createUsageRepository,
   createMeterReportRepository,
   type UsageMeter,
@@ -1310,6 +1311,14 @@ export function wireApi(w: Wiring): WiredApi {
   const secretBindingsOn = secretBindingsEnabled(flags.profile, flags.flags);
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
+  // Plan limits hold in multi mode only; single mode's one org has the unlimited plan (REQ-752).
+  const plansOn = tenancyMode() === 'multi';
+  // Without the rollup the month's runs are counted live, never from stale counters (D-2183).
+  const planCounters = flagOn(flags.flags, 'RELAY_USAGE_METERING');
+  const planReposFor = (ex: Kysely<Database>) => ({
+    plans: createOrgPlanRepository(ex, currentScope()),
+    planUsage: createPlanUsageRepository(ex, { counters: planCounters }),
+  });
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const concurrencyKeysOn = flagOn(flags.flags, 'RELAY_CONCURRENCY_KEYS');
   // The throttle runs only in the keyed claim, so it needs the concurrency flag too (REQ-266).
@@ -1359,7 +1368,14 @@ export function wireApi(w: Wiring): WiredApi {
   const publishRequiresReview = async () =>
     (await settings.runtime('publish_requires_review')).value === 1;
   const workflows = createWorkflowService({
-    uow,
+    uow: plansOn
+      ? createUnitOfWork(
+          w.db,
+          (ex) => ({ ...createRepositories(ex, currentScope()), ...planReposFor(ex) }),
+          hooks,
+        )
+      : uow,
+    ...(plansOn ? { planLimits: true } : {}),
     workspaceId: currentWorkspaceId,
     // Multi mode: the server picks ids and the client's id becomes the slug (REQ-705, D-2009).
     ...(tenancyMode() === 'multi' ? { newWorkflowId } : {}),
@@ -1497,7 +1513,7 @@ export function wireApi(w: Wiring): WiredApi {
   // Multi mode only (REQ-780): a suspended org's new runs are refused at admission.
   const suspensionOn = tenancyMode() === 'multi';
   const triggerUowFor = (h: ReturnType<typeof apiHooks>, plain: typeof uow) =>
-    secretsOn || connectionsOn || billingOn || suspensionOn
+    secretsOn || connectionsOn || billingOn || suspensionOn || plansOn
       ? createUnitOfWork(
           w.db,
           (ex) => ({
@@ -1516,6 +1532,7 @@ export function wireApi(w: Wiring): WiredApi {
             ...(suspensionOn
               ? { orgSuspensions: createOrgSuspensionRepository(ex, currentScope()) }
               : {}),
+            ...(plansOn ? planReposFor(ex) : {}),
           }),
           h,
         )
@@ -1560,6 +1577,7 @@ export function wireApi(w: Wiring): WiredApi {
         : {}),
       ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
       ...(suspensionOn ? { orgSuspension: true } : {}),
+      ...(plansOn ? { planLimits: true } : {}),
     });
   const triggerService = triggerServiceFor(triggerUow);
   const bgTriggerService = triggerServiceFor(bgTriggerUow);
@@ -2320,6 +2338,7 @@ export function wireApi(w: Wiring): WiredApi {
         (ex) => ({
           ...createRepositories(ex, currentScope()),
           recovery: createRecoveryRepository(ex, currentScope()),
+          ...(plansOn ? planReposFor(ex) : {}),
         }),
         hooks,
       )
@@ -2846,6 +2865,7 @@ export function wireApi(w: Wiring): WiredApi {
               }
             : {}),
           ...(intakeHoldOn ? { intakeHold: { maxHeldRuns } } : {}),
+          ...(plansOn ? { planLimits: { log: w.logger } } : {}),
           ...(billingOn
             ? {
                 overdueSince: async () => {
@@ -3020,9 +3040,11 @@ export function wireApi(w: Wiring): WiredApi {
                       audit: createAuditRepository(ex, currentScope()),
                       workflows: createWorkflowRepository(ex, currentScope()),
                       settings: createSettingsRepository(ex, currentScope()),
+                      ...(plansOn ? planReposFor(ex) : {}),
                     }),
                     hooks,
                   ),
+                  plansOn ? { planLimits: true } : {},
                 ),
               ),
             ),

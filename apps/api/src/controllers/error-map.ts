@@ -121,6 +121,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   run_key_taken: 409,
   run_key_missing: 409,
   approval_context_mismatch: 409,
+  plan_limit_reached: 409,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -341,6 +342,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     "AI run key: the gateway holds another key under this workspace's run key id, so it minted nothing; an operator renames that key (REQ-416, production profile)",
   run_key_missing:
     'AI route test: the workspace has no run key at the gateway yet; mint one with POST /ai/run-key, then test again (REQ-426, production profile)',
+  plan_limit_reached: "A limit of the organization's plan is used up (REQ-752)",
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:
@@ -377,4 +379,6 @@ export const PRODUCTION_ERROR_DESCRIPTIONS: Readonly<Partial<Record<ApiErrorCode
     'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks, API keys and, with RELAY_TENANCY=multi, each signed-in user (REQ-787); simulations running at once)',
   database_busy:
     'A run row lock wait timed out, a run to erase is in use, or a request held its database connection past DATABASE_HOLD_CAP_MS (REQ-746); retry after Retry-After',
+  plan_limit_reached:
+    "Multi mode: the organization's plan limit is used up, so a trigger, webhook, schedule, re-run or recovery past the month's runs, or a new workflow past the plan's workflows, is refused; details name the limit key with what is used and what the plan allows. Retrying doesn't help: runs start again next UTC month, and a larger plan lifts either limit; from 80% a successful answer carries Relay-Plan-Warning (REQ-752, production profile)",
 };

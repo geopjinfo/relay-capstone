@@ -4,6 +4,7 @@ import { createLocalSecretCipher } from '@relay/clients';
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { CreateRunOutcome, NewRun, RunState, TriggerTarget } from '@relay/db';
+import { UNLIMITED_PLAN } from '@relay/engine';
 import { createTriggerController } from '../../../src/controllers/trigger-controller.js';
 import {
   type ChildTriggerRepositories,
@@ -1356,5 +1357,148 @@ describe('org suspension (REQ-780)', () => {
     const single = suspendedOrg(SINCE, workflow, false);
     expect((await single.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
     expect(single.reads()).toBe(0);
+  });
+});
+
+describe('plan run limits (REQ-752)', () => {
+  function planned(used: number, max: number | null, serving = workflow) {
+    const f = fakeUow([], serving);
+    const counted: string[] = [];
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      plans: {
+        current: () =>
+          Promise.resolve({
+            planKey: 'team',
+            limits: { ...UNLIMITED_PLAN.limits, runs_per_month: max },
+          }),
+      },
+      planUsage: {
+        used: (metric) => {
+          counted.push(metric);
+          return Promise.resolve(used);
+        },
+      },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+      ...ids,
+      planLimits: true,
+    });
+    return { f, svc, repos, counted };
+  }
+
+  it('REQ-752: at the month limit a manual trigger and a re-run are 409 plan_limit_reached and start nothing', async () => {
+    const p = planned(100, 100);
+    const res = await p.svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(res.ok ? null : res.error).toMatchObject({
+      code: 'plan_limit_reached',
+      details: [{ path: 'plan.limits.runs_per_month', message: '100 of 100 used' }],
+    });
+    const rerun = await p.svc.rerun('run_old', { version: 'current' }, log, TEST_SOURCE);
+    expect(rerun.ok ? null : rerun.error.code).toBe('plan_limit_reached');
+    expect(p.counted).toEqual(['runs', 'runs']);
+    expect(p.f.created).toHaveLength(0);
+    expect(p.f.audited).toHaveLength(0);
+  });
+
+  it('REQ-752: at the month limit a webhook is 409 plan_limit_reached and starts nothing', async () => {
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const p = planned(3, 3, hooked);
+    const res = await p.svc.webhook('wf_a', 'whsec_right', {}, log);
+    expect(res.ok ? null : res.error.code).toBe('plan_limit_reached');
+    expect(p.counted).toEqual(['runs']);
+    expect(p.f.created).toHaveLength(0);
+    expect(p.f.committed).toHaveLength(0);
+  });
+
+  it('REQ-752: at the month limit a schedule fire is refused in the fire transaction and starts nothing', async () => {
+    const scheduled: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'schedule', cron: '* * * * *' } },
+    };
+    const p = planned(3, 3, scheduled);
+    const res = await p.svc.scheduledIn(p.repos, 'wf_a', new Date(0), log);
+    expect(res.ok ? null : res.error.code).toBe('plan_limit_reached');
+    expect(p.f.created).toHaveLength(0);
+  });
+
+  it("REQ-752: a failed run's handler still starts at the limit, since it belongs to a run already going", async () => {
+    const handler: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'on_failure' } },
+    };
+    const p = planned(5, 5, handler);
+    const res = await p.svc.failureIn(
+      {
+        ...p.repos,
+        runs: { ...p.repos.runs, findFailureHandlerRunId: () => Promise.resolve(null) },
+      },
+      {
+        runId: 'run_failed',
+        workflowId: 'wf_source',
+        handlerId: 'wf_a',
+        errorCode: 'timeout',
+        nodeId: null,
+        failedAt: new Date(0),
+        input: {},
+        succeeded: [],
+      },
+      log,
+    );
+    expect(res.ok).toBe(true);
+    expect(p.counted).toEqual([]);
+    expect(p.f.created).toHaveLength(1);
+  });
+
+  it('REQ-752: a run that leaves the org at 80% carries the warning, one below it does not', async () => {
+    const warned = await planned(79, 100).svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(warned).toMatchObject({
+      ok: true,
+      value: { planWarning: { limit: 'runs_per_month', used: 80, max: 100 } },
+    });
+    const quiet = await planned(78, 100).svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(quiet.ok && quiet.value.planWarning).toBeUndefined();
+  });
+
+  it('REQ-752: a call_workflow child still starts at the limit, since it belongs to a run already going', async () => {
+    const p = planned(5, 5);
+    const child = await p.svc.childIn(
+      { ...p.repos, runs: { ...p.repos.runs, findChildRunId: () => Promise.resolve(null) } },
+      { parentRunId: 'run_parent', stepSeq: 2, depth: 1, workflowId: 'wf_a', input: {} },
+      log,
+    );
+    expect(child.ok).toBe(true);
+    expect(p.counted).toEqual([]);
+  });
+
+  it('REQ-752: with no runs limit nothing is counted, and without planLimits no plan is read', async () => {
+    const p = planned(1_000_000, null);
+    expect((await p.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(p.counted).toEqual([]);
+    const f = fakeUow([]);
+    let reads = 0;
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      plans: {
+        current: () => {
+          reads += 1;
+          return Promise.resolve(null);
+        },
+      },
+    };
+    const svc = createTriggerService({ uow: { transaction: (fn) => fn(repos) }, ...ids });
+    expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(reads).toBe(0);
+  });
+
+  it('REQ-752: the trigger answer carries Relay-Plan-Warning from 80%', async () => {
+    const controller = createTriggerController(planned(899, 1000).svc);
+    const res = await controller.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(res.status).toBe(202);
+    expect(res.headers).toEqual({ 'relay-plan-warning': 'runs_per_month; used=900; limit=1000' });
   });
 });
