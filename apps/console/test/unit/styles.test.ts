@@ -877,4 +877,9 @@ describe('canvas labels (REQ-512)', () => {
         expect(pairRatio(theme, fg, bg), theme).toBeGreaterThanOrEqual(4.5);
     },
   );
+  it('REQ-437: the Admin section fade is cut with the rest of the motion', () => {
+    const rule = /\.section-fade \{([\s\S]*?)\n\}/.exec(globalCss)?.[1] ?? '';
+    expect(rule).toMatch(/animation: section-fade/);
+    expect(rule).toMatch(/@variant motion-cut \{\s*animation: none;/);
+  });
 });

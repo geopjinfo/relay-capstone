@@ -7912,3 +7912,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Date:** 2026-12-10
 - **Decision:** REQ-283's eval run confusion cells fade in by value rank within each matrix: non-zero cells get a capped rank, the largest count starts first, ties keep the earliest rank, and zero cells stay unanimated. Reduced-motion settings cut the animation.
 - **Why:** the diagonal of a healthy classifier should read before the off-diagonal noise without changing the table's text, headers or poll keys.
+
+## D-2381 Admin settings search and section fade
+- **Date:** 2026-12-10
+- **Decision:** Settings > Admin keeps the left navigation in place while a labelled search field filters setting links by their visible label or group. Matching label text is marked in the link, the current result count is announced politely, and Escape clears the field without changing focus or the URL. Changing Admin sections keys a fade-in wrapper inside the right-hand section only, with the motion-cut rule removing the effect under reduced motion.
+- **Why:** Admin has enough settings that finding one by group or name is faster than scanning every link, and animating only the content pane confirms the section change without making the navigation feel unstable.
+- **Trade-off:** A group-label match keeps the whole group visible but only labels that contain the typed text are marked, so links in a matched group are not decorated unless their own text also matches.
+
