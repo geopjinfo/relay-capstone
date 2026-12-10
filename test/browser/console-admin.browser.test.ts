@@ -602,6 +602,45 @@ describe('admin area in a real browser (REQ-447)', () => {
     90_000,
   );
 
+  it('REQ-257: at 1280 px the audit table keeps every column readable, with and without the detail open', async () => {
+    const page = await open(prod(), adminToken, '/settings/audit');
+    try {
+      await heading(page, 'Audit log');
+      const table = page.getByRole('table', { name: 'Audit events, newest first' });
+      await table.getByRole('row').nth(1).waitFor();
+      // The video re-cut caught Action and Target squeezed to one character a line.
+      const widths = async () =>
+        Object.fromEntries(
+          await Promise.all(
+            ['Time', 'Actor', 'Action', 'Target', 'Channel', 'Outcome'].map(async (name) => {
+              const box = await table.getByRole('columnheader', { name }).boundingBox();
+              return [name, Math.round(box?.width ?? 0)] as const;
+            }),
+          ),
+        );
+      const readable = async (when: string) => {
+        const w = await widths();
+        for (const [name, width] of Object.entries(w))
+          expect(width, `${name} column ${when}`).toBeGreaterThanOrEqual(56);
+        // The two columns that carry the words get room for them.
+        expect(w['Action'], `Action column ${when}`).toBeGreaterThanOrEqual(120);
+        expect(w['Target'], `Target column ${when}`).toBeGreaterThanOrEqual(120);
+      };
+      await readable('closed');
+      // No header wraps: each is one 16 px label line plus its padding.
+      const headers = await table
+        .getByRole('columnheader')
+        .evaluateAll((ths) => ths.map((th) => th.getBoundingClientRect().height));
+      for (const h of headers) expect(h).toBeLessThanOrEqual(16 + 16 + 2);
+      // Opening an event's detail must not squeeze the table either.
+      await table.getByRole('row').nth(1).getByRole('link').first().click();
+      await page.getByRole('heading', { level: 2 }).first().waitFor();
+      await readable('with the detail open');
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   it('REQ-241: on a 390 px phone the header is one row and the nav one scrolling row, everyday sections first', async () => {
     const page = await open(prod(), adminToken, '/runs', 'light', { width: 390, height: 844 });
     try {

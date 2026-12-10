@@ -6,6 +6,7 @@ import type { TokenStore } from '../../src/api/token-store.js';
 import { createApiClient } from '../../src/api/api-fetch.js';
 import { createSessionStore } from '../../src/api/session-store.js';
 import { createTokenStore } from '../../src/api/token-store.js';
+import { createWorkspaceStore } from '../../src/api/workspace-store.js';
 import { App } from '../../src/app/app.js';
 import { createQueryClient } from '../../src/app/query-client.js';
 import { fakeFetch, json, type Recorded, type Responder } from './fake-api.js';
@@ -80,9 +81,17 @@ export function renderSignedIn(
     ...LANDING_ROUTES,
     ...options.routes,
   });
-  const client = createApiClient({ fetch: fake.fetch, tokens, onSessionEnded: sessions.ended });
+  const workspace = createWorkspaceStore(window.sessionStorage);
+  const client = createApiClient({
+    fetch: fake.fetch,
+    tokens,
+    onSessionEnded: sessions.ended,
+    workspace,
+  });
   const queryClient = createQueryClient();
-  const view = render(<App services={{ client, tokens, sessions }} queryClient={queryClient} />);
+  const view = render(
+    <App services={{ client, tokens, sessions, workspace }} queryClient={queryClient} />,
+  );
   return { ...view, tokens, client, queryClient, calls: fake.calls };
 }
 

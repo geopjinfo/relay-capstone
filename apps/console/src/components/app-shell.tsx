@@ -44,8 +44,11 @@ export function AppShell(props: {
   /** The environment badge, when known. */
   environment?: ReactNode;
   user: ReactNode;
+  /** A full-bleed page (the builder): no nav column from md up and no width cap (D-1984). */
+  focus?: boolean;
   children: ReactNode;
 }): JSX.Element {
+  const focus = props.focus === true;
   const main = useRef<HTMLElement>(null);
   return (
     <div className="flex min-h-screen flex-col bg-bg text-fg">
@@ -74,7 +77,7 @@ export function AppShell(props: {
         {/* One scrolling strip on a phone; below 24rem (320 px, 400% zoom) it wraps, as reflow (WCAG 1.4.10) asks. */}
         <nav
           aria-label="Main"
-          className="flex flex-nowrap gap-1 overflow-x-auto max-[24rem]:flex-wrap max-[24rem]:overflow-x-visible border-b border-border bg-surface px-2 py-2 md:w-52 md:overflow-x-visible md:shrink-0 md:flex-col md:items-stretch md:gap-px md:border-r md:border-b-0"
+          className={`flex flex-nowrap gap-1 overflow-x-auto border-b border-border bg-surface px-2 py-2 max-[24rem]:flex-wrap max-[24rem]:overflow-x-visible md:w-52 md:shrink-0 md:flex-col md:items-stretch md:gap-px md:overflow-x-visible md:border-r md:border-b-0 ${focus ? 'md:hidden' : ''}`}
         >
           {props.nav.map((item, i) => {
             const Icon = item.icon;
@@ -108,7 +111,7 @@ export function AppShell(props: {
           id="main"
           ref={main}
           tabIndex={-1}
-          className="relative w-full max-w-[80rem] min-w-0 flex-1 px-4 py-4 wrap-anywhere md:px-6"
+          className={`relative w-full min-w-0 flex-1 px-4 py-4 wrap-anywhere md:px-6 ${focus ? '' : 'max-w-[80rem]'}`}
         >
           {props.children}
         </main>

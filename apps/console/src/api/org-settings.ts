@@ -7,6 +7,8 @@ import type {
   OrgMember,
   OrgMembers,
   OrgUsage,
+  OrgWorkspace,
+  SlugCheck,
 } from '@relay/contract';
 import { ApiError, type ApiClient } from './api-fetch.js';
 
@@ -108,4 +110,69 @@ export async function transferOrgOwnership(
 ): Promise<void> {
   const init = { method: 'POST', body: { user_id: userId } } as const;
   await client.request(orgPath(orgSlug, '/transfer'), init);
+}
+
+export interface OrgWorkspaceList {
+  workspaces: OrgWorkspace[];
+}
+
+export function getOrgWorkspaces(
+  client: ApiClient,
+  orgSlug: string,
+  signal: AbortSignal,
+): Promise<OrgWorkspaceList | null> {
+  return orNull(client.request<OrgWorkspaceList>(orgPath(orgSlug, '/workspaces'), { signal }));
+}
+
+/** Name and slug for a new org (multi mode) or workspace (org admin) (REQ-730). */
+export interface SpaceCreate {
+  name: string;
+  slug: string;
+}
+
+export async function createWorkspace(
+  client: ApiClient,
+  orgSlug: string,
+  body: SpaceCreate,
+): Promise<OrgWorkspace> {
+  const init = { method: 'POST', body } as const;
+  return (await client.request<OrgWorkspace>(orgPath(orgSlug, '/workspaces'), init)).body;
+}
+
+export async function createOrg(client: ApiClient, body: SpaceCreate): Promise<void> {
+  await client.request('/orgs', { method: 'POST', body });
+}
+
+export async function renameWorkspace(
+  client: ApiClient,
+  orgSlug: string,
+  workspaceSlug: string,
+  name: string,
+): Promise<void> {
+  const path = orgPath(orgSlug, `/workspaces/${encodeURIComponent(workspaceSlug)}`);
+  await client.request(path, { method: 'PATCH', body: { name } });
+}
+
+export async function setWorkspaceArchived(
+  client: ApiClient,
+  orgSlug: string,
+  workspaceSlug: string,
+  archived: boolean,
+): Promise<void> {
+  const action = archived ? 'archive' : 'unarchive';
+  const path = orgPath(orgSlug, `/workspaces/${encodeURIComponent(workspaceSlug)}/${action}`);
+  await client.request(path, { method: 'POST' });
+}
+
+/** Live availability for the create dialogs; only `taken` needs the server. */
+export async function checkSlug(
+  client: ApiClient,
+  kind: 'org' | 'workspace',
+  slug: string,
+  orgSlug: string | null,
+  signal: AbortSignal,
+): Promise<SlugCheck> {
+  const query = new URLSearchParams({ kind, slug });
+  if (orgSlug !== null) query.set('org', orgSlug);
+  return (await client.request<SlugCheck>(`/slugs/check?${query.toString()}`, { signal })).body;
 }

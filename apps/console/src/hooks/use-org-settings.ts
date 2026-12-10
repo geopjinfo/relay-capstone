@@ -1,6 +1,21 @@
-import type { AccessPolicyWrite, MyOrgs, OrgInviteCreate } from '@relay/contract';
+import type {
+  AccessPolicyWrite,
+  MyOrgs,
+  OrgInviteCreate,
+  SwitcherOrg,
+  SwitcherWorkspace,
+} from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { localSlugProblem } from '@relay/contract/tenancy-rules';
 import {
+  checkSlug,
+  createOrg,
+  createWorkspace,
+  getOrgWorkspaces,
+  renameWorkspace,
+  setWorkspaceArchived,
+  type SpaceCreate,
   getAccessPolicy,
   getMyOrgs,
   getOrgMembers,
@@ -20,12 +35,77 @@ const KEYS = {
   usage: (org: string) => ['orgs', org, 'usage'] as const,
   access: ['settings', 'access'] as const,
   members: (org: string) => ['orgs', org, 'members'] as const,
+  workspaces: (org: string) => ['orgs', org, 'workspaces'] as const,
 };
 
-/** The org the console is in: the last used one, else the first listed (REQ-731). */
-export function currentOrgSlug(orgs: MyOrgs): string | null {
-  const last = orgs.last_used?.org_id;
-  return (orgs.orgs.find((o) => o.id === last) ?? orgs.orgs[0])?.slug ?? null;
+const NO_STORE = {
+  get: (): string | null => null,
+  subscribe: (): (() => void) => () => undefined,
+};
+
+/** The workspace this tab picked in the switcher, or null for the api's last used (REQ-731). */
+export function useActiveWorkspace(): string | null {
+  const store = useApi().workspace ?? NO_STORE;
+  return useSyncExternalStore(store.subscribe, store.get);
+}
+
+/**
+ * Moves this tab to a workspace (REQ-731): later calls carry it, and every cached read, which
+ * belonged to the old one, is reset. Null when the console has no workspace store.
+ */
+export function useEnterWorkspace(): ((workspaceId: string) => void) | null {
+  const { workspace } = useApi();
+  const cache = useQueryClient();
+  if (workspace === undefined) return null;
+  return (workspaceId) => {
+    workspace.set(workspaceId);
+    void cache.resetQueries();
+  };
+}
+
+function usable(orgs: MyOrgs, workspaceId: string): boolean {
+  return orgs.orgs.some((o) => o.workspaces.some((w) => w.id === workspaceId && !w.archived));
+}
+
+/**
+ * Drops a picked workspace the user can no longer use (archived, or access removed), so the
+ * header the api gets matches the workspace the menu shows, then re-reads every page.
+ */
+export function useForgetUnusableWorkspace(orgs: MyOrgs | null | undefined): void {
+  const { workspace } = useApi();
+  const cache = useQueryClient();
+  const active = useActiveWorkspace();
+  useEffect(() => {
+    if (workspace === undefined || orgs === undefined || orgs === null || active === null) return;
+    if (usable(orgs, active)) return;
+    workspace.clear();
+    void cache.resetQueries();
+  }, [workspace, cache, orgs, active]);
+}
+
+/**
+ * Where the console is (REQ-731): the workspace this tab picked, else the last used one, else
+ * the first active workspace of the first org. Archived workspaces are never current.
+ */
+export function currentSpace(
+  orgs: MyOrgs,
+  active: string | null = null,
+): { org: SwitcherOrg; workspace: SwitcherWorkspace | null } | null {
+  const live = (w: SwitcherWorkspace): boolean => !w.archived;
+  for (const id of [active, orgs.last_used?.workspace_id ?? null]) {
+    if (id === null) continue;
+    for (const org of orgs.orgs) {
+      const workspace = org.workspaces.find((w) => w.id === id && live(w));
+      if (workspace) return { org, workspace };
+    }
+  }
+  const org = orgs.orgs.find((o) => o.id === orgs.last_used?.org_id) ?? orgs.orgs[0];
+  return org ? { org, workspace: org.workspaces.find(live) ?? null } : null;
+}
+
+/** The org the console is in, by its slug (REQ-731). */
+export function currentOrgSlug(orgs: MyOrgs, active: string | null = null): string | null {
+  return currentSpace(orgs, active)?.org.slug ?? null;
 }
 
 export function useMyOrgs() {
@@ -34,6 +114,11 @@ export function useMyOrgs() {
     queryKey: KEYS.myOrgs,
     queryFn: ({ signal }) => getMyOrgs(client, signal),
     retry: false,
+    // The header reads it on every page; it changes only through this console's own creates,
+    // switches and invites, which invalidate it, so focus and reconnect don't re-ask.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 
@@ -105,4 +190,97 @@ export function useOrgMembers(orgSlug: string | null) {
     },
   });
   return { members, change };
+}
+
+export type WorkspaceChange =
+  | { kind: 'create'; body: SpaceCreate }
+  | { kind: 'rename'; slug: string; name: string }
+  | { kind: 'archive'; slug: string; archived: boolean };
+
+export function useOrgWorkspaces(orgSlug: string | null) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const org = orgSlug ?? '';
+  const workspaces = useQuery({
+    queryKey: KEYS.workspaces(org),
+    queryFn: ({ signal }) => getOrgWorkspaces(client, org, signal),
+    enabled: orgSlug !== null,
+    retry: false,
+  });
+  const change = useMutation({
+    mutationFn: async (c: WorkspaceChange): Promise<void> => {
+      if (c.kind === 'create') await createWorkspace(client, org, c.body);
+      else if (c.kind === 'rename') await renameWorkspace(client, org, c.slug, c.name);
+      else await setWorkspaceArchived(client, org, c.slug, c.archived);
+    },
+    // The switcher lists workspaces too, so both reads refresh.
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: KEYS.workspaces(org) });
+      await cache.invalidateQueries({ queryKey: KEYS.myOrgs });
+    },
+  });
+  return { workspaces, change };
+}
+
+export function useCreateWorkspace(orgSlug: string | null) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const org = orgSlug ?? '';
+  return useMutation({
+    mutationFn: (body: SpaceCreate) => createWorkspace(client, org, body),
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: KEYS.workspaces(org) });
+      await cache.invalidateQueries({ queryKey: KEYS.myOrgs });
+    },
+  });
+}
+
+export function useCreateOrg() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SpaceCreate) => createOrg(client, body),
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: KEYS.myOrgs });
+    },
+  });
+}
+
+export type SlugState = 'empty' | 'checking' | 'available' | 'taken' | 'reserved' | 'invalid';
+
+/**
+ * A slug's state as typed: the shape and reserved words are checked here, and `taken` is asked
+ * of the api 300 ms after typing stops. A failed check reads as available; the create call
+ * still refuses a clash.
+ */
+export function useSlugState(
+  kind: 'org' | 'workspace',
+  slug: string,
+  orgSlug: string | null,
+): SlugState {
+  const { client } = useApi();
+  const local = slug === '' ? null : localSlugProblem(slug);
+  const [remote, setRemote] = useState<{ slug: string; taken: boolean } | null>(null);
+  useEffect(() => {
+    if (slug === '' || local !== null) return;
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => {
+      checkSlug(client, kind, slug, orgSlug, abort.signal).then(
+        (check) => {
+          setRemote({ slug, taken: check.reason === 'taken' });
+        },
+        () => {
+          setRemote({ slug, taken: false });
+        },
+      );
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+      abort.abort();
+    };
+  }, [client, kind, slug, orgSlug, local]);
+  if (slug === '') return 'empty';
+  if (local !== null) return local;
+  if (remote?.slug !== slug) return 'checking';
+  return remote.taken ? 'taken' : 'available';
 }

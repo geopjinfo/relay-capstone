@@ -1,0 +1,296 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { InvitePreview, SignInOptions } from '@relay/contract';
+import { describe, expect, it } from 'vitest';
+import { RESEND_COOLDOWN_S } from '../../src/routes/access/verify-page.js';
+import { axeViolations } from '../support/axe.js';
+import { apiError, json, type Responder } from '../support/fake-api.js';
+import { renderConsole } from '../support/render.js';
+import { createSessionStore } from '../../src/api/session-store.js';
+import { createApiClient } from '../../src/api/api-fetch.js';
+import { createTokenStore } from '../../src/api/token-store.js';
+import { App } from '../../src/app/app.js';
+import { createQueryClient } from '../../src/app/query-client.js';
+import { fakeFetch } from '../support/fake-api.js';
+import { render } from '@testing-library/react';
+
+const TOKEN = 'T'.repeat(43);
+const INVITE = `rly_inv_${'i'.repeat(43)}`;
+const OPTIONS: SignInOptions = {
+  tenancy: 'multi',
+  local: true,
+  oidc: false,
+  providers: ['google', 'github'],
+  signup: true,
+  password_reset: true,
+  captcha_site_key: null,
+  terms_version: '2026-12-01',
+};
+const PREVIEW: InvitePreview = {
+  org_name: 'Acme',
+  invited_by: 'Ada Lovelace',
+  email: 'grace@acme.io',
+  org_role: 'member',
+  workspaces: [{ name: 'Production', role: 'editor' }],
+  expires_at: '2026-12-16T10:00:00.000Z',
+};
+
+/** Lets the last test's hashchange fire first, so it can't re-route this test's page. */
+async function open(hash: string, routes: Record<string, Responder>) {
+  window.location.hash = hash;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return renderConsole({ hash, token: null, routes });
+}
+
+const body = (call: { body: string | null } | undefined): unknown =>
+  JSON.parse(call?.body ?? 'null');
+
+describe('v3 sign-up (REQ-720)', () => {
+  it('REQ-720: signs up with email and password, sends the terms version and shows check your inbox', async () => {
+    const user = userEvent.setup();
+    const view = await open('#/signup', {
+      'GET /auth/options': () => json(200, OPTIONS),
+      'POST /signup': () => json(202, { status: 'verification_sent' }),
+    });
+    await screen.findByRole('heading', { name: 'Create your Relay account' });
+    expect(screen.getByRole('link', { name: 'Continue with GitHub' })).toHaveAttribute(
+      'href',
+      '/auth/github/start?intent=signup',
+    );
+    await user.type(screen.getByLabelText('Your name'), 'Ada');
+    await user.type(screen.getByLabelText('Work email'), ' Ada@Example.com ');
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery');
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await screen.findByRole('heading', { name: 'Check your inbox' });
+    const post = view.calls.find((c) => c.method === 'POST');
+    expect(body(post)).toEqual({
+      email: 'ada@example.com',
+      password: 'correct horse battery',
+      display_name: 'Ada',
+      accept_terms_version: '2026-12-01',
+    });
+    expect(post?.headers.get('authorization')).toBeNull();
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-720: a short password or unticked terms is caught before anything is sent', async () => {
+    const user = userEvent.setup();
+    const view = await open('#/signup', { 'GET /auth/options': () => json(200, OPTIONS) });
+    await user.type(await screen.findByLabelText('Your name'), 'Ada');
+    await user.type(screen.getByLabelText('Work email'), 'ada@example.com');
+    await user.type(screen.getByLabelText('Password'), 'short');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('at least 12 characters');
+    await user.type(screen.getByLabelText('Password'), ' but longer now');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Accept the terms');
+    expect(view.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('REQ-720: with no v3 routes, or sign-up closed, the page says to ask for an invite', async () => {
+    await open('#/signup', {});
+    await screen.findByRole('heading', { name: "Sign-up isn't open here" });
+  });
+
+  it('REQ-732: an invite link opens sign-up on an invite-only install and carries its token', async () => {
+    const user = userEvent.setup();
+    const view = await open(`#/signup?invite=${INVITE}`, {
+      'GET /auth/options': () => json(200, { ...OPTIONS, signup: false, providers: [] }),
+      'POST /signup': () => json(202, { status: 'verification_sent' }),
+    });
+    await screen.findByText(/no new organization is made/);
+    await user.type(screen.getByLabelText('Your name'), 'Grace');
+    await user.type(screen.getByLabelText('Work email'), 'grace@acme.io');
+    await user.type(screen.getByLabelText('Password'), 'a long enough phrase');
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await screen.findByRole('heading', { name: 'Check your inbox' });
+    expect(body(view.calls.find((c) => c.method === 'POST'))).toMatchObject({
+      invite_token: INVITE,
+    });
+    expect(window.location.href).not.toContain(INVITE);
+  });
+});
+
+describe('v3 email verification (REQ-721)', () => {
+  it('REQ-721: the emailed link spends its token once and drops it from the address bar', async () => {
+    const view = await open(`#/verify?token=${TOKEN}`, {
+      'POST /signup/verify': () => new Response(null, { status: 204 }),
+    });
+    await screen.findByRole('heading', { name: 'Email confirmed' });
+    expect(window.location.hash).toBe('#/verify');
+    const posts = view.calls.filter((c) => c.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(body(posts[0])).toEqual({ token: TOKEN });
+  });
+
+  it('REQ-721: an expired link says so in one line', async () => {
+    await open(`#/verify?token=${TOKEN}`, {
+      'POST /signup/verify': () => apiError(400, 'token_expired', 'expired'),
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('That link has expired.');
+  });
+
+  it('REQ-721: resend waits out a cooldown before it can send again', async () => {
+    const user = userEvent.setup();
+    const view = await open('#/verify?email=ada%40example.com', {
+      'POST /signup/resend': () => json(202, null),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Send the link again' }));
+    const button = await screen.findByRole('button', {
+      name: `Send again in ${String(RESEND_COOLDOWN_S)} s`,
+    });
+    await user.click(button);
+    await screen.findByText(/Sent\./);
+    expect(view.calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    expect(body(view.calls[0])).toEqual({ email: 'ada@example.com' });
+  });
+});
+
+describe('v3 password reset (REQ-723)', () => {
+  it('REQ-723: asking for a link answers the same whether or not the account exists', async () => {
+    const user = userEvent.setup();
+    const view = await open('#/reset', { 'POST /auth/reset': () => json(202, null) });
+    await user.type(await screen.findByLabelText('Email'), 'nobody@example.com');
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'If nobody@example.com has a Relay account',
+    );
+    expect(view.calls).toHaveLength(1);
+  });
+
+  it('REQ-723: a new password must match and be long enough, then signs out everywhere', async () => {
+    const user = userEvent.setup();
+    const view = await open(`#/reset?token=${TOKEN}`, {
+      'POST /auth/reset/confirm': () => new Response(null, { status: 204 }),
+    });
+    await screen.findByRole('heading', { name: 'Choose a new password' });
+    expect(window.location.hash).toBe('#/reset');
+    await user.type(screen.getByLabelText('New password'), 'a brand new phrase');
+    await user.type(screen.getByLabelText('Repeat the new password'), 'a brand new phrasE');
+    await user.click(screen.getByRole('button', { name: 'Set password' }));
+    expect(screen.getByRole('alert')).toHaveTextContent("don't match");
+    await user.clear(screen.getByLabelText('Repeat the new password'));
+    await user.type(screen.getByLabelText('Repeat the new password'), 'a brand new phrase');
+    await user.click(screen.getByRole('button', { name: 'Set password' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('signed out everywhere');
+    expect(body(view.calls.find((c) => c.method === 'POST'))).toEqual({
+      token: TOKEN,
+      password: 'a brand new phrase',
+    });
+  });
+});
+
+describe('v3 accept invite (REQ-732)', () => {
+  const path = `/invites/${INVITE}`;
+
+  it('REQ-732: shows the org, inviter and roles, and joins on accept', async () => {
+    const user = userEvent.setup();
+    const view = await open(`#/invite/${INVITE}`, {
+      [`GET ${path}`]: () => json(200, PREVIEW),
+      [`POST ${path}/accept`]: () => new Response(null, { status: 204 }),
+    });
+    await screen.findByRole('heading', { name: 'Join Acme on Relay' });
+    // The live token is dropped from the address bar and history as soon as the page reads it.
+    expect(window.location.hash).toBe('#/invite');
+    expect(screen.getByText(/Ada Lovelace invited grace@acme.io as member/)).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Production' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Accept invite' }));
+    await screen.findByRole('heading', { name: 'You joined Acme' });
+    expect(view.calls.map((c) => `${c.method} ${c.path}`)).toContain(`POST ${path}/accept`);
+  });
+
+  it('REQ-732: accepting while signed out asks to sign in first', async () => {
+    const user = userEvent.setup();
+    await open(`#/invite/${INVITE}`, {
+      [`GET ${path}`]: () => json(200, PREVIEW),
+      [`POST ${path}/accept`]: () => apiError(401, 'unauthorized', 'No session'),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Accept invite' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign in as grace@acme.io first');
+  });
+
+  it('REQ-732: a new person signs up from the invite, and a dead invite says why', async () => {
+    const user = userEvent.setup();
+    const view = await open(`#/invite/${INVITE}`, {
+      [`GET ${path}`]: () => json(200, PREVIEW),
+      'GET /auth/options': () => json(200, { ...OPTIONS, signup: false, providers: [] }),
+      'POST /signup': () => json(202, { status: 'verification_sent' }),
+    });
+    const join = await screen.findByRole('link', { name: 'Create an account to join' });
+    expect(join).toHaveAttribute('href', '#/signup');
+    await user.click(join);
+    await screen.findByText(/no new organization is made/);
+    expect(window.location.href).not.toContain(INVITE);
+    await user.type(screen.getByLabelText('Your name'), 'Grace');
+    await user.type(screen.getByLabelText('Work email'), 'grace@acme.io');
+    await user.type(screen.getByLabelText('Password'), 'a long enough phrase');
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await screen.findByRole('heading', { name: 'Check your inbox' });
+    expect(body(view.calls.find((c) => c.method === 'POST'))).toMatchObject({
+      invite_token: INVITE,
+    });
+    act(() => {
+      window.location.hash = '#/invite/rly_inv_gone';
+      window.dispatchEvent(new HashChangeEvent('hashchange', { newURL: window.location.href }));
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('expired, was revoked');
+    });
+  });
+});
+
+describe('v3 invite address without its token (REQ-732)', () => {
+  it('REQ-732: a reload of #/invite asks for the emailed link again', async () => {
+    await open('#/invite', {});
+    expect(
+      await screen.findByRole('heading', { name: 'Open your invite link' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('v3 additions to sign-in (REQ-720, REQ-723)', () => {
+  function signedOut(routes: Record<string, Responder>) {
+    window.sessionStorage.removeItem('relay.token');
+    window.location.hash = '#/sign-in';
+    const tokens = createTokenStore(window.sessionStorage);
+    const sessions = createSessionStore();
+    const fake = fakeFetch({
+      'GET /auth/methods': () => json(200, { local: true, oidc: false }),
+      'GET /auth/session': () => apiError(401, 'unauthorized', 'No active session'),
+      ...routes,
+    });
+    const client = createApiClient({ fetch: fake.fetch, tokens, onSessionEnded: sessions.ended });
+    render(<App services={{ client, tokens, sessions }} queryClient={createQueryClient()} />);
+  }
+
+  it('REQ-720: sign-in links to sign-up, reset and each provider when the api offers them', async () => {
+    signedOut({ 'GET /auth/options': () => json(200, OPTIONS) });
+    expect(await screen.findByRole('link', { name: 'Create an account' })).toHaveAttribute(
+      'href',
+      '#/signup',
+    );
+    expect(screen.getByRole('link', { name: 'Forgot your password?' })).toHaveAttribute(
+      'href',
+      '#/reset',
+    );
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      '/auth/google/start',
+    );
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-723: an api without the v3 routes shows sign-in as before', async () => {
+    signedOut({});
+    await screen.findByRole('heading', { name: 'Sign in to Relay' });
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole('link', { name: 'Forgot your password?' })).not.toBeInTheDocument();
+  });
+});

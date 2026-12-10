@@ -258,50 +258,55 @@ export function AuditPage(props: {
               </p>
             )}
           </form>
-          <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_24rem]">
-            <div className="grid min-w-0 content-start gap-3">
-              {history.isPending && <Loading />}
-              {history.error !== null && <ErrorBanner error={history.error} />}
-              {history.isSuccess && history.events.length === 0 && (
-                <EmptyState
-                  title={isAuditFiltered(filter) ? 'No matching events' : 'No events yet'}
-                >
-                  {isAuditFiltered(filter)
-                    ? 'No audit event matches these filters.'
-                    : 'Sign-ins, changes and exports will be recorded here.'}
-                </EmptyState>
-              )}
-              {history.events.length > 0 && (
-                <AuditTable
-                  events={history.events}
-                  caption="Audit events, newest first"
-                  selectedId={filter.event}
-                  detailHref={(event) => pageHref({ ...filter, event: event.id })}
-                />
-              )}
-              {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
-              {history.hasMore && (
-                <Button
-                  variant="secondary"
-                  className="justify-self-start"
-                  onClick={history.loadMore}
-                  disabled={history.loadingMore}
-                >
-                  {history.loadingMore ? 'Loading more...' : 'Load more'}
-                </Button>
-              )}
+          {/* The detail sits beside the table only while one is open and the slot is wide (D-1985). */}
+          <div className="@container">
+            <div
+              className={`grid gap-3 ${filter.event === null ? '' : '@5xl:grid-cols-[minmax(0,1fr)_24rem]'}`}
+            >
+              <div className="grid min-w-0 content-start gap-3">
+                {history.isPending && <Loading />}
+                {history.error !== null && <ErrorBanner error={history.error} />}
+                {history.isSuccess && history.events.length === 0 && (
+                  <EmptyState
+                    title={isAuditFiltered(filter) ? 'No matching events' : 'No events yet'}
+                  >
+                    {isAuditFiltered(filter)
+                      ? 'No audit event matches these filters.'
+                      : 'Sign-ins, changes and exports will be recorded here.'}
+                  </EmptyState>
+                )}
+                {history.events.length > 0 && (
+                  <AuditTable
+                    events={history.events}
+                    caption="Audit events, newest first"
+                    selectedId={filter.event}
+                    detailHref={(event) => pageHref({ ...filter, event: event.id })}
+                  />
+                )}
+                {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
+                {history.hasMore && (
+                  <Button
+                    variant="secondary"
+                    className="justify-self-start"
+                    onClick={history.loadMore}
+                    disabled={history.loadingMore}
+                  >
+                    {history.loadingMore ? 'Loading more...' : 'Load more'}
+                  </Button>
+                )}
+              </div>
+              {filter.event !== null &&
+                (selected === undefined || selected === null ? (
+                  history.isSuccess && (
+                    <p className="m-0 text-sm text-fg-muted">
+                      Event {filter.event} isn&apos;t in the loaded list.{' '}
+                      <a href={pageHref({ ...filter, event: null })}>Close</a>
+                    </p>
+                  )
+                ) : (
+                  <AuditDetail event={selected} closeHref={pageHref({ ...filter, event: null })} />
+                ))}
             </div>
-            {filter.event !== null &&
-              (selected === undefined || selected === null ? (
-                history.isSuccess && (
-                  <p className="m-0 text-sm text-fg-muted">
-                    Event {filter.event} isn&apos;t in the loaded list.{' '}
-                    <a href={pageHref({ ...filter, event: null })}>Close</a>
-                  </p>
-                )
-              ) : (
-                <AuditDetail event={selected} closeHref={pageHref({ ...filter, event: null })} />
-              ))}
           </div>
         </div>
       </div>

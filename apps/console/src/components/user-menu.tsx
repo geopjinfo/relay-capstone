@@ -24,6 +24,13 @@ export function UserMenu(props: {
           <Menu.Popup className="max-w-[calc(100vw-2rem)] rounded-control border border-border-strong bg-surface p-1 text-sm shadow-popover">
             <Menu.LinkItem
               className={ITEM}
+              render={<Link to="/settings/$page" params={{ page: 'account' }} />}
+              closeOnClick
+            >
+              Account
+            </Menu.LinkItem>
+            <Menu.LinkItem
+              className={ITEM}
               render={<Link to="/settings/$page" params={{ page: 'appearance' }} />}
               closeOnClick
             >

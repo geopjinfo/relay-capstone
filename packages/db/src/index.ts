@@ -33,6 +33,12 @@ export {
   type UnitOfWorkOptions,
 } from './datasource/unit-of-work.js';
 export {
+  armHoldCap,
+  cancelHeldBackend,
+  HoldCapExceededError,
+  type HoldCap,
+} from './datasource/hold-cap.js';
+export {
   roleBypassesRls,
   setWorkspace,
   withWorkspace,

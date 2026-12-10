@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 import {
   AI_DRIFT_EVENT_TYPE,
   AI_ENUM_DRIFT_EVENT_TYPE,
@@ -98,7 +99,7 @@ export interface AiDriftSweeperOptions {
     readonly aiDrift: AiDriftRepository;
     readonly webhookDerive: WebhookDeriveRepository;
   }>;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   readonly everyMs: number;
   /** Whether flags go out as deliveries: only with RELAY_WEBHOOKS on. */
   readonly notify: boolean;
@@ -216,14 +217,14 @@ export function createAiDriftSweeper(opts: AiDriftSweeperOptions): AiDriftSweepe
         })),
       );
       if (opts.notify && recorded.length + enumRecorded.length > 0) {
-        const active = await webhookDerive.activeEndpoints(opts.workspaceId);
+        const active = await webhookDerive.activeEndpoints(workspaceOf(opts.workspaceId));
         const endpoints = active.filter((ep) => ep.eventTypes.includes(AI_DRIFT_EVENT_TYPE));
         const enumEndpoints = active.filter((ep) =>
           ep.eventTypes.includes(AI_ENUM_DRIFT_EVENT_TYPE),
         );
         const enumDeliveries: DerivedDelivery[] = enumRecorded.flatMap((d) => {
           const eventId = enumDriftEventIdOf(d.seq);
-          const payload = enumDriftPayload(d, opts.workspaceId, eventId, at);
+          const payload = enumDriftPayload(d, workspaceOf(opts.workspaceId), eventId, at);
           return enumEndpoints
             .filter((ep) => ep.workflowId === null || ep.workflowId === d.workflowId)
             .map((ep) => ({
@@ -236,7 +237,7 @@ export function createAiDriftSweeper(opts: AiDriftSweeperOptions): AiDriftSweepe
         });
         const deliveries: DerivedDelivery[] = recorded.flatMap((d) => {
           const eventId = driftEventIdOf(d.seq);
-          const payload = driftPayload(d, opts.workspaceId, eventId, at);
+          const payload = driftPayload(d, workspaceOf(opts.workspaceId), eventId, at);
           return endpoints
             .filter((ep) => ep.workflowId === null || ep.workflowId === d.workflowId)
             .map((ep) => ({
@@ -247,7 +248,10 @@ export function createAiDriftSweeper(opts: AiDriftSweeperOptions): AiDriftSweepe
               payload,
             }));
         });
-        await webhookDerive.insert(opts.workspaceId, [...deliveries, ...enumDeliveries]);
+        await webhookDerive.insert(workspaceOf(opts.workspaceId), [
+          ...deliveries,
+          ...enumDeliveries,
+        ]);
       }
       return { ok: true, value: { drifts: recorded, enumDrifts: enumRecorded } };
     });

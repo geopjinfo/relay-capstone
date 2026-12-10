@@ -39,6 +39,8 @@ import {
   useAiEvalsNav,
   useAiAddonsNav,
   useAiUsageNav,
+  useBootFlags,
+  multiTenancyEnabled,
   useProfile,
   useTemplatesNav,
 } from '../hooks/use-profile.js';
@@ -70,10 +72,34 @@ const UserMenu = lazy(async () => {
   return { default: m.UserMenu };
 });
 
+const OrgSwitcher = lazy(async () => {
+  const m = await import('../components/org-switcher.js');
+  return { default: m.OrgSwitcher };
+});
+
 const HelpMenu = lazy(async () => {
   const m = await import('../components/help-menu.js');
   return { default: m.HelpMenu };
 });
+
+/** The org and workspace menu, on multi-tenant installs only (REQ-731). */
+function SwitcherSlot(): JSX.Element | null {
+  const boot = useBootFlags();
+  const { workspace } = useApi();
+  const multi = multiTenancyEnabled(boot);
+  // Outside multi mode nothing may pick a workspace, so a leftover pick is dropped.
+  useEffect(() => {
+    if (boot !== undefined && !multi) workspace?.clear();
+  }, [boot, multi, workspace]);
+  if (!multi) return null;
+  return (
+    <SectionBoundary fallback="The workspace menu couldn’t load. Reload the page to use it.">
+      <Suspense fallback={null}>
+        <OrgSwitcher />
+      </Suspense>
+    </SectionBoundary>
+  );
+}
 
 /** The session store the shell gates on, provided by `App`. */
 export const SessionsContext = createContext<SessionStore | null>(null);
@@ -227,6 +253,7 @@ export function Shell(): JSX.Element {
       </>
     ) : session.status === 'signed_in' ? (
       <>
+        <SwitcherSlot />
         {/* A Help chunk that won't load (an old tab after a deploy) costs the button only. */}
         <SectionBoundary fallback="Help couldn’t load. Reload the page to use it.">
           <Suspense
@@ -397,7 +424,8 @@ export function Shell(): JSX.Element {
           {
             label: 'Settings',
             href: hrefFor({ name: 'settings', page: 'admin' }),
-            current: route.name === 'settings' && route.page !== 'appearance',
+            current:
+              route.name === 'settings' && route.page !== 'appearance' && route.page !== 'account',
             icon: Settings,
             group: 'Admin',
           },
@@ -424,6 +452,8 @@ export function Shell(): JSX.Element {
         ) : null
       }
       user={user}
+      // Only a session gets the builder; a token tab's notice keeps the frame (REQ-315).
+      focus={signedIn && route.name === 'builder'}
     >
       {signOutFailed && <p role="alert">Couldn&apos;t sign out. Try again.</p>}
       {signedIn ? (
