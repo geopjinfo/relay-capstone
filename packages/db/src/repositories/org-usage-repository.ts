@@ -40,12 +40,12 @@ export interface OrgUsagePeriod {
 
 /** The current use of the org of the transaction's workspace (REQ-755). */
 export interface OrgUsageRepository {
+  /** Starts the read's statement timeout for the rest of the transaction; call it first. */
+  bound(): Promise<void>;
   /**
    * Every metric's use; refused (42501) unless `userId` is one of the org's owners or admins.
    * Throws OrgUsageTimeoutError past the read's statement timeout.
    */
-  /** Starts the read's statement timeout for the rest of the transaction; call it first. */
-  bound(): Promise<void>;
   usage(userId: string, aiMeter: OrgUsageAiMeter): Promise<readonly OrgUsageCount[]>;
   /** Throws OrgUsageTimeoutError past the read's statement timeout. */
   period(): Promise<OrgUsagePeriod>;
