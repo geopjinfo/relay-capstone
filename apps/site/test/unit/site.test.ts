@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CONSOLE_CSP_STRICT } from '../../../api/src/console.js';
+import { OIDC_PRESETS } from '../../../api/src/lib/oidc-presets.js';
+import { ABUSE_ADDRESS, LEGAL_PAGES } from '../../src/legal.js';
 import { siteConfig } from '../../vite.config.js';
 
 const siteDir = fileURLToPath(new URL('../..', import.meta.url));
@@ -158,5 +160,154 @@ describe('site app (REQ-390)', () => {
     expect(runtime).toContain(
       'COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/',
     );
+  });
+});
+
+describe('legal pages (REQ-784)', () => {
+  const built = (path: string): string => readFileSync(join(outDir, path), 'utf8');
+  const mailto = `<a href="mailto:${ABUSE_ADDRESS}">${ABUSE_ADDRESS}</a>`;
+  const footerOf = (doc: string): string =>
+    /<footer class="foot">([\s\S]*?)<\/footer>/.exec(doc)?.[1] ?? '';
+  // The words a reader sees in a page's main column, tags dropped and spaces collapsed.
+  const prose = (path: string): string =>
+    (/<main[\s\S]*?<\/main>/.exec(built(path))?.[0] ?? '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ');
+  const source = (path: string): string => readFileSync(join(repoDir, path), 'utf8');
+
+  it.each(LEGAL_PAGES.map((p) => [p.path, p] as const))(
+    'REQ-784: %s builds with its title, version and date, and loads nothing but its own files',
+    (path, page) => {
+      const doc = built(path);
+      expect(doc).toMatch(new RegExp(`<h1[^>]*>${page.title}</h1>`));
+      expect(doc).toContain(`Version ${page.version}`);
+      expect(doc).toContain(`<time datetime="${page.version}">`);
+      // The strict CSP allows no inline script or style and nothing from another origin.
+      expect(doc).not.toMatch(/<script\b|<style\b|\sstyle=|\son[a-z]+=/);
+      // Every file the page loads is its own; a canonical link names the page and loads nothing.
+      const loads = [...doc.matchAll(/<(?:link|img|script)\b[^>]*>/g)]
+        .map((m) => m[0])
+        .filter((tag) => !/rel="canonical"/.test(tag));
+      for (const tag of loads) expect(tag, tag).toMatch(/\s(?:href|src)="\/(?!\/)/);
+    },
+  );
+
+  it.each(LEGAL_PAGES.map((p) => [p.path, p] as const))(
+    "REQ-784: %s's footer links all three pages, marks itself current and shows the abuse address",
+    (path, page) => {
+      const footer = footerOf(built(path));
+      const links = [...footer.matchAll(/<a href="([^"]+)"( aria-current="page")?>([^<]+)<\/a>/g)];
+      expect(links.map((m) => [m[1], m[3], m[2] !== undefined])).toEqual([
+        ...LEGAL_PAGES.map((p) => [p.path, p.label, p.id === page.id]),
+        [`mailto:${ABUSE_ADDRESS}`, ABUSE_ADDRESS, false],
+      ]);
+      expect(footer).toContain('<nav aria-label="Footer">');
+    },
+  );
+
+  it('REQ-784: the Caddyfile sends the strict CSP on every path, legal pages included', () => {
+    const caddy = readFileSync(join(siteDir, 'Caddyfile'), 'utf8').replace(/#.*$/gm, '');
+    const site = /:8080 \{([\s\S]*)\}\s*$/.exec(caddy)?.[1] ?? '';
+    // The header set is imported at the top of the one site block, not under a path matcher.
+    expect(site).toMatch(/^\s*import headers\n/);
+    expect(caddy).toContain(`Content-Security-Policy "${CONSOLE_CSP_STRICT}"`);
+  });
+
+  it('REQ-784: the landing page footer links each legal page and the abuse address', () => {
+    const footer = footerOf(html);
+    for (const page of LEGAL_PAGES) {
+      expect(footer).toMatch(new RegExp(`<a href="${page.path}">${page.label}</a>`));
+    }
+    expect(footer).toContain(mailto);
+  });
+
+  it('REQ-784: the acceptable use page says where to report abuse', () => {
+    const main = /<main[\s\S]*?<\/main>/.exec(built('acceptable-use.html'))?.[0] ?? '';
+    expect(main).toContain(mailto);
+  });
+
+  it('REQ-784: the terms name an individual operator, no warranty and no service level', () => {
+    const terms = prose('terms.html');
+    expect(terms).toContain('George Joseph runs it, as an individual');
+    expect(terms).toContain('there is no company behind it');
+    expect(terms).toContain('There is no service level');
+    expect(terms).toContain('without warranty of any kind');
+    expect(terms).toMatch(/Don’t run production workloads/);
+    expect(terms).toMatch(/Don’t send it sensitive personal data/);
+  });
+
+  it('REQ-784: the privacy notice lists every cookie the api sets, and no other', () => {
+    const files = [
+      'packages/contract/src/auth.ts',
+      'apps/api/src/lib/oidc-flow.ts',
+      'apps/api/src/lib/oauth-consent-flow.ts',
+    ];
+    const set = new Set(
+      files.flatMap((f) => [...source(f).matchAll(/'(__Host-relay_\w+)'/g)].map((m) => m[1])),
+    );
+    const listed = new Set([...prose('privacy.html').matchAll(/__Host-\w+/g)].map((m) => m[0]));
+    expect(set.size).toBe(3);
+    expect(listed).toEqual(set);
+  });
+
+  it('REQ-784: the sign-in providers named are the OIDC presets, and nothing else', () => {
+    const names: Record<(typeof OIDC_PRESETS)[number], string> = {
+      google: 'Google',
+      entra: 'Microsoft Entra ID',
+      okta: 'Okta',
+    };
+    const privacy = prose('privacy.html');
+    for (const preset of OIDC_PRESETS) expect(privacy).toContain(names[preset]);
+    expect(privacy).not.toMatch(/GitHub account|GitHub login|sign in with GitHub/i);
+  });
+
+  it('REQ-784: the request log statement matches what the api logs', () => {
+    expect(source('apps/api/src/app.ts')).toMatch(/ip: request\.ip/);
+    expect(source('apps/api/src/observability/security-events.ts')).toMatch(/client_ip: req\.ip/);
+    const privacy = prose('privacy.html');
+    expect(privacy).toMatch(/Request logs: [^.]*client IP address/);
+    expect(privacy).toMatch(/Security events[^.]*client IP address/);
+  });
+
+  it("REQ-784: AI steps are said to use the operator's model key, and prompt capture is listed", () => {
+    // The worker can't start without the operator's key, so no page may say it is never used.
+    expect(source('apps/worker/src/config.ts')).toMatch(/AI_API_KEY: z\.string\(\)\.min\(1\)/);
+    for (const page of LEGAL_PAGES) {
+      expect(prose(page.path.slice(1)), page.path).not.toMatch(/key is never used/);
+    }
+    expect(prose('privacy.html')).toContain('the operator’s own model key');
+    expect(prose('terms.html')).toContain('using the operator’s model key');
+    expect(prose('privacy.html')).toMatch(/prompt capture is off by default/);
+  });
+
+  it('REQ-784: the page counting statement names every field the analytics log keeps', () => {
+    const on = readFileSync(join(siteDir, 'analytics/on.caddy'), 'utf8');
+    for (const field of ['remote_ip', 'client_ip', 'headers', 'host']) {
+      expect(on).toContain(`request>${field} delete`);
+    }
+    expect(prose('privacy.html')).toContain(
+      'the time, how long the answer took, the method, the path without its query string and the status',
+    );
+  });
+
+  it('REQ-784: controls not built yet are named as planned', () => {
+    const privacy = prose('privacy.html');
+    const planned = /Planned, not built yet (.*?) Your choices/.exec(privacy)?.[1] ?? '';
+    for (const control of [
+      'data export',
+      'account deletion',
+      'terms you accepted',
+      'support access',
+    ]) {
+      expect(planned).toContain(control);
+    }
+    expect(privacy).not.toMatch(/From the account settings you can/);
+    expect(privacy).not.toMatch(/7-day grace period/);
+  });
+
+  it('REQ-784: one version per document, as a date', () => {
+    expect(LEGAL_PAGES.map((p) => p.id)).toEqual(['terms', 'privacy', 'acceptable-use']);
+    for (const page of LEGAL_PAGES) expect(page.version).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Relay: privacy notice</title>
+    <meta
+      name="description"
+      content="What the Relay hosted trial run by George Joseph keeps about you, for how long, and how to ask for it to be deleted."
+    />
+    <link rel="icon" href="./src/brand/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="./src/brand/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/site.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="bar"><a class="wordmark" href="/">relay</a></header>
+    <main id="main" tabindex="-1">
+      <article class="legal-page" aria-labelledby="legal-title">
+        <h1 id="legal-title">Privacy notice</h1>
+        <p class="note-muted">
+          Version 2026-12-09, in effect from <time datetime="2026-12-09">9 December 2026</time>.
+        </p>
+        <p>
+          This notice covers this site and the hosted trial of Relay that George Joseph runs as an
+          individual. He decides what is kept and why. If you run Relay yourself, you are the one
+          who decides that for your own install.
+        </p>
+        <h2>This site</h2>
+        <ul>
+          <li>
+            The site sets no cookies, runs no tracking script and loads nothing from another site.
+          </li>
+          <li>
+            Page counting is off by default. When the operator turns it on, the web server’s own
+            access log keeps, for each landing page load and each click on its four main links: the
+            time, how long the answer took, the method, the path without its query string and the
+            status, with the log line’s level and message. No address, browser details or referrer
+            is kept, and nothing is sent to a third party. A browser that sends Do Not Track or
+            Global Privacy Control is not logged at all.
+          </li>
+        </ul>
+        <h2>What the hosted trial keeps</h2>
+        <ul>
+          <li>
+            <strong>Your account:</strong> your email address and a hash of your password (never the
+            password). If the install offers single sign-on, it keeps the identity your provider
+            sends: Google, Microsoft Entra ID, Okta or another OpenID Connect provider the operator
+            sets up.
+          </li>
+          <li>
+            <strong>Your work:</strong> workspaces, workflows, runs, step inputs and outputs,
+            approvals and the secrets you store. Stored secrets are encrypted.
+          </li>
+          <li>
+            <strong>Audit events:</strong> sign-ins, key and secret changes, approvals and other
+            security events, each with who did it and when.
+          </li>
+          <li>
+            <strong>Request logs:</strong> the api logs each request with its time, method, path,
+            status and timing, and your client IP address. Security events, such as a failed
+            sign-in, also record the client IP address. Passwords, credentials and secret values are
+            redacted.
+          </li>
+          <li>
+            <strong>Model call text, when turned on:</strong> prompt capture is off by default. When
+            a workspace owner or admin turns it on, the text of each model call is stored for the
+            retention set with it, 7 days unless changed, up to 90. While debugging, the operator
+            can also turn on tracing that records model messages, which then sit in the tracing
+            backend for its retention.
+          </li>
+        </ul>
+        <h2>Cookies</h2>
+        <p>The console and its api set these cookies, and use them for nothing else:</p>
+        <ul>
+          <li><code>__Host-relay_session</code> keeps you signed in.</li>
+          <li><code>__Host-relay_oidc</code> lasts a few minutes, during a single sign-on.</li>
+          <li>
+            <code>__Host-relay_oauth_consent</code> lasts a few minutes, while you connect an
+            outside account to a workspace.
+          </li>
+        </ul>
+        <h2>AI steps</h2>
+        <p>
+          An AI step sends its input to a model provider under that provider’s terms. On the hosted
+          trial that is the operator’s own model key, unless your workspace adds a provider key of
+          its own. When the install runs the built-in mock model, nothing is sent out.
+        </p>
+        <h2>How long it is kept</h2>
+        <ul>
+          <li>
+            Runs and their steps are deleted after a workspace’s retention period, when one is set.
+          </li>
+          <li>Captured model call text is deleted after its capture retention.</li>
+          <li>The trial’s data may be reset at any time, and everything in it is then deleted.</li>
+          <li>Copies in backups last until that backup is rotated out.</li>
+        </ul>
+        <h2>Who sees it</h2>
+        <p>
+          Members of your workspace see its data. The operator runs the servers and can read what
+          they store and log. Your data is not sold or shared for advertising.
+        </p>
+        <h2>Planned, not built yet</h2>
+        <p>
+          When the hosted service with public sign-up opens, it is planned to add data export and
+          account deletion from the account settings, a record of which version of the terms you
+          accepted, and support access that an owner grants for a limited time. This notice will be
+          updated, with a new version, before any of these goes live.
+        </p>
+        <h2>Your choices</h2>
+        <p>
+          To have your data exported or deleted today, or for anything else, open an issue on the
+          <a href="https://github.com/geopjinfo/relay-capstone/issues">project’s issue tracker</a>
+          without personal details, and George will follow up.
+        </p>
+      </article>
+    </main>
+    <footer class="foot">
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="/terms.html">Terms</a></li>
+          <li><a href="/privacy.html" aria-current="page">Privacy</a></li>
+          <li><a href="/acceptable-use.html">Acceptable use</a></li>
+        </ul>
+      </nav>
+      <p>Report abuse: <a href="mailto:abuse@georgepj.me">abuse@georgepj.me</a></p>
+    </footer>
+  </body>
+</html>
