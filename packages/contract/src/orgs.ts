@@ -66,9 +66,26 @@ export const OrgUpdate = z
   .strictObject({ name: Name.optional(), slug: Slug.optional() })
   .refine(atLeastOne, EMPTY);
 export const WorkspaceUpdate = OrgUpdate;
+export type WorkspaceUpdate = OrgUpdate;
 export type OrgCreate = z.infer<typeof OrgCreate>;
 export type WorkspaceCreate = z.infer<typeof WorkspaceCreate>;
 export type OrgUpdate = z.infer<typeof OrgUpdate>;
+
+/**
+ * The query of `GET /slugs/check`. `slug` is loose on purpose: a malformed one is answered as
+ * `invalid`, not refused, so the dialog can show why. A workspace slug needs its org's slug.
+ */
+export const SlugCheckQuery = z
+  .strictObject({
+    kind: z.enum(['org', 'workspace']),
+    slug: z.string().max(100),
+    org: z.string().max(100).optional(),
+  })
+  .refine((q) => q.kind === 'org' || q.org !== undefined, {
+    error: 'a workspace slug is checked within an org',
+    path: ['org'],
+  });
+export type SlugCheckQuery = z.infer<typeof SlugCheckQuery>;
 
 /** `GET /slugs/check?kind=org|workspace&slug=…[&org=…]`: live availability in the create dialogs. */
 export const SlugCheck = z.strictObject({
@@ -89,6 +106,7 @@ export const OrgWorkspace = z.strictObject({
 });
 /** `GET /orgs/{slug}/workspaces` (REQ-730). */
 export const OrgWorkspaces = z.strictObject({ workspaces: z.array(OrgWorkspace) });
+export type OrgWorkspaces = z.infer<typeof OrgWorkspaces>;
 export type OrgWorkspace = z.infer<typeof OrgWorkspace>;
 
 export const WorkspaceGrant = z.strictObject({ workspace_id: WorkspaceId, role: WorkspaceRole });

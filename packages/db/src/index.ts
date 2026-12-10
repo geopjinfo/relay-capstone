@@ -436,6 +436,17 @@ export {
   type PendingMeterReport,
 } from './repositories/usage-repository.js';
 export {
+  createOrgRepository,
+  type MyOrg,
+  type MyWorkspace,
+  type OrgAccess,
+  type OrgRepository,
+  type OrgRoleColumn,
+  type OrgWorkspaceRow,
+  type SpaceChange,
+  type SpaceWrite,
+} from './repositories/org-repository.js';
+export {
   createOrgPlanRepository,
   type OrgPlanRepository,
 } from './repositories/org-plan-repository.js';

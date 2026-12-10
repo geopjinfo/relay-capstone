@@ -135,6 +135,10 @@ export function paramValue(path: string, param: string, b: LeakTenant): string |
       return b.webhookId;
     case 'deliveryId':
       return b.deliveryId;
+    case 'slug':
+      return under('/orgs/') ? b.orgSlug : undefined;
+    case 'workspaceSlug':
+      return b.workspaceSlug;
     default:
       return undefined;
   }
@@ -231,6 +235,19 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
     'Inbound vendor callback authenticated by the Stripe signature, not a tenant token (REQ-771).',
   ),
   'GET /billing': list(),
+  // The switcher's reads act on the session's user, never a workspace header (REQ-731).
+  'GET /me/orgs': list(),
+  // An org slug is unique install-wide, so whether one is taken is public; a workspace slug in
+  // an org the caller isn't in is a 404 (org-switcher.int.test.ts, REQ-730).
+  'GET /slugs/check': list({ query: { kind: 'org', slug: 'leak-probe' } }),
+  // Org routes name an org by its slug; B's reads as missing to A (REQ-730).
+  'POST /orgs': write(),
+  'PATCH /orgs/{slug}': probe({ body: { name: 'Leak probe' } }),
+  'GET /orgs/{slug}/workspaces': probe(),
+  'POST /orgs/{slug}/workspaces': probe(),
+  'PATCH /orgs/{slug}/workspaces/{workspaceSlug}': probe({ body: { name: 'Leak probe' } }),
+  'POST /orgs/{slug}/workspaces/{workspaceSlug}/archive': probe(),
+  'POST /orgs/{slug}/workspaces/{workspaceSlug}/unarchive': probe(),
   'POST /billing/checkout': exempt(
     "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
   ),

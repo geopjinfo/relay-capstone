@@ -82,6 +82,7 @@ import {
   createRateLimitRepository,
   createPurgeRepository,
   createOrgPlanRepository,
+  createOrgRepository,
   createUsageRepository,
   createMeterReportRepository,
   type UsageMeter,
@@ -282,6 +283,7 @@ import { createProviderController } from './controllers/provider-controller.js';
 import { providerRoutes } from './routes/provider-routes.js';
 import type { SignInProviderClient } from './lib/sign-in-providers.js';
 import { createTotpEnrolmentService } from './services/totp-enrolment-service.js';
+import { orgRoutes } from './routes/org-routes.js';
 import {
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -401,8 +403,10 @@ import { createRetentionController } from './controllers/retention-controller.js
 import { createBillingController } from './controllers/billing-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
+import { createOrgController } from './controllers/org-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
 import { createMembersService } from './services/members-service.js';
+import { createOrgService } from './services/org-service.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
 import { createHierarchyService } from './services/hierarchy-service.js';
@@ -492,6 +496,7 @@ import { createGatewayKeyService } from './services/gateway-key-service.js';
 import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { newWorkflowId } from './lib/workflow-id.js';
+import { newTenantId } from './lib/tenant-id.js';
 import { createAuditReadService } from './services/audit-read-service.js';
 import {
   currentScope,
@@ -1874,6 +1879,9 @@ export function wireApi(w: Wiring): WiredApi {
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
   const sessionStore = createSessionRepository(w.db);
+  // Org reads run outside a unit of work (owner's functions, no workspace), so an outage is
+  // mapped here as the session lookup's is: a 503, not a bare 500.
+  const orgStore = guardDatabase(createOrgRepository(w.db), 'org lookup failed');
   const sessions = createSessionAuth({
     lastTouch: createMemoryCache({ clearAtCapacity: 10_000 }),
     sessions: {
@@ -1890,6 +1898,15 @@ export function wireApi(w: Wiring): WiredApi {
       touch: (id, secs) => sessionStore.touch(id, secs),
     },
     idleSeconds: lifetimes.idleSeconds,
+    ...(tenancyMode() === 'multi'
+      ? {
+          rememberWorkspace: {
+            store: (userId: string, workspaceId: string) =>
+              orgStore.touchWorkspace(userId, workspaceId),
+            last: createMemoryCache<string>({ clearAtCapacity: 10_000 }),
+          },
+        }
+      : {}),
     ...sessionPolicy,
     ...(production
       ? {
@@ -2815,6 +2832,22 @@ export function wireApi(w: Wiring): WiredApi {
       ...loginRoutes,
       ...accountRouteList,
       ...providerRouteList,
+      // The switcher's org routes act on the signed-in person, so they need a sign-in (REQ-731).
+      ...(production && loginRoutes.length > 0
+        ? [
+            orgRoutes(
+              createOrgController({
+                sessions: loginService,
+                orgs: createOrgService({
+                  orgs: orgStore,
+                  multi: () => tenancyMode() === 'multi',
+                  newId: newTenantId,
+                }),
+              }),
+              eventsDep,
+            ),
+          ]
+        : []),
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,
@@ -3449,6 +3482,24 @@ function rateLimitBucketsFor(w: Wiring): RateLimitBuckets {
     onFallback: (err) => {
       w.logger.warn({ err }, 'rate limit check fell back to Postgres: Redis did not answer');
       w.metrics?.adapterFallback('rate_limit');
+    },
+  });
+}
+
+/** Wraps each method so a database failure surfaces as the api's 503, not a bare 500. */
+function guardDatabase<T extends object>(target: T, message: string): T {
+  return new Proxy(target, {
+    get(obj, key, receiver): unknown {
+      const value: unknown = Reflect.get(obj, key, receiver);
+      if (typeof value !== 'function') return value;
+      return async (...args: unknown[]): Promise<unknown> => {
+        try {
+          return await Reflect.apply(value, obj, args);
+        } catch (err) {
+          if (isDatabaseFailure(err)) throw new DatabaseFailureError(message, { cause: err });
+          throw err;
+        }
+      };
     },
   });
 }

@@ -964,6 +964,7 @@ export {
   OwnershipTransfer,
   Slug,
   SlugCheck,
+  SlugCheckQuery,
   SwitcherOrg,
   SwitcherWorkspace,
   USAGE_METRICS,

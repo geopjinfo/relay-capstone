@@ -223,6 +223,9 @@ export interface WorkflowIntakeHoldsTable {
 export interface OrganizationsTable {
   id: string;
   name: string;
+  /** Install-wide; generated when an insert names none (REQ-730). */
+  slug: Defaulted<string>;
+  personal: Defaulted<boolean>;
   created_at: CreatedAt;
 }
 
@@ -230,6 +233,9 @@ export interface WorkspacesTable {
   id: string;
   org_id: string;
   name: string;
+  /** Unique within the org; generated when an insert names none (REQ-730). */
+  slug: Defaulted<string>;
+  archived_at: Timestamp | null;
   created_at: CreatedAt;
 }
 
@@ -251,6 +257,8 @@ export interface UsersTable {
   disabled_at: Timestamp | null;
   /** When the email was proved (REQ-721, D-2132); null until a sign-up verifies it. */
   email_verified_at: Defaulted<Date | null>;
+  /** The api role can't update users; only relay_touch_workspace writes this (REQ-731). */
+  last_workspace_id: Generated<string | null>;
 }
 
 export interface OrgMembershipsTable {
