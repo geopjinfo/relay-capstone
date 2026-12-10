@@ -6658,3 +6658,15 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** Admin > Workspace > Workspaces lists the current org's workspaces from `GET /orgs/{slug}/workspaces` with member and run counts, and creates, renames, archives and restores them. Create uses one dialog for orgs and workspaces: the address follows `slugify(name)` until edited, `localSlugProblem` answers reserved or invalid as typed, and `GET /slugs/check` is asked for `taken` 300 ms after typing stops. Create stays disabled until the address reads available. Archive asks first; restore does not. The section shows with the projects flag, like Organization.
 - **Why:** the switcher will create orgs and workspaces too, so the dialog and the slug check live once. Checking shape and reserved words locally keeps the api to one question per pause in typing. Archive stops triggers, so it gets the confirm; restoring only brings a workspace back.
 - **Trade-off:** a failed availability check reads as available, so the create call is the last word on a clash and its error shows in the page. Rename is inline per row with no undo.
+
+## D-1984 The builder goes full bleed with a bar of its own
+- **Date:** 2026-12-10
+- **Decision:** on the builder route, a signed-in shell hides the nav column from md up and drops the 80rem cap on the page, as the app preview's focus mode does. The builder's title and "Back to the workflow" link move into one slim bar at the top of the page. The top bar with the user menu, environment and Help stays, and so does the wrapped nav row on phones. A token tab's builder notice keeps the normal frame.
+- **Why:** the design audit ranked the cramped builder third: with the nav column and the cap, a 1280 px screen gave the editor about 1040 px, too narrow for the three panes. Full width lets the canvas, Steps and form sit side by side from 1280 px. Keeping the global top bar keeps sign-out and the environment in view everywhere (REQ-241).
+- **Trade-off:** Publish and Test run stay in the editor's own toolbar for now. Moving them into the bar needs the editor's state lifted out, which is a bigger change for a later pass.
+
+## D-1985 The audit table scrolls instead of squeezing, and the detail splits only when open
+- **Date:** 2026-12-10
+- **Decision:** the audit table sits in a named scroll region with a 48rem minimum width from md up (Actor, Action and Target at least 8, 9 and 10rem), its header row, time, channel and outcome cells don't wrap, and the Audit log page gives the event detail its own 24rem column only while an event is open and the content slot is 64rem or wider (a container query, not the viewport).
+- **Why:** from `xl:` the page kept an empty 24rem detail column even with no event open, so at 1280 px the table got about 400 px for six columns and Action and Target fell to one character a line (caught in the demo video re-cut). The slot, not the window, decides whether two columns fit, because the nav and filters take a fixed share.
+- **Trade-off:** on a 1280 px screen the detail opens below the table rather than beside it.
