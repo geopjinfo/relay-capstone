@@ -12,19 +12,45 @@ export class UnscopedWorkerError extends Error {
   override readonly name = 'UnscopedWorkerError';
 }
 
-const scope = new AsyncLocalStorage<string>();
+interface Scope {
+  readonly workspaceId: string;
+  /** Set only under a lease whose claim named the run's org (REQ-719). */
+  readonly orgId?: string;
+}
+
+const scope = new AsyncLocalStorage<Scope>();
 
 /** Runs fn, and every transaction it starts, as one workspace (REQ-714 part two). */
 export function inWorkspace<T>(workspaceId: string, fn: () => T): T {
   if (workspaceId === ALL_WORKSPACES || workspaceId === '') {
     throw new UnscopedWorkerError(`not a workspace id: '${workspaceId}'`);
   }
-  return scope.run(workspaceId, fn);
+  return scope.run({ workspaceId }, fn);
+}
+
+/**
+ * Runs a lease's handler in its run's workspace and org: the workspace for every transaction,
+ * the org for the SSRF guard's org egress exception (REQ-719 part two).
+ */
+export function inLease<T>(
+  lease: { readonly workspaceId: string; readonly orgId?: string | null },
+  fn: () => T,
+): T {
+  if (lease.workspaceId === ALL_WORKSPACES || lease.workspaceId === '') {
+    throw new UnscopedWorkerError(`not a workspace id: '${lease.workspaceId}'`);
+  }
+  const { workspaceId, orgId } = lease;
+  return scope.run(orgId == null ? { workspaceId } : { workspaceId, orgId }, fn);
 }
 
 /** Runs fn as the worker's cross-workspace scope; only claims and sweeps may use it. */
 export function acrossWorkspaces<T>(fn: () => T): T {
-  return scope.run(ALL_WORKSPACES, fn);
+  return scope.run({ workspaceId: ALL_WORKSPACES }, fn);
+}
+
+/** The org of the lease this code runs under; undefined outside one, or if its claim had none. */
+export function leaseOrg(): string | undefined {
+  return scope.getStore()?.orgId;
 }
 
 /**
@@ -38,7 +64,7 @@ export function workerScope(): string {
       'no workspace scope: a worker transaction ran outside a lease or a cross-workspace sweep',
     );
   }
-  return current;
+  return current.workspaceId;
 }
 
 /**

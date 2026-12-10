@@ -559,6 +559,7 @@ Under `RELAY_PROFILE=production` the worker refuses `http_request` calls (and `n
 - `RELAY_SSRF_GUARD=false` turns the guard off. Only do that on a worker whose network can't reach anything you'd mind a workflow author reaching.
 - `RELAY_SSRF_DENY` (REQ-764) lists host names, addresses and CIDRs the worker never calls, allowlisted or not; put the host's own public address there. The worker logs the list at start as `ssrf_deny` on the `outbound http` line.
 - With `RELAY_TENANCY=multi` the guard can't be turned off and `RELAY_SSRF_ALLOWLIST` must be empty, or the worker won't start. The mock world and forwarder passes go too, and the hosts of the worker's own service URLs (database, mock world, notify email, model base URL, SMTP, OTLP endpoint, metrics bind) plus the cloud metadata names are denied. A tenant's step to any of them fails `destination_blocked`; that is the guard working, not something to allowlist.
+- `RELAY_ORG_EGRESS_ALLOW` (REQ-719, multi mode only) is the one exception: `org_<id>=host:port,host:port` lets that org's runs, and no other org's, reach those exact pairs, private or on the deny list, such as the trial's demo org reaching the stack's mock world. The port must match; no wildcards or ranges. The worker still resolves the name itself and refuses a metadata or link-local answer, a `RELAY_SSRF_DENY` network, or any address and port a protected service (database, model, mail, traces, metrics, forwarder) resolves to, so a container address or alias for one is refused too. It refuses to start in single mode, under graded, or when a listed host is a database, model, mail, trace, metrics or forwarder host, a metadata name or address, or a `RELAY_SSRF_DENY` entry; the mock world and the email relay may be listed. It logs the exception as `ssrf_org_egress` on the `outbound http` line.
 
 ## AI gateway (production)
 
@@ -1629,7 +1630,9 @@ To turn it off, empty `RELAY_VPS_ACCOUNT` and run `deploy.sh up`; `--remove-orph
 
 REQ-719 (D-2195, D-2196) moves the demo account off its own stack and into an ordinary org, `org_trial` with workspace `ws_trial`, on the shared multi-mode stack (Multi mode, below). The anonymous Try page stays on the trial stack, since `RELAY_HOSTED_DEMO` is single mode only. The org runs on the free plan with the trial override (D-2195 lists each old limit and where it went); the operator console (REQ-780) shows it and can change it.
 
-Before cutting over, check the gaps: on the shared stack the SSRF guard denies the stack's own mock world, scripted model and mock GitHub (REQ-764), so the showcases' email, refund, model and GitHub steps fail there (REQ-719 part two); the console needs the org switcher's `/me/orgs` (REQ-731) to pick `ws_trial` by itself; and the limits are recorded but only enforced once REQ-752 lands.
+The shared stack's SSRF guard denies the stack's own mock world to every tenant (REQ-764). `compose.trial-org.yaml` sets the worker's `RELAY_ORG_EGRESS_ALLOW=org_trial=mock-world:9210` (REQ-719 part two, D-2324), so the demo org's runs, and only those, reach it: the showcases' email (`notify`) and refund (`order_action`) steps work there, and the same step in any other org still fails `destination_blocked`. The value is an org id, `=`, then exact `host:port` pairs; set it in the env file only if `trial-org` runs with `--org`. The worker logs it at start as `ssrf_org_egress` on the `outbound http` line, and refuses to start if it names a database, model, mail, trace or metrics host, a metadata name or address, or a `RELAY_SSRF_DENY` entry. The exception covers the whole `host:port`, so the demo login can also reach the mock world's `/admin` routes (reset, failure injection), as on the account stack: if a visitor breaks the showcases that way, `POST /admin/reset` on the mock world puts them back.
+
+Before cutting over, check the gaps that remain: the multi stack runs no scripted model or mock GitHub, so the showcases' model steps get the stack's own mock model (model calls don't go through the SSRF guard) and the incident showcase's GitHub steps can't connect; adding that service is a later change, and its `host:port` then joins `RELAY_ORG_EGRESS_ALLOW`. The console needs the org switcher's `/me/orgs` (REQ-731) to pick `ws_trial` by itself, and the limits are recorded but only enforced once REQ-752 lands.
 
 1. Copy `deploy/hosted-trial/trial-org.env.example` outside the checkout (mode 600) and fill it: the multi-mode values, then `RELAY_DEMO_ACCOUNT_EMAIL` and `RELAY_DEMO_ACCOUNT_PASSWORD` (reuse the old env file's pair so graders keep their login).
 2. Start the stack with `vps/compose.vps-org-stack.yaml` over it, which, as `compose.vps.yaml` does for the trial, publishes no host port and runs the GHCR images the trial runs instead of building on the VPS (D-1845). Take the image names and tag from the file the last pulling `deploy.sh up` wrote, so both stacks run one commit; compose refuses to start without them:
@@ -1655,6 +1658,8 @@ Before cutting over, check the gaps: on the shared stack the SSRF guard denies t
 5. Check: sign in at `https://trial.example.com/console/` with the shared login, pick the demo workspace, and see the seven workflows; `#/try` still runs the showcases on the trial stack.
 
 **Roll back:** empty `RELAY_VPS_ORG_NETWORK`, set `RELAY_VPS_ACCOUNT=true` again, and run `deploy.sh up` (and `install-reset`). The account stack comes back on its kept database; the demo org stays on the multi stack untouched.
+
+**Later:** once the cut-over has run for a while, delete the account stack (`compose.vps-account.yaml`, its reset cron and `RELAY_VPS_ACCOUNT`). That is a separate change, not part of this one; until then the rollback above works.
 
 #### Hosted trial images
 
@@ -2299,6 +2304,7 @@ Set these on top of the production settings you already run. The compose overrid
 | `RELAY_SECRETS`, `RELAY_SECRETS_KEK` | api, worker | On, with the same KEK on both (override sets the flag; the KEK is yours) |
 | `RELAY_SSRF_GUARD`, `RELAY_SSRF_ALLOWLIST` | worker | On, and empty (override sets both) |
 | `RELAY_SSRF_DENY` | worker | This host's public address; on Kubernetes the ingress and node addresses |
+| `RELAY_ORG_EGRESS_ALLOW` | worker | Unset, unless one org you run must reach this stack's mocks: `org_<id>=host:port,...` (see SSRF guard; the trial's demo org sets it in `compose.trial-org.yaml`) |
 | `RELAY_EMAIL_TRANSPORT` and its settings | worker | `smtp` or `resend`, not `none`. The override uses `smtp` with `RELAY_SMTP_URL` (no password in it), `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the password) and `RELAY_EMAIL_FROM`; see Email and Account email |
 | `RELAY_RATE_LIMITS`, `RELAY_RATE_SESSION` | api | On (the production default), and the per-person request limit, 1200 a window by default (see Rate limits) |
 
@@ -2313,7 +2319,10 @@ A process that refuses to start logs which variable and why, and exits 1:
 | api | `RELAY_HOSTED_DEMO: must be off with RELAY_TENANCY=multi` | Turn the hosted trial off |
 | api | `RELAY_TENANCY=multi needs a database role held by row-level security: …` | `DATABASE_URL` is the owner, a superuser or a `BYPASSRLS` role; use the api login |
 | worker | `RELAY_SSRF_GUARD: must be on with RELAY_TENANCY=multi` | Turn the guard on |
-| worker | `RELAY_SSRF_ALLOWLIST: must be empty with RELAY_TENANCY=multi` | Empty it. There is no per-tenant allowlist: a team that must reach a private service runs its own single-mode install |
+| worker | `RELAY_SSRF_ALLOWLIST: must be empty with RELAY_TENANCY=multi` | Empty it. There is no per-tenant allowlist: a team that must reach a private service runs its own single-mode install. Only an org the operator runs, such as the trial's demo org, gets `RELAY_ORG_EGRESS_ALLOW` |
+| worker | `RELAY_ORG_EGRESS_ALLOW: needs RELAY_TENANCY=multi` or `is refused under the graded profile` | Unset it; single mode uses `RELAY_SSRF_ALLOWLIST` |
+| worker | `RELAY_ORG_EGRESS_ALLOW: must be an org id, =, then comma-separated host:port pairs, …` | Fix the value: `org_trial=mock-world:9210`, a port on every pair, no `*` or CIDR |
+| worker | `RELAY_ORG_EGRESS_ALLOW: must not name a host the SSRF guard protects (REQ-764)` | Drop the database, model, mail, trace, metrics or metadata host, or the `RELAY_SSRF_DENY` entry, from the list |
 | worker | `RELAY_EMAIL_TRANSPORT: must name a sender with RELAY_TENANCY=multi` | Set a transport as in the table above |
 
 **Check.**

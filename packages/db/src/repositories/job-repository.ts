@@ -20,6 +20,8 @@ export type ClaimOutcome = {
   readonly waitedMs: number;
   /** The run's workspace, which the worker acts in for this lease (REQ-714 part two). */
   readonly workspaceId: string;
+  /** The job's org, which picks the org egress exception for its calls (REQ-719); null if unset. */
+  readonly orgId: string | null;
 };
 
 /**
@@ -461,7 +463,12 @@ export function createJobRepository(
         reclaim_count: sql<number>`reclaim_count + ${row.reclaimed ? 1 : 0}`,
       })
       .where('id', '=', row.run_id)
-      .returning(['reclaim_count', 'workspace_id'])
+      // The job row this transaction just leased, so the org costs no extra statement.
+      .returning([
+        'reclaim_count',
+        'workspace_id',
+        sql<string | null>`(SELECT j.org_id FROM jobs j WHERE j.run_id = runs.id)`.as('org_id'),
+      ])
       .executeTakeFirst();
     if (run === undefined) {
       throw new RepositoryError('unexpected_row', `claimed job ${row.run_id} has no run`);
@@ -479,6 +486,7 @@ export function createJobRepository(
       lastError: row.last_error,
       waitedMs: row.waited_ms,
       workspaceId: run.workspace_id,
+      orgId: run.org_id,
     };
   }
 
@@ -912,6 +920,7 @@ export function createJobRepository(
         id: string;
         reclaim_count: number;
         workspace_id: string;
+        org_id: string | null;
       }>`
         UPDATE runs r
            SET status = 'running',
@@ -925,7 +934,8 @@ export function createJobRepository(
                FOR NO KEY UPDATE OF r
           ) AS locked
          WHERE r.id = locked.id
-        RETURNING r.id, r.reclaim_count, r.workspace_id`.execute(db);
+        RETURNING r.id, r.reclaim_count, r.workspace_id,
+                  (SELECT j.org_id FROM jobs j WHERE j.run_id = r.id) AS org_id`.execute(db);
       const started = new Map(runs.map((run) => [run.id, run]));
       return rows.map((row) => {
         const run = started.get(row.run_id);
@@ -945,6 +955,7 @@ export function createJobRepository(
           lastError: row.last_error,
           waitedMs: row.waited_ms,
           workspaceId: run.workspace_id,
+          orgId: run.org_id,
         };
       });
     },

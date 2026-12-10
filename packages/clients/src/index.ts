@@ -91,11 +91,15 @@ export {
 } from './http/guarded-fetch.js';
 export {
   allowKey,
+  createOrgEgressDispatcher,
   createSsrfGuardedAgent,
   DestinationBlockedError,
+  embeddedV4Address,
   isBlockedAddress,
+  isMetadataAddress,
   parseDenyEntry,
   type DenyEntry,
+  type OrgEgressOptions,
   type SsrfGuardOptions,
 } from './http/ssrf-guard.js';
 export { sign, signedHeaders, signingKey } from './webhooks/standard-webhooks.js';
