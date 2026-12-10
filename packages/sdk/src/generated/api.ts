@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 6858bbc9f37970e46c0980f66d0a8bc94c98069e36efdc0b3b85228a4b399632, body bb299bfa7dbd26c6130cbe43a4f6278f7efc9ed8782853b91a28a685b77f150d.
+// Stamp: source d8f4c260c2b91c8b734d48b89a3f423eacc346c13d1c14b02001517582f4926b, body 1e8e9e207bb9b50f86753608009aa61b74e33d033c216e0ea5c571f4dc6294c1.
 
 export interface paths {
   '/account': {
@@ -248998,6 +248998,8 @@ export interface paths {
           idPrefix?: string;
           /** @description Rows per page, 1 to 200; default 50 */
           limit?: string;
+          /** @description Only finished runs that took at least this long, started to finished (REQ-227) */
+          minDurationMs?: string;
           /** @description Only running runs with a step waiting to retry after a failed attempt (REQ-369) */
           retrying?: 'true';
           /** @description Only runs in one of these statuses, comma-separated (REQ-225) */
@@ -249054,6 +249056,13 @@ export interface paths {
                 /** @enum {string} */
                 status:
                   'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
+                /** @description How far the run got, counted from its step rows (REQ-227) */
+                steps: {
+                  /** @description Of those, the ones that succeeded */
+                  succeeded: number;
+                  /** @description Step rows the run has written, one per step executed */
+                  total: number;
+                };
                 /** @enum {string} */
                 trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
                 workflow_id: string;

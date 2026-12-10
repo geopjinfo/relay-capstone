@@ -422,6 +422,7 @@ export {
   type RunStatus,
   type RunSummary,
   type OpenRetry,
+  type StepCounts,
   toRunPageKey,
   type TriggerType,
 } from './repositories/run-repository.js';

@@ -11,6 +11,7 @@ import type {
   RetryPolicyRepository,
   RunState,
   OpenRetry,
+  StepCounts,
   SecretBinding,
   RunSummary,
   StepRecord,
@@ -46,9 +47,10 @@ export interface RunListRetry extends OpenRetry {
   readonly maxAttempts: number;
 }
 
-/** A run list row; `retry` is read only when the request asks (production, REQ-369). */
+/** A run list row; `retry` and `steps` are read only when the request asks (production). */
 export interface RunListRow extends RunSummary {
   readonly retry?: RunListRetry | null;
+  readonly steps?: StepCounts;
 }
 
 /** One page of the run list, newest first (REQ-030, SAD 13.1.8). */
@@ -62,8 +64,8 @@ export interface RunListRequest extends RunListFilter {
   readonly workflowId?: string;
   readonly limit: number;
   readonly cursor?: string;
-  /** Read each running row's step in retry_wait (production only, REQ-369). */
-  readonly withRetries?: boolean;
+  /** Read each running row's step in retry_wait (REQ-369) and each row's step counts (REQ-227). */
+  readonly production?: boolean;
 }
 
 /** One step of a run, with the approval its gate created (REQ-227). */
@@ -109,7 +111,7 @@ export interface RunAcknowledged {
 export interface RunRepositories {
   readonly runs: Pick<
     RunRepository,
-    'load' | 'listPage' | 'openRetries' | 'acknowledgedAt' | 'lockAcknowledgement'
+    'load' | 'listPage' | 'openRetries' | 'stepCounts' | 'acknowledgedAt' | 'lockAcknowledgement'
   >;
   readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
@@ -220,11 +222,11 @@ export function createRunService(deps: {
       )
         return fail('invalid_request', 'createdFrom must be before createdTo');
       // Checked before the transaction: a bad cursor costs no connection.
-      const { cursor, withRetries, ...filter } = req;
+      const { cursor, production, ...filter } = req;
       const query = { ...filter, ...(cursor === undefined || after === null ? {} : { after }) };
       return deps.uow.transaction(async (repos) => {
         const page = await repos.runs.listPage(query);
-        if (withRetries !== true)
+        if (production !== true)
           return ok({
             runs: page.runs,
             nextCursor: page.next === null ? null : encodeRunCursor(page.next),
@@ -249,8 +251,13 @@ export function createRunService(deps: {
             throw new Error('run service lists retries without a retry cap');
           capped.set(runId, { ...open, maxAttempts });
         }
+        const counts = await repos.runs.stepCounts(page.runs.map((r) => r.id));
         return ok({
-          runs: page.runs.map((r) => ({ ...r, retry: capped.get(r.id) ?? null })),
+          runs: page.runs.map((r) => ({
+            ...r,
+            retry: capped.get(r.id) ?? null,
+            steps: counts.get(r.id) ?? { total: 0, succeeded: 0 },
+          })),
           nextCursor: page.next === null ? null : encodeRunCursor(page.next),
         });
       });

@@ -269,6 +269,9 @@ export const ProductionRunListQuery = RunListQuery.extend({
     .literal('true')
     .optional()
     .describe('Only running runs with a step waiting to retry after a failed attempt (REQ-369)'),
+  minDurationMs: QueryInt.pipe(z.int().min(1))
+    .optional()
+    .describe('Only finished runs that took at least this long, started to finished (REQ-227)'),
 });
 
 /** `POST /runs/{runId}/acknowledge` (REQ-372): when the run was first acknowledged. */
@@ -309,11 +312,18 @@ export const RunRetry = z.strictObject({
   next_attempt_at: Timestamp.describe('When the next attempt may start'),
 });
 
+/** How far a listed run got: its step rows so far, and how many of them succeeded (REQ-227). */
+export const RunStepCounts = z.strictObject({
+  total: z.int().nonnegative().describe('Step rows the run has written, one per step executed'),
+  succeeded: z.int().nonnegative().describe('Of those, the ones that succeeded'),
+});
+
 /** A `GET /runs` row under the production profile: the graded row plus its open retry. */
 export const ProductionRunSummary = RunSummary.extend({
   retry: RunRetry.nullable().describe(
     'The step waiting to retry, while the run is running and one is; else null (REQ-369)',
   ),
+  steps: RunStepCounts.describe('How far the run got, counted from its step rows (REQ-227)'),
 });
 
 export const RunList = z.strictObject({
@@ -375,6 +385,7 @@ export type RunSummary = z.infer<typeof RunSummary>;
 export type RunList = z.infer<typeof RunList>;
 export type RunRetry = z.infer<typeof RunRetry>;
 export type ProductionRunSummary = z.infer<typeof ProductionRunSummary>;
+export type RunStepCounts = z.infer<typeof RunStepCounts>;
 export type ProductionRunList = z.infer<typeof ProductionRunList>;
 export type ProductionRunListQuery = z.infer<typeof ProductionRunListQuery>;
 export type RunAcknowledgement = z.infer<typeof RunAcknowledgement>;
