@@ -5579,3 +5579,14 @@ Part one (D-2011): the api's caches.
 - Rate-limit buckets key on install-unique ids (API key id, workflow id, client address); their limits are read per workspace. Input-schema checks key on workflow id and version, unique across the install.
 - In multi mode a runtime setting written in one workspace, read through the cache, never answers another workspace (integration test).
 - Part two covers SSE subscriptions and outbound change-feed dedupe sets, with REQ-762's side-channel suite.
+
+## v3 T4 fair-share queueing
+
+### REQ-740 Noisy-neighbour drill (v3 Must, T4)
+The baseline before any fair-share change (REQ-741 to REQ-745): it measures today's claim and changes no engine code. Decision D-2102, results in EXPERIMENTS.md E-033.
+- `pnpm drill:noisy-neighbour` runs against a migrated Postgres named by `DATABASE_URL`. For each worker count it seeds two tenants, A and B, each with a published one-step workflow, inserts A's due runs and jobs in batches of `--batch` (default 1,000) in the trigger's column shape, then has B trigger one run every `--b-interval-ms` (default 1,000) until A has drained.
+- The runs execute on real worker processes (`apps/worker` with its shipped defaults) against the pack's mock world; the drill starts and stops both itself.
+- Defaults are REQ-740's: `--runs 10000` and `--workers 1,3`, one phase per worker count, each phase with fresh tenants. `--workspaces default` puts both workflows in `ws_default`, since the worker writes steps only there today; `--workspaces own` (each tenant its own org and workspace) is refused until REQ-714 lands.
+- B's queue wait is claim time (`runs.started_at`) less due time (the `now()` its job became due), reported as count, nearest-rank p50 and p95, and max; A's drain time runs from its first run due to its last run finished. Every run of both tenants must succeed or the drill fails.
+- The drill refuses to start while any job is due or leased, and a phase that stops early deletes its unfinished jobs, so an aborted run can't skew the next baseline. Every HTTP call, the mock world's start (proven by its own bound banner, not a health check), each worker's ready line and each stop have a timeout, with SIGKILL after a 10 s grace; a worker or the mock world exiting mid-phase fails it.
+- Output is one markdown row per worker count and the same as one JSON line; a failure prints `FAIL REQ-740 <reason>` and exits 1. A 40-run variant at 1 and 3 workers runs in the e2e suite.
