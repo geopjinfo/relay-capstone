@@ -27,6 +27,18 @@ const MY_ORGS: MyOrgs = {
   last_used: { org_id: 'org_1', workspace_id: 'ws_1' },
   can_create_org: true,
 };
+const TENANCY_FLAGS = {
+  profile: 'production',
+  flags: [
+    {
+      name: 'RELAY_TENANCY',
+      value: true,
+      source: 'env',
+      graded: 'forced_off',
+      description: 'Multi-tenant mode',
+    },
+  ],
+};
 const USAGE: OrgUsage = {
   plan: 'team',
   period_start: '2026-12-01T00:00:00.000Z',
@@ -211,6 +223,39 @@ describe('v3 sign-in and access policy (REQ-729)', () => {
       );
     });
     expect(view.calls.some((c) => c.path === '/settings/access')).toBe(false);
+  });
+
+  it("REQ-729: an org member gets the reason and the org's policy is never read", async () => {
+    const view = open('access', {
+      'GET /ops/flags': () => json(200, TENANCY_FLAGS),
+      'GET /me/orgs': () =>
+        json(200, { ...MY_ORGS, orgs: MY_ORGS.orgs.map((o) => ({ ...o, role: 'member' })) }),
+      'GET /orgs/acme/access': () => json(200, POLICY),
+    });
+    await pageHeading('Sign-in and access');
+    expect(
+      await screen.findByText('Only org owners and admins can view who may join.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Who may join' })).not.toBeInTheDocument();
+    expect(view.calls.some((c) => c.path === '/orgs/acme/access')).toBe(false);
+  });
+
+  it("REQ-729: an org saved as 'anyone' shows as invite only and saves that", async () => {
+    const user = userEvent.setup();
+    const view = open('access', {
+      'GET /ops/flags': () => json(200, TENANCY_FLAGS),
+      'GET /me/orgs': () => json(200, MY_ORGS),
+      'GET /orgs/acme/access': () => json(200, { ...POLICY, mode: 'anyone' }),
+      'PUT /orgs/acme/access': () => json(200, { ...POLICY, mode: 'invite_only' }),
+    });
+    await pageHeading('Sign-in and access');
+    expect(await screen.findByRole('radio', { name: /^Invite only/ })).toBeChecked();
+    expect(screen.getByText(/was set to let anyone join/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      const put = view.calls.find((c) => c.method === 'PUT');
+      expect(JSON.parse(put?.body ?? '{}')).toMatchObject({ mode: 'invite_only' });
+    });
   });
 
   it('REQ-729: switches to allowed domains and saves the cleaned list', async () => {
