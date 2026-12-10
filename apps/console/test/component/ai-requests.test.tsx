@@ -97,7 +97,7 @@ describe('REQ-419: AI request log page', () => {
         "The AI request log needs a signed-in session. A token tab can't open it.",
       ),
     ).toBeInTheDocument();
-    expect(within(mainNav()).queryByRole('link', { name: 'AI requests' })).not.toBeInTheDocument();
+    expect(within(mainNav()).queryByRole('link', { name: 'Request log' })).not.toBeInTheDocument();
     expect(calls.map((c) => c.path)).not.toContain('/ops/flags');
     expect(aiCalls(calls)).toEqual([]);
   });
@@ -105,19 +105,23 @@ describe('REQ-419: AI request log page', () => {
   it.each([
     ['production with the flag off', flags('production', false)],
     ['graded', flags('graded', true)],
-  ])('REQ-419: %s shows the log as off, with no nav link and no call', async (_name, response) => {
-    const { calls } = renderSignedIn({
-      hash: '#/ai/requests',
-      routes: { 'GET /ops/flags': () => response.clone() },
-    });
-    expect(
-      await screen.findByText(
-        'The AI request log is off. It needs the production profile with RELAY_AI_GATEWAY on.',
-      ),
-    ).toBeInTheDocument();
-    expect(within(mainNav()).queryByRole('link', { name: 'AI requests' })).not.toBeInTheDocument();
-    expect(aiCalls(calls)).toEqual([]);
-  });
+  ])(
+    'REQ-419: %s shows the log as off, with its nav link marked Off and no call',
+    async (_name, response) => {
+      const { calls } = renderSignedIn({
+        hash: '#/ai/requests',
+        routes: { 'GET /ops/flags': () => response.clone() },
+      });
+      expect(
+        await screen.findByText(
+          'The AI request log is off. It needs the production profile with RELAY_AI_GATEWAY on.',
+        ),
+      ).toBeInTheDocument();
+      // Off still links the page (D-2350), marked, so it can be found.
+      expect(within(mainNav()).getByRole('link', { name: 'Request log, Off' })).toBeInTheDocument();
+      expect(aiCalls(calls)).toEqual([]);
+    },
+  );
 
   it('REQ-419: with the gateway on, the table shows each call and links it to its run step', async () => {
     const { calls } = renderSignedIn({
@@ -164,7 +168,7 @@ describe('REQ-419: AI request log page', () => {
     expect(screen.getByText(/This log holds no prompt or answer text\./)).toHaveTextContent(
       'The messages a step sent and got back are on its attempts in the run, kept as long as the run is.',
     );
-    const link = within(mainNav()).getByRole('link', { name: 'AI requests' });
+    const link = within(mainNav()).getByRole('link', { name: 'Request log' });
     expect(link).toHaveAttribute('href', '#/ai/requests');
     expect(link).toHaveAttribute('aria-current', 'page');
     expect(document.title).toBe('AI requests · Relay');
@@ -193,7 +197,7 @@ describe('REQ-419: AI request log page', () => {
     expect(cache).toEqual(['replay', 'miss']);
   });
 
-  it('REQ-419: until the flags are read there is no nav link and no log call', async () => {
+  it('REQ-419: until the flags are read the nav link has no Off mark and there is no log call', async () => {
     let release: (r: Response) => void = () => undefined;
     const held = new Promise<Response>((resolve) => {
       release = resolve;
@@ -204,13 +208,14 @@ describe('REQ-419: AI request log page', () => {
     });
     expect(await screen.findByRole('heading', { name: 'AI requests' })).toBeInTheDocument();
     expect(screen.queryByText(/The AI request log is off/)).not.toBeInTheDocument();
-    expect(within(mainNav()).queryByRole('link', { name: 'AI requests' })).not.toBeInTheDocument();
+    // Unknown is not off (D-2350): the link shows, unmarked, and nothing is asked yet.
+    expect(within(mainNav()).getByRole('link', { name: 'Request log' })).toBeInTheDocument();
     expect(aiCalls(calls)).toEqual([]);
     release(flags('production', true));
     await waitFor(() => {
       expect(aiCalls(calls)).toEqual(['/ai/requests']);
     });
-    expect(await within(mainNav()).findByRole('link', { name: 'AI requests' })).toBeInTheDocument();
+    expect(await within(mainNav()).findByRole('link', { name: 'Request log' })).toBeInTheDocument();
   });
 
   it('REQ-419: the trace link shows every call in the trace, keeping only the time range', async () => {

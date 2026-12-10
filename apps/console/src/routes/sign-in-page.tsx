@@ -122,33 +122,10 @@ export function SignInPage(props: {
   });
 
   return (
-    <main className="mx-auto max-w-[40rem] px-4 py-8">
+    <main className="mx-auto grid max-w-[28rem] gap-4 px-4 py-8">
       <h1>Sign in to Relay</h1>
       {notice !== null && <p role="alert">{notice}</p>}
       {invite !== null && <p>Your invite opens once you&apos;re signed in.</p>}
-      {props.methods.oidc && (
-        <p>
-          <a
-            className={buttonClass('primary')}
-            href={OIDC_START_PATH}
-            onClick={() => {
-              markFreshSignIn(true);
-            }}
-          >
-            Sign in with SSO
-          </a>
-        </p>
-      )}
-      {props.methods.saml === true && (
-        <p>
-          <a
-            className={buttonClass(props.methods.oidc ? 'secondary' : 'primary')}
-            href={SAML_START_PATH}
-          >
-            Sign in with SAML
-          </a>
-        </p>
-      )}
       {extra !== null && extra.providers.length > 0 && (
         <ul
           className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2"
@@ -169,58 +146,91 @@ export function SignInPage(props: {
           ))}
         </ul>
       )}
-      {props.methods.local && (
-        <form onSubmit={submit} aria-label="Sign in with email">
-          {failure !== null && <p role="alert">{failure}</p>}
-          {demoEmail !== undefined && (
-            <p>
-              Demo account: <strong>{demoEmail}</strong>. It signs in with its password alone, and
-              its workflows and runs are reset every night.
-            </p>
+      {(props.methods.oidc || props.methods.saml === true) && (
+        <div className="grid gap-2">
+          {props.methods.oidc && (
+            <a
+              className={buttonClass('secondary')}
+              href={OIDC_START_PATH}
+              onClick={() => {
+                markFreshSignIn(true);
+              }}
+            >
+              Sign in with SSO
+            </a>
           )}
-          <label htmlFor={ids.email}>Email</label>
-          <input
-            id={ids.email}
-            name="email"
-            type="email"
-            autoComplete="username"
-            required
-            {...field('email')}
-          />
-          <label htmlFor={ids.password}>Password</label>
-          <input
-            id={ids.password}
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            {...field('password')}
-          />
-          {!demo && (
-            <>
-              <label htmlFor={ids.code}>Authenticator code</label>
-              <input
-                id={ids.code}
-                name="code"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                required
-                {...field('code')}
-              />
-            </>
+          {props.methods.saml === true && (
+            <a className={buttonClass('secondary')} href={SAML_START_PATH}>
+              Sign in with SAML
+            </a>
           )}
-          <button type="submit" disabled={busy}>
-            {busy ? 'Signing in...' : 'Sign in'}
-          </button>
-        </form>
+        </div>
       )}
-      {props.methods.local && extra?.password_reset === true && (
-        <p>
-          <a href="#/reset">Forgot your password?</a>
-        </p>
+      {props.methods.local && (
+        <>
+          {(props.methods.oidc ||
+            props.methods.saml === true ||
+            (extra !== null && extra.providers.length > 0)) && (
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm text-fg-muted">
+              <span className="border-t border-border" aria-hidden="true" />
+              <span>or with email</span>
+              <span className="border-t border-border" aria-hidden="true" />
+            </div>
+          )}
+          <form className="grid gap-3" onSubmit={submit} aria-label="Sign in with email">
+            {failure !== null && <p role="alert">{failure}</p>}
+            {demoEmail !== undefined && (
+              <p>
+                Demo account: <strong>{demoEmail}</strong>. It signs in with its password alone, and
+                its workflows and runs are reset every night.
+              </p>
+            )}
+            <label htmlFor={ids.email}>Email</label>
+            <input
+              id={ids.email}
+              name="email"
+              type="email"
+              autoComplete="username"
+              required
+              {...field('email')}
+            />
+            <div className="flex items-baseline justify-between gap-3">
+              <label htmlFor={ids.password}>Password</label>
+              {extra?.password_reset === true && (
+                <a className="text-sm" href="#/reset">
+                  Forgot your password?
+                </a>
+              )}
+            </div>
+            <input
+              id={ids.password}
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              {...field('password')}
+            />
+            {!demo && (
+              <>
+                <label htmlFor={ids.code}>Authenticator code</label>
+                <input
+                  id={ids.code}
+                  name="code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  {...field('code')}
+                />
+              </>
+            )}
+            <Button variant="primary" type="submit" disabled={busy}>
+              {busy ? 'Signing in...' : 'Sign in'}
+            </Button>
+          </form>
+        </>
       )}
       {extra?.signup === true && (
         <p>

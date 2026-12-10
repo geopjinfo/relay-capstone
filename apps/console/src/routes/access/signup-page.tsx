@@ -83,8 +83,8 @@ export function SignupPage(props: {
   const termsInput = useRef<HTMLInputElement>(null);
   const termsRow = useRef<HTMLLabelElement>(null);
   const { options } = props;
-  // On an invite-only install an invite opens the form, but a provider can't sign up yet.
-  const providerSignup = options.signup && options.providers.length > 0;
+  const providerSignup =
+    (options.signup || props.inviteToken !== null) && options.providers.length > 0;
   const errors = tried ? signupErrors(form, terms) : {};
 
   const submit = (event: SubmitEvent<HTMLFormElement>): void => {

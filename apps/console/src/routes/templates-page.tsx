@@ -1,3 +1,4 @@
+import { FeatureOff } from '../components/feature-off.js';
 import { Dialog } from '@base-ui/react/dialog';
 import { useId, useState, type JSX } from 'react';
 import type { TemplateSummary } from '@relay/contract';
@@ -49,9 +50,12 @@ export function TemplatesPage(): JSX.Element {
       ) : templatesEnabled(flags.data) ? (
         <Gallery />
       ) : (
-        <p className="m-0">
+        <FeatureOff
+          name="Templates"
+          what="Ready-made workflows you can preview, try on sample data and copy into a draft."
+        >
           Templates are off. They need the production profile with RELAY_TEMPLATES on.
-        </p>
+        </FeatureOff>
       )}
     </section>
   );

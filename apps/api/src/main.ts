@@ -411,6 +411,7 @@ const wired = wireApi({
       }),
   publicUrl: config.publicUrl,
   termsVersion: config.termsVersion,
+  accessPolicy: config.accessPolicy,
   signup: {
     mode: config.signup.mode,
     captcha:

@@ -43,6 +43,7 @@ export {
   Sparkles,
   Timer,
   UserCheck,
+  Users,
   Workflow,
   X,
   Zap,

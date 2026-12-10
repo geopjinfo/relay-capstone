@@ -34,7 +34,7 @@ export function createAccessController(deps: {
   readonly email: AccountEmailService | null;
   /** Password reset needs local passwords; with only providers or SSO there is nothing to reset. */
   readonly passwordReset: boolean;
-  /** Absent when sign-up isn't offered; `inviteOnly` (RELAY_SIGNUP=invite_only) turns it off for now. */
+  /** Absent when sign-up isn't offered; `inviteOnly` (RELAY_SIGNUP=invite_only) needs an invite link. */
   readonly signup?: { readonly service: SignupService; readonly inviteOnly: boolean };
 }): AccessController {
   const notOffered = (what: string) =>
@@ -62,9 +62,8 @@ export function createAccessController(deps: {
     async signUp(request, ip, trail) {
       const signup = deps.signup;
       if (signup === undefined) return notOffered('Sign-up');
-      // TODO(REQ-732): take invite-only sign-ups once the invite can be checked; an unchecked token
-      // would let anyone through.
-      if (signup.inviteOnly) return notOffered('Sign-up');
+      // The service checks the token against an open invite to this address (REQ-732).
+      if (signup.inviteOnly && request.inviteToken === null) return notOffered('Sign-up');
       const res = await signup.service.signUp(request, ip, trail);
       if (!res.ok) return toErrorResult(res.error);
       return {

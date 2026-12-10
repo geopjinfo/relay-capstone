@@ -927,6 +927,8 @@ export {
   type RetryReason,
 } from './step-retries.js';
 export {
+  AccessDomainStatus,
+  ACCESS_DOMAIN_STATES,
   AccessPolicy,
   AccessPolicyWrite,
   Account,

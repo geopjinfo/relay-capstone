@@ -484,10 +484,21 @@ export {
 } from './repositories/org-repository.js';
 export {
   createOrgInviteRepository,
+  type InviteAccept,
+  type InvitePreviewRow,
   type InviteWrite,
   type OrgInviteRepository,
   type OrgInviteRow,
 } from './repositories/org-invite-repository.js';
+export {
+  createAccessPolicyRepository,
+  type AccessPolicyRepository,
+  type AccessPolicyRow,
+  type AccessPolicyWriteRow,
+  type JoinModeColumn,
+  type JoinRoleColumn,
+  type OrgAccessPolicyRead,
+} from './repositories/access-policy-repository.js';
 export {
   createOrgSsoRepository,
   type OrgDomainRow,

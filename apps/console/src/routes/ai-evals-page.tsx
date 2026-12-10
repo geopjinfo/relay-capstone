@@ -1,3 +1,4 @@
+import { FeatureOff } from '../components/feature-off.js';
 import { useState, type JSX, type ReactNode } from 'react';
 import type {
   EvalCaseChange,
@@ -531,9 +532,12 @@ export function AiEvalsPage(props: {
           )}
         </>
       ) : (
-        <p className="m-0">
+        <FeatureOff
+          name="Evals"
+          what="Suites of saved cases that score an AI step's answers, so a prompt or model change shows what it breaks."
+        >
           The AI evals page is off. It needs the production profile with RELAY_EVAL_SUITES on.
-        </p>
+        </FeatureOff>
       )}
     </section>
   );
