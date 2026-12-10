@@ -2847,7 +2847,7 @@ apps/console/test/component/builder-canvas.test.tsx > builder canvas > REQ-315: 
 apps/console/test/component/builder-canvas.test.tsx > builder canvas > REQ-315: keyboard focus on an off-screen %s button pans the canvas to it
 apps/console/test/component/builder-canvas.test.tsx > builder canvas > REQ-315: pointer focus on %s leaves a partly clipped card in place
 apps/console/test/component/builder-canvas.test.tsx > builder canvas > REQ-315: the dotted grid is drawn in Developer view only
-apps/console/test/component/builder-canvas.test.tsx > builder canvas > REQ-315: the minimap sits bottom left, away from the toolbar at top right
+apps/console/test/component/builder-canvas.test.tsx > builder canvas > REQ-315: the minimap sits bottom right, away from the toolbar at top right and the attribution at bottom left
 apps/console/test/component/builder-canvas.test.tsx > builder canvas > REQ-315: the read-only graph has no minimap, no Tidy and no draggable card
 apps/console/test/component/builder-canvas.test.tsx > builder canvas > REQ-315: the workflow page links to its builder, which draws the definition to edit
 apps/console/test/component/builder-canvas.test.tsx > edge semantics in the builder (REQ-512) > REQ-512: the Rejected stub takes no step and its pill is no card to select or move

@@ -6575,6 +6575,18 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the design audit measured graph labels at 5 to 8 px and found no depth anywhere next to the mock-ups. The secondary outline stays because REQ-240's test holds it to 3:1 against the page (WCAG 1.4.11), and the audit's hairline suggestion would drop it to 1.2:1.
 - **Trade-off:** dark mode stays flat, relying on its borders, as REQ-303 already does for popovers.
 
+## D-2092 Usage and the join policy are Admin sections, reading the current org
+- **Date:** 2026-12-09
+- **Decision:** Usage and limits (REQ-755) and Sign-in and access (REQ-729) are new Admin sections, under Limits and Access, not new top-level routes. Usage reads `GET /me/orgs`, takes the last used org (else the first) and reads `GET /orgs/{slug}/usage`; the join policy reads and writes the install's `GET`/`PUT /settings/access`. A 404 from any of them shows a line saying this api doesn't offer it yet, so the console can ship before the routes. The usage bar is a native `<meter>` with its high mark at 80%.
+- **Why:** both are settings an admin looks for next to members and runtime limits, and Admin already handles access checks and the graded profile. Reading the org from `/me/orgs` means the same page works in single mode (one org) and in multi mode once the switcher sets the last used org. A `<meter>` is announced with its value and needs no inline style, which the console's CSP refuses.
+- **Trade-off:** in multi mode the join policy is per org (`/orgs/{slug}/access`); this section covers single mode's install-wide policy, and the org page will add the per-org one with the switcher. The meter's colours come from the browser, not the brand tokens.
+
+## D-2093 Organization members sit beside workspace Members in Admin
+- **Date:** 2026-12-09
+- **Decision:** the org roster is its own Admin section, Organization members, in the Access group next to the existing workspace Members. It reads `GET /orgs/{slug}/members` for the current org and changes people through the #917 contract: invite (org role plus a role per active workspace), revoke, change org role, remove, and transfer. The owner's role and your own aren't editable here; ownership moves only through Make owner, which the owner alone sees and which needs the member's email typed. Every change re-reads the list rather than patching the cache.
+- **Why:** in single mode Members already manages the one workspace, so the org view adds to it instead of replacing it; in multi mode it is where an admin grants access across workspaces. Typing the email for a transfer matches the confirm the console already uses for changes that are hard to undo. Re-reading keeps pending invites and member counts right after a change the api may adjust (an accepted invite, a role it refuses).
+- **Trade-off:** two member pages can confuse in single mode until the switcher lands; the org page says it needs a newer api and points to Members until `/orgs` exists. A role change sends one request per change, with no batch save.
+
 ## D-1983 The main nav gets icons and Build, AI and Admin groups
 - **Date:** 2026-12-10
 - **Decision:** every main-nav link leads with a 16 px Lucide icon (hidden from screen readers) and rows become 32 px, muted until current. A signed-in nav groups the sections after Approvals under mono caps labels as in the app preview: Build (Templates, Integrations), AI (AI requests, AI usage, AI evals, AI add-ons) and Admin (Audit log, Settings). Audit log moves from after Approvals to Admin. The labels are plain text shown from md up; the wrapped mobile row has no room for them.
