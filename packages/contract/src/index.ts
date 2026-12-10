@@ -596,6 +596,8 @@ export {
   LIMIT_KEYS,
   Limit,
   LimitsList,
+  OrgRequestLimits,
+  SessionRequestLimit,
   type LimitKey,
   OrgSettingParams,
   Setting,

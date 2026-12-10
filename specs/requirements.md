@@ -5468,6 +5468,10 @@ Decision D-2111. Closes the signed-in half of ASVS V2.4.1 in multi mode; queue a
 - Single mode is unchanged: sessions there are not limited (REQ-260). The demo token stays unlimited; multi mode refuses it (REQ-701). With `RELAY_RATE_LIMITS` off nothing is counted.
 - The graded OpenAPI document doesn't change; the production document's `rate_limited` row names the limit.
 
+Follow-up (D-2327):
+- `GET /auth/session` is not counted. The console asks it once when a tab opens, and a 429 there would show the API-token prompt instead of the console, so a user over the limit would never see the 429 that names the limit and its `Retry-After`. Not counting it, the console opens signed in and the user meets the 429 on its first data call. Each call reads the session and the user's role and writes nothing.
+- With the limit in force (multi mode, `RELAY_RATE_LIMITS` on), `GET /settings/limits` adds `session` (`value` from `RELAY_RATE_SESSION`, `unit: requests`, `env: RELAY_RATE_SESSION`) and `org`: the request workspace's org bucket limit (`requests_per_window`: the operator's override, else the plan, else `RELAY_RATE_ORG`; REQ-756, REQ-780) and the limit each of its API keys gets (`api_key_requests_per_window`, picked as the limiter picks it). Both fields are optional in the contract. Single mode, and multi mode with rate limits off, answer as before. The graded OpenAPI document doesn't change; the production document and the SDK show the two optional fields.
+
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
 
@@ -5882,6 +5886,10 @@ Request limits (D-2263, D-2264): the override also covers REQ-756's request limi
 - A change is audited as any override change: one `org_limits_overridden` row per workspace of the org with the before and after objects. Only a listed operator reaches the route; an org's own owner, its members and its API keys get 404 and change nothing. Single mode and the graded OpenAPI document are unchanged.
 
 - The api role reads and changes other orgs only through `relay_operator_orgs`, `relay_operator_set_limits` and `relay_operator_suspend` (migration 0164); it reads only its own org's `org_suspensions` row and writes none. The worker can neither call the functions nor read suspensions; it lists suspended org ids, and nothing else of them, only through the definer function `relay_suspended_org_ids` (migration 0184), which no other role may run.
+
+Documented (D-2326): the production OpenAPI document (REQ-228) and the SDK carry the operator routes.
+- `apps/api/openapi.production.json` is the single-mode production api's document with the operations only a multi-mode api registers added: the nine `/operator/orgs...` routes and REQ-781's three `/support-access` routes, each with `session` security and its error responses. Every operation both modes register must be documented the same by both, or the generating test fails. Neither api's routes change: single mode still answers every operator route 404, and the graded `openapi.json` is byte for byte the same.
+- The leak matrix (REQ-760) has an entry for each: the operator routes naming an org are probes, `GET /operator/orgs` a list that must answer 404, since the multi-mode suite lists an operator neither tenant is. Tenant B's own owner session and B's API key also get the app's not-found answer from every operator route and change nothing. B's support grant is seeded, so revoking it as A is a probe.
 
 ### REQ-781 Support access (v3 Should, T8)
 Part one (D-2193, D-2194) is the api; part two is the console screens (the org's Support access page and the operator's org detail), more reads and the REQ-767 org chain taking over the audit rows.
