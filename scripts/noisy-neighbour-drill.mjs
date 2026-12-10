@@ -4,10 +4,12 @@
 // Usage: DATABASE_URL=<a migrated database, as a superuser> pnpm drill:noisy-neighbour
 //   [--runs 10000] [--workers 1,3] [--b-interval-ms 1000] [--batch 1000] [--timeout-ms 1800000]
 //   [--workspaces default|own]
-// Each worker count gets its own two tenants, so phases never share rows and a rerun needs no reset.
+// Each worker count gets its own two tenants, so phases never share rows. A phase that stops early
+// deletes its unfinished jobs, and the drill refuses to start while any job is due, so leftovers
+// from a killed run can't be claimed ahead of the next run's flood.
 // `own` gives each tenant its own org and workspace. Until worker tenancy (REQ-714) lands, the
-// worker writes steps into ws_default only, so `default` (both tenants' workflows in ws_default)
-// is the mode that runs on main; today's claim reads neither column, so the wait is the same.
+// worker writes steps into ws_default only, so `own` is refused and `default` (both tenants'
+// workflows in ws_default) is the mode that runs; today's claim reads neither column.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
@@ -15,11 +17,23 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import pg from 'pg';
-import { batches, drillOptions, reportRow, waitSummary } from './noisy-neighbour-plan.mjs';
+import {
+  batches,
+  drillOptions,
+  portOption,
+  reportRow,
+  waitSummary,
+} from './noisy-neighbour-plan.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WORKER_ENTRY = fileURLToPath(new URL('../apps/worker/src/main.ts', import.meta.url));
 const TICK_MS = 250;
+const FETCH_TIMEOUT_MS = 10_000;
+const WORLD_START_MS = 15_000;
+const WORKER_READY_MS = 60_000;
+const STOP_GRACE_MS = 10_000;
+// Printed by mock_world.py only once its socket is bound (pack/scripts/mock_world.py main()).
+const WORLD_BANNER = 'Mock world on http://localhost:';
 // One step that touches only the mock world, so the measured time is queueing, not the step.
 const definition = (id) => ({
   id,
@@ -66,23 +80,83 @@ const ENQUEUE = `
   INSERT INTO jobs (run_id, workspace_id, state, run_at)
   SELECT id, workspace_id, 'ready', now() FROM r`;
 
-function startMockWorld(port) {
+/** Kills a child with SIGTERM, then SIGKILL if it is still there after the grace period. */
+async function stopChild(child, exited) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  child.kill('SIGTERM');
+  const timer = setTimeout(() => child.kill('SIGKILL'), STOP_GRACE_MS);
+  await exited;
+  clearTimeout(timer);
+}
+
+function exitPromise(child) {
+  return new Promise((resolve) => {
+    child.once('exit', resolve);
+    // A spawn that fails (ENOENT) emits error and never exit.
+    child.once('error', resolve);
+  });
+}
+
+/**
+ * Starts python on `port` and resolves once this child has printed its bound banner and answers
+ * /health. Ownership comes from the banner, never from a health check another server could answer:
+ * a stale mock world on the port makes our child exit with EADDRINUSE, which fails the drill.
+ */
+async function startMockWorld(port) {
   const child = spawn(
     'python3',
     ['-I', '-u', 'pack/scripts/mock_world.py', '--port', String(port)],
     {
       cwd: REPO_ROOT,
-      stdio: ['ignore', 'ignore', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
-  child.stderr.resume();
-  return child;
+  const exited = exitPromise(child);
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (b) => {
+    if (out.length < 4096) out += b.toString('utf8');
+  });
+  child.stderr.on('data', (b) => {
+    if (err.length < 4096) err += b.toString('utf8');
+  });
+  const world = { child, stop: () => stopChild(child, exited) };
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () =>
+          reject(new Error(`mock world did not bind port ${port} in ${WORLD_START_MS} ms\n${err}`)),
+        WORLD_START_MS,
+      );
+      const check = () => {
+        if (!out.includes(WORLD_BANNER)) return;
+        clearTimeout(timer);
+        resolve();
+      };
+      child.stdout.on('data', check);
+      child.once('error', (error) => {
+        clearTimeout(timer);
+        reject(new Error(`mock world did not start: ${error.message}`));
+      });
+      child.once('exit', (code, signal) => {
+        clearTimeout(timer);
+        reject(
+          new Error(`mock world exited (${code ?? signal}) before binding port ${port}\n${err}`),
+        );
+      });
+    });
+    await waitHealthy(`http://127.0.0.1:${port}`, WORLD_START_MS);
+    return world;
+  } catch (error) {
+    await world.stop();
+    throw error;
+  }
 }
 
 async function waitHealthy(url, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const ok = await fetch(`${url}/health`).then(
+    const ok = await fetch(`${url}/health`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }).then(
       (r) => r.ok,
       () => false,
     );
@@ -114,31 +188,43 @@ function startWorker(id, databaseUrl, worldUrl) {
     },
   );
   const tail = [];
+  const remember = (text) => {
+    tail.push(text);
+    if (tail.length > 20) tail.shift();
+  };
+  const exited = exitPromise(child);
+  let gone;
+  child.once('exit', (code, signal) => {
+    gone = `worker ${id} exited (${code ?? signal})\n${tail.join('\n')}`;
+  });
+  child.once('error', (error) => {
+    gone = `worker ${id} did not start: ${error.message}`;
+  });
   const ready = new Promise((resolve, reject) => {
-    const remember = (text) => {
-      tail.push(text);
-      if (tail.length > 20) tail.shift();
-    };
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`worker ${id} was not ready in ${WORKER_READY_MS} ms\n${tail.join('\n')}`));
+    }, WORKER_READY_MS);
     createInterface({ input: child.stdout }).on('line', (text) => {
       remember(text);
-      if (text.includes('"worker profile and flags"')) resolve();
+      if (text.includes('"worker profile and flags"')) {
+        clearTimeout(timer);
+        resolve();
+      }
     });
     createInterface({ input: child.stderr }).on('line', remember);
-    child.once('exit', (code, signal) =>
-      reject(
-        new Error(
-          `worker ${id} exited (${code ?? signal}) before it was ready\n${tail.join('\n')}`,
-        ),
-      ),
-    );
+    void exited.then(() => {
+      clearTimeout(timer);
+      reject(new Error(`${gone ?? `worker ${id} exited`} before it was ready`));
+    });
   });
-  const exited = new Promise((resolve) => child.once('exit', resolve));
+  // Rejections after ready (or after another worker failed first) are read through `gone`.
+  ready.catch(() => undefined);
   return {
     ready,
-    stop: async () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-      await exited;
-    },
+    /** Why the worker is gone, or undefined while it runs. */
+    gone: () => gone,
+    stop: () => stopChild(child, exited),
   };
 }
 
@@ -153,7 +239,51 @@ async function counts(db, workflowId) {
   return rows[0];
 }
 
-async function phase(db, options, workerCount, worldUrl, databaseUrl, log) {
+/** Throws when any run of the given workflows ended other than succeeded (REQ-740). */
+export async function checkRunsSucceeded(db, workflowIds) {
+  for (const wf of workflowIds) {
+    const { bad } = await counts(db, wf);
+    if (bad > 0) throw new Error(`${bad} runs of ${wf} did not succeed`);
+  }
+}
+
+/** Refuses to start while any job is due or leased: it would be claimed ahead of the flood. */
+async function checkQueueEmpty(db) {
+  const { rows } = await db.query(
+    `SELECT count(*)::int AS n,
+            count(*) FILTER (WHERE r.workflow_id LIKE 'wf\\_nn\\_%')::int AS drill
+       FROM jobs j JOIN runs r ON r.id = j.run_id
+      WHERE j.state = 'leased' OR (j.state = 'ready' AND j.run_at <= now())`,
+  );
+  const { n, drill } = rows[0];
+  if (n > 0)
+    throw new Error(
+      `${n} jobs are already due or leased (${drill} from an earlier drill), so they would skew the ` +
+        `baseline; let them drain or delete them (DELETE FROM jobs j USING runs r WHERE ` +
+        `j.run_id = r.id AND r.workflow_id LIKE 'wf\\_nn\\_%' AND j.state <> 'done')`,
+    );
+}
+
+/** Deletes the unfinished jobs of a phase that stopped early, so the next run can't claim them. */
+async function dropUnfinished(db, workflowIds) {
+  await db.query(
+    `DELETE FROM jobs j USING runs r
+      WHERE j.run_id = r.id AND r.workflow_id = ANY($1) AND j.state <> 'done'`,
+    [workflowIds],
+  );
+}
+
+function checkAlive(workers, world) {
+  if (world.child.exitCode !== null || world.child.signalCode !== null)
+    throw new Error(`mock world exited (${world.child.exitCode ?? world.child.signalCode})`);
+  for (const w of workers) {
+    const gone = w.gone();
+    if (gone) throw new Error(gone);
+  }
+}
+
+async function phase(db, options, workerCount, world, databaseUrl, log) {
+  const worldUrl = world.url;
   const { runs, bIntervalMs, batchSize, timeoutMs, ownWorkspaces } = options;
   const tag = `${workerCount}w_${randomUUID().slice(0, 8)}`;
   const a = await seedTenant(db, tag, 'a', ownWorkspaces);
@@ -161,6 +291,7 @@ async function phase(db, options, workerCount, worldUrl, databaseUrl, log) {
   const workers = Array.from({ length: workerCount }, (_, i) =>
     startWorker(`nn-${tag}-${i + 1}`, databaseUrl, worldUrl),
   );
+  let drained = false;
   try {
     await Promise.all(workers.map((w) => w.ready));
     for (const [offset, size] of batches(runs, batchSize))
@@ -173,6 +304,7 @@ async function phase(db, options, workerCount, worldUrl, databaseUrl, log) {
     for (;;) {
       if (Date.now() > deadline)
         throw new Error(`phase ${workerCount} did not drain in ${timeoutMs} ms`);
+      checkAlive(workers, world);
       if (Date.now() >= next) {
         // Same statement as the flood, one row: B's runs take the path A's did.
         await db.query(ENQUEUE, [b, bTriggered, 1]);
@@ -187,16 +319,19 @@ async function phase(db, options, workerCount, worldUrl, databaseUrl, log) {
       const bNow = await counts(db, b);
       if (bNow.ended === bNow.total) break;
       if (Date.now() > deadline) throw new Error(`B's last runs did not end in ${timeoutMs} ms`);
+      checkAlive(workers, world);
       await sleep(TICK_MS);
     }
+    drained = true;
   } finally {
     await Promise.all(workers.map((w) => w.stop()));
+    if (!drained)
+      await dropUnfinished(db, [a, b]).catch((error) =>
+        log(`could not delete the unfinished jobs of ${a} and ${b}: ${error.message}`),
+      );
   }
 
-  for (const wf of [a, b]) {
-    const { bad } = await counts(db, wf);
-    if (bad > 0) throw new Error(`${bad} runs of ${wf} did not succeed`);
-  }
+  await checkRunsSucceeded(db, [a, b]);
   // Wait is claim time (runs.started_at) less due time (created_at, the same now() as run_at).
   const { rows: waits } = await db.query(
     `SELECT extract(epoch FROM started_at - created_at) * 1000 AS ms
@@ -219,25 +354,33 @@ async function phase(db, options, workerCount, worldUrl, databaseUrl, log) {
 
 /** Runs every phase in order and returns one report per worker count. */
 export async function runDrill(options, databaseUrl, { worldPort = 9219, log = console.log } = {}) {
-  const worldUrl = `http://127.0.0.1:${worldPort}`;
-  const world = startMockWorld(worldPort);
-  const db = new pg.Pool({ connectionString: databaseUrl, max: 2 });
+  // statement_timeout: a stuck query fails the drill instead of hanging it.
+  const db = new pg.Pool({ connectionString: databaseUrl, max: 2, statement_timeout: 60_000 });
   try {
-    await waitHealthy(worldUrl, 15_000);
-    const reports = [];
-    for (const count of options.workers) {
-      reports.push(await phase(db, options, count, worldUrl, databaseUrl, log));
+    await checkQueueEmpty(db);
+    const started = await startMockWorld(worldPort);
+    const world = { ...started, url: `http://127.0.0.1:${worldPort}` };
+    try {
+      const reports = [];
+      for (const count of options.workers) {
+        reports.push(await phase(db, options, count, world, databaseUrl, log));
+      }
+      return reports;
+    } finally {
+      await world.stop();
     }
-    return reports;
   } finally {
     await db.end();
-    world.kill('SIGTERM');
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/** The command line: prints the table and one JSON line, or `FAIL REQ-740 ...`; returns the exit code. */
+export async function main(
+  argv,
+  env,
+  { drill = runDrill, out = console.log, err = console.error } = {},
+) {
   try {
-    const argv = process.argv.slice(2);
     const { values } = parseArgs({
       // pnpm 9 passes a `--` separator through, so a leading one is dropped.
       args: argv[0] === '--' ? argv.slice(1) : argv,
@@ -251,17 +394,22 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         'world-port': { type: 'string', default: '9219' },
       },
     });
-    const databaseUrl = process.env.DATABASE_URL;
+    const options = drillOptions(values);
+    const worldPort = portOption(values['world-port']);
+    const databaseUrl = env.DATABASE_URL;
     if (!databaseUrl) throw new Error('set DATABASE_URL to a migrated database');
-    const reports = await runDrill(drillOptions(values), databaseUrl, {
-      worldPort: Number(values['world-port']),
-    });
-    console.log('| Workers | A runs | B runs | B p50 | B p95 | B max | A drain | A runs/s |');
-    console.log('|---|---|---|---|---|---|---|---|');
-    for (const report of reports) console.log(reportRow(report));
-    console.log(JSON.stringify(reports));
+    const reports = await drill(options, databaseUrl, { worldPort, log: out });
+    out('| Workers | A runs | B runs | B p50 | B p95 | B max | A drain | A runs/s |');
+    out('|---|---|---|---|---|---|---|---|');
+    for (const report of reports) out(reportRow(report));
+    out(JSON.stringify(reports));
+    return 0;
   } catch (error) {
-    console.error(`FAIL REQ-740 ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = 1;
+    err(`FAIL REQ-740 ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
   }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2), process.env);
 }

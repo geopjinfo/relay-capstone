@@ -27,4 +27,5 @@ export declare function batches(total: number, size: number): Array<[number, num
 export declare function drillOptions(
   values: Readonly<Record<string, string | undefined>>,
 ): DrillOptions;
+export declare function portOption(text: string | undefined): number;
 export declare function reportRow(phase: PhaseReport): string;

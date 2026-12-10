@@ -45,6 +45,9 @@ export function drillOptions(values) {
   const workspaces = values.workspaces ?? 'default';
   if (workspaces !== 'default' && workspaces !== 'own')
     throw new Error('--workspaces must be default or own');
+  // On main the worker writes steps into ws_default only, so every run elsewhere fails its first
+  // step on steps_run_workspace_fk (D-2102).
+  if (workspaces === 'own') throw new Error('--workspaces own needs worker tenancy (REQ-714)');
   return {
     runs: integer('runs', values.runs ?? '10000', 1, 1_000_000),
     workers,
@@ -53,6 +56,11 @@ export function drillOptions(values) {
     timeoutMs: integer('timeout-ms', values['timeout-ms'] ?? '1800000', 1_000, 7_200_000),
     ownWorkspaces: workspaces === 'own',
   };
+}
+
+/** Checks --world-port: a TCP port the drill can bind, not 0 (the banner names the asked port). */
+export function portOption(text) {
+  return integer('world-port', text ?? '9219', 1, 65_535);
 }
 
 /** One markdown table row per worker count, in the column order of the EXPERIMENTS.md entry. */

@@ -14,7 +14,14 @@ afterAll(async () => {
 
 describe('noisy-neighbour drill', () => {
   it('REQ-740: drains a small flood at 1 and 3 real workers and reports B waits per phase', async () => {
-    const options = drillOptions({ runs: '40', workers: '1,3', 'b-interval-ms': '100' });
+    // 45 s per phase keeps both phases inside the test's own 120 s, so a stall fails here
+    // with the drill's message and its finally stops the workers before the database is dropped.
+    const options = drillOptions({
+      runs: '40',
+      workers: '1,3',
+      'b-interval-ms': '100',
+      'timeout-ms': '45000',
+    });
     const reports = await runDrill(options, db.url, { log: () => undefined });
 
     expect(reports.map((r) => r.workers)).toEqual([1, 3]);
@@ -31,4 +38,17 @@ describe('noisy-neighbour drill', () => {
     );
     expect(rows.map((r) => r.status)).toEqual(['succeeded']);
   }, 120_000);
+
+  it('REQ-740: refuses to start while a job from an earlier drill is still due', async () => {
+    // A run killed mid-phase leaves ready jobs behind; they would be claimed ahead of the flood.
+    await db.pool.query(
+      `UPDATE jobs SET state = 'ready', run_at = now()
+        WHERE run_id = (SELECT id FROM runs WHERE workflow_id LIKE 'wf_nn_%' LIMIT 1)`,
+    );
+    const options = drillOptions({ runs: '1', workers: '1', 'timeout-ms': '5000' });
+    await expect(runDrill(options, db.url, { log: () => undefined })).rejects.toThrow(
+      /1 jobs are already due or leased \(1 from an earlier drill\)/,
+    );
+    await db.pool.query(`UPDATE jobs SET state = 'done' WHERE state = 'ready'`);
+  }, 30_000);
 });

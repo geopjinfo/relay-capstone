@@ -3,6 +3,7 @@ import {
   batches,
   drillOptions,
   percentile,
+  portOption,
   reportRow,
   waitSummary,
 } from '../../../scripts/noisy-neighbour-plan.mjs';
@@ -45,14 +46,24 @@ describe('noisy-neighbour drill plan', () => {
       timeoutMs: 1_800_000,
       ownWorkspaces: false,
     });
-    expect(drillOptions({ runs: '40', workers: '2', workspaces: 'own' })).toMatchObject({
+    expect(drillOptions({ runs: '40', workers: '2' })).toMatchObject({
       runs: 40,
       workers: [2],
-      ownWorkspaces: true,
+      ownWorkspaces: false,
     });
+    // Every run outside ws_default fails its first step until worker tenancy lands.
+    expect(() => drillOptions({ workspaces: 'own' })).toThrow(/REQ-714/);
     expect(() => drillOptions({ runs: '1e4' })).toThrow(/--runs/);
     expect(() => drillOptions({ workers: '1,0' })).toThrow(/--workers/);
     expect(() => drillOptions({ workspaces: 'mine' })).toThrow(/--workspaces/);
+  });
+
+  it('REQ-740: takes the mock world port only as a whole number in 1 to 65535', () => {
+    expect(portOption(undefined)).toBe(9219);
+    expect(portOption('9300')).toBe(9300);
+    expect(() => portOption('abc')).toThrow(/--world-port/);
+    expect(() => portOption('0')).toThrow(/--world-port/);
+    expect(() => portOption('70000')).toThrow(/--world-port/);
   });
 
   it('REQ-740: prints one EXPERIMENTS.md row per worker count', () => {
