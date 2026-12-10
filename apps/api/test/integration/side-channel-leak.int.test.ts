@@ -26,9 +26,7 @@ import { FULL_PRODUCTION } from '../support/full-production.js';
 import { openStream, runsOf } from '../support/sse.js';
 import { sessionFor } from '../leak/session.js';
 
-// The side-channel suite (REQ-762), part one: the channels that carry run events. Tenant A
-// listens on the SSE feed and on a change-feed webhook while tenant B runs, in multi mode on one
-// api; A must see its own runs there and none of B's. A's request log lines are checked too.
+// REQ-762 part one: A's run-event channels (SSE, change-feed webhooks, logs) never carry B's runs.
 
 const JSON_TYPE = { 'content-type': 'application/json' };
 
@@ -65,9 +63,7 @@ beforeAll(async () => {
     { onIdleClientError: () => undefined },
   );
   ({ a, b } = await seedTwoTenants(h.tdb.pool, { a: 'fresh' }));
-  // The fixture's placeholder data keys would keep each store shut; a webhook's secret is
-  // sealed under a real key made on first use.
-  // One transaction: a connection and its current version point at each other.
+  // Placeholder data keys would keep the stores shut; one transaction, as the FKs are circular.
   const c = await h.tdb.pool.connect();
   try {
     await c.query('BEGIN');
@@ -166,12 +162,14 @@ async function untilFeedPasses(r: ReturnType<typeof relay>, runIds: string[]): P
   }
 }
 
-const LogLine = z.looseObject({ workspace_id: z.string().optional() });
+const LogLine = z.looseObject({ workspace_id: z.string().nullish() });
 
 /** Strings only B's data holds; none may reach A's channels. */
 const markersOfB = (): string[] => [b.orgId, b.workspaceId, b.userId, b.workflowId, b.runId];
 
 describe('side-channel suite, run events', { shuffle: false }, () => {
+  // In order: later tests read the runs the first one made.
+  const aRuns: string[] = [];
   const bRuns: string[] = [];
 
   it("REQ-762: A's SSE stream carries A's new run and none of B's, though B runs before and after", async () => {
@@ -179,9 +177,11 @@ describe('side-channel suite, run events', { shuffle: false }, () => {
     expect(s.status).toBe(200);
     bRuns.push(await trigger(b, authB));
     const mine = await trigger(a, authA);
+    aRuns.push(mine);
     bRuns.push(await trigger(b, authB));
     // B's last run lands after A's in the feed, so once a later A run shows, B's had its chance.
     const marker = await trigger(a, authA);
+    aRuns.push(marker);
     await s.until((f) => runsOf(f).some((m) => m.run_id === marker));
     s.close();
     const seen = runsOf(s.frames);
@@ -196,30 +196,39 @@ describe('side-channel suite, run events', { shuffle: false }, () => {
   });
 
   it("REQ-762: a stream filtered on B's run or workflow, or resumed from before B's events, shows none of B's", async () => {
+    // A's own event before B's second run: a resume replays from the database from here.
     const first = await h.tdb.pool.query<{ xact_id: string; id: string }>(
       'SELECT xact_id::text, id::text FROM run_events WHERE run_id = $1 ORDER BY seq LIMIT 1',
-      [bRuns[0]],
+      [aRuns[0]],
     );
     const from = first.rows[0];
-    if (from === undefined) throw new Error("B's first run has no event");
-    // Resuming from just before B's first event replays the database in A's workspace only.
+    if (from === undefined) throw new Error('needs the first test: A has no run event yet');
     const resumed = await openStream(base, {
       ...authA,
-      'last-event-id': `${from.xact_id}-${String(BigInt(from.id) - 1n)}`,
+      'last-event-id': `${from.xact_id}-${from.id}`,
     });
-    const byRun = await openStream(base, authA, `?run_id=${encodeURIComponent(bRuns[1] ?? '')}`);
+    const target = bRuns[1] ?? '';
+    const byRun = await openStream(base, authA, `?run_id=${encodeURIComponent(target)}`);
     const byFlow = await openStream(
       base,
       authA,
       `?workflow_id=${encodeURIComponent(b.workflowId)}`,
     );
     for (const s of [resumed, byRun, byFlow]) expect(s.status).toBe(200);
+    // New events for B's filtered run and workflow while the streams are open.
+    const cancel = await h.app.inject({
+      method: 'POST',
+      url: `/runs/${encodeURIComponent(target)}/cancel`,
+      headers: authB,
+    });
+    expect(cancel.statusCode, cancel.body).toBe(200);
     bRuns.push(await trigger(b, authB));
+    // One tail poll serves every stream, so A's later run on one means all three saw B's.
     const marker = await trigger(a, authA);
     await resumed.until((f) => runsOf(f).some((m) => m.run_id === marker));
-    // The filtered streams can't show A's marker; give the tail a few polls past it.
-    await sleep(300);
     for (const s of [resumed, byRun, byFlow]) s.close();
+    expect(resumed.frames.filter((f) => f.event === 'reset')).toEqual([]);
+    expect(runsOf(resumed.frames).map((m) => m.run_id)).toContain(aRuns[1]);
     expect(runsOf(resumed.frames).filter((m) => m.workflow_id !== a.workflowId)).toEqual([]);
     expect(runsOf(byRun.frames)).toEqual([]);
     expect(runsOf(byFlow.frames)).toEqual([]);
@@ -230,10 +239,11 @@ describe('side-channel suite, run events', { shuffle: false }, () => {
     await r.initializeCursor(WEBHOOK_CONSUMER);
     const hookA = await endpoint(authA, 'a.example.com');
     const hookB = await endpoint(authB, 'b.example.com');
-    const aRuns = [await trigger(a, authA), await trigger(a, authA)];
+    const mineHere = [await trigger(a, authA), await trigger(a, authA)];
     const more = [await trigger(b, authB), await trigger(b, authB)];
-    await untilFeedPasses(r, [...aRuns, ...more]);
-    expect(await deliveredRuns(authA, hookA)).toEqual([...aRuns].sort());
+    bRuns.push(...more);
+    await untilFeedPasses(r, [...mineHere, ...more]);
+    expect(await deliveredRuns(authA, hookA)).toEqual([...mineHere].sort());
     expect(await deliveredRuns(authB, hookB)).toEqual([...more].sort());
     // The rows themselves, past the api's reads: each endpoint's deliveries name its own tenant.
     const rows = await h.tdb.pool.query<{ endpoint_id: string; ws: string }>(
