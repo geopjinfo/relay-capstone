@@ -7842,6 +7842,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** George asked for the console to match the preview; the card was a plain list of facts with side-by-side buttons. Everything shown comes from reads the page already makes.
 - **Trade-off:** the sheet is not fixed over the card as in the preview, because D-390 keeps the decision bar in the page flow so it never covers a focused control; it sits where the buttons were. Buttons stay 48 px (the REQ-363 floor) rather than the preview's 52. Corners stay 2 px (REQ-303) instead of the preview's rounded sheet top. The two-tap confirm and the required reason are unchanged. The swipe-to-approve P2 is not in this change.
 
+## D-2462 Swipe right on the approval card asks for the approve confirm
+- **Date:** 2026-12-10
+- **Decision:** `useSwipeApprove` (motion/use-swipe-approve.ts) moves the card's question and facts with a sideways touch drag through a zero-length Web Animations hold, so no style attribute is written (ADR-0005), with full follow up to the release point and a third past it. Release past it calls the decision bar's approve through an imperative handle, which opens the existing confirm. A short drag springs back with the `fast` motion token. Touch screens only (`any-pointer: coarse`, mouse drags ignored), off when motion is cut, and off while the bar is past its first step. The release point never drops below 48 px.
+- **Why:** the App Preview audit's P2 for the mobile card. Keeping the confirm means a swipe can't decide by accident, the same two-step rule REQ-363 sets for a tap.
+- **Trade-off:** the swipe opens the confirm rather than approving in one gesture, as the preview implies. Mouse drags are left alone so text stays selectable. The haptic snap is `navigator.vibrate(10)` where it exists and the page has had a tap (Chromium refuses it before); iOS Safari has none.
+
 ## D-2354 Lay the workflows list and page out as the app preview does
 - **Date:** 2026-12-10
 - **Context:** the list had text-link actions, project chips above a loose filter and table, and an "All projects" eyebrow; the workflow page showed its graph and nodes as bare sections with the description above the facts. The preview (wave6 app-preview, workflows and workflow pages) frames them as panels with a project tree beside the list.

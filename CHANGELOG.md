@@ -9,6 +9,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Added
+- Swipe right to approve on the approval card (REQ-363, D-2462): on touch screens with motion on, the card follows the finger and a full swipe opens the approve confirm; buttons and keys are unchanged.
 - Approval card in the app preview's phone layout (REQ-363, D-2461): a position count, the workflow name, the question large, fact rows with the trigger input's values, Approve above Reject, and a reject sheet with suggested reasons.
 - Member removal impact and undo, REQ-733 part two (D-2404): `GET /orgs/{slug}/members/{userId}/removal` says which waiting approvals name the member, which would stall without them and which they voted on, plus their API keys in the org; `POST /orgs/{slug}/members/{userId}/restore` puts a member removed in the last 15 minutes back with the same roles and keys. Migration 0199 adds `org_member_removals`.
 - Approvals inbox in the app preview's layout (REQ-247, D-2460): one framed inbox with underline tabs and a count, hairline rows, a large question with key facts from the trigger input, a decision bar with a green Approve (a new success button variant, REQ-240), and labelled context.

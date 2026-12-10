@@ -1,5 +1,13 @@
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type JSX,
+  type Ref,
+  type SyntheticEvent,
+} from 'react';
 import type { Approval } from '@relay/contract';
 import { useAnnounce } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
@@ -9,7 +17,7 @@ import { keyFacts } from '../components/approval-detail.js';
 import { Button } from '../components/button.js';
 import { COMMENT_MAX } from '../components/decision-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
-import { Hand, ICON } from '../components/icons.js';
+import { Check, Hand, ICON } from '../components/icons.js';
 import { IdCell } from '../components/id-cell.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { Skeleton } from '../components/skeleton.js';
@@ -22,6 +30,7 @@ import {
   useRunSummary,
 } from '../hooks/use-approval-inbox.js';
 import type { DecisionOutcome } from '../hooks/use-approvals.js';
+import { useSwipeApprove } from '../motion/use-swipe-approve.js';
 import { outcomeText } from './approvals-page.js';
 
 type Step = 'idle' | Decision;
@@ -90,6 +99,11 @@ function WorkflowName(props: { runId: string; workflowId: string }): JSX.Element
   );
 }
 
+/** What the card can ask of its decision bar. */
+interface BarHandle {
+  approve: () => void;
+}
+
 /**
  * The decision bar: Reject and Approve at thumb height, then a confirm in their place. It ends
  * the card, which fills the screen, so on a phone it sits at the bottom while staying in the flow and
@@ -103,10 +117,21 @@ function DecisionBar(props: {
   failure: unknown;
   say: (text: string) => void;
   onConfirm: (decision: Decision, comment: string | undefined) => void;
+  /** Lets a swipe on the card ask for the approve confirm, as a tap on Approve does. */
+  handle: Ref<BarHandle>;
+  /** Told when the bar leaves or returns to its first step, so the swipe is only on there. */
+  onIdle: (idle: boolean) => void;
 }): JSX.Element {
-  const { approval, sending, failure, say, onConfirm } = props;
+  const { approval, sending, failure, say, onConfirm, onIdle } = props;
   const view = useView();
   const [step, setStep] = useState<Step>('idle');
+  // Follows the bar's whole life, so a bar that goes away mid-confirm hands the swipe back.
+  useEffect(() => {
+    onIdle(step === 'idle');
+    return () => {
+      onIdle(true);
+    };
+  }, [step, onIdle]);
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState(false);
   const approveRef = useRef<HTMLButtonElement>(null);
@@ -137,6 +162,11 @@ function DecisionBar(props: {
     say(stepText(decision, approval.id, view));
     focusNext.current = () => (decision === 'reject' ? reasonRef.current : confirmRef.current);
   };
+  useImperativeHandle(props.handle, () => ({
+    approve: () => {
+      if (step === 'idle' && !sending) open('approve');
+    },
+  }));
   const back = (): void => {
     const from = step;
     setStep('idle');
@@ -296,6 +326,17 @@ function ApprovalCard(props: {
   const { approvalId } = props;
   const query = useApproval(approvalId);
   const heading = useRef<HTMLHeadingElement>(null);
+  const bar = useRef<BarHandle>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  // The swipe asks for the approve confirm, so it is off once the bar is on a confirm or the
+  // reject reason: a sideways brush there would read as approving.
+  const [barIdle, setBarIdle] = useState(true);
+  const swipe = useSwipeApprove(surface, {
+    enabled: query.data?.status === 'pending' && !props.sending && barIdle,
+    onApprove: () => {
+      bar.current?.approve();
+    },
+  });
   const loaded = query.data !== undefined;
   useEffect(() => {
     if (loaded) heading.current?.focus();
@@ -351,79 +392,112 @@ function ApprovalCard(props: {
           Approval
         </span>
       </div>
-      <figure className="m-0 grid gap-2">
-        <WorkflowName runId={approval.run_id} workflowId={approval.workflow_id} />
-        <blockquote
-          aria-describedby="approval-card-untrusted"
-          className="m-0 text-2xl leading-tight font-semibold tracking-tight text-balance break-words whitespace-pre-wrap"
-        >
-          {approval.message}
-        </blockquote>
-        <figcaption id="approval-card-untrusted" className="text-xs text-fg-muted">
-          Written by whoever started the run, so it can say anything. Check the facts before you
-          decide.
-        </figcaption>
-      </figure>
-      <ul
-        aria-label="Key facts"
-        className="m-0 grid list-none rounded-control border border-border bg-surface p-0"
+      <div
+        data-swipe-zone=""
+        // Clip the card as it slides out, with room left for a focus ring at the edges.
+        className={
+          swipe.active ? 'relative overflow-x-clip [overflow-clip-margin:4px]' : 'relative'
+        }
       >
-        <li className={FACT}>
-          <span className={TERM}>Workflow</span>
-          <a
-            className={VALUE}
-            href={hrefFor({ name: 'workflow', workflowId: approval.workflow_id })}
+        {swipe.active && (
+          // Shown only as the card slides off it; screen readers use the buttons.
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 flex items-center gap-2 rounded-control bg-success-subtle px-4 text-sm font-medium text-success-text"
           >
-            {approval.workflow_id}
-          </a>
-        </li>
-        <RunFacts runId={approval.run_id} />
-        <li className={FACT}>
-          <span className={TERM}>Gate</span>
-          <span className={`${VALUE} font-mono`}>
-            {approval.node_id}, step {approval.step_seq}
-          </span>
-        </li>
-        {approval.context_sha256 !== undefined && (
-          // What a decision from this card binds to (REQ-383): the api refuses it for any other.
-          <li className={FACT}>
-            <span className={TERM}>Context hash</span>
-            <span className={VALUE}>
-              <IdCell id={approval.context_sha256} copyLabel="Copy context hash" />
-            </span>
-          </li>
+            <Check {...ICON} />
+            {swipe.armed ? 'Release to approve' : 'Swipe right to approve'}
+          </div>
         )}
-        <li className={FACT}>
-          <span className={TERM}>{pending ? 'Waiting since' : 'Created'}</span>
-          <span className={VALUE}>
-            <RelativeTime value={approval.created_at} now={query.dataUpdatedAt} />
-          </span>
-        </li>
-        {!pending && (
-          <li className={FACT}>
-            <span className={TERM}>Outcome</span>
-            <span className={`${VALUE} flex flex-wrap items-baseline justify-end gap-x-2`}>
-              <StatusChip status={approval.status} labelled />
-              {approval.status === 'closed' ? (
-                <span>with its run, undecided</span>
-              ) : (
-                <Time value={approval.decided_at} />
-              )}
-            </span>
-          </li>
-        )}
-        {!pending && approval.comment !== undefined && (
-          <li className={FACT}>
-            <span className={TERM}>Comment</span>
-            <span className={`${VALUE} whitespace-pre-wrap`}>{approval.comment}</span>
-          </li>
-        )}
-      </ul>
+        <div
+          ref={surface}
+          data-swipe-surface=""
+          className={
+            swipe.active ? 'relative grid touch-pan-y touch-pinch-zoom gap-4 bg-bg' : 'grid gap-4'
+          }
+        >
+          <figure className="m-0 grid gap-2">
+            <WorkflowName runId={approval.run_id} workflowId={approval.workflow_id} />
+            <blockquote
+              aria-describedby="approval-card-untrusted"
+              className="m-0 text-2xl leading-tight font-semibold tracking-tight text-balance break-words whitespace-pre-wrap"
+            >
+              {approval.message}
+            </blockquote>
+            <figcaption id="approval-card-untrusted" className="text-xs text-fg-muted">
+              Written by whoever started the run, so it can say anything. Check the facts before you
+              decide.
+            </figcaption>
+          </figure>
+          <ul
+            aria-label="Key facts"
+            className="m-0 grid list-none rounded-control border border-border bg-surface p-0"
+          >
+            <li className={FACT}>
+              <span className={TERM}>Workflow</span>
+              <a
+                className={VALUE}
+                href={hrefFor({ name: 'workflow', workflowId: approval.workflow_id })}
+              >
+                {approval.workflow_id}
+              </a>
+            </li>
+            <RunFacts runId={approval.run_id} />
+            <li className={FACT}>
+              <span className={TERM}>Gate</span>
+              <span className={`${VALUE} font-mono`}>
+                {approval.node_id}, step {approval.step_seq}
+              </span>
+            </li>
+            {approval.context_sha256 !== undefined && (
+              // What a decision from this card binds to (REQ-383): the api refuses it for any other.
+              <li className={FACT}>
+                <span className={TERM}>Context hash</span>
+                <span className={VALUE}>
+                  <IdCell id={approval.context_sha256} copyLabel="Copy context hash" />
+                </span>
+              </li>
+            )}
+            <li className={FACT}>
+              <span className={TERM}>{pending ? 'Waiting since' : 'Created'}</span>
+              <span className={VALUE}>
+                <RelativeTime value={approval.created_at} now={query.dataUpdatedAt} />
+              </span>
+            </li>
+            {!pending && (
+              <li className={FACT}>
+                <span className={TERM}>Outcome</span>
+                <span className={`${VALUE} flex flex-wrap items-baseline justify-end gap-x-2`}>
+                  <StatusChip status={approval.status} labelled />
+                  {approval.status === 'closed' ? (
+                    <span>with its run, undecided</span>
+                  ) : (
+                    <Time value={approval.decided_at} />
+                  )}
+                </span>
+              </li>
+            )}
+            {!pending && approval.comment !== undefined && (
+              <li className={FACT}>
+                <span className={TERM}>Comment</span>
+                <span className={`${VALUE} whitespace-pre-wrap`}>{approval.comment}</span>
+              </li>
+            )}
+          </ul>
+        </div>
+      </div>
+      {swipe.active && (
+        <p aria-hidden="true" className="m-0 text-xs text-fg-subtle">
+          Or swipe the card right to approve.
+        </p>
+      )}
       <a href={hrefFor({ name: 'run', runId: approval.run_id })} className="text-sm">
         Open the run
       </a>
       {pending && (
         <DecisionBar
+          handle={bar}
+          onIdle={setBarIdle}
           approval={approval}
           sending={props.sending}
           failure={props.failure}
