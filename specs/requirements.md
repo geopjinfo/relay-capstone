@@ -937,6 +937,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `GET /stats/failures` is available with the flag on and requires `runs:read` in the caller's workspace.
 - The dead-letter view groups failed runs by `error_code` in a bounded time window, optionally for one workflow. Each group has `runs`, `last_failed_at`, `workflow_ids`, `recent_run_ids` ordered newest first, and `routed`, the number with a handler run.
 - `relay_failure_routes_total{outcome}` counts `routed`, `duplicate`, and `refused` after their batches commit.
+- The console's runs list, with Failed as its only status filter, a time range picked, no trigger, id prefix or retrying filter, and the api serving `GET /stats/failures`, shows "Failed runs by error, <range>" above the list for that range's start and workflow, with a line saying groups count by failure time while the list goes by creation time: one disclosure per error code in the api's order (most runs first), with the plain error title (the code itself when the console has no wording for it), the run count, the newest failure, the workflows (saying when the api's 10 may not be all), the newest runs, and in the Developer view the code, how many started the on-failure handler and how many are dead letters (the Simple view says whether a follow-up workflow ran). "Recover the newest" opens that run where its Recover preview is, offered only with recovery on and to roles other than approver and viewer, who get "Open the newest run". With routing off, no range, or any other filter, nothing is asked (D-2275).
 
 ### REQ-583 Undo actions compiled into the failure handler (v2 Should, G14, size M)
 
@@ -1210,6 +1211,7 @@ Depends on REQ-237. Decision D-1140.
 - On confirm the row leaves the list at once and the next one opens with focus on its heading, or the page heading when none is left. The outcome is announced as on v1's page. A 409 reports "already decided"; any other failure puts the row back, reopens it and shows the error. An answer that arrives after a switch to the other tab is still announced and moves nothing. A poll that lands before the answer doesn't bring the row back.
 - Empty tabs show a named empty state. Due and overdue times come with REQ-489.
 - A decision feels confirmed (D-2150, ADR-0013): beside the announced outcome a check (approve) or cross (reject) lands with a quick scale, and the approval opened next slides in from the right. Opening or switching rows stays still. With Motion set to Reduced, or the system asking for less motion, the mark shows without moving and nothing slides (REQ-348). The mark is hidden from assistive tech; the status line still carries the words.
+- A pending approval says in one line under its buttons what each decision does next (D-2276), read from the run's definition snapshot: Approve runs the gate's `next` step (named with its type and step number in the Developer view, by name only in the Simple view) or finishes the run, and Reject ends the run as cancelled. Both buttons carry the line as their description. A snapshot without the gate shows no line.
 
 ### REQ-250 Workflows list and detail (v2 Must, G4b)
 - A signed-in session gets the v2 list at `#/` and `#/workflows` (D-410), loaded as its own chunk on first use. A token tab keeps v1's list and read-only detail, their markup and their calls exactly, as the graded tests pin them.
@@ -3228,6 +3230,7 @@ Depends on REQ-341, REQ-335 and REQ-327. Decision D-1424.
 - Preview opens a drawer with the template's plain-English narration (REQ-327), the fields a user can set, and Try it. Try it runs a named sample with `POST /templates/{id}/simulate` and plays the result back one event at a time. Play moves on every 700 ms and stops at the end; First event, Previous event, Next event, Last event and the Event field (REQ-354's shared playback bar) move by hand; the drawer shows "Showing n of m" and describes each event with the builder's words (REQ-335), and a polite live line reads the current event. Closing the drawer cancels a try in flight, and focus returns to the card's Preview button. A failed try says why. Nothing is stored.
 - Axe finds no violations on the gallery or the open drawer.
 - Each runnable card and the preview link to "Use this template" (REQ-343). Showcases lead the gallery (REQ-507).
+- Cards answer a hovering pointer (D-2277): a card lifts 2 px and its edge darkens; touch keeps it still and cut motion keeps only the edge change. Picking a trigger or step filter cross-fades the grid in once (opacity only); typing in the search box filters in place. The preview sheet slides in from its edge on the spring and fades out in place; cut motion only fades.
 
 ### REQ-343 Use-template wizard (v2 Must, G7d, size M)
 
@@ -5402,13 +5405,16 @@ D-2176. The path stays `POST /hooks/{workflowId}` with `X-Relay-Secret`; no tena
 - ADR-0012 records why no tenant slug is needed.
 
 ### REQ-763 Keys per tenant (v3 Should, T6)
-Part one (D-2177) is crypto-shred. Per-org data key rotation and an optional per-org KEK come next; org deletion (REQ-726) calls the shred when it is built.
+Part one (D-2177) is crypto-shred; part two (D-2178) is per-org KEKs and one org's rotation. Org deletion (REQ-726) calls the shred when it is built.
 - `workspace_keys.shredded_at` marks a destroyed key, whose wrap is then empty; a check keeps every row either live (a wrap, no shred time) or shredded (no wrap, a shred time).
 - Shredding an org destroys the key of each of its workspaces (a workspace with no key yet gets a shredded row), and no other org's, in one transaction with one `key_shredded` audit row per workspace (system, `cli`); a second shred finds nothing.
 - A shredded key never opens again: the worker's key read and the api's key lock refuse it as a missing key service (api 503 `secrets_unavailable`), and a secret write can't give the workspace a new key. A webhook delivery of a shredded workspace fails on its own without holding back other workspaces' deliveries.
 - The api role can't shred: its update grant covers only the wrap's columns, and a rewrap of a shredded row fails the check. The KEK rewrap tool skips shredded keys.
 - The operator's `secrets-shred --org <id> --confirm <id>` runs it with the owner's database URL, refuses the install's own org, an unknown org and a role row-level security limits, and prints only a count.
 
+- An org can have its own KEK (`RELAY_SECRETS_ORG_KEKS_FILE`, api and worker; off by default): its workspaces' data keys are wrapped under it, new ones and rewraps on write alike, and every other org's stay under the install KEK. The file names each org's current and previous KEKs; a bad entry or a KEK shared with another org or the install stops the process at boot, naming the org and never the key.
+- `secrets-rewrap --org <id>` moves only that org's keys to its current KEK; without `--org` each org's keys go to its own KEK and the rest to the install's. TOTP secrets stay under the install KEK.
+- Without an org's KEK, that org's keys don't unwrap (503 `secrets_unavailable`) and every other org's still do, so dropping the KEK shreds the org in backups too.
 ### REQ-764 SSRF guard in multi mode (v3 Must, T6)
 - The worker reads `RELAY_TENANCY` (`single` by default, or `multi`) until REQ-701 moves it into the flag registry; any other value stops the worker.
 - `RELAY_TENANCY=multi` refuses to start with `RELAY_SSRF_GUARD` off (so never under `graded`) or with a non-empty `RELAY_SSRF_ALLOWLIST`, and the guard then allows nothing: the mock world, the compose forwarder and `NOTIFY_EMAIL_URL` lose their pass.
@@ -5552,13 +5558,18 @@ Part three (D-2215) makes enforcement bite and lets orgs whose provider enforces
 - While an org enforces SSO, a user with a password whose verified email is in the org's domain is linked to the org's provider on first SSO sign-in, since their password no longer works there. Without enforcement the D-289 rule stands.
 
 ### REQ-737 SAML 2.0 sign-in (v3 Could, T3)
-Part one (D-2218) adds install-wide SAML sign-in beside OIDC, in either mode; per-org SAML in multi mode is part two. Off unless `RELAY_SAML_LOGIN` is on (production profile only), which needs `RELAY_SAML_ENTRY_POINT`, `RELAY_SAML_IDP_ISSUER`, `RELAY_SAML_IDP_CERT` (one to four PEM certificates or public keys that parse) and `RELAY_PUBLIC_URL`; the api refuses to start without them.
+Part one (D-2218) adds install-wide SAML sign-in beside OIDC, in either mode; part two (D-2219) adds per-org SAML in multi mode. Off unless `RELAY_SAML_LOGIN` is on (production profile only), which needs `RELAY_SAML_ENTRY_POINT`, `RELAY_SAML_IDP_ISSUER`, `RELAY_SAML_IDP_CERT` (one to four PEM certificates or public keys that parse) and `RELAY_PUBLIC_URL`; the api refuses to start without them.
 - `GET /auth/saml/start` sends the browser to the IdP's entry point with an AuthnRequest (HTTP-Redirect binding) whose ID and RelayState come from a fresh flow in the `__Host-relay_saml` cookie (ten minutes, SameSite=None so it reaches the IdP's cross-site post).
 - `POST /auth/saml/acs` takes the IdP's form (HTTP-POST binding, 256 KiB at most) and signs in only when the assertion is signed by a configured key, comes from the configured issuer, names Relay's entity id as its audience and the ACS as its bearer recipient, has a NameID that isn't transient, is inside its time window, answers this browser's AuthnRequest (InResponseTo, signed) with the cookie's RelayState, and its AuthnInstant is no older than the session it opens. A response already used is refused on every instance: each assertion's issuer and ID is kept until it expires. Every refusal lands on the sign-in page with its reason and clears the flow cookie.
 - MFA: with `RELAY_SAML_MFA=context` (default) the AuthnContextClassRef, or a value of Entra ID's `authnmethodsreferences` attribute, must be one of `RELAY_SAML_MFA_CONTEXTS` (a built-in list of REFEDS, Entra ID and SAML multi-factor classes when unset); `idp` says the IdP enforces MFA for every Relay user. One factor is `mfa_required`.
 - The person is the NameID at that issuer; the first sign-in links an existing user by the email attribute (only `RELAY_SAML_EMAIL_ATTRIBUTE` when it is set, else `email`/`mail`), with the same rules as OIDC: no user is created, a user with a local password is not linked, a disabled user is refused, the TOTP rule for admins applies, and an org enforcing its own SSO (REQ-736) refuses its people here.
 - SAML is a way to sign in like the others: with it on, sessions are read on platform routes, and features that need a signed-in person (provider connections, email, Slack and Teams approvals) accept it.
 - `GET /auth/saml/metadata` returns Relay's SP metadata (entity id, ACS, signed assertions wanted) for the IdP's admin. `GET /auth/methods` adds `saml: true`, and the console's sign-in page offers Sign in with SAML.
+Part two (D-2219) lets an org in multi mode bring its own SAML IdP in place of an OIDC provider (REQ-736), under `RELAY_ORG_SSO` with `RELAY_PUBLIC_URL` set.
+- `PUT /orgs/{slug}/sso` with `protocol: "saml"` stores the IdP's entry point (an `https:` URL), entity ID and one to four PEM certificates or public keys that parse (else 400), with the join role and MFA setting. It replaces an OIDC provider and drops its secret; moving back to OIDC needs the secret again. Enforcement and domains carry over. A row holds one protocol's fields, checked by the table.
+- `GET /orgs/{slug}/sso` returns `provider: "saml"` and the IdP settings (the keys are public), and `saml_sp`: Relay's entity ID for the org (`{public URL}/auth/sso/saml/{org id}`) and its ACS URL (`{public URL}/auth/sso/saml/acs`), or null without a public URL.
+- `GET /auth/sso/start?email=` for a SAML org sends the browser to the IdP with an AuthnRequest and puts the flow in `__Host-relay_sso_saml` (SameSite=None). `POST /auth/sso/saml/acs` takes the IdP's form and checks it as part one does, with the org's entity ID as the audience; the org's MFA setting reads the authentication context (`amr`) or trusts the IdP (`idp`). Then the D-2214 rules apply: the email must be in a domain the org verified, the person is found by the NameID under an issuer scoped to the org (`org-saml:{org id}:{hash of the entity ID}`, since the owner supplies both the entity ID and the keys), else by email, else created, and joins the org; audit rows say `method: saml`.
+- A response at the OIDC callback, or an OIDC code at the ACS, is refused before the provider reads it, as is a SAML response after the org moved to OIDC.
 ### REQ-755 Usage page (v3 Must, T5)
 - `GET /orgs/{slug}/usage` returns the plan, the period, when the counters were last rolled up, and one line per metric (runs, steps, AI spend in micro-dollars (`ai_spend_micros`, as the AI cost ledger), members, workspaces, workflows, storage) with its use, its limit or null, and its use by workspace.
 - `usageLevel` is `warning` from 80% of a limit, `over` at 100% and always `ok` with no limit.
@@ -5959,6 +5970,14 @@ Part one (D-2012): the api's loops.
 - Migration 0144 fills `org_id` on older rows, validates both constraints, and adds `jobs_ready_org_run_at_idx` on `(org_id, run_at) WHERE state = 'ready'` for the fair claim. It refuses to finish if a prebuilt index under that name is invalid or a different shape.
 - With `org_id` on `jobs`, 0144 adds the restrictive `relay_api` org policy `jobs_api_org` (REQ-703 lint), after the backfill; the worker and purge roles are unchanged (D-2020).
 - The claim statements and their plans don't change: the graded claim text stays byte for byte (`job-claim-sql.test`) and the claim still uses `jobs_ready_run_at_idx` (`claim-depth.int.test`).
+
+### REQ-743 Per-org admission (v3 Must, T4, GR)
+Decision D-2023. Depends on REQ-741's `jobs.org_id` and REQ-750's plan limits.
+- In multi mode, a manual run, a re-run and a webhook are refused with 429 `org_queue_full` and `Retry-After: 30` when the org already has its plan's `queued_jobs` runs waiting for a worker (ready and due, priority credit counted), across all its workspaces. Nothing is created.
+- A null `queued_jobs` means no cap and no count. Schedules, failure handlers and child workflows are never refused here: they are the org's own follow-on work, and REQ-261's install-wide 503 still applies to them.
+- The count runs through `relay_org_queued_jobs(cap)` (migration 0186), a SECURITY DEFINER function the api role may call: it finds the org from `relay.workspace_id`, counts across the org's workspaces without exposing any row, stops at the cap so a flood costs at most `cap` index rows, and refuses a role or workspace it can't resolve.
+- Plan limits hold only in multi mode (REQ-752), so single mode sends nothing new: the graded trigger path is unchanged.
+- A bulk re-run item refused this way waits and is tried again, like `queue_full`.
 
 ### REQ-742 Fair claim (v3 Must, T4, GR)
 Part one (D-2014): the claim statement, not yet used by the worker.

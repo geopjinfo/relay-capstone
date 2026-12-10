@@ -1,4 +1,4 @@
-import type { AuditRepository, UnitOfWork, WorkspaceKeyRepository } from '@relay/db';
+import type { KekTargets, AuditRepository, UnitOfWork, WorkspaceKeyRepository } from '@relay/db';
 import { SecretIntegrityError, SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 import { CLI_SOURCE } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
@@ -29,16 +29,25 @@ export interface RewrapReport {
 export async function rewrapWorkspaceKeys(deps: {
   readonly uow: UnitOfWork<RewrapRepositories>;
   readonly cipher: SecretCipher;
+  /** The orgs that have their own KEK (REQ-763), by org id; the rest go to the install's. */
+  readonly orgsWithKek?: readonly string[];
+  /** Only this org's keys: one org's rotation (REQ-763). */
+  readonly orgId?: string;
   readonly batch?: number;
 }): Promise<RewrapReport> {
-  const { cipher } = deps;
+  const { cipher, orgId } = deps;
+  const orgs: Record<string, string> = {};
+  for (const org of deps.orgsWithKek ?? [])
+    orgs[org] = cipher.kekIdFor?.(org) ?? cipher.currentKekId;
+  const targets: KekTargets = { install: cipher.currentKekId, orgs };
+  const targetOf = (org: string): string => orgs[org] ?? cipher.currentKekId;
   const batch = deps.batch ?? 100;
   let after = '';
   let rewrapped = 0;
   const failed: string[] = [];
   for (;;) {
     const res = await deps.uow.transaction(async ({ workspaceKeys, auditIn }) => {
-      const stale = await workspaceKeys.lockStale(cipher.currentKekId, after, batch);
+      const stale = await workspaceKeys.lockStale(targets, after, batch, orgId);
       let done = 0;
       const unopened: string[] = [];
       for (const key of stale) {
@@ -52,7 +61,12 @@ export async function rewrapWorkspaceKeys(deps: {
           continue;
         }
         try {
-          if (await workspaceKeys.rewrap(key, await cipher.rewrap(key.workspaceId, dataKey))) {
+          if (
+            await workspaceKeys.rewrap(
+              key,
+              await cipher.rewrap(key.workspaceId, dataKey, key.orgId),
+            )
+          ) {
             done += 1;
             await recordAudit(auditIn(key.workspaceId), CLI_SOURCE, {
               area: 'secrets',
@@ -61,7 +75,7 @@ export async function rewrapWorkspaceKeys(deps: {
               targetId: key.workspaceId,
               summary: {
                 before: { kek_id: key.kekId },
-                after: { kek_id: cipher.currentKekId },
+                after: { kek_id: targetOf(key.orgId) },
               },
             });
           }
@@ -76,7 +90,7 @@ export async function rewrapWorkspaceKeys(deps: {
     if (res.last === null) {
       const remaining = await deps.uow.transaction(async ({ workspaceKeys }) => ({
         ok: true,
-        n: await workspaceKeys.countStale(cipher.currentKekId),
+        n: await workspaceKeys.countStale(targets, orgId),
       }));
       return { rewrapped, failed, remaining: remaining.n };
     }

@@ -1,4 +1,3 @@
-import { createPublicKey, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { z } from 'zod';
@@ -15,7 +14,7 @@ import {
 } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { OidcSettings } from './lib/oidc-client.js';
-import type { SamlSettings } from './lib/saml-client.js';
+import { DEFAULT_SAML_MFA_CONTEXTS, samlCerts, type SamlSettings } from './lib/saml-client.js';
 import { HOSTNAME, OIDC_PRESETS, parseGroupRoles, presetIssuer } from './lib/oidc-presets.js';
 import {
   DEFAULT_ORG_RATE_LIMIT,
@@ -355,6 +354,7 @@ export const API_ENV_SCHEMA = z
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
+    RELAY_SECRETS_ORG_KEKS_FILE: z.string().min(1).optional(),
     // What System health shows as the instance version (REQ-433): an image tag or commit, set at deploy.
     RELAY_VERSION: z
       .string()
@@ -785,6 +785,7 @@ export function loadApiConfig(
           kek: parsed.data.RELAY_SECRETS_KEK,
           kekFile: parsed.data.RELAY_SECRETS_KEK_FILE,
           previous: parsed.data.RELAY_SECRETS_KEK_PREVIOUS,
+          orgKeksFile: parsed.data.RELAY_SECRETS_ORG_KEKS_FILE,
         })
       : null;
   // One message lists every problem, schema and profile alike. Messages name the variable and
@@ -1435,33 +1436,6 @@ const SAML_VARIABLES = [
   'RELAY_SAML_IDP_CERT',
   'RELAY_PUBLIC_URL',
 ] as const;
-/**
- * AuthnContextClassRef values that mean more than one factor, from the SAML 2.0 classes, REFEDS
- * and Entra ID; an operator whose IdP says MFA another way lists its own.
- */
-const SAML_MFA_CONTEXTS = [
-  'https://refeds.org/profile/mfa',
-  'http://schemas.microsoft.com/claims/multipleauthn',
-  'urn:oasis:names:tc:SAML:2.0:ac:classes:MobileTwoFactorContract',
-  'urn:oasis:names:tc:SAML:2.0:ac:classes:MobileTwoFactorUnregistered',
-  'urn:oasis:names:tc:SAML:2.0:ac:classes:TimeSyncToken',
-];
-const PEM_BLOCK = /-----BEGIN (CERTIFICATE|PUBLIC KEY)-----[\s\S]+?-----END \1-----/g;
-
-/** Each PEM certificate or public key in the value; empty when there is none or one won't parse. */
-export function samlCerts(raw: string): string[] {
-  const blocks = [...raw.matchAll(PEM_BLOCK)].map((m) => m[0]);
-  try {
-    for (const block of blocks) {
-      if (block.includes('CERTIFICATE')) new X509Certificate(block);
-      else createPublicKey(block);
-    }
-  } catch {
-    return [];
-  }
-  return blocks;
-}
-
 function samlIssues(e: ApiEnv): { path: string; message: string }[] {
   const issues: { path: string; message: string }[] = SAML_VARIABLES.filter(
     (name) => e[name] === undefined,
@@ -1499,8 +1473,8 @@ function samlIssues(e: ApiEnv): { path: string; message: string }[] {
   return issues;
 }
 
-function samlContexts(e: ApiEnv): string[] {
-  if (e.RELAY_SAML_MFA_CONTEXTS === undefined) return SAML_MFA_CONTEXTS;
+function samlContexts(e: ApiEnv): readonly string[] {
+  if (e.RELAY_SAML_MFA_CONTEXTS === undefined) return DEFAULT_SAML_MFA_CONTEXTS;
   return e.RELAY_SAML_MFA_CONTEXTS.split(',')
     .map((c) => c.trim())
     .filter((c) => c !== '');
@@ -1946,6 +1920,7 @@ export function secretsToolKeksFromProcess(): KekConfigResult {
     kek: process.env['RELAY_SECRETS_KEK'],
     kekFile: process.env['RELAY_SECRETS_KEK_FILE'],
     previous: process.env['RELAY_SECRETS_KEK_PREVIOUS'],
+    orgKeksFile: process.env['RELAY_SECRETS_ORG_KEKS_FILE'],
   });
 }
 

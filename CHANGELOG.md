@@ -7,6 +7,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Added
 - Org running cap in the fair claim (v3, REQ-744, D-2024): in multi mode a worker with `RELAY_FAIR_CLAIM` skips an org that already holds its plan's `running_jobs` live leases. Migration 0188 lets the worker read `org_plans` under `*` only. Concurrency and throttle keys are now proven per workspace by test.
+- Per-org KEKs (REQ-763 part two, D-2178): `RELAY_SECRETS_ORG_KEKS_FILE` gives an org its own key-encryption key for its workspaces' data keys, `secrets-rewrap --org` rotates one org, and dropping an org's KEK leaves only that org's secrets unreadable, backups included.
+- Per-org admission (v3, REQ-743, D-2023): in multi mode, a manual run, re-run or webhook is refused with 429 `org_queue_full` and `Retry-After` once the org has its plan's `queued_jobs` runs waiting for a worker across its workspaces. Migration 0186 adds `relay_org_queued_jobs`.
+- Per-org SAML sign-in (v3, REQ-737 part two, D-2219): in multi mode an org owner can set a SAML IdP instead of an OIDC provider (`PUT /orgs/{slug}/sso` with `protocol: saml`), and its people sign in through it from Sign in with SSO, back at `POST /auth/sso/saml/acs`. Migration 0187 adds the protocol and SAML columns to `org_sso`. Off unless `RELAY_ORG_SSO` is on.
 - Run page fact strip (REQ-302, D-2167): the run's trigger, timing, steps, tokens, cost and tenant sit in the same hairline tiles as the workflow page instead of a loose line of labels.
 - New runs land with a tint (REQ-352, D-2270): runs shown by "Show N new runs" on the runs list tint once for about a second, or show a "new" mark when motion is cut.
 - Run now from a saved sample (REQ-251, D-2168): on a production api, Run now opens filled from the workflow's first trigger sample, with a Start from choice of the others or an empty input.
@@ -17,6 +20,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Workflows list filter (REQ-246, D-2274): filter the loaded workflows by name or id, with a live count of matches.
 - A suspended org's queued jobs stop being claimed (REQ-780 part two, D-2265, D-2266): in multi mode every worker claim passes over a suspended org's due jobs and expired leases, which stay queued untouched and are claimed as before once the suspension is lifted. Migration 0184 adds `relay_suspended_org_ids`, which only the worker may run. Single mode's claim statements are unchanged.
 - Active support grant on the operator's org detail (REQ-781, D-2267): `GET /operator/orgs/{orgId}` carries `active_grant`, the org's live grant (id, who granted it, scope and times) or null once it has expired or been revoked, read in the same statement as the org.
+- Failed runs by error (REQ-238, D-2275): with failure routing on, the runs list filtered to Failed over a time range groups the failures by error code, with dead-letter counts and a link to recover the newest run of each group.
+- The approvals inbox says under Approve and Reject what happens next: the step the run goes on to, or that it finishes, and that rejecting cancels it (REQ-247, D-2276).
+- Template gallery motion (REQ-342, D-2277): cards lift 2 px on hover, a trigger or step filter cross-fades the grid, and the preview sheet slides in from its edge; reduced motion keeps only the colour change and fades.
 - Sliding nav mark (REQ-241, D-2153): the current section's bar slides from the section you left to the one you opened; it just moves under reduced motion.
 - Filter bar on Runs and the audit log (REQ-302, D-2163): the facets sit in chip rows above the list instead of a side column, so the list gets the full width and starts on a phone's first screen.
 - Overview layout (REQ-302, D-2164): Needs attention sits beside the runs chart on a wide screen, and Getting started moves below the numbers, so a returning team sees its runs first.

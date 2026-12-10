@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createPublicKey, randomBytes, X509Certificate } from 'node:crypto';
 import {
   SAML,
   ValidateInResponseTo,
@@ -21,6 +21,49 @@ import type { OidcFlow } from './oidc-flow.js';
 // assertion. It looks like an OIDC provider to the sign-in service, so linking, TOTP and
 // enforcement rules stay in one place.
 
+/**
+ * AuthnContextClassRef values that mean more than one factor, from the SAML 2.0 classes, REFEDS
+ * and Entra ID; an operator whose IdP says MFA another way lists its own.
+ */
+export const DEFAULT_SAML_MFA_CONTEXTS: readonly string[] = [
+  'https://refeds.org/profile/mfa',
+  'http://schemas.microsoft.com/claims/multipleauthn',
+  'urn:oasis:names:tc:SAML:2.0:ac:classes:MobileTwoFactorContract',
+  'urn:oasis:names:tc:SAML:2.0:ac:classes:MobileTwoFactorUnregistered',
+  'urn:oasis:names:tc:SAML:2.0:ac:classes:TimeSyncToken',
+];
+/** Where an org's SAML IdP sends people back (REQ-737 part two); the org comes from the cookie. */
+export const ORG_SAML_ACS_PATH = '/auth/sso/saml/acs';
+
+/** Relay as a SAML service provider for one org: each org's IdP knows Relay by its own entity. */
+export interface OrgSamlSp {
+  readonly entityId: string;
+  readonly acsUrl: URL;
+}
+
+export function orgSamlSp(publicUrl: string, orgId: string): OrgSamlSp {
+  return {
+    entityId: `${publicUrl}/auth/sso/saml/${encodeURIComponent(orgId)}`,
+    acsUrl: new URL(`${publicUrl}${ORG_SAML_ACS_PATH}`),
+  };
+}
+
+const PEM_BLOCK = /-----BEGIN (CERTIFICATE|PUBLIC KEY)-----[\s\S]+?-----END \1-----/g;
+
+/** Each PEM certificate or public key in the value; empty when there is none or one won't parse. */
+export function samlCerts(raw: string): string[] {
+  const blocks = [...raw.matchAll(PEM_BLOCK)].map((m) => m[0]);
+  try {
+    for (const block of blocks) {
+      if (block.includes('CERTIFICATE')) new X509Certificate(block);
+      else createPublicKey(block);
+    }
+  } catch {
+    return [];
+  }
+  return blocks;
+}
+
 export interface SamlSettings {
   /** The IdP's SSO URL for the HTTP-Redirect binding. */
   readonly entryPoint: URL;
@@ -40,6 +83,12 @@ export interface SamlSettings {
    */
   readonly emailAttribute?: string;
   readonly nameAttribute?: string;
+  /**
+   * The issuer accounts are linked under; `idpIssuer` unless set. An org's IdP sets its own
+   * (REQ-737 part two): the org owner supplies both the entity ID and the keys, so the entity ID
+   * proves nothing and must not reach identities another IdP linked.
+   */
+  readonly identityIssuer?: string;
 }
 
 /** Remembers each assertion until it expires, so a captured Response can't be posted twice. */
@@ -269,7 +318,7 @@ export function createSamlProvider(
         ...attribute(profile, AUTHN_METHODS),
       ];
       return {
-        issuer: s.idpIssuer,
+        issuer: s.identityIssuer ?? s.idpIssuer,
         subject,
         email,
         // The operator configured this IdP for the install; its signed assertion is its word.

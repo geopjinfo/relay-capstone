@@ -236,6 +236,7 @@ export const WORKER_ENV_SCHEMA = z
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
+    RELAY_SECRETS_ORG_KEKS_FILE: z.string().min(1).optional(),
     // REQ-626: how send_email steps go out. none fails every send_email step permanently.
     RELAY_EMAIL_TRANSPORT: z.enum(['none', 'resend', 'smtp']).default('none'),
     // REQ-627: smtp://[user@]host[:port] or smtps://…; the password is the node's credential.
@@ -645,6 +646,7 @@ export function loadWorkerConfig(
           kek: parsed.data.RELAY_SECRETS_KEK,
           kekFile: parsed.data.RELAY_SECRETS_KEK_FILE,
           previous: parsed.data.RELAY_SECRETS_KEK_PREVIOUS,
+          orgKeksFile: parsed.data.RELAY_SECRETS_ORG_KEKS_FILE,
         })
       : null;
   const lease = parsed.success && profile.ok ? leaseNumbers(profile.profile, parsed.data) : null;

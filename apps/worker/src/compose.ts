@@ -591,7 +591,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       ? null
       : createSecretResolver({
           uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), scoped),
-          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          cipher: createLocalSecretCipher(
+            config.secrets.current,
+            config.secrets.previous,
+            config.secrets.orgs,
+          ),
         });
   // REQ-416: a routed ai step's run key is sealed under the same workspace key as secrets.
   // Only a worker that calls the gateway gets the run key, so it can never go to another provider.
@@ -607,7 +611,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
             }),
             scoped,
           ),
-          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          cipher: createLocalSecretCipher(
+            config.secrets.current,
+            config.secrets.previous,
+            config.secrets.orgs,
+          ),
         });
 
   const aiKeys = aiKeyPolicyFor(config, db, hooks);
@@ -722,7 +730,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
             }),
             scoped,
           ),
-          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          cipher: createLocalSecretCipher(
+            config.secrets.current,
+            config.secrets.previous,
+            config.secrets.orgs,
+          ),
           // REQ-466: client-credentials tokens, fetched through the same guard and timeout.
           tokens: createOAuth2Tokens({
             uow: createUnitOfWork(
@@ -730,7 +742,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
               (ex) => ({ connectionTokens: createConnectionTokenRepository(ex) }),
               scoped,
             ),
-            cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+            cipher: createLocalSecretCipher(
+              config.secrets.current,
+              config.secrets.previous,
+              config.secrets.orgs,
+            ),
             fetchToken: oauth2TokenFetcher(config.mockWorld.timeoutMs, guard),
             grants: {
               uow: createUnitOfWork(
@@ -987,7 +1003,11 @@ function startWebhooks(
       // The sender drains every workspace's deliveries, like the claim.
       { ...hooks, workspaceId: ALL_WORKSPACES },
     ),
-    cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+    cipher: createLocalSecretCipher(
+      config.secrets.current,
+      config.secrets.previous,
+      config.secrets.orgs,
+    ),
     post: async (req) => {
       const res = await exchange(
         { method: 'POST', url: req.url, headers: req.headers, rawJson: req.body },

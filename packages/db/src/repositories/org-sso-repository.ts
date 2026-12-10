@@ -10,14 +10,47 @@ export function ssoMfa(value: unknown): SsoMfa {
   throw new Error(`unexpected SSO mfa ${String(value)}`);
 }
 
-/** An org's own OIDC provider, without its secret (REQ-736). */
+export type SsoProtocol = 'oidc' | 'saml';
+
+/** An org's own provider, without its secret: OIDC (REQ-736) or SAML (REQ-737). */
 export interface OrgSsoRow {
-  readonly issuer: string;
-  readonly clientId: string;
+  readonly protocol: SsoProtocol;
+  /** OIDC only. */
+  readonly issuer: string | null;
+  readonly clientId: string | null;
+  /** SAML only. */
+  readonly saml: OrgSamlSettings | null;
   readonly joinRole: SsoJoinRole;
   readonly mfa: SsoMfa;
   readonly enforced: boolean;
   readonly updatedAt: Date;
+}
+
+/** An org's SAML IdP; its certificates are public. */
+export interface OrgSamlSettings {
+  readonly entryPoint: string;
+  readonly idpIssuer: string;
+  readonly idpCerts: string;
+}
+
+export function ssoProtocol(value: unknown): SsoProtocol {
+  if (value === 'oidc' || value === 'saml') return value;
+  throw new Error(`unexpected SSO protocol ${String(value)}`);
+}
+
+/** The SAML columns of a row, which hold all three or none. */
+export function samlColumns(row: {
+  readonly saml_entry_point: string | null;
+  readonly saml_idp_issuer: string | null;
+  readonly saml_idp_certs: string | null;
+}): OrgSamlSettings | null {
+  const {
+    saml_entry_point: entryPoint,
+    saml_idp_issuer: idpIssuer,
+    saml_idp_certs: idpCerts,
+  } = row;
+  if (entryPoint === null || idpIssuer === null || idpCerts === null) return null;
+  return { entryPoint, idpIssuer, idpCerts };
 }
 
 /** A domain an org claims, with the challenge it publishes in DNS (REQ-736). */
@@ -61,6 +94,12 @@ export interface OrgSsoRepository {
       readonly mfa: SsoMfa;
     },
   ): Promise<SsoWrite>;
+  /** Replaces any OIDC provider and its secret; enforcement carries over. */
+  putSaml(
+    userId: string,
+    orgId: string,
+    saml: OrgSamlSettings & { readonly joinRole: SsoJoinRole; readonly mfa: SsoMfa },
+  ): Promise<SsoWrite>;
   enforce(userId: string, orgId: string, enforced: boolean): Promise<SsoWrite>;
   deleteSso(userId: string, orgId: string): Promise<SsoWrite>;
   addDomain(userId: string, orgId: string, domain: string, challenge: string): Promise<SsoWrite>;
@@ -100,8 +139,12 @@ export function createOrgSsoRepository(db: Kysely<Database>): OrgSsoRepository {
   return {
     async sso(userId, orgId) {
       const res = await sql<{
-        issuer: string;
-        client_id: string;
+        protocol: string;
+        issuer: string | null;
+        client_id: string | null;
+        saml_entry_point: string | null;
+        saml_idp_issuer: string | null;
+        saml_idp_certs: string | null;
         join_role: string;
         mfa: string;
         enforced: boolean;
@@ -110,8 +153,10 @@ export function createOrgSsoRepository(db: Kysely<Database>): OrgSsoRepository {
       const row = res.rows[0];
       if (row === undefined) return null;
       return {
+        protocol: ssoProtocol(row.protocol),
         issuer: row.issuer,
         clientId: row.client_id,
+        saml: samlColumns(row),
         joinRole: joinRole(row.join_role),
         mfa: ssoMfa(row.mfa),
         enforced: row.enforced,
@@ -136,6 +181,11 @@ export function createOrgSsoRepository(db: Kysely<Database>): OrgSsoRepository {
       write(
         sql<{ r: string }>`SELECT relay_put_org_sso(${userId}, ${orgId}, ${s.issuer}, ${s.clientId},
           ${s.secret?.sealed ?? null}, ${s.secret?.kekId ?? null}, ${s.joinRole}, ${s.mfa}) AS r`,
+      ),
+    putSaml: (userId, orgId, s) =>
+      write(
+        sql<{ r: string }>`SELECT relay_put_org_saml(${userId}, ${orgId}, ${s.entryPoint},
+          ${s.idpIssuer}, ${s.idpCerts}, ${s.joinRole}, ${s.mfa}) AS r`,
       ),
     enforce: (userId, orgId, enforced) =>
       write(

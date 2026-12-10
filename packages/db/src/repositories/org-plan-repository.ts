@@ -99,6 +99,8 @@ export interface PlanUsageRepository {
   used(metric: PlanUsageMetric): Promise<number>;
   /** Whether the user already counts as a member of the org, through any role in it. */
   memberCounted(userId: string): Promise<boolean>;
+  /** The org's due ready jobs across its workspaces, counted up to `cap` (REQ-743). */
+  queuedUpTo(cap: number): Promise<number>;
 }
 
 /**
@@ -121,6 +123,10 @@ export function createPlanUsageRepository(
     async memberCounted(userId) {
       const res = await sql`SELECT relay_plan_member_counted(${userId}) AS counted`.execute(db);
       return z.object({ counted: z.boolean() }).parse(res.rows[0]).counted;
+    },
+    async queuedUpTo(cap) {
+      const res = await sql`SELECT relay_org_queued_jobs(${cap}) AS queued`.execute(db);
+      return z.object({ queued: z.number().int().nonnegative() }).parse(res.rows[0]).queued;
     },
   };
 }

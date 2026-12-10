@@ -78,7 +78,7 @@ async function run(): Promise<number> {
         secrets: createSecretRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
       })),
-      cipher: createLocalSecretCipher(keks.keks.current, keks.keks.previous),
+      cipher: createLocalSecretCipher(keks.keks.current, keks.keks.previous, keks.keks.orgs),
       workspaceId: DEFAULT_SCOPE.workspaceId,
     });
     if (args.ifAbsent) {
