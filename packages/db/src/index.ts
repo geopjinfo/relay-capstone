@@ -655,6 +655,8 @@ export {
   type BudgetShortfall,
   type HoldOutcome,
   type HoldRequest,
+  type HoldScope,
+  type PlanShortfall,
 } from './repositories/ai-budget-hold-repository.js';
 export {
   createCostLedgerRepository,

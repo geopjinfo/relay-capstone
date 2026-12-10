@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { declaredFeatures, runnableExtensionTypes } from '../../src/compose.js';
+import { declaredFeatures, planAiSpendFor, runnableExtensionTypes } from '../../src/compose.js';
 
 describe('declared engine features', () => {
   it('REQ-494: call_operation_step is declared only by a worker that can read imported operations', () => {
@@ -220,5 +220,27 @@ describe('declared engine features', () => {
     expect(
       declaredFeatures({ secrets: false, enforceLimits: false, extensionNodeTypes: ['code'] }),
     ).not.toContain('send_email_rich');
+  });
+});
+
+describe('plan AI spend limit (REQ-752)', () => {
+  const ai = (provider: 'mock' | 'direct' | 'prism' | 'recorded') =>
+    ({ provider, model: 'gpt-6-luna', maxTokens: 1_000, timeoutMs: 30_000 }) as const;
+
+  it('REQ-752: only a multi-mode worker with a real model key holds steps to the plan', () => {
+    expect(planAiSpendFor({ tenancy: 'multi', ai: ai('direct') })).toEqual({
+      model: 'gpt-6-luna',
+      maxTokens: 1_000,
+      timeoutMs: 30_000,
+    });
+    expect(planAiSpendFor({ tenancy: 'multi', ai: ai('prism') })).not.toBeNull();
+    expect(planAiSpendFor({ tenancy: 'multi', ai: ai('mock') })).toBeNull();
+    expect(planAiSpendFor({ tenancy: 'multi', ai: ai('recorded') })).toBeNull();
+  });
+
+  it('REQ-752: single mode builds no plan check, whatever its provider', () => {
+    for (const p of ['mock', 'direct', 'prism', 'recorded'] as const) {
+      expect(planAiSpendFor({ tenancy: 'single', ai: ai(p) })).toBeNull();
+    }
   });
 });

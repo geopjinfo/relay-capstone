@@ -139,6 +139,7 @@ import { createSecretResolver, type SecretResolver } from './services/secret-res
 import { createRunKeyResolver, type RunKeyResolver } from './services/run-key-resolver.js';
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
+import type { AiBudgetHolds } from './services/budget-hold.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
 import {
   acrossWorkspaces,
@@ -149,6 +150,20 @@ import {
 
 // Same depth from src/ and dist/, so both resolve to the repo's pack (SAD 6, catalog row).
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
+
+/**
+ * Multi mode on a worker whose model key is real (direct or prism): a step the key policy puts
+ * on the operator's key is held to the org plan's AI spend limit (REQ-752). Null in single mode,
+ * and for a mock or recorded provider, which spend no key.
+ */
+export function planAiSpendFor(config: {
+  readonly tenancy: WorkerConfig['tenancy'];
+  readonly ai: Pick<WorkerConfig['ai'], 'provider' | 'model' | 'maxTokens' | 'timeoutMs'>;
+}): AiBudgetHolds | null {
+  if (config.tenancy !== 'multi') return null;
+  if (config.ai.provider !== 'direct' && config.ai.provider !== 'prism') return null;
+  return { model: config.ai.model, maxTokens: config.ai.maxTokens, timeoutMs: config.ai.timeoutMs };
+}
 
 /**
  * mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
@@ -730,6 +745,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           ...(operations === null ? {} : { operations }),
         });
 
+  const planAiSpend = planAiSpendFor(config);
   const steps = createStepService({
     uow,
     catalog,
@@ -755,6 +771,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
         }
       : {}),
     ...(config.ai.nodeModels === null ? {} : { nodeModels: config.ai.nodeModels }),
+    ...(planAiSpend === null ? {} : { planAiSpend }),
   });
   const features = declaredFeatures({
     ...(config.profile === 'production'
