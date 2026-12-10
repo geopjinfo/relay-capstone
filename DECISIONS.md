@@ -7847,3 +7847,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
 - **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
 - **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
+
+## D-2391 Budget alerts say what stops and link to the workflow
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit asks budget alerts to link to the route that is over and show its fallback. Relay's budgets are per workspace and per workflow, not per AI route, and a budget has no fallback model: the worker stops an AI step whose held cost doesn't fit (REQ-417 part two).
+- **Decision:** a budget that is reached or projected to be, on the usage page and the overview, gets a line saying that AI steps under it stop before calling the model with `ai_budget_exceeded` and their runs fail, and a workflow budget links to its workflow. Budgets within their limit get neither.
+- **Trade-off:** no "change budget" link: only owners and admins can change one, and a link the reader can't use would mislead; the Admin AI page stays one click away in the nav.

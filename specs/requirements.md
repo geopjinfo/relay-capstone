@@ -4827,6 +4827,7 @@ Part two, the panels (D-1507):
 - A line above the numbers says how the projection was made from the api's `history_days` ("over the last N days"), or that it needs 7 days and how many there are.
 - A failed forecast read is one line with a "Retry the forecast" button, not an alert, and leaves the rest of either page in place. Days are named in UTC; a reached or projected budget with no day reads "this month" rather than failing. Both panels pass axe loaded, failed and short of history.
 - Under the totals the usage page draws the month as one meter: spent so far as a solid bar, the projection beyond it as a lighter bar with its likely range as a thin line, and the workspace budget as a rule, all on a scale that runs a tenth past the largest. The bar grows in, the projection fades in after it, and a budget the spend or projection reaches (equal counts, as in the api) turns red and pulses once; motion-cut shows the end state. One sentence (spent, projected, budget, and "Budget reached." or "Projected to reach the budget." when so) is its caption, and the caption names the meter. The likely range shows whenever the api gives one. Nothing is drawn while the month has no spend, projection or budget (D-2271).
+- A budget that is reached or projected to be reached says what that does (AI steps in that workflow, or the workspace, stop before calling the model with `ai_budget_exceeded`, and their runs fail) and, for a workflow budget, links to that workflow.
 
 ### REQ-598 Spend anomaly flags (v2 Should, G8, size M)
 
