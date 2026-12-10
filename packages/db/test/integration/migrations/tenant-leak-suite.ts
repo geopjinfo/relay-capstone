@@ -182,12 +182,16 @@ export function describeTenantLeakSuite({
     return out;
   }
 
-  /** A command the role holds on any table at all, so a check isn't skipped by privilege alone. */
-  const holds = (x: TableInfo): boolean => x.select || x.insertKey || x.updatable !== null || x.del;
+  const holdsCommand = (x: TableInfo, cmd: LeakCommand): boolean => {
+    if (cmd === 'select') return x.select;
+    if (cmd === 'insert') return x.insertKey;
+    if (cmd === 'update') return x.updatable !== null;
+    return x.del;
+  };
 
   beforeAll(async () => {
     db = await createTestDatabase();
-    await db.pool.query(`CREATE ROLE ${login} LOGIN PASSWORD '${password}' IN ROLE ${role}`);
+    await db.pool.query(`CREATE ROLE ${login} LOGIN PASSWORD '${password}' IN ROLE ${q(role)}`);
     const u = new URL(db.url);
     u.username = login;
     u.password = password;
@@ -215,10 +219,16 @@ export function describeTenantLeakSuite({
       for (const name of ['workflows', 'runs', 'steps', 'approvals', 'secrets', 'connections']) {
         expect(withB, name).toContain(name);
       }
-      // An exception must name a tenant table the role can reach, or it is stale.
-      for (const e of [...exceptions, ...hiddenFromScoped]) {
+      // An exception must name a command the role holds on that table, or it is stale.
+      for (const e of exceptions) {
         const x = tables.find((y) => y.name === e.table);
-        expect(x !== undefined && holds(x), e.table).toBe(true);
+        for (const cmd of e.commands)
+          expect(x !== undefined && holdsCommand(x, cmd), `${e.table} ${cmd}`).toBe(true);
+      }
+      // A hidden table is checked by the read test, so the role must read it and not be excepted.
+      for (const hfs of hiddenFromScoped) {
+        const x = tables.find((y) => y.name === hfs.table);
+        expect(x?.select === true && !excepted(x, 'select'), hfs.table).toBe(true);
       }
       // A hidden table must hold rows of A's, or its zero would prove nothing.
       for (const hfs of hiddenFromScoped) {
@@ -315,11 +325,18 @@ export function describeTenantLeakSuite({
 
     it('REQ-761: the blind-write probe catches a table whose policy covers reads but not writes', async () => {
       const target = tables.find((x) => x.name === canary);
-      expect(target?.updatable, canary).not.toBeNull();
-      if (target === undefined) return;
+      if (target === undefined) throw new Error(`canary table ${canary} is not a tenant table`);
+      expect(target.updatable, canary).not.toBeNull();
+      expect(excepted(target, 'update'), canary).toBe(false);
       // The role's restrictive all-commands policy on the table, whatever its name.
-      const policy = await db.pool.query<{ name: string; expr: string; check: string | null }>(
-        `SELECT p.polname AS name, pg_get_expr(p.polqual, p.polrelid) AS expr,
+      const policy = await db.pool.query<{
+        name: string;
+        roles: number;
+        expr: string;
+        check: string | null;
+      }>(
+        `SELECT p.polname AS name, cardinality(p.polroles) AS roles,
+                pg_get_expr(p.polqual, p.polrelid) AS expr,
                 pg_get_expr(p.polwithcheck, p.polrelid) AS check
          FROM pg_policy p
          WHERE p.polrelid = $1::regclass AND NOT p.polpermissive AND p.polcmd = '*'
@@ -327,21 +344,29 @@ export function describeTenantLeakSuite({
         [canary],
       );
       expect(policy.rows, `one restrictive policy for ${role} on ${canary}`).toHaveLength(1);
-      const { name, expr, check } = policy.rows[0] ?? { name: '', expr: '', check: null };
+      const { name, roles, expr, check } = policy.rows[0] ?? {
+        name: '',
+        roles: 0,
+        expr: '',
+        check: null,
+      };
+      // The restore names only this role, so the policy must name only it too.
+      expect(roles, name).toBe(1);
       expect(expr).toContain('workspace_id');
       const withCheck = check === null ? '' : ` WITH CHECK (${check})`;
       // Swap the all-commands policy for one that holds reads only, then put it back.
       await db.pool.query(
         `DROP POLICY ${q(name)} ON ${q(canary)};
-         CREATE POLICY leak_read_only ON ${q(canary)} AS RESTRICTIVE FOR SELECT TO ${role} USING (${expr})`,
+         CREATE POLICY leak_read_only ON ${q(canary)} AS RESTRICTIVE FOR SELECT TO ${q(role)} USING (${expr})`,
       );
       try {
         const res = await blindWrites(target);
+        expect(res.update).not.toBeNull();
         expect(res.update).not.toEqual({ err: null, rows: 0 });
       } finally {
         await db.pool.query(
           `DROP POLICY IF EXISTS leak_read_only ON ${q(canary)};
-           CREATE POLICY ${q(name)} ON ${q(canary)} AS RESTRICTIVE TO ${role} USING (${expr})${withCheck}`,
+           CREATE POLICY ${q(name)} ON ${q(canary)} AS RESTRICTIVE TO ${q(role)} USING (${expr})${withCheck}`,
         );
       }
     });
