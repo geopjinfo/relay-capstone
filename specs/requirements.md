@@ -5381,6 +5381,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - The policy is `anyone`, `allowed_domains` or `invite_only`, a list of up to 50 bare email domains and a default workspace role of editor, approver or viewer.
 - `allowed_domains` needs at least one domain and each domain appears once; a domain is lower-cased, takes punycode TLDs, and refuses schemes, wildcards, emails, single labels and a trailing dot.
 - The read adds whether env pins the policy and the SSO provider status, so the settings page can say why a field is read-only.
+- Console Admin > Access > Sign-in and access (D-2092): radio choice of invite only, allowed email domains or anyone; domains one per line or comma-separated, lower-cased and checked before saving; the role people get when they join this way; the SSO provider in force. A policy pinned by env is shown read-only; an api without the route says people join by invite. Graded installs show a line that it is a production setting.
 
 ### REQ-730 Org and workspace APIs (v3 Must, T3)
 - A slug is 3 to 40 lower-case letters, digits or single hyphens, starts and ends with a letter or digit, and is not a reserved route word (`settings`, `signup`, `invite` and the like).
@@ -5401,6 +5402,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 ### REQ-755 Usage page (v3 Must, T5)
 - `GET /orgs/{slug}/usage` returns the plan, the period, when the counters were last rolled up, and one line per metric (runs, steps, AI spend in micro-dollars (`ai_spend_micros`, as the AI cost ledger), members, workspaces, workflows, storage) with its use, its limit or null, and its use by workspace.
 - `usageLevel` is `warning` from 80% of a limit, `over` at 100% and always `ok` with no limit.
+- Console Admin > Limits > Usage and limits (D-2092): the plan and period, one card per metric with its use against its limit on a native meter (high mark at 80%), the 80% warning and the at-limit line, use by workspace when there is more than one, AI spend in dollars and storage in MB or GB. An api without org plans says so.
 
 ## v3 T6 isolation and the leak suite
 

@@ -6575,3 +6575,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the design audit measured graph labels at 5 to 8 px and found no depth anywhere next to the mock-ups. The secondary outline stays because REQ-240's test holds it to 3:1 against the page (WCAG 1.4.11), and the audit's hairline suggestion would drop it to 1.2:1.
 - **Trade-off:** dark mode stays flat, relying on its borders, as REQ-303 already does for popovers.
 
+## D-2092 Usage and the join policy are Admin sections, reading the current org
+- **Date:** 2026-12-09
+- **Decision:** Usage and limits (REQ-755) and Sign-in and access (REQ-729) are new Admin sections, under Limits and Access, not new top-level routes. Usage reads `GET /me/orgs`, takes the last used org (else the first) and reads `GET /orgs/{slug}/usage`; the join policy reads and writes the install's `GET`/`PUT /settings/access`. A 404 from any of them shows a line saying this api doesn't offer it yet, so the console can ship before the routes. The usage bar is a native `<meter>` with its high mark at 80%.
+- **Why:** both are settings an admin looks for next to members and runtime limits, and Admin already handles access checks and the graded profile. Reading the org from `/me/orgs` means the same page works in single mode (one org) and in multi mode once the switcher sets the last used org. A `<meter>` is announced with its value and needs no inline style, which the console's CSP refuses.
+- **Trade-off:** in multi mode the join policy is per org (`/orgs/{slug}/access`); this section covers single mode's install-wide policy, and the org page will add the per-org one with the switcher. The meter's colours come from the browser, not the brand tokens.
