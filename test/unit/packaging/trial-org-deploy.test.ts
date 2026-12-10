@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import { loadWorkerConfig } from '../../../apps/worker/src/config.js';
 
 // REQ-719 (D-2195, D-2196): the demo account as an org on the shared multi-mode stack, and the
 // trial edge's switch to it from the separate account stack.
@@ -211,5 +212,36 @@ describe('REQ-719: deploy.sh switches between the account stack and the demo org
     const bad = join(dir, 'bad.env');
     writeFileSync(bad, `${made}RELAY_VPS_ORG_NETWORK=-bad/name\n`, { mode: 0o600 });
     expect(() => run(bad)).toThrow(/not a Docker network name/);
+  });
+});
+
+describe("REQ-719 part two: the demo org reaches the stack's mock world, and no other org does", () => {
+  const multi = ['compose.yaml', 'compose.multi.yaml', TRIAL_ORG];
+  const env = { ...MULTI_ENV, RELAY_DEMO_ACCOUNT_EMAIL: 'demo@trial.example' };
+  const workerEnv = (files: readonly string[], extra: Record<string, string> = {}) =>
+    record(record(services(files, { ...env, ...extra })['worker'])['environment']);
+  const strings = (o: Record<string, unknown>): Record<string, string> =>
+    Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)]));
+
+  it('REQ-719: the worker names org_trial and the mock world, and the worker config accepts it', () => {
+    const worker = workerEnv(multi);
+    expect(worker['RELAY_ORG_EGRESS_ALLOW']).toBe('org_trial=mock-world:9210');
+    expect(worker['RELAY_SSRF_ALLOWLIST']).toBe('');
+    const loaded = loadWorkerConfig(strings(worker));
+    expect(loaded.tenancy).toBe('multi');
+    expect(loaded.orgEgress).toEqual({ orgId: 'org_trial', allow: ['mock-world:9210'] });
+    // Every other org keeps REQ-764's deny list, mock world included.
+    expect(loaded.ssrf.deny).toContain('mock-world');
+  });
+
+  it('REQ-719: the env file can name another org id, and a plain multi stack has no exception', () => {
+    expect(
+      workerEnv(multi, { RELAY_ORG_EGRESS_ALLOW: 'org_demo=mock-world:9210' })[
+        'RELAY_ORG_EGRESS_ALLOW'
+      ],
+    ).toBe('org_demo=mock-world:9210');
+    expect(
+      workerEnv(['compose.yaml', 'compose.multi.yaml'])['RELAY_ORG_EGRESS_ALLOW'],
+    ).toBeUndefined();
   });
 });
