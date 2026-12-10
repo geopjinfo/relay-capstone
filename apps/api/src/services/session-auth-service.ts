@@ -15,6 +15,12 @@ export interface SessionAuthDeps {
   readonly lifetimesFor?: () => Promise<SessionLifetimes>;
   readonly requiresTotpEnrolment?: SessionVerifier['requiresTotpEnrolment'];
   readonly logger: Pick<Logger, 'warn'>;
+  /** Stores a user's last used workspace (REQ-731); multi mode only. */
+  readonly rememberWorkspace?: {
+    readonly store: (userId: string, workspaceId: string) => Promise<void>;
+    /** Process-local: when each user's workspace was last stored, for the debounce. */
+    readonly last: Cache<string>;
+  };
   /** For tests; Date.now otherwise. */
   readonly now?: () => number;
 }
@@ -31,6 +37,21 @@ export function createSessionAuth(deps: SessionAuthDeps): SessionVerifier {
     ...(deps.requiresTotpEnrolment === undefined
       ? {}
       : { requiresTotpEnrolment: deps.requiresTotpEnrolment }),
+    ...(deps.rememberWorkspace === undefined
+      ? {}
+      : {
+          rememberWorkspace(userId: string, workspaceId: string) {
+            const remember = deps.rememberWorkspace;
+            // At most one write per user a minute, whichever workspace: two tabs on two
+            // workspaces would otherwise write on every request, and the TTL also bounds how
+            // long another process's write can leave this one's view stale.
+            if (remember === undefined || remember.last.get(userId) !== undefined) return;
+            remember.last.put(userId, workspaceId, SESSION_TOUCH_DEBOUNCE_SECONDS * 1_000);
+            remember.store(userId, workspaceId).catch((err: unknown) => {
+              deps.logger.warn({ err, user_id: userId }, 'could not remember the last workspace');
+            });
+          },
+        }),
     async find(hash) {
       const lifetimes = await deps.lifetimesFor?.();
       const found =

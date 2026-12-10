@@ -30,6 +30,9 @@ export interface LeakExtras {
   readonly operationId: string;
   readonly webhookId: string;
   readonly deliveryId: string;
+  /** B's org and workspace addresses, which the org routes name (REQ-730). */
+  readonly orgSlug: string;
+  readonly workspaceSlug: string;
   /** Values B stores under the global setting keys (through the api, so they have a history). */
   readonly settingValue: number;
   readonly orgSettingValue: number;
@@ -66,6 +69,8 @@ const ID_KEYS: readonly IdKey[] = [
   'operationId',
   'webhookId',
   'deliveryId',
+  'orgSlug',
+  'workspaceSlug',
 ];
 
 /** The ids and names of B's extra rows, without the fixture's. */
@@ -98,6 +103,8 @@ export async function seedLeakExtras(
     evalRunId: `evr_${randomUUID()}`,
     spendAnomalyId: `san_${hex(16)}`,
     bulkActionId: `bulk_b${tag}`,
+    orgSlug: `b-org-${tag}`,
+    workspaceSlug: `b-ws-${tag}`,
     acceptanceId: `acc_b${tag}`,
     workspaceTemplateId: `b-template-${tag}`,
     projectId: `prj_b${tag}`,
@@ -278,6 +285,11 @@ export async function seedLeakExtras(
         [x.deliveryId, x.webhookId],
       );
     }
+    await c.query('UPDATE organizations SET slug = $1 WHERE id = $2', [x.orgSlug, b.orgId]);
+    await c.query('UPDATE workspaces SET slug = $1 WHERE id = $2', [
+      x.workspaceSlug,
+      b.workspaceId,
+    ]);
     await c.query('COMMIT');
     return { ...b, ...x, kbDocumentId };
   } catch (err) {

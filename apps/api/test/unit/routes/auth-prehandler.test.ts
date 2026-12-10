@@ -10,6 +10,14 @@ import type { ApiKeyVerifier } from '../../../src/lib/api-key.js';
 import type { AccessResolver, MemberAccess } from '../../../src/lib/permissions.js';
 import { hashSessionToken, type SessionVerifier } from '../../../src/lib/session-token.js';
 import { DatabaseFailureError } from '@relay/engine';
+import type { RateHit, RateLimitBuckets, RateScope } from '@relay/platform';
+import { createRateLimiter, type RateLimiter } from '../../../src/lib/rate-limiter.js';
+import type {
+  SecurityEvent,
+  SecurityEventFields,
+  SecurityEventSink,
+} from '../../../src/observability/security-events.js';
+import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 
 const TOKEN = 't'.repeat(43);
 const BASE = {
@@ -584,5 +592,196 @@ describe('platform auth for sessions (REQ-213)', () => {
         sessions,
       }),
     ).toThrow(/access resolver/);
+  });
+});
+
+describe('signed-in request limit in multi mode (REQ-787)', () => {
+  const ALICE = 'a'.repeat(43);
+  const ALICE_AGAIN = 'b'.repeat(43);
+  const BOB = 'c'.repeat(43);
+  const owners = new Map([
+    [hashSessionToken(ALICE).toString('hex'), { sessionId: 'ses_a1', userId: 'usr_alice' }],
+    [hashSessionToken(ALICE_AGAIN).toString('hex'), { sessionId: 'ses_a2', userId: 'usr_alice' }],
+    [hashSessionToken(BOB).toString('hex'), { sessionId: 'ses_b1', userId: 'usr_bob' }],
+  ]);
+  const sessions: SessionVerifier = {
+    find: (hash) => Promise.resolve(owners.get(hash.toString('hex')) ?? null),
+    touch: () => undefined,
+  };
+  const access: AccessResolver = {
+    workspaceId: 'ws_default',
+    accessOf: (userId) =>
+      Promise.resolve(
+        userId === 'usr_bob' ? null : { role: 'viewer', grants: new Map(), caps: new Map() },
+      ),
+    workflowOf: () => Promise.resolve(null),
+  };
+  const headers = (token: string, extra: Record<string, string> = {}) => ({
+    cookie: `__Host-relay_session=${token}`,
+    'x-relay-workspace': 'ws_default',
+    ...extra,
+  });
+
+  /** The real limiter over an in-memory fixed window, recording every bucket it counts. */
+  function limiter(limit: number): RateLimiter & { checked: string[] } {
+    const hits = new Map<string, number>();
+    const repo: RateLimitBuckets = {
+      hit(scope, id): Promise<RateHit> {
+        const key = `${scope}:${id}`;
+        const n = (hits.get(key) ?? 0) + 1;
+        hits.set(key, n);
+        return Promise.resolve({ hits: n, windowLeftSeconds: 42 });
+      },
+      sweep: () => Promise.resolve(0),
+    };
+    const checked: string[] = [];
+    const inner = createRateLimiter({
+      repo,
+      policy: {
+        windowSeconds: 60,
+        limits: { hook_ip: 100, hook_workflow: 100, api_key: 100, session: limit },
+      },
+      sweepEvery: 0,
+    });
+    return {
+      checked,
+      check(scope: RateScope, id: string) {
+        checked.push(`${scope}:${id}`);
+        return inner.check(scope, id);
+      },
+    };
+  }
+
+  function recorder(): SecurityEventSink & {
+    seen: (SecurityEventFields & { event: SecurityEvent })[];
+  } {
+    const seen: (SecurityEventFields & { event: SecurityEvent })[] = [];
+    return {
+      seen,
+      record: (_req, event, fields) => {
+        seen.push({ event, ...fields });
+      },
+    };
+  }
+
+  function buildMulti(
+    rateLimiter: RateLimiter | undefined,
+    securityEvents?: SecurityEventSink,
+  ): RelayFastify {
+    app = buildApi(
+      loadApiConfig({
+        ...BASE,
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_DEMO_TOKEN_DISABLED: 'true',
+      }),
+      {
+        logger: pino({ level: 'silent' }),
+        platformRoutes: [routes],
+        publicRoutes: [],
+        apiKeys: store(new Map()),
+        sessions,
+        access,
+        ...(rateLimiter === undefined ? {} : { rateLimiter }),
+        ...(securityEvents === undefined ? {} : { securityEvents }),
+      },
+    );
+    return app;
+  }
+
+  afterEach(() => {
+    setTenancyMode('single');
+  });
+
+  it('REQ-787: a lost database while counting a signed-in request answers 503, never lets the request in', async () => {
+    setTenancyMode('multi');
+    const down: RateLimiter = {
+      check: () => Promise.reject(new DatabaseFailureError('rate limit check failed')),
+    };
+    const api = buildMulti(down);
+    const res = await api.inject({ method: 'GET', url: '/runs', headers: headers(ALICE) });
+    expect(res.statusCode).toBe(503);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
+  });
+
+  it('REQ-787: multi mode refuses a signed-in session over its request limit with 429 and Retry-After', async () => {
+    setTenancyMode('multi');
+    const limits = limiter(3);
+    const events = recorder();
+    const api = buildMulti(limits, events);
+    const read = () => api.inject({ method: 'GET', url: '/runs', headers: headers(ALICE) });
+    for (let i = 0; i < 3; i++) expect((await read()).statusCode).toBe(200);
+    const res = await read();
+    expect(res.statusCode).toBe(429);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error).toEqual({
+      code: 'rate_limited',
+      message: 'Too many requests. Try again later.',
+    });
+    expect(res.headers['retry-after']).toBe('42');
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(events.seen).toEqual([{ event: 'rate_limited', reason: 'session' }]);
+    expect(limits.checked).toEqual(Array<string>(4).fill('session:usr_alice'));
+  });
+
+  it("REQ-787: the bucket is the user's, so a second session shares it and another user has their own", async () => {
+    setTenancyMode('multi');
+    const api = buildMulti(limiter(2));
+    const read = (token: string) =>
+      api.inject({ method: 'GET', url: '/runs', headers: headers(token) });
+    expect((await read(ALICE)).statusCode).toBe(200);
+    expect((await read(ALICE_AGAIN)).statusCode).toBe(200);
+    expect((await read(ALICE_AGAIN)).statusCode).toBe(429);
+    expect((await read(ALICE)).statusCode).toBe(429);
+    // Bob is no member here: his own bucket, so he still hears the 404, not Alice's 429.
+    expect((await read(BOB)).statusCode).toBe(404);
+  });
+
+  it('REQ-787: refused requests still count, and a cookie that finds no session costs no bucket', async () => {
+    setTenancyMode('multi');
+    const limits = limiter(2);
+    const api = buildMulti(limits);
+    // No CSRF header on a change: 403, counted.
+    const post = await api.inject({
+      method: 'POST',
+      url: '/runs/run_1/cancel',
+      headers: headers(ALICE),
+    });
+    expect(post.statusCode).toBe(403);
+    // A viewer can't cancel: 403 again, counted.
+    const cancel = await api.inject({
+      method: 'POST',
+      url: '/runs/run_1/cancel',
+      headers: headers(ALICE, { 'x-relay-csrf': '1' }),
+    });
+    expect(cancel.statusCode).toBe(403);
+    expect(
+      (await api.inject({ method: 'GET', url: '/runs', headers: headers(ALICE) })).statusCode,
+    ).toBe(429);
+    const unknown = await api.inject({
+      method: 'GET',
+      url: '/runs',
+      headers: headers('z'.repeat(43)),
+    });
+    expect(unknown.statusCode).toBe(401);
+    expect(limits.checked).toEqual(Array<string>(3).fill('session:usr_alice'));
+  });
+
+  it('REQ-787: single mode leaves signed-in requests unlimited and never counts them', async () => {
+    const limits = limiter(1);
+    const api = buildMulti(limits);
+    for (let i = 0; i < 5; i++) {
+      const res = await api.inject({ method: 'GET', url: '/runs', headers: headers(ALICE) });
+      expect(res.statusCode).toBe(200);
+    }
+    expect(limits.checked).toEqual([]);
+  });
+
+  it('REQ-787: with RELAY_RATE_LIMITS off there is no limiter, so multi-mode sessions are unlimited', async () => {
+    setTenancyMode('multi');
+    const api = buildMulti(undefined);
+    for (let i = 0; i < 5; i++) {
+      const res = await api.inject({ method: 'GET', url: '/runs', headers: headers(ALICE) });
+      expect(res.statusCode).toBe(200);
+    }
   });
 });

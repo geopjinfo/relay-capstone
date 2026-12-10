@@ -11,11 +11,34 @@ import {
   type WiredApi,
 } from '../wiring.js';
 
+// An archived workspace fires no schedules and sends no reminders or digests; the loops that
+// finish or clean up what is already there (expiry, child runs, retention) still visit it.
+const ACTIVE_ONLY: ReadonlySet<string> = new Set([
+  'schedules',
+  'approval_reminders',
+  'spend_anomalies',
+  'ai_drift',
+  'insight_digests',
+]);
+
+/** The workspaces a loop visits on a pass: active ones only when the loop starts work. */
+export function loopWorkspaces(
+  loop: Pick<LoopSpec, 'activeOnly'>,
+  lookup: {
+    workspaceIds(): Promise<readonly string[]>;
+    activeWorkspaceIds(): Promise<readonly string[]>;
+  },
+): () => Promise<readonly string[]> {
+  return loop.activeOnly === true ? () => lookup.activeWorkspaceIds() : () => lookup.workspaceIds();
+}
+
 export interface LoopSpec {
   readonly name: string;
   readonly everyMs: number;
   readonly firstMs?: number;
   readonly run: () => Promise<unknown>;
+  /** Skips archived workspaces: work that starts something new or tells people (D-2143). */
+  readonly activeOnly?: boolean;
 }
 
 /**
@@ -50,7 +73,13 @@ export function perWorkspaceLoops(
     firstMs?: number,
   ) => {
     if (run !== undefined && everyMs !== null)
-      loops.push({ name, everyMs, run, ...(firstMs === undefined ? {} : { firstMs }) });
+      loops.push({
+        name,
+        everyMs,
+        run,
+        ...(firstMs === undefined ? {} : { firstMs }),
+        ...(ACTIVE_ONLY.has(name) ? { activeOnly: true } : {}),
+      });
   };
   // As the services' own timers do: hourly jobs look within a minute of a start, so a restart
   // near midnight or on a Monday doesn't skip or delay a day's pass.

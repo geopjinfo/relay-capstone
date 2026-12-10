@@ -219,7 +219,12 @@ export function createOidcLoginService(deps: {
       }
       let linked = false;
       if (linkedUser === null) {
-        linked = await users.linkIdentity(user.id, account.issuer, account.subject);
+        linked = await users.linkIdentity(
+          user.id,
+          account.issuer,
+          account.subject,
+          account.emailVerified ? account.email : null,
+        );
         if (!linked) {
           // Another sign-in may have just made this same link; anything else is a clash.
           const holder = await users.findByIdentity(account.issuer, account.subject);

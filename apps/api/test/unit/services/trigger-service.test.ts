@@ -1315,3 +1315,46 @@ describe('org suspension (REQ-780)', () => {
     expect(single.reads()).toBe(0);
   });
 });
+
+describe('references by slug (REQ-705)', () => {
+  it('REQ-705: a call_workflow child and a failure handler are looked up by slug, other triggers by id', async () => {
+    const lookups: string[] = [];
+    const f = fakeUow([], workflow);
+    const record = (id: string, by?: 'id' | 'slug') => {
+      lookups.push(`${by ?? 'id'}:${id}`);
+      return Promise.resolve(workflow);
+    };
+    const svc = createTriggerService({ uow: f.uow, ...ids });
+    await svc.failureIn(
+      {
+        ...f.repos,
+        workflows: { getTriggerTarget: record },
+        runs: { ...f.repos.runs, findFailureHandlerRunId: () => Promise.resolve(null) },
+      },
+      {
+        runId: 'run_failed',
+        workflowId: 'wf_source',
+        handlerId: 'on-fail',
+        errorCode: 'timeout',
+        nodeId: null,
+        failedAt: new Date(0),
+        input: {},
+        succeeded: [],
+      },
+      log,
+    );
+    await svc.childIn(
+      {
+        ...f.repos,
+        workflows: { getTriggerTarget: record },
+        runs: { ...f.repos.runs, findChildRunId: () => Promise.resolve(null) },
+      },
+      { parentRunId: 'run_parent', stepSeq: 2, workflowId: 'child-flow', input: {}, depth: 1 },
+      log,
+    );
+    expect(lookups).toEqual(['slug:on-fail', 'slug:child-flow']);
+    // The child runs the workflow found, under its id, not the name the step used.
+    expect(f.created.map((r) => r.workflowId)).toContain(workflow.id);
+    expect(f.created.map((r) => r.workflowId)).not.toContain('child-flow');
+  });
+});
