@@ -1,6 +1,7 @@
 import type {
   AccessPolicyWrite,
   MyOrgs,
+  OrgSsoWrite,
   OrgInviteCreate,
   SwitcherOrg,
   SwitcherWorkspace,
@@ -9,13 +10,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { localSlugProblem } from '@relay/contract/tenancy-rules';
 import {
+  addOrgSsoDomain,
   checkSlug,
   createOrg,
   createWorkspace,
+  deleteOrgSso,
+  deleteOrgSsoDomain,
+  getOrgSso,
   getOrgWorkspaces,
+  patchOrgSsoEnforced,
+  putOrgSso,
   renameWorkspace,
   setWorkspaceArchived,
   type SpaceCreate,
+  verifyOrgSsoDomain,
   getAccessPolicy,
   getMyOrgs,
   getOrgMembers,
@@ -226,6 +234,53 @@ export function useOrgWorkspaces(orgSlug: string | null) {
     },
   });
   return { workspaces, change };
+}
+
+export type OrgSsoChange =
+  | { kind: 'put-provider'; body: OrgSsoWrite }
+  | { kind: 'remove-provider' }
+  | { kind: 'set-enforced'; enforced: boolean }
+  | { kind: 'add-domain'; domain: string }
+  | { kind: 'verify-domain'; domain: string }
+  | { kind: 'remove-domain'; domain: string };
+
+export function useOrgSso(orgSlug: string | null, enabled: boolean) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const org = orgSlug ?? '';
+  const key = queryKeys.orgSso(org);
+  const sso = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => getOrgSso(client, org, signal),
+    enabled: enabled && orgSlug !== null,
+    retry: false,
+  });
+  const change = useMutation({
+    mutationFn: async (c: OrgSsoChange): Promise<void> => {
+      switch (c.kind) {
+        case 'put-provider':
+          await putOrgSso(client, org, c.body);
+          return;
+        case 'remove-provider':
+          return deleteOrgSso(client, org);
+        case 'set-enforced':
+          await patchOrgSsoEnforced(client, org, c.enforced);
+          return;
+        case 'add-domain':
+          await addOrgSsoDomain(client, org, c.domain);
+          return;
+        case 'verify-domain':
+          await verifyOrgSsoDomain(client, org, c.domain);
+          return;
+        case 'remove-domain':
+          return deleteOrgSsoDomain(client, org, c.domain);
+      }
+    },
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: key });
+    },
+  });
+  return { sso, change };
 }
 
 export function useCreateWorkspace(orgSlug: string | null) {

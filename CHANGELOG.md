@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Admin > Single sign-on for an org (REQ-736, D-2440): set an OIDC or SAML provider, add and verify domains with their DNS TXT record, and enforce SSO after a warning about keeping a break-glass owner.
 - Signing in from an invite opens it next (REQ-732, D-2127): the invite page, sign-up and a refused Google or GitHub sign-in keep the invite in memory, and a password sign-in goes to the invite instead of the overview.
 - Link and unlink Google and GitHub on the Account page (REQ-722, D-2126): each offered provider shows Link or its email with Unlink, which asks first and is off for the last way to sign in; a finished link says how it went once. Sign-in and sign-up explain `link_required`, `identity_taken` and `reauth_required`, and provider sign-up keeps the invite.
 - Demo run history (REQ-652, D-2284): `pnpm demo:history` copies a fresh demo database's finished runs back over 30 days, so the overview and runs list show a month of activity.

@@ -7,7 +7,7 @@ import { Button } from '../components/button.js';
 import { ErrorBanner, needsAccountTotp } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { useAdminFeaturesAccess, useAdminSettings } from '../hooks/use-admin-settings.js';
-import { aiGatewayEnabled, multiTenancyEnabled } from '../hooks/use-profile.js';
+import { aiGatewayEnabled, multiTenancyEnabled, orgSsoEnabled } from '../hooks/use-profile.js';
 import { AiSettingsPage } from './ai-settings-page.js';
 import { ApiKeysPage } from './api-keys-page.js';
 import { DataRetentionPage } from './data-retention-page.js';
@@ -20,6 +20,7 @@ import { SecretsPage } from './secrets-page.js';
 import { WorkspaceSetupLink } from './setup-context.js';
 import { MembersPage } from './members-page.js';
 import { AccessPolicyPage } from './org/access-policy-page.js';
+import { OrgSsoPage } from './org/org-sso-page.js';
 import { OrgAuditPage, ORG_AUDIT_UNAVAILABLE } from './org/org-audit-page.js';
 import { OrgMembersPage } from './org/org-members-page.js';
 import { WorkspacesPage } from './org/workspaces-page.js';
@@ -43,6 +44,7 @@ const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = 
       'api-keys',
       'security',
       'access',
+      'sso',
       'support-access',
       'org-audit',
     ],
@@ -100,6 +102,7 @@ function AdminNav({
   ai,
   billing,
   multi,
+  orgSso,
 }: {
   writable: boolean;
   production: boolean;
@@ -107,6 +110,7 @@ function AdminNav({
   ai: boolean;
   billing: boolean;
   multi: boolean;
+  orgSso: boolean;
 }): JSX.Element {
   return (
     <nav
@@ -128,6 +132,8 @@ function AdminNav({
                   (page !== 'projects' && page !== 'organization' && page !== 'workspaces'),
               )
               .filter((page) => billing || page !== 'billing')
+              // Per-org SSO is served only when its multi-mode flag is on (REQ-736).
+              .filter((page) => orgSso || page !== 'sso')
               // Support access is between an org and the install's operator: multi mode only (REQ-781).
               .filter((page) => multi || page !== 'support-access')
               // The org audit needs audit:read, as the workspace audit does, and many orgs (REQ-735).
@@ -241,6 +247,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       page === 'usage' ||
       page === 'billing' ||
       page === 'access' ||
+      page === 'sso' ||
       page === 'support-access' ||
       page === 'org-audit' ||
       page === 'org-members' ||
@@ -324,6 +331,16 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       case 'access':
         if (graded) return <p>Sign-in and access settings are available in production.</p>;
         return <AccessPolicyPage writable={writable} />;
+      case 'sso':
+        if (graded) return <p>Single sign-on is available in production.</p>;
+        if (!orgSsoEnabled(verified?.boot))
+          return (
+            <p>
+              Single sign-on is off for this deployment. It needs multi-tenancy with{' '}
+              <code>RELAY_ORG_SSO</code> on.
+            </p>
+          );
+        return <OrgSsoPage />;
       case 'support-access':
         if (graded) return <p>Support access is available in production.</p>;
         // A single-org install has no support access routes, so it isn't asked (REQ-781).
@@ -413,6 +430,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         ai={verified !== undefined && aiGatewayEnabled(verified.boot)}
         billing={verified !== undefined && billingEnabled(verified.boot)}
         multi={multiTenancyEnabled(verified?.boot)}
+        orgSso={orgSsoEnabled(verified?.boot)}
       />
       <section aria-labelledby="admin-title" className="grid min-w-0 max-w-3xl gap-3">
         <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">
