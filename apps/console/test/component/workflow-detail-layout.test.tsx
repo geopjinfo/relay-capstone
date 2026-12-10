@@ -125,7 +125,7 @@ describe('workflow detail layout (REQ-302)', () => {
     expect(nodes.closest('[data-panel]')).not.toBeNull();
   });
 
-  it('REQ-302: a section strip, then recent runs beside the trigger, as the app preview lays out the page (D-2357)', async () => {
+  it('REQ-250: a section strip, then recent runs beside the trigger, as the app preview lays out the page (D-2357)', async () => {
     const user = userEvent.setup();
     const run = {
       run_id: 'run_1',
@@ -134,7 +134,7 @@ describe('workflow detail layout (REQ-302)', () => {
       status: 'succeeded',
       trigger_type: 'webhook',
       error: null,
-      created_at: '2026-12-10T10:00:00.000Z',
+      created_at: '2026-12-10T09:00:00.000Z',
       started_at: '2026-12-10T10:00:00.000Z',
       finished_at: '2026-12-10T10:00:02.000Z',
       duration_ms: 2000,
@@ -164,6 +164,11 @@ describe('workflow detail layout (REQ-302)', () => {
       hrefFor({ name: 'run', runId: 'run_1' }),
     );
     expect(within(recent).getByText('2.0 s')).toBeInTheDocument();
+    // Started is when the run started, not when it was queued.
+    expect(within(recent).getByRole('cell', { name: /, / }).querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-12-10T10:00:00.000Z',
+    );
     const trigger = screen
       .getByRole('heading', { level: 2, name: 'Trigger' })
       .closest('[data-panel]');
@@ -176,6 +181,24 @@ describe('workflow detail layout (REQ-302)', () => {
     const versions = await screen.findByRole('heading', { level: 2, name: 'Versions' });
     await user.click(within(nav).getByRole('button', { name: 'Versions' }));
     expect(versions).toHaveFocus();
+    const history = await screen.findByRole('heading', { level: 2, name: 'Audit history' });
+    await user.click(within(nav).getByRole('button', { name: 'Audit history' }));
+    expect(history).toHaveFocus();
+  });
+
+  it('REQ-250: a manual trigger’s panel shows the trigger API call, with the input to fill in', async () => {
+    const manual = workflowFor('wf_runaway');
+    expect(manual.definition.trigger.type).toBe('manual');
+    renderSignedIn({
+      hash: '#/workflows/wf_runaway',
+      routes: { 'GET /workflows/wf_runaway': () => json(200, manual) },
+    });
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Trigger' });
+    const panel = heading.closest('[data-panel]');
+    if (!(panel instanceof HTMLElement)) throw new Error('no trigger panel');
+    expect(panel).toHaveTextContent('/workflows/wf_runaway/trigger');
+    expect(panel).toHaveTextContent('Authorization: Bearer $RELAY_API_KEY');
+    expect(panel).not.toHaveTextContent('Webhook URL');
   });
 
   it('REQ-302: a token tab keeps v1’s page, with no header or fact strip', async () => {

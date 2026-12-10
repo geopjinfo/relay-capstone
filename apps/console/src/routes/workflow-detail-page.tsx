@@ -1,5 +1,6 @@
 import { lazy, Suspense, type JSX } from 'react';
 import type { NodeDefinition, Workflow, WorkspaceRole } from '@relay/contract';
+import { useAnnounce } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { useSignedIn, useWorkspaceRole } from '../app/use-signed-in.js';
 import { buttonClass } from '../components/button.js';
@@ -163,9 +164,14 @@ const JUMPS = [
  * every section stays on one page and the links and tests that reach them keep working.
  */
 function SectionNav(props: { workflowId: string }): JSX.Element {
-  const jump = (id: string): void => {
+  const announce = useAnnounce();
+  const jump = (id: string, label: string): void => {
     const heading = document.getElementById(id);
-    if (heading === null) return;
+    // The sections load on their own; say so rather than leave a press doing nothing.
+    if (heading === null) {
+      announce('workflow-sections', `${label} is still loading. Try again in a moment.`);
+      return;
+    }
     if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
     heading.focus();
     heading.scrollIntoView({ block: 'start' });
@@ -191,7 +197,7 @@ function SectionNav(props: { workflowId: string }): JSX.Element {
           type="button"
           className={`${TAB} font-normal text-fg-muted! hover:text-fg!`}
           onClick={() => {
-            jump(id);
+            jump(id, label);
           }}
         >
           {label}

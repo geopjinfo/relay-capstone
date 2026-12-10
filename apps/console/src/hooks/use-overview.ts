@@ -88,12 +88,12 @@ export function useRecentRuns(): UseQueryResult<RunList> {
   });
 }
 
-/** A workflow's newest runs, for its page's Recent runs panel (D-2357), polled like the list. */
+/** A workflow's newest runs (the api lists newest first), for its page's Recent runs panel (D-2357). */
 export function useWorkflowRecentRuns(workflowId: string): UseQueryResult<RunList> {
   const { client } = useApi();
   const live = useLive();
   return useQuery({
-    queryKey: queryKeys.overviewRuns(`workflow:${workflowId}`),
+    queryKey: queryKeys.workflowRecentRuns(workflowId),
     queryFn: ({ signal }) => listRuns(client, { workflowId, cursor: null }, signal),
     refetchInterval: (query) => runPollInterval(LIST_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),

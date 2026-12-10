@@ -91,6 +91,8 @@ export const queryKeys = {
   overviewPrevious: (range: string, from: string) =>
     ['runs', 'overview-previous', range, from] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
+  // Under 'runs', so a trigger or cancel that refreshes runs refreshes the workflow page's list too.
+  workflowRecentRuns: (workflowId: string) => ['runs', 'workflow-recent', workflowId] as const,
   approvals: () => ['approvals'] as const,
   pendingApprovals: () => ['approvals', 'pending'] as const,
   approvalInbox: (status: string | null) => ['approvals', 'inbox', status] as const,

@@ -34,7 +34,16 @@ export function WorkflowRecentRuns(props: { workflowId: string }): JSX.Element {
           <Loading />
         </div>
       )}
-      {recent.error !== null && <ErrorBanner error={recent.error} />}
+      {recent.error !== null && (
+        <div className={PANEL_PAD}>
+          <ErrorBanner error={recent.error} />
+          {rows.length > 0 && (
+            <p className="m-0 mt-2 text-sm text-fg-muted">
+              The list below is from the last read that worked.
+            </p>
+          )}
+        </div>
+      )}
       {recent.isSuccess && rows.length === 0 && (
         <div className={PANEL_PAD}>
           <EmptyState title="No runs yet">
@@ -71,7 +80,11 @@ export function WorkflowRecentRuns(props: { workflowId: string }): JSX.Element {
                     </a>
                   </td>
                   <td className="whitespace-nowrap">
-                    <RelativeTime value={run.created_at} now={recent.dataUpdatedAt} />
+                    <RelativeTime
+                      value={run.started_at}
+                      now={recent.dataUpdatedAt}
+                      empty="not started"
+                    />
                   </td>
                   <td className="font-mono whitespace-nowrap">
                     {run.duration_ms === null ? 'not finished' : formatDuration(run.duration_ms)}
@@ -97,6 +110,7 @@ export function WorkflowTrigger(props: { workflow: Workflow; origin?: string }):
   const origin = props.origin ?? window.location.origin;
   const kind = trigger.type === 'webhook' ? 'webhook' : 'manual';
   const url = `${origin}/hooks/${encodeURIComponent(workflow.id)}`;
+  // An empty input: the workflow's own fields go in where the example leaves `{}`.
   const example = curlExample({ origin, workflowId: workflow.id, kind, input: {}, secret: null });
   return (
     <Panel
@@ -134,6 +148,12 @@ export function WorkflowTrigger(props: { workflow: Workflow; origin?: string }):
         )}
         {trigger.type !== 'webhook' && trigger.type !== 'schedule' && (
           <p className="m-0">Starts from the console&apos;s Run now or the API:</p>
+        )}
+        {trigger.type !== 'webhook' && (
+          <p className="m-0 text-fg-muted">
+            The run&apos;s input goes in <code className="font-mono">input</code>; the API key comes
+            from Settings.
+          </p>
         )}
         <div className="grid gap-1">
           <span className="flex items-center justify-between gap-2">
