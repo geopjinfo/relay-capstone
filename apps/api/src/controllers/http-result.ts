@@ -254,6 +254,7 @@ export const SUCCESS_STATUS = {
   logout: 204,
   authMethods: 200,
   unlinkIdentity: 204,
+  deleteAccount: 204,
   signInOptions: 200,
   requestPasswordReset: 202,
   confirmPasswordReset: 204,

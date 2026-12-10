@@ -244,3 +244,127 @@ describe('account repository for emailed links (REQ-721, REQ-723, D-2136)', () =
     ).rejects.toThrow(/permission denied/);
   });
 });
+
+describe('account repository deleting an account (REQ-726, D-2138)', () => {
+  it("REQ-726: an account goes with its links and memberships, unless it is an org's only owner", async () => {
+    const id = await newUser();
+    const solo = await newOrg([id]);
+    expect(await account.deleteAccount(id)).toBe('sole_owner');
+    const other = await newUser();
+    await ownerPool.query(
+      `INSERT INTO org_memberships (user_id, org_id, role) VALUES ($1, $2, 'owner')`,
+      [other, solo],
+    );
+    await ownerPool.query(
+      `INSERT INTO user_identities (issuer, subject, user_id) VALUES ('https://github.com', $1, $1)`,
+      [id],
+    );
+    expect(await account.deleteAccount(id)).toBe('deleted');
+    const left = await ownerPool.query(
+      `SELECT (SELECT count(*) FROM users WHERE id = $1)::int AS users,
+              (SELECT count(*) FROM user_identities WHERE user_id = $1)::int AS links,
+              (SELECT count(*) FROM org_memberships WHERE user_id = $1)::int AS memberships`,
+      [id],
+    );
+    expect(left.rows[0]).toEqual({ users: 0, links: 0, memberships: 0 });
+    expect(await account.deleteAccount(id)).toBe('not_found');
+  });
+
+  it('REQ-726: the two owners of an org deleting at once leave one of them', async () => {
+    const a = await newUser();
+    const b = await newUser();
+    const org = await newOrg([a, b]);
+    const outcomes = await Promise.all([account.deleteAccount(a), account.deleteAccount(b)]);
+    expect([...outcomes].sort()).toEqual(['deleted', 'sole_owner']);
+    const owners = await ownerPool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM org_memberships WHERE org_id = $1 AND role = 'owner'`,
+      [org],
+    );
+    expect(owners.rows[0]?.n).toBe(1);
+  });
+
+  it("REQ-726: a workspace's only owner stays, and the keep-owner trigger never fires", async () => {
+    const a = await newUser();
+    const b = await newUser();
+    const org = await newOrg([a, b]);
+    const ws = `ws_${randomUUID().slice(0, 8)}`;
+    await ownerPool.query('INSERT INTO workspaces (id, org_id, name) VALUES ($1, $2, $1)', [
+      ws,
+      org,
+    ]);
+    await ownerPool.query(
+      `INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'editor')`,
+      [ws, a, b],
+    );
+    expect(await account.deleteAccount(a)).toBe('sole_owner');
+    expect(await account.deleteAccount(b)).toBe('deleted');
+  });
+
+  it('REQ-726: two owners of one workspace deleting at once leave one of them', async () => {
+    const a = await newUser();
+    const b = await newUser();
+    const c = await newUser();
+    const org = await newOrg([a, b, c]);
+    const ws = `ws_${randomUUID().slice(0, 8)}`;
+    await ownerPool.query('INSERT INTO workspaces (id, org_id, name) VALUES ($1, $2, $1)', [
+      ws,
+      org,
+    ]);
+    await ownerPool.query(
+      `INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'owner')`,
+      [ws, a, b],
+    );
+    const outcomes = await Promise.all([account.deleteAccount(a), account.deleteAccount(b)]);
+    expect([...outcomes].sort()).toEqual(['deleted', 'sole_owner']);
+    const owners = await ownerPool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM workspace_memberships WHERE workspace_id = $1 AND role = 'owner'`,
+      [ws],
+    );
+    expect(owners.rows[0]?.n).toBe(1);
+  });
+
+  it('REQ-726: a membership change holding a workspace lock answers busy, never a trigger error', async () => {
+    const a = await newUser();
+    const b = await newUser();
+    const org = await newOrg([a, b]);
+    const ws = `ws_${randomUUID().slice(0, 8)}`;
+    await ownerPool.query('INSERT INTO workspaces (id, org_id, name) VALUES ($1, $2, $1)', [
+      ws,
+      org,
+    ]);
+    // The membership arrives after the function's first read: a row lock that still lets the
+    // join's key-share check through holds the function at its user lock meanwhile.
+    const rowHolder = await db.pool.connect();
+    const lockHolder = await db.pool.connect();
+    try {
+      await rowHolder.query('BEGIN');
+      await rowHolder.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [a]);
+      const pending = account.deleteAccount(a);
+      await new Promise((r) => setTimeout(r, 200));
+      await ownerPool.query(
+        `INSERT INTO workspace_memberships (workspace_id, user_id, role)
+         VALUES ($1, $2, 'owner'), ($1, $3, 'owner')`,
+        [ws, a, b],
+      );
+      await lockHolder.query('BEGIN');
+      await lockHolder.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended('relay.members:' || $1::text, 0))`,
+        [ws],
+      );
+      await rowHolder.query('COMMIT');
+      expect(await pending).toBe('busy');
+      await lockHolder.query('COMMIT');
+      expect(await account.deleteAccount(a)).toBe('deleted');
+    } finally {
+      rowHolder.release();
+      lockHolder.release();
+    }
+  });
+
+  it('REQ-726: the api role still cannot delete a user itself', async () => {
+    const id = await newUser();
+    await expect(apiPool.query('DELETE FROM users WHERE id = $1', [id])).rejects.toThrow(
+      /permission denied/,
+    );
+  });
+});

@@ -135,6 +135,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   password_incorrect: 400,
   totp_enrolment_required: 403,
   last_sign_in_method: 409,
+  sole_org_owner: 409,
 };
 
 /** One line per code for the OpenAPI description and the README catalogue. */
@@ -357,6 +358,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Someone else shares one of your orgs, so turn on TOTP at #/settings/account first',
   last_sign_in_method:
     'This provider is the only way to sign in to the account; add a password or link another first',
+  sole_org_owner:
+    'The account is the only owner of an org or workspace; make someone else an owner, then delete the account',
 };
 
 /**

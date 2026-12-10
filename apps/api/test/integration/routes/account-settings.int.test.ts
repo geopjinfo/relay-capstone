@@ -326,4 +326,17 @@ describe('account page in single mode (REQ-726)', () => {
     expect(res.statusCode).toBe(403);
     expect(codeOf(res.body)).toBe('forbidden');
   });
+
+  it('REQ-726: single mode leaves removing accounts to the operator', async () => {
+    const u = await loneUser(h, { password: false });
+    const cookie = await sessionFor(h, u.id);
+    const res = await h.app.inject({
+      method: 'DELETE',
+      url: '/account',
+      headers: { ...JSON_CSRF, cookie },
+      payload: JSON.stringify({ confirm_email: u.email }),
+    });
+    expect(res.statusCode).toBe(403);
+    expect(codeOf(res.body)).toBe('forbidden');
+  });
 });

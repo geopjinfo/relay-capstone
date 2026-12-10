@@ -322,6 +322,7 @@ describe('database roles', () => {
       'relay_set_password(text, text, text)',
       'relay_user_sole_owner_orgs(text)',
       'relay_unlink_identity(text, text)',
+      'relay_delete_account(text)',
     ]) {
       const res = await db.pool.query<{ role: string; ok: boolean }>(
         `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok
