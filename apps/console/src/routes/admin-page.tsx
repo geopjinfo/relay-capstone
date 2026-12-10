@@ -7,7 +7,7 @@ import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { useAdminFeaturesAccess, useAdminSettings } from '../hooks/use-admin-settings.js';
-import { aiGatewayEnabled } from '../hooks/use-profile.js';
+import { aiGatewayEnabled, multiTenancyEnabled } from '../hooks/use-profile.js';
 import { AiSettingsPage } from './ai-settings-page.js';
 import { ApiKeysPage } from './api-keys-page.js';
 import { DataRetentionPage } from './data-retention-page.js';
@@ -24,6 +24,7 @@ import { OrgMembersPage } from './org/org-members-page.js';
 import { WorkspacesPage } from './org/workspaces-page.js';
 import { UsagePage } from './org/usage-page.js';
 import { BillingPage } from './org/billing-page.js';
+import { SupportAccessPage } from './org/support-access-page.js';
 import { OrganizationPage } from './organization-page.js';
 import { ProjectsPage } from './projects-page.js';
 import { SystemHealthPanel } from './system-health.js';
@@ -33,7 +34,10 @@ type AdminPageId = 'admin' | AdminSectionId;
 
 const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = [
   { label: 'Workspace', pages: ['admin', 'organization', 'workspaces', 'projects'] },
-  { label: 'Access', pages: ['members', 'org-members', 'api-keys', 'security', 'access'] },
+  {
+    label: 'Access',
+    pages: ['members', 'org-members', 'api-keys', 'security', 'access', 'support-access'],
+  },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
   { label: 'Limits', pages: ['limits', 'usage', 'billing'] },
@@ -86,12 +90,14 @@ function AdminNav({
   projects,
   ai,
   billing,
+  multi,
 }: {
   writable: boolean;
   production: boolean;
   projects: boolean;
   ai: boolean;
   billing: boolean;
+  multi: boolean;
 }): JSX.Element {
   return (
     <nav
@@ -113,6 +119,8 @@ function AdminNav({
                   (page !== 'projects' && page !== 'organization' && page !== 'workspaces'),
               )
               .filter((page) => billing || page !== 'billing')
+              // Support access is between an org and the install's operator: multi mode only (REQ-781).
+              .filter((page) => multi || page !== 'support-access')
               .map((page) => (
                 <li key={page}>
                   {page === 'admin' ? (
@@ -222,6 +230,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       page === 'usage' ||
       page === 'billing' ||
       page === 'access' ||
+      page === 'support-access' ||
       page === 'org-members' ||
       page === 'workspaces' ||
       isManagementPage(page)
@@ -303,6 +312,9 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       case 'access':
         if (graded) return <p>Sign-in and access settings are available in production.</p>;
         return <AccessPolicyPage writable={writable} />;
+      case 'support-access':
+        if (graded) return <p>Support access is available in production.</p>;
+        return <SupportAccessPage />;
       case 'members':
         if (graded) return <MemberRoleGuidance />;
         return writable ? <MembersPage /> : <p>Only admins and owners can manage members.</p>;
@@ -381,6 +393,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         }
         ai={verified !== undefined && aiGatewayEnabled(verified.boot)}
         billing={verified !== undefined && billingEnabled(verified.boot)}
+        multi={multiTenancyEnabled(verified?.boot)}
       />
       <section aria-labelledby="admin-title" className="grid min-w-0 max-w-3xl gap-3">
         <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">

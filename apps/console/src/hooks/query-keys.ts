@@ -158,4 +158,16 @@ export const queryKeys = {
   orgUsage: (org: string) => ['orgs', org, 'usage'] as const,
   orgMembers: (org: string) => ['orgs', org, 'members'] as const,
   orgWorkspaces: (org: string) => ['orgs', org, 'workspaces'] as const,
+  /** The org's support-access grants (REQ-781). */
+  supportGrants: () => ['support-access'] as const,
+  /** The platform operator's views (REQ-780, REQ-781), all under one prefix. */
+  operator: () => ['operator'] as const,
+  isOperator: () => ['operator', 'probe'] as const,
+  operatorOrgs: (cursor: string | null) => ['operator', 'orgs', 'list', cursor] as const,
+  operatorOrg: (orgId: string) => ['operator', 'orgs', orgId] as const,
+  /** Apart from the org's own key, so a change to the org never re-reads (and re-audits) these. */
+  supportWorkflows: (orgId: string) => ['operator', 'support', orgId, 'workflows'] as const,
+  supportRuns: (orgId: string) => ['operator', 'support', orgId, 'runs'] as const,
+  supportRun: (orgId: string, workspaceId: string, runId: string) =>
+    ['operator', 'support', orgId, 'run', workspaceId, runId] as const,
 };
