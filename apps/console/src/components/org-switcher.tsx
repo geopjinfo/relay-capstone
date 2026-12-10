@@ -1,7 +1,8 @@
 import { Menu } from '@base-ui/react/menu';
 import { useRouter } from '@tanstack/react-router';
 import type { MyOrgs } from '@relay/contract';
-import { useState, type JSX } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { clearFreshSignIn, isFreshSignIn } from '../app/fresh-sign-in.js';
 import {
   currentSpace,
   useActiveWorkspace,
@@ -13,10 +14,14 @@ import {
 } from '../hooks/use-org-settings.js';
 import { CreateSpaceDialog } from '../routes/org/create-space-dialog.js';
 import { buttonClass } from './button.js';
+import { OrgPicker } from './org-picker.js';
 import { useToast } from './toaster.js';
 
 const ITEM =
   'flex cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-fg no-underline data-highlighted:bg-hover';
+// How long after the org picker closes a remounted menu button still takes focus.
+const REFOCUS_MS = 3_000;
+let focusMenuUntil = 0;
 const LABEL = 'label-caps px-2 pt-2 pb-1 text-fg-muted';
 
 /**
@@ -35,6 +40,30 @@ export function OrgSwitcher(): JSX.Element | null {
   const createWorkspace = useCreateWorkspace(here?.org.slug ?? null);
   const createOrg = useCreateOrg();
   const toast = useToast();
+  // Read in render (a pure read) and spent in an effect, so StrictMode's second render agrees.
+  const [asking, setAsking] = useState(isFreshSignIn);
+  useEffect(() => {
+    clearFreshSignIn();
+  }, []);
+  // The picker opens with no button behind it, so on close focus goes to the menu that does
+  // the same job later. Moving to another workspace reloads the shell's reads, which can remount
+  // this whole menu, so the hand-over is kept outside the component for a moment.
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (asking || Date.now() >= focusMenuUntil || trigger.current === null) return;
+    trigger.current.focus();
+    focusMenuUntil = 0;
+  }, [asking]);
+  const closePicker = (): void => {
+    focusMenuUntil = Date.now() + REFOCUS_MS;
+    setAsking(false);
+  };
+  const placeTrigger = useCallback((element: HTMLButtonElement | null) => {
+    trigger.current = element;
+    if (element === null || Date.now() >= focusMenuUntil) return;
+    element.focus();
+    focusMenuUntil = 0;
+  }, []);
   useSettleWorkspace(orgs.data);
 
   if (!orgs.data || here === null || switchTo === null) return null;
@@ -74,7 +103,10 @@ export function OrgSwitcher(): JSX.Element | null {
   return (
     <>
       <Menu.Root modal={false}>
-        <Menu.Trigger className={buttonClass('secondary', 'max-w-72 truncate text-left')}>
+        <Menu.Trigger
+          ref={placeTrigger}
+          className={buttonClass('secondary', 'max-w-72 truncate text-left')}
+        >
           <span className="sr-only">Organization and workspace: </span>
           {label}
         </Menu.Trigger>
@@ -133,6 +165,22 @@ export function OrgSwitcher(): JSX.Element | null {
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
+      {asking && data.orgs.length > 1 && creating === null && (
+        <OrgPicker
+          orgs={data}
+          current={here.org.id}
+          onCancel={closePicker}
+          onPick={(orgId) => {
+            closePicker();
+            if (orgId === here.org.id) return;
+            // The org's last used workspace isn't known here, so its first open one is taken.
+            const workspace = data.orgs
+              .find((o) => o.id === orgId)
+              ?.workspaces.find((w) => !w.archived);
+            if (workspace !== undefined) enter(workspace.id);
+          }}
+        />
+      )}
       {creating !== null && (
         <CreateSpaceDialog
           kind={creating}
