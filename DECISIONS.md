@@ -7772,3 +7772,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** a keyboard move pans with duration 0 (`goTo(id, true)`); other jumps keep the eased pan. The canvas also remembers the card the arrows move, and when it is drawn again while focus sits on the page, it takes focus back. A real blur (the element still in the page) ends that claim, so a click elsewhere is never undone. The test now sends its presses back to back.
 - **Trade-off:** the view jumps rather than glides while you nudge a card past the edge. With the refocus alone, 3 of 60 fast presses were still lost while the card was out of the page, so the instant pan is the fix and the refocus is the backstop.
 
+## D-2380 Check a pasted token before Continue
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit asks the token prompt to validate a pasted token at once and say whose it is. A bearer token names no person in graded mode, so "whose" has nothing to show.
+- **Decision:** on paste (never on typing) the prompt sends one `GET /workflows` with the pasted token through a new `bearer` request option, which neither stores the token nor clears the held one on a 401. A 401 shows "refused" under the field, marks it invalid and shakes it once; a 2xx says the api accepts it and glows the field once. Anything else (403, 5xx, no answer) says nothing, and Continue always tries the token as before. The prompt takes the app preview's frame: logo, one panel, dot grid.
+- **Trade-off:** a paste costs one extra list read. `/workflows` is the read a token tab makes first anyway, so it is the cheapest call every role can make.
