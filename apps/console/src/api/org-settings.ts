@@ -5,6 +5,7 @@ import type {
   OrgInvite,
   OrgInviteCreate,
   OrgMember,
+  OrgMemberRemoval,
   OrgMembers,
   OrgUsage,
   OrgWorkspace,
@@ -101,6 +102,26 @@ export async function removeOrgMember(
 ): Promise<void> {
   const path = orgPath(orgSlug, `/members/${encodeURIComponent(userId)}`);
   await client.request(path, { method: 'DELETE' });
+}
+
+/** What removing this member would do (REQ-733): blocked, API keys, approvals it leaves waiting. */
+export async function getMemberRemoval(
+  client: ApiClient,
+  orgSlug: string,
+  userId: string,
+): Promise<OrgMemberRemoval> {
+  const path = orgPath(orgSlug, `/members/${encodeURIComponent(userId)}/removal`);
+  return (await client.request<OrgMemberRemoval>(path)).body;
+}
+
+/** Puts back the org's latest removal within its undo window (REQ-733). */
+export async function restoreOrgMember(
+  client: ApiClient,
+  orgSlug: string,
+  userId: string,
+): Promise<OrgMember> {
+  const path = orgPath(orgSlug, `/members/${encodeURIComponent(userId)}/restore`);
+  return (await client.request<OrgMember>(path, { method: 'POST' })).body;
 }
 
 export async function transferOrgOwnership(

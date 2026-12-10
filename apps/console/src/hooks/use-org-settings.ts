@@ -2,6 +2,7 @@ import type {
   AccessPolicyWrite,
   MyOrgs,
   OrgInviteCreate,
+  OrgMemberRemoval,
   SwitcherOrg,
   SwitcherWorkspace,
 } from '@relay/contract';
@@ -17,12 +18,14 @@ import {
   setWorkspaceArchived,
   type SpaceCreate,
   getAccessPolicy,
+  getMemberRemoval,
   getMyOrgs,
   getOrgMembers,
   getOrgUsage,
   inviteToOrg,
   putAccessPolicy,
   removeOrgMember,
+  restoreOrgMember,
   revokeOrgInvite,
   transferOrgOwnership,
   updateOrgMember,
@@ -159,6 +162,7 @@ export type OrgMemberChange =
   | { kind: 'revoke'; inviteId: string }
   | { kind: 'update'; userId: string; update: OrgMemberUpdate }
   | { kind: 'remove'; userId: string }
+  | { kind: 'restore'; userId: string }
   | { kind: 'transfer'; userId: string };
 
 export function useOrgMembers(orgSlug: string | null) {
@@ -185,6 +189,9 @@ export function useOrgMembers(orgSlug: string | null) {
           return;
         case 'remove':
           return removeOrgMember(client, org, c.userId);
+        case 'restore':
+          await restoreOrgMember(client, org, c.userId);
+          return;
         case 'transfer':
           return transferOrgOwnership(client, org, c.userId);
       }
@@ -195,7 +202,10 @@ export function useOrgMembers(orgSlug: string | null) {
       await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
     },
   });
-  return { members, change };
+  // Read fresh each time the dialog opens, so the counts match the moment of the confirm.
+  const checkRemoval = (userId: string): Promise<OrgMemberRemoval> =>
+    getMemberRemoval(client, orgSlug ?? '', userId);
+  return { members, change, checkRemoval };
 }
 
 export type WorkspaceChange =
