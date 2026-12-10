@@ -1942,6 +1942,7 @@ Part one is the switch, the shortcut and the run pages. Part two adds the role d
 - The raw JSON is a Developer tab: the inspector gains a "JSON" tab (input, output and error), and the trigger input has Fields and JSON tabs. The Simple view has neither, and a switch to Simple while the inspector's JSON tab is open lands on "Input and output".
 - The v1 token pages keep their JSON markup.
 - Tab lists (Fields and JSON, a step's details) draw one underline that slides to the picked tab (D-2280): Base UI's tab indicator places it from the active tab's box, the move eases over the base step, and cut motion jumps.
+- Rows stack the label over the value once their own column is under 22rem (D-2281), so a group nested in a narrow pane, like the step inspector's, never squeezes its values to one character per line.
 
 ### REQ-364 Inline help and glossary (v2 Should, G7f, size S)
 Decision D-1484.
