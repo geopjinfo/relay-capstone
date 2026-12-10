@@ -35,7 +35,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await open.close();
-  await new Promise<void>((resolve) => server.close(() => { resolve(); }));
+  await new Promise<void>((resolve) =>
+    server.close(() => {
+      resolve();
+    }),
+  );
 });
 
 describe('guarded fetch for an org provider (REQ-736)', () => {
@@ -64,9 +68,7 @@ describe('guarded fetch for an org provider (REQ-736)', () => {
     await expect(fetch(`${base}/big`, { method: 'GET', headers: {} })).rejects.toThrow(
       /over 1000 bytes/,
     );
-    await expect(fetch(`${base}/x`, { method: 'DELETE', headers: {} })).rejects.toThrow(
-      /not sent/,
-    );
+    await expect(fetch(`${base}/x`, { method: 'DELETE', headers: {} })).rejects.toThrow(/not sent/);
   });
 
   it('REQ-736: through the SSRF guard a loopback provider is refused before any request', async () => {
