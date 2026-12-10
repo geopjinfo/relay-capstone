@@ -44,6 +44,11 @@ describe('workflow slugs (0132)', () => {
     const inDefault = createRepositories(kdb, { workspaceId: 'ws_default' }).workflows;
     expect((await inB.getTriggerTarget('billing-flow', 'slug'))?.id).toBe(id);
     expect(await inB.getTriggerTarget('billing-flow')).toBeNull();
+    // An id still resolves by slug, and a slug equal to another workflow's id wins.
+    expect((await inB.getTriggerTarget(id, 'slug'))?.id).toBe(id);
+    const other = await insertWorkflow(db.pool, { workspaceId: 'ws_sl' });
+    await db.pool.query(`UPDATE workflows SET slug = $1 WHERE id = $2`, [id, other]);
+    expect((await inB.getTriggerTarget(id, 'slug'))?.id).toBe(other);
     expect(await inDefault.getTriggerTarget('billing-flow', 'slug')).toBeNull();
   });
 });

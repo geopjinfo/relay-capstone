@@ -122,8 +122,8 @@ export interface WorkflowRepository {
   getForUpdate(id: string): Promise<WorkflowRecord | null>;
   /**
    * The definition a trigger would run, read with the workflow (REQ-220). `slug` finds it by its
-   * slug in the workspace, as a definition names another workflow (REQ-705); in single mode a
-   * workflow's slug is its id, so both find the same row.
+   * slug in the workspace, as a definition names another workflow (REQ-705), or by its id when no
+   * slug matches; in single mode a workflow's slug is its id, so both find the same row.
    */
   getTriggerTarget(id: string, by?: 'id' | 'slug'): Promise<TriggerTarget | null>;
   /** A workflow's versions, newest first, keyset on the number (REQ-221). */
@@ -343,7 +343,13 @@ export function createWorkflowRepository(
           'w.published_version',
           'v.definition as version_definition',
         ])
-        .where(by === 'slug' ? 'w.slug' : 'w.id', '=', id)
+        // By slug, an id still finds its workflow, so a multi-mode definition that copied an id
+        // from a response keeps working; a slug match wins over an id match.
+        .where((eb) =>
+          by === 'slug' ? eb.or([eb('w.slug', '=', id), eb('w.id', '=', id)]) : eb('w.id', '=', id),
+        )
+        .orderBy(sql`w.slug = ${id}`, 'desc')
+        .limit(1)
         .where((eb) => (ws === undefined ? eb.lit(true) : eb('w.workspace_id', '=', ws)))
         .executeTakeFirst();
       if (row === undefined) return null;

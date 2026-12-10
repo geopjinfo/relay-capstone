@@ -1122,5 +1122,8 @@ describe('references by slug (REQ-705)', () => {
       log,
     );
     expect(lookups).toEqual(['slug:on-fail', 'slug:child-flow']);
+    // The child runs the workflow found, under its id, not the name the step used.
+    expect(f.created.map((r) => r.workflowId)).toContain(workflow.id);
+    expect(f.created.map((r) => r.workflowId)).not.toContain('child-flow');
   });
 });
