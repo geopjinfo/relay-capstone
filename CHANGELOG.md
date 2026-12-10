@@ -10,6 +10,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - The Integrations page now groups ready integrations first under Connected with a count, followed by the remaining Catalog items (REQ-476, D-2382).
 - Setup wizard steps (REQ-431, D-2386): a four-step strip shows where setup is and fills as each step opens, and each step slides in from the right (none under reduced motion).
 - Chaos demo counters as tiles (REQ-490, D-2387): each counter is a KPI tile that flashes once when its number moves, and the duplicates tile is green at 0 and red above it.
+- Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.

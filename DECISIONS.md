@@ -7892,3 +7892,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** the App Preview audit wants Kill worker to flash the worker tile red, slide it out and draw a reclaim arrow from the other worker, plus a Replay button. The demo api reports only totals (kills, side effects, repeats, duplicates), not which worker held the run or which one took it over, so there is no worker tile or arrow to draw from real data.
 - **Decision:** show the totals as KPI tiles and flash a tile once when its number changes (the existing change flash, cut under reduced motion), so a kill and the repeat it causes are seen as they land. The duplicates tile is green at 0 and red above it; its words and number carry the verdict too.
 - **Trade-off:** no per-worker picture and no Replay. Both need the demo api to report workers and their takeovers; a picture made up in the console would show something that did not happen.
+
+## D-2385 The proof page leads with the duplicate count
+- **Date:** 2026-12-10
+- **Decision:** The generated proof page and markdown proof open with the graded gate's duplicate-count result from `gate-duplicates`, including the command, date, commit and record link before the claim list.
+- **Why:** App Preview audit: the strongest proof point should be visible before readers scan the full evidence table.
+- **Trade-off:** the lead is selected by one measured proof id, so a future graded-gate replacement must update that id instead of relying on wording.
+

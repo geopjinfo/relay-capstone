@@ -183,6 +183,35 @@ describe('claims and their proof (REQ-594)', () => {
     expect(page).toMatch(/<code>pnpm vitest run [^<]+\.test\.ts/);
   });
 
+  it('REQ-594: lead block shows the duplicate figure and its command before the first claim', () => {
+    const duplicateGate = data.measured.find((m) => m.id === 'gate-duplicates');
+    expect(duplicateGate).toBeDefined();
+    if (duplicateGate === undefined) throw new Error('missing gate-duplicates fixture');
+    const page = renderProofPage(data, byReq);
+    const markdown = renderProofMarkdown(data, byReq);
+
+    expect(page.indexOf('class="proof-lead"')).toBeGreaterThan(page.indexOf('proof-page-title'));
+    expect(page.indexOf('class="proof-lead"')).toBeLessThan(page.indexOf('<ol class="claims">'));
+    expect(page.indexOf('class="proof-lead"')).toBeLessThan(page.indexOf('id="claim-'));
+    expect(page).toContain(
+      `<span class="proof-lead-number">${duplicateGate.figure.split(' ')[0] ?? ''}</span>`,
+    );
+    expect(page).toContain(duplicateGate.figure.replace(/&/g, '&amp;'));
+    expect(page).toContain(`<code>${duplicateGate.command}</code>`);
+    expect(page).toContain('Verification report, section 11');
+    expect(markdown.indexOf(duplicateGate.figure)).toBeLessThan(markdown.indexOf('<a id="claim-'));
+    expect(markdown).toContain(`\`${duplicateGate.command}\``);
+  });
+
+  it('REQ-594: missing duplicate lead entry throws', () => {
+    expect(() => renderProofPage(world().data, testFilesByReq(TRACE))).toThrow(
+      'no proof gate-duplicates',
+    );
+    expect(() => renderProofMarkdown(world().data, testFilesByReq(TRACE))).toThrow(
+      'no proof gate-duplicates',
+    );
+  });
+
   it('REQ-594: every recorded commit is in the history and no later than its date', () => {
     for (const p of data.proofs) {
       if (p.kind === 'document') continue;
