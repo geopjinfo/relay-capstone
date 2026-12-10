@@ -7701,3 +7701,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** in multi mode Admin > Sign-in and access reads and writes `/orgs/{slug}/access` for the shown workspace's org (query key `['orgs', slug, 'access']`), and only that org's owners and admins get the form. The "Anyone" card is left out for an org. Each domain chip carries its saved `domain_status`, and a "Domains not proved yet" panel gives a pending domain's TXT record and tells an unclaimed one to be claimed under Single sign-on. Single mode is unchanged.
 - **Why:** the multi-mode policy api (#1126) answers 400 for `anyone` on an org and only lets verified domains admit people. The App Preview audit asked for domain chips with their verification state and the DNS step.
 - **Trade-off:** verifying happens on the Single sign-on page (D-2440), not here, so a pending domain names the page rather than offering a Verify button. That keeps one place that writes domain claims.
+
+## D-2445 The org access policy stays with owners and admins, one org at a time
+- **Date:** 2026-12-10
+- **Decision:** in multi mode, Admin > Sign-in and access answers an org member with the reason and never reads `/orgs/{slug}/access`. The policy view is keyed on the org id. An org whose stored mode is `anyone` starts on invite only, with a note, so Save sends a mode the api accepts.
+- **Why:** cold review of #1128 (D-2441): a member saw the disabled form, the domains and the DNS challenges whenever the api answered 200; a draft could outlive an org change; and a legacy `anyone` left no radio checked and saved into a 400.
+- **Trade-off:** picking a workspace in the switcher already navigates home, so the key is a guard for other ways the shown org can change, not a fix seen today.
