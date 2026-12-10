@@ -798,7 +798,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ensurePartitions: () => ensureAuditPartitions(db),
     log: logger.child({ component: 'audit-sealer' }),
   });
-  // REQ-745: multi only; every worker reads it, so dashboards take max by org_id.
+  // REQ-745: multi only; one worker's read at a time (a try lock held for the read alone),
+  // and dashboards take max by org_id.
   const orgDue =
     orgDueTopN > 0
       ? startOrgDueSampler(ORG_DUE_SAMPLE_MS, {
@@ -806,7 +807,9 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
             (
               await uow.transaction(async (repos) => ({
                 ok: true,
-                due: await repos.jobs.dueByOrg(orgDueTopN),
+                due: (await repos.jobs.tryLockOrgDueRead())
+                  ? await repos.jobs.dueByOrg(orgDueTopN)
+                  : null,
               }))
             ).due,
           publish: (due) => {

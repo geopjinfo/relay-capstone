@@ -1,7 +1,14 @@
 import { Kysely, PostgresDialect, type CompiledQuery } from 'kysely';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createPool, createRepositories, type Database, type DueByOrg } from '@relay/db';
+import {
+  createPool,
+  createRepositories,
+  ORG_DUE_BUDGET,
+  ORG_DUE_CAP,
+  type Database,
+  type DueByOrg,
+} from '@relay/db';
 import { insertWorkflow } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
@@ -20,6 +27,8 @@ interface PlanNode {
   readonly 'Node Type': string;
   readonly 'Relation Name'?: string;
   readonly 'Index Name'?: string;
+  readonly 'Actual Rows'?: number;
+  readonly 'Actual Loops'?: number;
   readonly Plans?: readonly PlanNode[];
 }
 interface ExplainResult {
@@ -125,6 +134,7 @@ describe('per-org due work (REQ-745)', () => {
         { orgId: 'org_b', due: 3 },
       ],
       other: 4,
+      partial: false,
     });
     expect(await dueByOrg(10)).toEqual({
       top: [
@@ -134,6 +144,7 @@ describe('per-org due work (REQ-745)', () => {
         { orgId: 'org_default', due: 1 },
       ],
       other: 0,
+      partial: false,
     });
     await expect(dueByOrg(0)).rejects.toThrow(RangeError);
   });
@@ -149,7 +160,7 @@ describe('per-org due work (REQ-745)', () => {
     expect(out.top[0]).toEqual({ orgId: 'org_deep', due: DEEP_DUE });
     expect(out.top).toHaveLength(10);
     expect(out.other).toBe(LIGHT_ORGS - 9);
-    const query = seen.find((q) => q.sql.includes('org_ids'));
+    const query = seen.find((q) => q.sql.includes('WITH RECURSIVE walk'));
     if (query === undefined) throw new Error('dueByOrg sent no statement');
 
     await explain(query);
@@ -160,5 +171,75 @@ describe('per-org due work (REQ-745)', () => {
     ).toEqual([]);
     expect(all.some((n) => n['Index Name'] === 'jobs_ready_org_run_at_idx')).toBe(true);
     expect(Math.min(...runs.map((p) => p['Execution Time']))).toBeLessThan(READ_BUDGET_MS);
+  });
+
+  it('REQ-745: orgs above the per-org cap read as the cap, still ranked, with the rest counted', async () => {
+    await db.pool.query(`TRUNCATE jobs CASCADE`);
+    for (const id of ['org_cap_b', 'org_cap_a', 'org_cap_c']) {
+      await jobs(await org(id), ORG_DUE_CAP + 1);
+    }
+    await jobs(await org('org_cap_light'), 3);
+    await jobs(await org('org_cap_tiny'), 1);
+
+    expect(await dueByOrg(3)).toEqual({
+      top: ['org_cap_a', 'org_cap_b', 'org_cap_c'].map((orgId) => ({ orgId, due: ORG_DUE_CAP })),
+      other: 4,
+      partial: false,
+    });
+  }, 60_000);
+
+  it('REQ-745: with more flooded orgs than the budget covers, the read stops at the budget, says so, and stays bounded', async () => {
+    // On top of the last test's three flooded orgs and two light ones, nine more flooded orgs.
+    // The walk goes in org id order and each org costs one probe plus its counted jobs, so the
+    // budget covers org_cap_a to org_cap_x5 whole, part of org_cap_x6, and none of x7 or x8.
+    for (let n = 0; n < 9; n++) await jobs(await org(`org_cap_x${String(n)}`), ORG_DUE_CAP + 1);
+    await db.pool.query('ANALYZE jobs');
+
+    seen.length = 0;
+    const out = await dueByOrg(20);
+    expect(out.partial).toBe(true);
+    const flooded = ['org_cap_a', 'org_cap_b', 'org_cap_c'].concat(
+      [0, 1, 2, 3, 4, 5].map((n) => `org_cap_x${String(n)}`),
+    );
+    const lastDue =
+      ORG_DUE_BUDGET - 3 * (ORG_DUE_CAP + 1) - (3 + 1) - (1 + 1) - 6 * (ORG_DUE_CAP + 1) - 1;
+    expect(out).toEqual({
+      top: [
+        ...flooded.map((orgId) => ({ orgId, due: ORG_DUE_CAP })),
+        { orgId: 'org_cap_x6', due: lastDue },
+        { orgId: 'org_cap_light', due: 3 },
+        { orgId: 'org_cap_tiny', due: 1 },
+      ],
+      other: 0,
+      partial: true,
+    });
+    // Still ranked under a top N, with the walked rest summed.
+    const top3 = await dueByOrg(3);
+    expect(top3.top.map((o) => o.orgId)).toEqual(['org_cap_a', 'org_cap_b', 'org_cap_c']);
+    expect(top3.other).toBe(6 * ORG_DUE_CAP + lastDue + 4);
+    const query = seen.find((q) => q.sql.includes('WITH RECURSIVE walk'));
+    if (query === undefined) throw new Error('dueByOrg sent no statement');
+
+    const plan = await explain(query);
+    const jobScans = nodes(plan.Plan).filter((n) => n['Relation Name'] === 'jobs');
+    expect(jobScans.filter((n) => n['Node Type'] === 'Seq Scan')).toEqual([]);
+    const visited = jobScans.reduce(
+      (sum, n) => sum + (n['Actual Rows'] ?? 0) * (n['Actual Loops'] ?? 1),
+      0,
+    );
+    // One probe per org walked plus each counted job: the budget, whatever the flood.
+    expect(visited).toBeLessThanOrEqual(ORG_DUE_BUDGET + 20);
+    expect(plan['Execution Time']).toBeLessThan(2_000);
+  }, 120_000);
+
+  it('REQ-745: one worker reads at a time; the read lock is held for its transaction only', async () => {
+    const other = (): Promise<boolean> => createRepositories(kdb).jobs.tryLockOrgDueRead();
+    await kdb.transaction().execute(async (trx) => {
+      expect(await createRepositories(trx).jobs.tryLockOrgDueRead()).toBe(true);
+      expect(await other()).toBe(false);
+    });
+    expect(await other()).toBe(true);
+    // Taken outside a transaction it ends with its statement, so nothing is left held.
+    expect(await other()).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
-import type { DueByOrg, QueueDepth } from '@relay/db';
+import { ORG_DUE_CAP, type DueByOrg, type QueueDepth } from '@relay/db';
 import type { Logger } from './logger.js';
 
 /** What the step service and runner report; prom-client stays behind this (CODING_STANDARDS 11). */
@@ -29,7 +29,7 @@ export interface WorkerMetrics {
   /** An endpoint auto-disabled after failing for the whole window (REQ-237). */
   webhookEndpointDisabled(): void;
   /** The latest per-org due-work read (REQ-745); null drops every sample until the next one. */
-  orgDue(due: DueByOrg | null): void;
+  orgDue(due: Pick<DueByOrg, 'top' | 'other'> | null): void;
 }
 
 /** What a multi-tenant worker adds (REQ-745); a single worker registers neither. */
@@ -128,7 +128,7 @@ export function createWorkerMetrics(
   const orgDue = fairShare.orgDue
     ? new Gauge({
         name: 'relay_org_jobs_due',
-        help: 'Due ready jobs of the orgs with the most, the rest under org_id="other"',
+        help: `Due ready jobs of the orgs with the most, the rest under org_id="other"; each org is counted to ${String(ORG_DUE_CAP)}, so a value there means at least that many`,
         labelNames: ['org_id'],
         registers,
       })
