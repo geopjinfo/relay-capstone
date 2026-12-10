@@ -25,9 +25,12 @@ CREATE POLICY stripe_meter_reports_api_org ON stripe_meter_reports AS RESTRICTIV
 DO $$
 BEGIN
   -- Closed counters of the given meters not yet reported, oldest day first, for orgs with a
-  -- Stripe customer. A zero counter has nothing to bill. Reads every org, so it runs as owner.
+  -- Stripe customer, after the (day, org, meter) key a caller has already seen, so a counter
+  -- Stripe keeps refusing can't hold back the rest. A zero counter has nothing to bill. Reads
+  -- every org, so it runs as owner.
   EXECUTE format($f$
-    CREATE FUNCTION relay_meter_pending(p_since date, p_meters text[], p_limit integer)
+    CREATE FUNCTION relay_meter_pending(p_since date, p_meters text[], p_limit integer,
+                                        p_after_day date, p_after_org text, p_after_meter text)
       RETURNS TABLE (org_id text, day date, meter text, value bigint, customer_id text)
       LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
@@ -37,6 +40,8 @@ BEGIN
        WHERE u.closed
          AND u.day >= p_since
          AND u.meter = ANY (p_meters)
+         AND (p_after_day IS NULL
+              OR (u.day, u.org_id, u.meter) > (p_after_day, p_after_org, p_after_meter))
          AND u.value > 0
          AND b.stripe_customer_id IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM stripe_meter_reports r
@@ -64,7 +69,7 @@ BEGIN
   $f$, current_schema());
 END
 $$;
-REVOKE ALL ON FUNCTION relay_meter_pending(date, text[], integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION relay_meter_pending(date, text[], integer) TO relay_api;
+REVOKE ALL ON FUNCTION relay_meter_pending(date, text[], integer, date, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION relay_meter_pending(date, text[], integer, date, text, text) TO relay_api;
 REVOKE ALL ON FUNCTION relay_meter_reported(text, date, text, bigint, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION relay_meter_reported(text, date, text, bigint, text) TO relay_api;

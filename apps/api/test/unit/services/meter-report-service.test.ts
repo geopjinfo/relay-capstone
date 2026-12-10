@@ -26,10 +26,14 @@ function setup(
   const asked: { since: string; meters: readonly string[] }[] = [];
   const reporter = createMeterReporter({
     reports: {
-      pending: (since, meters) => {
+      pending: (since, meters, _limit, after) => {
         asked.push({ since, meters });
+        const start = after === undefined ? 0 : pending.findIndex((p) => p === after) + 1;
         return Promise.resolve(
-          pending.filter((p) => meters.includes(p.meter) && !recorded.some((r) => r === p)),
+          pending
+            .slice(start)
+            .filter((p) => meters.includes(p.meter) && !recorded.some((r) => r === p))
+            .slice(0, 2),
         );
       },
       reported: (r) => {
@@ -86,6 +90,14 @@ describe('Stripe meter reporter (REQ-772)', () => {
     failing = false;
     expect(await reporter.pass()).toEqual({ sent: 1, failed: 0 });
     expect(recorded).toEqual([good, bad]);
+  });
+
+  it('REQ-772: counters Stripe keeps refusing are passed over, not re-read, so the rest still go', async () => {
+    const stuck = [row({ orgId: 'org_x1' }), row({ orgId: 'org_x2' }), row({ orgId: 'org_x3' })];
+    const healthy = row({ orgId: 'org_z' });
+    const { reporter, recorded } = setup([...stuck, healthy], (r) => stuck.includes(r));
+    expect(await reporter.pass()).toEqual({ sent: 1, failed: 3 });
+    expect(recorded).toEqual([healthy]);
   });
 
   it('REQ-772: with no meter mapped nothing is read or sent', async () => {

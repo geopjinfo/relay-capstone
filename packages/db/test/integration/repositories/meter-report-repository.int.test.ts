@@ -29,7 +29,13 @@ describe('Stripe meter reports (REQ-772)', () => {
       { orgId: 'org_paid', day: '2026-11-01', meter: 'steps', value: 40, customerId: 'cus_P1' },
     ]);
     expect(await reports.pending('2026-10-15', ['steps'], 100)).toHaveLength(1);
-    expect(await reports.pending('2026-10-15', ['runs', 'steps'], 1)).toHaveLength(1);
+    const [one] = await reports.pending('2026-10-15', ['runs', 'steps'], 1);
+    expect(one?.meter).toBe('runs');
+    if (one === undefined) throw new Error('nothing pending');
+    // Keyset: after the first, the next one, never the first again.
+    expect(await reports.pending('2026-10-15', ['runs', 'steps'], 10, one)).toMatchObject([
+      { meter: 'steps' },
+    ]);
   });
 
   it('REQ-772: a reported counter is recorded once and is no longer pending', async () => {
@@ -52,14 +58,19 @@ describe('Stripe meter reports (REQ-772)', () => {
       });
       await client.query('ROLLBACK TO SAVEPOINT s');
       expect(
-        (await client.query(`SELECT * FROM relay_meter_pending('2026-10-15', '{steps}', 10)`))
-          .rowCount,
+        (
+          await client.query(
+            `SELECT * FROM relay_meter_pending('2026-10-15', '{steps}', 10, null, null, null)`,
+          )
+        ).rowCount,
       ).toBe(1);
       await client.query('ROLLBACK');
       await client.query('BEGIN');
       await client.query('SET LOCAL ROLE relay_worker');
       await expect(
-        client.query(`SELECT * FROM relay_meter_pending('2026-10-15', '{steps}', 10)`),
+        client.query(
+          `SELECT * FROM relay_meter_pending('2026-10-15', '{steps}', 10, null, null, null)`,
+        ),
       ).rejects.toMatchObject({ code: '42501' });
     } finally {
       await client.query('ROLLBACK');

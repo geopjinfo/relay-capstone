@@ -1056,6 +1056,16 @@ describe('stripe billing config (REQ-771)', () => {
     expect(errorFor({ ...env, STRIPE_METER_EVENTS: 'seats=relay_seats' }).variables).toEqual([
       'STRIPE_METER_EVENTS',
     ]);
+    expect(errorFor({ ...env, STRIPE_METER_EVENTS: 'runs=a,runs=b' }).variables).toEqual([
+      'STRIPE_METER_EVENTS',
+    ]);
+    const keyless = Object.fromEntries(
+      Object.entries(env).filter(
+        ([k]) => k !== 'STRIPE_SECRET_KEY' && k !== 'STRIPE_TEAM_PRICE_ID',
+      ),
+    );
+    expect(errorFor(keyless).variables).toEqual(['STRIPE_METER_EVENTS']);
+    expect(errorFor({ ...env, RELAY_BILLING: 'false' }).variables).toContain('STRIPE_METER_EVENTS');
   });
 });
 

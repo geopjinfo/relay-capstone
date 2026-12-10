@@ -193,6 +193,10 @@ export const API_ENV_SCHEMA = z
         /^(runs|steps|ai_spend_micros)=[A-Za-z0-9_]{1,100}(,(runs|steps|ai_spend_micros)=[A-Za-z0-9_]{1,100})*$/,
         'must be meter=event_name pairs for runs, steps or ai_spend_micros',
       )
+      .refine(
+        (v) => new Set(v.split(',').map((p) => p.split('=')[0])).size === v.split(',').length,
+        'names each meter once',
+      )
       .optional(),
     STRIPE_TEAM_PRICE_ID: z
       .string()

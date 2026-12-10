@@ -74,11 +74,15 @@ const pendingRow = z.object({
 
 /** Which closed counters Stripe has taken (REQ-772); only the api's report job calls it. */
 export interface MeterReportRepository {
-  /** Up to `limit` (at most 1000) unreported closed counters of `meters` from `since` on. */
+  /**
+   * Up to `limit` (at most 1000) unreported closed counters of `meters` from `since` on, in
+   * (day, org, meter) order, after `after` when given.
+   */
   pending(
     since: string,
     meters: readonly UsageMeter[],
     limit: number,
+    after?: Pick<PendingMeterReport, 'day' | 'orgId' | 'meter'>,
   ): Promise<readonly PendingMeterReport[]>;
   /** Records that Stripe took one; false when another replica recorded it first. */
   reported(r: PendingMeterReport): Promise<boolean>;
@@ -86,11 +90,13 @@ export interface MeterReportRepository {
 
 export function createMeterReportRepository(db: Kysely<Database>): MeterReportRepository {
   return {
-    async pending(since, meters, limit) {
+    async pending(since, meters, limit, after) {
       const d = usageDay.parse(since);
+      const afterDay = after === undefined ? null : usageDay.parse(after.day);
       const res = await sql`
         SELECT org_id, day::text AS day, meter, value, customer_id
-          FROM relay_meter_pending(${d}::date, ${[...meters]}::text[], ${limit})`.execute(db);
+          FROM relay_meter_pending(${d}::date, ${[...meters]}::text[], ${limit},
+            ${afterDay}::date, ${after?.orgId ?? null}, ${after?.meter ?? null})`.execute(db);
       return res.rows.map((raw) => {
         const r = pendingRow.parse(raw);
         return {

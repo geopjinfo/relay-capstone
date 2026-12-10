@@ -72,14 +72,15 @@ export function createMeterReporter(opts: {
         .slice(0, 10);
       let sent = 0;
       let failed = 0;
-      const tried = new Set<string>();
+      // Keyset paging: a counter that keeps failing is passed over, not re-read, so it can't
+      // hold back the counters after it.
+      let after: PendingMeterReport | undefined;
       while (sent + failed < MAX_PER_PASS) {
-        const batch = (await opts.reports.pending(since, meters, BATCH)).filter(
-          (r) => !tried.has(`${r.orgId}/${r.day}/${r.meter}`),
-        );
+        const batch = await opts.reports.pending(since, meters, BATCH, after);
         if (batch.length === 0) break;
         for (const r of batch) {
-          tried.add(`${r.orgId}/${r.day}/${r.meter}`);
+          if (sent + failed >= MAX_PER_PASS) break;
+          after = r;
           const eventName = opts.events[r.meter];
           if (eventName === undefined) continue;
           if (await send(r, eventName)) sent += 1;
