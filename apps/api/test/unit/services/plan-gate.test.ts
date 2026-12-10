@@ -1,9 +1,10 @@
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { ErrorBody } from '@relay/contract';
+import { OrgUsageTimeoutError } from '@relay/db';
 import { UNLIMITED_PLAN, type PlanLimits } from '@relay/engine';
 import { toErrorResult } from '../../../src/controllers/http-result.js';
-import { planAdmits } from '../../../src/services/plan-gate.js';
+import { planAdmits, planAdmitsStorage, storageBusy } from '../../../src/services/plan-gate.js';
 
 const log = pino({ level: 'silent' });
 
@@ -100,5 +101,111 @@ describe('plan gate (REQ-752)', () => {
       value: null,
     });
     expect(asked).toBe(1);
+  });
+});
+
+describe('plan storage gate (REQ-752 part four)', () => {
+  function storage(limits: Partial<PlanLimits> | null, used: number) {
+    const reads: string[] = [];
+    return {
+      reads,
+      repos: {
+        plans: {
+          current: () =>
+            Promise.resolve(
+              limits === null
+                ? null
+                : { planKey: 'free', limits: { ...UNLIMITED_PLAN.limits, ...limits } },
+            ),
+        },
+        planUsage: {
+          storage: () => {
+            reads.push('storage');
+            return Promise.resolve(used);
+          },
+        },
+      },
+      adding: (bytes: number) => () => {
+        reads.push('size');
+        return Promise.resolve(bytes);
+      },
+    };
+  }
+
+  it('REQ-752: a write that would pass storage_bytes is a 409 that says the limit, the use and what to do', async () => {
+    const s = storage({ storage_bytes: 1_000 }, 900);
+    const res = await planAdmitsStorage(s.repos, s.adding(200), log);
+    if (res.ok) throw new Error('expected a refusal');
+    const http = toErrorResult(res.error);
+    expect(http.status).toBe(409);
+    expect(ErrorBody.parse(http.body)).toEqual({
+      error: {
+        code: 'plan_limit_reached',
+        message:
+          "This organization's plan allows 1000 bytes of storage and 900 are used, and this would add 200; delete knowledge-base documents or samples, or move to a larger plan, to store more",
+        details: [
+          {
+            code: 'plan_limit_reached',
+            path: 'plan.limits.storage_bytes',
+            message: '900 of 1000 used',
+          },
+        ],
+      },
+    });
+  });
+
+  it('REQ-752: at 100% even a small write is refused', async () => {
+    const s = storage({ storage_bytes: 1_000 }, 1_000);
+    const res = await planAdmitsStorage(s.repos, s.adding(1), log);
+    expect(res.ok ? null : res.error.code).toBe('plan_limit_reached');
+  });
+
+  it('REQ-752: a write under 80% has no warning; from 80% it counts its own bytes in the warning', async () => {
+    const low = storage({ storage_bytes: 1_000 }, 100);
+    expect(await planAdmitsStorage(low.repos, low.adding(100), log)).toEqual({
+      ok: true,
+      value: null,
+    });
+    const high = storage({ storage_bytes: 1_000 }, 700);
+    expect(await planAdmitsStorage(high.repos, high.adding(150), log)).toEqual({
+      ok: true,
+      value: { limit: 'storage_bytes', used: 850, max: 1_000 },
+    });
+    const full = storage({ storage_bytes: 1_000 }, 700);
+    expect(await planAdmitsStorage(full.repos, full.adding(300), log)).toEqual({
+      ok: true,
+      value: { limit: 'storage_bytes', used: 1_000, max: 1_000 },
+    });
+  });
+
+  it('REQ-752: no plan row or no storage limit sizes and reads nothing', async () => {
+    const none = storage(null, 10_000);
+    expect(await planAdmitsStorage(none.repos, none.adding(5), log)).toEqual({
+      ok: true,
+      value: null,
+    });
+    const unset = storage({ workflows: 1 }, 10_000);
+    expect(await planAdmitsStorage(unset.repos, unset.adding(5), log)).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect([...none.reads, ...unset.reads]).toEqual([]);
+  });
+
+  it("REQ-752: a write that doesn't grow storage passes a spent limit without reading the org", async () => {
+    const s = storage({ storage_bytes: 0 }, 10_000);
+    expect(await planAdmitsStorage(s.repos, s.adding(0), log)).toEqual({ ok: true, value: null });
+    expect(s.reads).toEqual(['size']);
+  });
+
+  it('REQ-752: only the storage read timing out becomes 503 database_busy with Retry-After 30', () => {
+    const busy = storageBusy(new OrgUsageTimeoutError(5_000));
+    if (busy.ok) throw new Error('expected a failure');
+    const http = toErrorResult(busy.error);
+    expect(http.status).toBe(503);
+    expect(http.headers?.['retry-after']).toBe('30');
+    expect(ErrorBody.parse(http.body).error.code).toBe('database_busy');
+    const other = new Error('boom');
+    expect(() => storageBusy(other)).toThrow(other);
   });
 });
