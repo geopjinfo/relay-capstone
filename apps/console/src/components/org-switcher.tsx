@@ -8,7 +8,7 @@ import {
   useCreateOrg,
   useCreateWorkspace,
   useEnterWorkspace,
-  useForgetUnusableWorkspace,
+  useSettleWorkspace,
   useMyOrgs,
 } from '../hooks/use-org-settings.js';
 import { CreateSpaceDialog } from '../routes/org/create-space-dialog.js';
@@ -35,7 +35,7 @@ export function OrgSwitcher(): JSX.Element | null {
   const createWorkspace = useCreateWorkspace(here?.org.slug ?? null);
   const createOrg = useCreateOrg();
   const toast = useToast();
-  useForgetUnusableWorkspace(orgs.data);
+  useSettleWorkspace(orgs.data);
 
   if (!orgs.data || here === null || switchTo === null) return null;
   const data = orgs.data;

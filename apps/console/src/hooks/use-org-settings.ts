@@ -68,18 +68,24 @@ function usable(orgs: MyOrgs, workspaceId: string): boolean {
 }
 
 /**
- * Drops a picked workspace the user can no longer use (archived, or access removed), so the
- * header the api gets matches the workspace the menu shows, then re-reads every page.
+ * Keeps this tab's workspace honest (REQ-731). A tab with no pick is pinned to the workspace it
+ * shows, so another tab's switch, which moves the api's last used one, can't move this tab under
+ * its cached pages. A pick the user can no longer use (archived, or access removed) is dropped,
+ * so the header the api gets matches the workspace the menu shows. Either way, if what the api
+ * serves changes, every page is re-read.
  */
-export function useForgetUnusableWorkspace(orgs: MyOrgs | null | undefined): void {
+export function useSettleWorkspace(orgs: MyOrgs | null | undefined): void {
   const { workspace } = useApi();
   const cache = useQueryClient();
   const active = useActiveWorkspace();
   useEffect(() => {
-    if (workspace === undefined || orgs === undefined || orgs === null || active === null) return;
-    if (usable(orgs, active)) return;
-    workspace.clear();
-    void cache.resetQueries();
+    if (workspace === undefined || orgs === undefined || orgs === null) return;
+    if (active !== null && usable(orgs, active)) return;
+    const shown = currentSpace(orgs)?.workspace?.id;
+    if (shown === undefined) workspace.clear();
+    else workspace.set(shown);
+    // With no pick the api served its last used workspace, so pinning that one changes nothing.
+    if (active !== null || shown !== orgs.last_used?.workspace_id) void cache.resetQueries();
   }, [workspace, cache, orgs, active]);
 }
 
@@ -114,9 +120,10 @@ export function useMyOrgs() {
     queryKey: KEYS.myOrgs,
     queryFn: ({ signal }) => getMyOrgs(client, signal),
     retry: false,
-    // The header reads it on every page; it changes only through this console's own creates,
-    // switches and invites, which invalidate it, so focus and reconnect don't re-ask.
-    staleTime: Infinity,
+    // The header reads it on every page, so focus and reconnect don't re-ask (REQ-253a). Other
+    // people change it too (an invite accepted, a workspace archived, a role changed), so it goes
+    // stale after a minute and the next page that mounts it reads it again.
+    staleTime: 60_000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });

@@ -13,6 +13,7 @@ import { useApi } from '../api/api-context.js';
 import { followSharedRunEvents, type RunFeedStatus } from '../api/run-events.js';
 import type { RunEventTarget } from '@relay/contract/event-stream';
 import { ATTENTION_RUN_STATUSES, queryKeys } from '../hooks/query-keys.js';
+import { useActiveWorkspace } from '../hooks/use-org-settings.js';
 
 /** The signed-in tab’s live updates can be paused (WCAG 2.2.2). */
 export interface Live {
@@ -71,6 +72,9 @@ export function LiveProvider(props: {
   const { client } = useApi();
   const queryClient = useQueryClient();
   const { session, onSessionEnded } = props;
+  // A switch reconnects: the old stream carried the old workspace's runs (REQ-731).
+  const workspace = useActiveWorkspace();
+  const cursorWorkspace = useRef(workspace);
 
   useEffect(() => {
     if (paused) {
@@ -131,12 +135,18 @@ export function LiveProvider(props: {
       flush();
     }
 
+    if (cursorWorkspace.current !== workspace) {
+      // Event ids belong to one workspace's stream, so the new one starts from now.
+      cursorWorkspace.current = workspace;
+      cursor.current.id = '';
+    }
     const stop = followSharedRunEvents(client, cursor.current, {
       session,
       onSessionEnded,
       onRun: schedule,
       onRefresh: schedule,
       onStatus: setFeed,
+      workspace,
     });
     return () => {
       stopped = true;
@@ -149,7 +159,7 @@ export function LiveProvider(props: {
         });
       }
     };
-  }, [client, paused, queryClient, session, onSessionEnded]);
+  }, [client, paused, queryClient, session, onSessionEnded, workspace]);
 
   const live = useMemo<Live>(
     () => ({

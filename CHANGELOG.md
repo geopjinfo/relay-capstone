@@ -756,6 +756,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - v3 Plan and billing (REQ-774, D-2098): the console follows a payment link only to Stripe's Checkout or Portal host over https and shows an error for anything else, and the return from Checkout no longer says the payment went through until the plan reads active.
+- v3 workspace switcher (REQ-731, D-2099): live run updates now follow the tab's workspace and reconnect when it switches, a tab that never picked a workspace stays in the one it shows when another tab switches, and the org list picks up other people's changes after a minute.
 - The builder uses the whole window: the nav column steps aside and the title and way back sit in the builder's own bar, so the canvas, Steps and form fit side by side from 1280 px (D-1984, REQ-315).
 - The core console pages open with a page header as in the app preview: a mono caps eyebrow, the title and the page's actions on one line (D-1986, REQ-302).
 - Dunning holds read the request's org in multi mode, with a two-tenant test that one org's overdue invoice never holds another org's triggers (REQ-773, REQ-711).
