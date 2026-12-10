@@ -18,6 +18,8 @@ export type ClaimOutcome = {
    * old lease expired for a reclaim. Feeds relay_step_schedule_to_start_seconds.
    */
   readonly waitedMs: number;
+  /** The run's workspace, which the worker acts in for this lease (REQ-714 part two). */
+  readonly workspaceId: string;
 };
 
 /**
@@ -334,7 +336,7 @@ export function createJobRepository(
         reclaim_count: sql<number>`reclaim_count + ${row.reclaimed ? 1 : 0}`,
       })
       .where('id', '=', row.run_id)
-      .returning('reclaim_count')
+      .returning(['reclaim_count', 'workspace_id'])
       .executeTakeFirst();
     if (run === undefined) {
       throw new RepositoryError('unexpected_row', `claimed job ${row.run_id} has no run`);
@@ -351,6 +353,7 @@ export function createJobRepository(
       reclaimCount: run.reclaim_count,
       lastError: row.last_error,
       waitedMs: row.waited_ms,
+      workspaceId: run.workspace_id,
     };
   }
 
@@ -780,7 +783,11 @@ export function createJobRepository(
       // D-037: all job locks precede run locks, whose order must be independent of claim priority.
       const runIds = rows.map((row) => row.run_id);
       const reclaims = rows.map((row) => row.reclaimed);
-      const { rows: runs } = await sql<{ id: string; reclaim_count: number }>`
+      const { rows: runs } = await sql<{
+        id: string;
+        reclaim_count: number;
+        workspace_id: string;
+      }>`
         UPDATE runs r
            SET status = 'running',
                started_at = coalesce(r.started_at, now()),
@@ -793,11 +800,11 @@ export function createJobRepository(
                FOR NO KEY UPDATE OF r
           ) AS locked
          WHERE r.id = locked.id
-        RETURNING r.id, r.reclaim_count`.execute(db);
-      const counts = new Map(runs.map((run) => [run.id, run.reclaim_count]));
+        RETURNING r.id, r.reclaim_count, r.workspace_id`.execute(db);
+      const started = new Map(runs.map((run) => [run.id, run]));
       return rows.map((row) => {
-        const reclaimCount = counts.get(row.run_id);
-        if (reclaimCount === undefined) {
+        const run = started.get(row.run_id);
+        if (run === undefined) {
           throw new RepositoryError('unexpected_row', `claimed job ${row.run_id} has no run`);
         }
         return {
@@ -809,9 +816,10 @@ export function createJobRepository(
             leaseMs,
             reclaimed: row.reclaimed,
           },
-          reclaimCount,
+          reclaimCount: run.reclaim_count,
           lastError: row.last_error,
           waitedMs: row.waited_ms,
+          workspaceId: run.workspace_id,
         };
       });
     },

@@ -15,6 +15,15 @@ import {
 } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
+import { acrossWorkspaces } from '../tenancy/worker-scope.js';
+
+/** A claimed lease and the workspace its run belongs to (REQ-714 part two). */
+export type ClaimedLease = Lease & { readonly workspaceId: string };
+
+const leaseOf = (claim: ClaimOutcome): ClaimedLease => ({
+  ...claim.lease,
+  workspaceId: claim.workspaceId,
+});
 
 export interface LeaseSettings {
   readonly owner: string;
@@ -88,9 +97,9 @@ export interface LeaseService {
    * The next due run, or null when there's nothing to do. A run claimed past the reclaim cap is
    * ended in the claim transaction and never returned.
    */
-  claim(): Promise<Lease | null>;
+  claim(): Promise<ClaimedLease | null>;
   /** Claims up to limit runs and ends any that are past the reclaim cap in the same transaction. */
-  claimMany(limit: number): Promise<Lease[]>;
+  claimMany(limit: number): Promise<ClaimedLease[]>;
   /** Throws LeaseLostError when another claim owns the run or the job was released. */
   heartbeat(lease: Lease): Promise<void>;
   /**
@@ -163,7 +172,7 @@ export function createLeaseService(
   }
 
   /** The leases to run, or null when every claimed job was past the cap. */
-  async function claimBatchOnce(limit: number): Promise<Lease[] | null> {
+  async function claimBatchOnce(limit: number): Promise<ClaimedLease[] | null> {
     const { batch } = await uow.transaction(async (repos) => {
       const claims = await repos.jobs.claimBatch(
         settings.owner,
@@ -177,10 +186,10 @@ export function createLeaseService(
       }
       return { ok: true, batch };
     });
-    const leases: Lease[] = [];
+    const leases: ClaimedLease[] = [];
     for (const { claim, capped } of batch) {
       recordClaim(claim, capped);
-      if (!capped) leases.push(claim.lease);
+      if (!capped) leases.push(leaseOf(claim));
     }
     return batch.length > 0 && leases.length === 0 ? null : leases;
   }
@@ -235,56 +244,64 @@ export function createLeaseService(
     }
   }
 
-  async function claim(): Promise<Lease | null> {
+  async function claim(): Promise<ClaimedLease | null> {
     for (let i = 0; i < MAX_CAPPED_PER_CLAIM; i += 1) {
       const { claimed, capped } = await claimOnce();
       if (claimed === null) return null;
       recordClaim(claimed, capped);
-      if (!capped) return claimed.lease;
+      if (!capped) return leaseOf(claimed);
     }
     return null;
   }
 
+  // A claim reads every workspace's queue, so it is the worker's one cross-workspace job path;
+  // whatever runs under the lease after it acts in the run's own workspace (poll loop).
   return {
     settings,
-    claim,
-    async claimMany(limit) {
-      // The keyed and fair claims take one job per transaction (D-1695, D-2015), each committed
-      // before the next, so the next one counts its lease.
-      if (settings.concurrencyKeys === true || settings.fairClaim !== undefined) {
-        const leases: Lease[] = [];
-        while (leases.length < limit) {
-          const lease = await claim();
-          if (lease === null) break;
-          leases.push(lease);
-        }
-        return leases;
-      }
-      // Like claim(): a batch of only capped jobs made progress, so try again rather than idle
-      // a poll interval while runnable jobs wait behind them.
-      for (let i = 0; i < MAX_CAPPED_PER_CLAIM; i += 1) {
-        const leases = await claimBatchOnce(limit);
-        if (leases !== null) return leases;
-      }
-      return [];
-    },
-    async heartbeat(lease) {
-      await uow.transaction(async (repos) => {
-        // Bounded by the interval: the next beat starts on time instead of after a stuck one.
-        await repos.jobs.heartbeat(lease, settings.beatTimeoutMs ?? settings.heartbeatMs);
-        return { ok: true };
-      });
-    },
+    claim: () => acrossWorkspaces(claim),
+    claimMany: (limit) => acrossWorkspaces(() => claimMany(limit)),
+    heartbeat,
     releasePoisoned: releaseWithReclaim,
     releaseAfterDatabaseFailure: releaseWithReclaim,
-    async release(lease, delayMs) {
-      // No fence: release has the same lease guard, and the fence would clear last_error.
-      await uow.transaction(async (repos) => {
-        await repos.jobs.release(lease, delayMs);
-        return { ok: true };
-      });
-    },
+    release,
   };
+
+  async function claimMany(limit: number): Promise<ClaimedLease[]> {
+    // The keyed and fair claims take one job per transaction (D-1695, D-2015), each committed
+    // before the next, so the next one counts its lease.
+    if (settings.concurrencyKeys === true || settings.fairClaim !== undefined) {
+      const leases: ClaimedLease[] = [];
+      while (leases.length < limit) {
+        const lease = await claim();
+        if (lease === null) break;
+        leases.push(lease);
+      }
+      return leases;
+    }
+    // Like claim(): a batch of only capped jobs made progress, so try again rather than idle
+    // a poll interval while runnable jobs wait behind them.
+    for (let i = 0; i < MAX_CAPPED_PER_CLAIM; i += 1) {
+      const leases = await claimBatchOnce(limit);
+      if (leases !== null) return leases;
+    }
+    return [];
+  }
+
+  async function heartbeat(lease: Lease): Promise<void> {
+    await uow.transaction(async (repos) => {
+      // Bounded by the interval: the next beat starts on time instead of after a stuck one.
+      await repos.jobs.heartbeat(lease, settings.beatTimeoutMs ?? settings.heartbeatMs);
+      return { ok: true };
+    });
+  }
+
+  async function release(lease: Lease, delayMs: number): Promise<void> {
+    // No fence: release has the same lease guard, and the fence would clear last_error.
+    await uow.transaction(async (repos) => {
+      await repos.jobs.release(lease, delayMs);
+      return { ok: true };
+    });
+  }
 
   async function releaseWithReclaim(
     lease: Lease,

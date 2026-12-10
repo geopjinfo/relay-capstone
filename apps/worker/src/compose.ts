@@ -137,6 +137,12 @@ import { createRunKeyResolver, type RunKeyResolver } from './services/run-key-re
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
+import {
+  acrossWorkspaces,
+  ALL_WORKSPACES,
+  evalRunKeysOf,
+  workerScope,
+} from './tenancy/worker-scope.js';
 
 // Same depth from src/ and dist/, so both resolve to the repo's pack (SAD 6, catalog row).
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
@@ -549,13 +555,16 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   };
   // A db client span per statement under a claim span (REQ-274); no wrapper with tracing off.
   const db = createDb(pool, config.otel.enabled ? { observe: traceDbQuery } : {});
-  const uow = createUnitOfWork(db, createRepositories, hooks);
+  // REQ-714 part two: every job-path transaction sets `relay.workspace_id` to the leased run's
+  // workspace, or to ALL_WORKSPACES for a claim, and throws when it has neither.
+  const scoped = { ...hooks, workspaceId: workerScope };
+  const uow = createUnitOfWork(db, createRepositories, scoped);
   // REQ-223: with the store on, a step's `{"$secret": ...}` references open at step time.
   const secrets: SecretResolver | null =
     config.secrets === null
       ? null
       : createSecretResolver({
-          uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), hooks),
+          uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), scoped),
           cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         });
   // REQ-416: a routed ai step's run key is sealed under the same workspace key as secrets.
@@ -570,7 +579,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
               secretReads: createSecretReader(ex),
               runKeyReads: (workspaceId: string) => createAiRunKeyRepository(ex, { workspaceId }),
             }),
-            hooks,
+            scoped,
           ),
           cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         });
@@ -578,19 +587,21 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const aiKeys = aiKeyPolicyFor(config, db, hooks);
 
   const metrics = createWorkerMetrics({
+    // The queue gauges count every workspace's jobs.
     queueDepth: async () =>
       (
-        await uow.transaction(async (repos) => ({
-          ok: true,
-          depth: await repos.jobs.depthByState(),
-        }))
+        await acrossWorkspaces(() =>
+          uow.transaction(async (repos) => ({ ok: true, depth: await repos.jobs.depthByState() })),
+        )
       ).depth,
     jobsDueOrLeased: async () =>
       (
-        await uow.transaction(async (repos) => ({
-          ok: true,
-          count: await repos.jobs.countDueOrLeased(),
-        }))
+        await acrossWorkspaces(() =>
+          uow.transaction(async (repos) => ({
+            ok: true,
+            count: await repos.jobs.countDueOrLeased(),
+          })),
+        )
       ).count,
     pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
     log: logger,
@@ -671,7 +682,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
               secretReads: createSecretReader(ex),
               connectionReads: createConnectionReader(ex),
             }),
-            hooks,
+            scoped,
           ),
           cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
           // REQ-466: client-credentials tokens, fetched through the same guard and timeout.
@@ -679,7 +690,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
             uow: createUnitOfWork(
               db,
               (ex) => ({ connectionTokens: createConnectionTokenRepository(ex) }),
-              hooks,
+              scoped,
             ),
             cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
             fetchToken: oauth2TokenFetcher(config.mockWorld.timeoutMs, guard),
@@ -687,7 +698,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
               uow: createUnitOfWork(
                 db,
                 (ex) => ({ connectionGrants: createConnectionGrantRepository(ex) }),
-                hooks,
+                scoped,
               ),
               refresh: oauth2Refresher(config.mockWorld.timeoutMs, guard),
             },
@@ -796,7 +807,9 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const accountEmail = startAccountEmail(config, db, logger, emailTransport(config, client));
   // REQ-283: eval runs share the provider, so a suite scores what a workflow's ai step would get.
   // Routed eval runs take the same run key a routed ai step does (REQ-500 part three).
-  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger, runKeys);
+  // Eval runs aren't leases, so their run-key reads take the eval run's workspace by name.
+  const evalRunKeys = runKeys === null ? null : evalRunKeysOf(runKeys);
+  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger, evalRunKeys);
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
@@ -848,7 +861,7 @@ function approvalLinksFor(
       const uow = createUnitOfWork(
         db,
         (ex) => ({ approvals: createApprovalRepository(ex, { workspaceId }) }),
-        hooks,
+        { ...hooks, workspaceId },
       );
       const { value } = await uow.transaction(async ({ approvals }) => ({
         ok: true,
@@ -906,7 +919,8 @@ function startWebhooks(
         webhookSends: createWebhookSendRepository(ex),
         secretReads: createSecretReader(ex),
       }),
-      hooks,
+      // The sender drains every workspace's deliveries, like the claim.
+      { ...hooks, workspaceId: ALL_WORKSPACES },
     ),
     cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
     post: async (req) => {
