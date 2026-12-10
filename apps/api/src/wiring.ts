@@ -1434,7 +1434,7 @@ export function wireApi(w: Wiring): WiredApi {
                   secretBindings: createWorkflowSecretBindingRepository(ex, currentScope()),
                 }
               : {}),
-            ...(billingOn ? { billingHolds: createBillingHoldRepository(ex, DEFAULT_SCOPE) } : {}),
+            ...(billingOn ? { billingHolds: createBillingHoldRepository(ex, currentScope()) } : {}),
           }),
           hooks,
         )
@@ -2463,8 +2463,8 @@ export function wireApi(w: Wiring): WiredApi {
                       uow: createUnitOfWork(
                         w.db,
                         (ex) => ({
-                          billingAccounts: createBillingAccountRepository(ex, DEFAULT_SCOPE),
-                          audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                          billingAccounts: createBillingAccountRepository(ex, currentScope()),
+                          audit: createAuditRepository(ex, currentScope()),
                         }),
                         hooks,
                       ),
@@ -2620,7 +2620,7 @@ export function wireApi(w: Wiring): WiredApi {
                 overdueSince: async () => {
                   const read = await createUnitOfWork(
                     w.db,
-                    (ex) => ({ billingHolds: createBillingHoldRepository(ex, DEFAULT_SCOPE) }),
+                    (ex) => ({ billingHolds: createBillingHoldRepository(ex, currentScope()) }),
                     hooks,
                   ).transaction(async ({ billingHolds }) => ({
                     ok: true,
