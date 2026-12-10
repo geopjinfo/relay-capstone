@@ -14,6 +14,7 @@ import {
   getBuilderDraft,
   saveBuilderDraft,
 } from '../api/endpoints.js';
+import { staysInWorkspace } from '../app/query-client.js';
 import { queryKeys } from '../hooks/query-keys.js';
 import { parseDefinitionJson } from './definition-json.js';
 
@@ -194,8 +195,10 @@ export function useWaitingDraft(
           ),
     discard: async () => {
       if (open?.draft == null) return null;
+      const stays = staysInWorkspace(queryClient);
       try {
         await discardBuilderDraft(client, workflowId, open.draft.revision);
+        if (!stays()) return null;
         queryClient.setQueryData(queryKeys.builderDraft(workflowId), {
           draft: null,
           commit_unpublishes: open.commit_unpublishes,
@@ -256,6 +259,7 @@ export function useDescribeReview(workflowId: string): DescribeReviewState {
       if (described === null || busy !== null) return null;
       setBusy('keep');
       setError(null);
+      const stays = staysInWorkspace(queryClient);
       try {
         let revision = described.revision;
         if (shown !== described.drafted) {
@@ -266,6 +270,8 @@ export function useDescribeReview(workflowId: string): DescribeReviewState {
           setDescribed((d) => (d === null ? d : { ...d, drafted: shown, revision: at }));
         }
         const view = await commitBuilderDraft(client, workflowId, revision);
+        // The workspace moved meanwhile: the commit stands, but its answer isn't this cache's.
+        if (!stays()) return null;
         queryClient.setQueryData(queryKeys.workflow(workflowId), view.workflow);
         queryClient.setQueryData(queryKeys.builderDraft(workflowId), {
           draft: null,
@@ -284,8 +290,10 @@ export function useDescribeReview(workflowId: string): DescribeReviewState {
       if (described === null || busy !== null) return null;
       setBusy('discard');
       setError(null);
+      const stays = staysInWorkspace(queryClient);
       try {
         await discardBuilderDraft(client, workflowId, described.revision);
+        if (!stays()) return null;
         queryClient.setQueryData(queryKeys.builderDraft(workflowId), {
           draft: null,
           commit_unpublishes: described.commitUnpublishes,

@@ -1164,6 +1164,7 @@ Depends on REQ-237. Decision D-1140.
 - `EmptyState` is a region named by its caption, with an optional line and action. `ErrorBanner` can offer "Try again" when given a retry handler.
 - Icons come from one module, `components/icons.ts` (Lucide, 14 px, stroke 1.5, hidden from screen readers).
 - The primitives together have no axe violations.
+- The runs and workflows lists load in the shape of their tables (D-2278): the real column heads over six pulsing rows (still under cut motion), hidden from assistive tech, with one "Loading..." status. A phone shows the first two columns.
 
 ### REQ-243 TanStack Router (v2 Must, G4a)
 - The console routes with TanStack Router over hash history. Every v1 address opens the same page as before, and `hrefFor` addresses still round-trip, reserved characters included. A test holds the router to `parseHash` for each address.
@@ -1877,6 +1878,7 @@ Depends on REQ-301. Decision D-1508.
 - On the runs and workflows lists, the first load after the page opens staggers its first 16 rows in: each fades up 4 px at `--dur-watch`, 20 ms after the one above (D-2156, ADR-0013). Rows past 16, Load more, polls, filters and sorts never stagger, and cut motion (REQ-348) shows every row at once. Loading still shows the skeleton (REQ-242), never a spinner.
 - Pausing Live (REQ-253a) also stops the running chip's turning icon on every screen of a signed-in tab; resuming starts it again. A token tab has no Live and stays as v1.
 - `prefersReducedMotion()` treats a browser without `matchMedia` as reduced. No new api call or dependency.
+- A status chip whose status changes while shown cross-fades (D-2279): its colours ease over the watched step and its icon and words fade in; its first draw is still, and cut motion swaps at once.
 
 ### REQ-353 Toasts (v2 Must, G7e)
 - `components/toaster.tsx` gives the console one toast stack (`ToastProvider` in the app root, `useToast()` to show one) on Base UI's toast primitives, at most three at a time in the bottom-right corner. When more arrive the oldest are hidden; their timers keep running, so a hidden plain toast may expire unseen, and an error, which never expires, shows again once a newer toast leaves.
@@ -1940,6 +1942,8 @@ Part one is the switch, the shortcut and the run pages. Part two adds the role d
 - On the signed-in run page the step inspector's "Input and output" tab shows the resolved input and the output as fields; an `ai` step's output takes its titles from the node's `output_schema`. The trigger input shows fields titled by the workflow's `usage.input_schema`: a collapsed section in the Developer view, an open "Trigger input" section in the Simple view. In the Simple view the fields stay in plain sight, replacing REQ-359's hidden raw JSON there. A date-time's hover shows the value as sent.
 - The raw JSON is a Developer tab: the inspector gains a "JSON" tab (input, output and error), and the trigger input has Fields and JSON tabs. The Simple view has neither, and a switch to Simple while the inspector's JSON tab is open lands on "Input and output".
 - The v1 token pages keep their JSON markup.
+- Tab lists (Fields and JSON, a step's details) draw one underline that slides to the picked tab (D-2280): Base UI's tab indicator places it from the active tab's box, the move eases over the base step, and cut motion jumps.
+- Rows stack the label over the value once their own column is under 22rem (D-2281), so a group nested in a narrow pane, like the step inspector's, never squeezes its values to one character per line.
 
 ### REQ-364 Inline help and glossary (v2 Should, G7f, size S)
 Decision D-1484.
@@ -5639,6 +5643,16 @@ Part two (D-2036) runs the same checks as `relay_worker`, the acceptance test fo
 - The worker has no exception: the claim runs as every workspace (`'*'`, REQ-714), which a scoped transaction never is. An exception, where a role needs one, must name a command the role holds on that table. `org_claim_marks`, which only the fair claim reads and stamps, must show a scoped worker none of A's rows and none of B's. Every other check holds for the worker as for the api, with a move-check floor of 2 tables, since the worker writes a workspace key on few.
 - The canary swaps the role's restrictive all-commands policy on a table it updates (`secrets` for the api, `steps` for the worker) for a read-only one, and the blind-write probe must catch it.
 
+### REQ-735 Org audit page (v3 Should, T6)
+The console's read of the org audit routes (REQ-767 part two, D-2220): Admin > Org audit.
+- An owner or admin reads `GET /org/audit-events` in the table the workspace audit page uses, newest first, with a Workspace column showing the workspace's name from `GET /me/orgs`, or its id when the name isn't known.
+- A Workspace filter (all, or one of the org's active workspaces) sends `workspaceId`; the area, outcome, channel and actor facets, the time range and the target id are sent as on the workspace audit page.
+- "Load more" sends the response's `next_cursor` as `cursor`.
+- Export CSV and Export JSONL are links to `GET /org/audit-events/export` carrying the same filters and `format`.
+- A 403 says only org owners and admins can see the org audit; a 404 says the org audit isn't available on this install; no match says "No org events match these filters".
+- With a filter set, a refusal shows in place of the table and the filters stay, so they can be cleared; a workspace picked in one org is dropped on switching org.
+- The page is listed under Admin only on a multi-tenant install, for a session that can read the workspace audit; a deep link on a single-mode install says it isn't available and calls nothing.
+
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
 
@@ -5925,6 +5939,14 @@ Part one (D-2010): api log lines.
 - In multi mode every api log line written inside a request or a per-workspace task carries `workspace_id`, once: a value the logger binds or the call passes wins. Lines before authentication carry none.
 - Single mode's lines are unchanged.
 - Part two adds `org_id`, the worker's lines and span attributes; metrics keep no workspace label.
+
+### REQ-718 Console tenancy (v3 Must, T1)
+D-2290.
+- The console's api client sends the tab's picked workspace as `X-Relay-Workspace` (REQ-710, REQ-731); with no pick it sends none and the api serves its last used workspace.
+- Every query's cache identity includes that workspace: the same query key read in two workspaces is two cache entries. The operator's reads (REQ-781) are install-wide and keep one identity.
+- Switching moves every shown page onto its entry in the new workspace and reads it there, one read per page; nothing is re-read under the old workspace. The old workspace's entries are dropped, so a read that answers after the switch never shows, and coming back reads afresh.
+- An answer from the old workspace never lands in the new one: a save that answers after a switch doesn't write the cache, a page that keeps its previous answer while the next loads never keeps one from the old workspace, and the switcher leaves the page it was on before the cache moves.
+- Switching closes the run event stream and opens one for the new workspace (D-2099). Signing out drops the pick and the cache.
 
 ### REQ-716 Per-tenant in-memory state (v3 Must, T1)
 Part one (D-2011): the api's caches.

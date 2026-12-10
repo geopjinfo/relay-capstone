@@ -10,6 +10,8 @@ export const ATTENTION_RUN_STATUSES = [
 /** Every cache key in one place, so a mutation can invalidate by prefix (REQ-036). */
 export const queryKeys = {
   catalog: () => ['catalog'] as const,
+  /** The org's Stripe billing (REQ-774). */
+  billing: () => ['billing'] as const,
   /** A workflow's saved test cases (REQ-337). */
   testCases: (workflowId: string) => ['test-cases', workflowId] as const,
   /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
@@ -118,6 +120,7 @@ export const queryKeys = {
   schedule: (id: string) => ['workflows', id, 'schedule'] as const,
   audit: () => ['audit'] as const,
   auditList: (query: string) => ['audit', 'list', query] as const,
+  orgAuditList: (query: string) => ['audit', 'org', query] as const,
   auditVerify: (from: string) => ['audit', 'verify', from] as const,
   aiRequests: (query: string) => ['ai', 'requests', query] as const,
   aiSpend: (query: string) => ['ai', 'spend', query] as const,
