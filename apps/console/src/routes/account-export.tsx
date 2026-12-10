@@ -68,7 +68,8 @@ export function ExportCard(props: { asked: string | null }): JSX.Element {
   const askedGone =
     props.asked !== null && exports.isSuccess && !list.some((f) => f.id === props.asked);
 
-  if (exports.data === null) return <></>;
+  // Shown once the list answers: an api without exports (null) gets no card at all.
+  if (exports.isPending || exports.data === null) return <></>;
   return (
     <section aria-labelledby={`${id}-h`} className={SETTINGS_CARD}>
       <h2 id={`${id}-h`} className="m-0 text-base">
