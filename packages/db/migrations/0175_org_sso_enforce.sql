@@ -3,7 +3,7 @@
 -- the provider enforces it without saying so (`idp`, Google Workspace), and enforcement starts to
 -- mean something: someone whose email is in an enforcing org's verified domain signs in only
 -- through that org's provider. The sign-in functions return both, and one new function answers
--- "does an org enforce SSO for this email" for password sign-in. Locks as 0151 and 0152.
+-- "does an org enforce SSO for this email" for password sign-in. Locks as 0163 and 0172.
 SET lock_timeout = '5s';
 
 ALTER TABLE org_sso
@@ -30,7 +30,7 @@ BEGIN
     $body$
   $f$, current_schema());
 
-  -- As 0151's, with the MFA setting. 'done', 'denied' or 'secret_required'.
+  -- As 0163's, with the MFA setting. 'done', 'denied' or 'secret_required'.
   EXECUTE format($f$
     CREATE FUNCTION relay_put_org_sso(
       p_user text, p_org_id text, p_issuer text, p_client_id text, p_secret bytea,
