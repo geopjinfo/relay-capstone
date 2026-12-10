@@ -17,19 +17,19 @@ export function useFailureRoutingOn(): boolean {
 }
 
 /**
- * Failed runs grouped by error code for the runs list's window (D-2275), polled like the
- * facet counts. `from` null means the api's default, the last 24 hours.
+ * Failed runs grouped by error code from the runs list's range start (D-2275), polled like the
+ * facet counts. Always a named `from`: the api's own default window is 24 hours, which an
+ * all-time list would contradict.
  */
-export function useFailureGroups(
-  query: { from: string | null; workflowId: string | null },
-  enabled: boolean,
-): UseQueryResult<FailureStats> {
+export function useFailureGroups(query: {
+  from: string;
+  workflowId: string | null;
+}): UseQueryResult<FailureStats> {
   const { client } = useApi();
   const live = useLive();
   return useQuery({
-    queryKey: queryKeys.failureGroups(query.from ?? '', query.workflowId ?? ''),
+    queryKey: queryKeys.failureGroups(query.from, query.workflowId ?? ''),
     queryFn: ({ signal }) => getFailureStats(client, query, signal),
-    enabled,
     refetchInterval: (q) => pollInterval(COUNTS_POLL_MS, live, q.state),
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),

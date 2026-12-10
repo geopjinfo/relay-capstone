@@ -111,6 +111,20 @@ function RunRow(props: { run: RunSummary; now: number; entering: boolean }): JSX
 }
 
 /**
+ * Failure groups count every failed run in the window for at most one workflow (REQ-238), so
+ * they show only when the list asks for exactly that: failed status and no other filter.
+ */
+function groupable(filter: RunFilter): boolean {
+  return (
+    filter.status.length === 1 &&
+    filter.status[0] === 'failed' &&
+    filter.trigger === null &&
+    (filter.idPrefix ?? '') === '' &&
+    !filter.retrying
+  );
+}
+
+/**
  * The v2 runs list for a signed-in session (REQ-246): status and trigger facets with counts
  * for the time range, an id search, a created-time range, sort, saved views and load more,
  * every filter in the URL. Remounted for each filter set, so the window's start and the
@@ -270,8 +284,8 @@ export function RunsExplorer(props: {
         </aside>
         <div className="grid min-w-0 content-start gap-3">
           {/* Failed runs only: their errors grouped above the list (D-2275). */}
-          {failureRouting && filter.status.length === 1 && filter.status[0] === 'failed' && (
-            <FailureGroups from={from} workflowId={filter.workflowId} />
+          {failureRouting && groupable(filter) && from !== null && filter.range !== null && (
+            <FailureGroups from={from} range={filter.range} workflowId={filter.workflowId} />
           )}
           <form
             role="search"
