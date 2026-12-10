@@ -1,6 +1,9 @@
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
+import { sqlState } from '../errors.js';
 import type { WorkspaceScope } from './tenancy.js';
+
+const FOREIGN_KEY_VIOLATION = '23503';
 
 /** Every chunk and query vector has this many dimensions (REQ-475, D-1662). */
 export const KB_EMBEDDING_DIMS = 1536;
@@ -46,13 +49,22 @@ export interface KnowledgeBaseRepository {
   /** The new base, or null when the name is taken. */
   create(name: string, embeddingModel: string, by: string | null): Promise<KnowledgeBase | null>;
   get(name: string): Promise<KnowledgeBase | null>;
-  /** The base, share-locked until the transaction ends, so it can't be removed under a write. */
-  getForWrite(name: string): Promise<KnowledgeBase | null>;
   list(limit: number): Promise<KnowledgeBase[]>;
   /** Drops the base with its documents and chunks; false when there was none. */
   remove(name: string): Promise<boolean>;
   /** Stores a document and its chunks; run it in the caller's transaction so both land or none. */
   addDocument(kbName: string, doc: NewKbDocument, by: string | null): Promise<KbDocument>;
+  /**
+   * Stores a document into `base` only while it is still that base, not one removed and made
+   * again under the same name since it was read. The insert's foreign key check key-share-locks
+   * the base row until the transaction ends, so it can't be removed after this returns; null
+   * when it was gone or replaced, and the caller must then roll back what was stored.
+   */
+  addDocumentToCurrent(
+    base: Pick<KnowledgeBase, 'name' | 'createdAt'>,
+    doc: NewKbDocument,
+    by: string | null,
+  ): Promise<KbDocument | null>;
   documents(kbName: string, limit: number): Promise<KbDocument[]>;
   removeDocument(kbName: string, id: string): Promise<boolean>;
   /**
@@ -120,7 +132,7 @@ export function createKnowledgeBaseRepository(
   scope: WorkspaceScope,
 ): KnowledgeBaseRepository {
   const ws = scope.workspaceId;
-  return {
+  const repo: KnowledgeBaseRepository = {
     async available() {
       const row = await sql<{
         ok: boolean;
@@ -144,17 +156,6 @@ export function createKnowledgeBaseRepository(
         .select(BASE)
         .where('workspace_id', '=', ws)
         .where('name', '=', name)
-        .executeTakeFirst();
-      return row === undefined ? null : toBase(row);
-    },
-
-    async getForWrite(name) {
-      const row = await db
-        .selectFrom('knowledge_bases')
-        .select(BASE)
-        .where('workspace_id', '=', ws)
-        .where('name', '=', name)
-        .forShare()
         .executeTakeFirst();
       return row === undefined ? null : toBase(row);
     },
@@ -209,6 +210,20 @@ export function createKnowledgeBaseRepository(
         )
         .execute();
       return toDoc(row);
+    },
+
+    async addDocumentToCurrent(base, doc, by) {
+      // A row lock on the base would need UPDATE on knowledge_bases, which relay_api doesn't have
+      // (D-2250); the foreign key check takes the same key-share lock as the table owner.
+      let stored: KbDocument;
+      try {
+        stored = await repo.addDocument(base.name, doc, by);
+      } catch (err) {
+        if (sqlState(err) === FOREIGN_KEY_VIOLATION) return null;
+        throw err;
+      }
+      const now = await repo.get(base.name);
+      return now?.createdAt.getTime() === base.createdAt.getTime() ? stored : null;
     },
 
     async documents(kbName, limit) {
@@ -275,4 +290,5 @@ export function createKnowledgeBaseRepository(
       }));
     },
   };
+  return repo;
 }
