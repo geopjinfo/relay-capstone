@@ -22,6 +22,7 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { FacetGroup } from '../components/facet-group.js';
 import { Loading } from '../components/loading.js';
 import { auditExportHref, useAuditHistory, useAuditVerify } from '../hooks/use-audit.js';
+import { PageHeader } from '../components/page-header.js';
 
 /** How far the page reads on its own to find an event a link names (10 pages of 50). */
 const FIND_EVENT_LIMIT = 500;
@@ -136,7 +137,7 @@ export function AuditPage(props: {
 
   return (
     <section aria-labelledby="audit-title">
-      <h1 id="audit-title">Audit log</h1>
+      <PageHeader titleId="audit-title" title="Audit log" eyebrow="Admin · newest first" />
       <p aria-live="polite" className={`m-0 mb-3 text-sm ${line.tone}`}>
         {line.text}
       </p>

@@ -1759,6 +1759,7 @@ Decision D-1707. Postgres stays where it is (16, the pgvector image): nothing in
 - Section and field labels use one utility, `label-caps`: UPPERCASE Plex Mono 11/16 at +6% tracking in the Developer view, and a sentence-case Plex Sans label when `<html data-view="simple">` (REQ-359). No component hand-rolls an uppercase mono label.
 - Body text is Plex Sans 14/20 and table text 13/18. Table column heads are brand C labels (UPPERCASE Plex Mono 11/16 at +6% tracking, `--fg-muted` on a `--subtle` band), sentence-case sans in the Simple view. The overview's KPI tiles label with `label-caps` and set their numbers in Plex Mono (D-1980).
 
+- The core pages (Overview, Workflows, Runs, Approvals, Audit log) open with one page header: a mono caps eyebrow saying what the page covers (the range, the project, the workflow scope, the approvals tab, the admin area), the `<h1>` with its help control, and the page's actions at the far end, wrapping under the title on a narrow screen. The eyebrow comes before the title in reading order and adds no request (D-1986).
 ### REQ-303 Shape, borders, elevation and focus (v2 Must, G7a)
 - Corners are 2 px (`rounded-control`) everywhere, and 4 px (`rounded-dialog`) only on modal dialogs. No other radius exists in the console's CSS or class lists.
 - Panels and tables are separated by 1 px hairlines, not shadows. Popovers and tooltips take one elevation token, `shadow-popover`: a hairline ring plus a soft shadow in light, the ring only in dark. No component writes its own shadow value.

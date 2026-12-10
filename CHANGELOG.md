@@ -743,6 +743,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The core console pages open with a page header as in the app preview: a mono caps eyebrow, the title and the page's actions on one line (D-1986, REQ-302).
 - Dunning holds read the request's org in multi mode, with a two-tenant test that one org's overdue invoice never holds another org's triggers (REQ-773, REQ-711).
 - The main navigation has an icon per section and groups the signed-in sections under Build, AI and Admin, as in the app preview (D-1983, REQ-241).
 - Graph cards read at 14 px and lift off the canvas, KPI tiles take the same card elevation, read-only graphs are taller, and the overview's range picker is one segmented control (D-1982, REQ-303).
