@@ -108,6 +108,7 @@ import {
   type LoginThrottlePolicy,
   type TriggerType,
   type RunEvent,
+  newTenantId,
   newWorkflowId,
 } from '@relay/db';
 import {
@@ -537,7 +538,6 @@ import { createProviderKeyService } from './services/provider-key-service.js';
 import { createGatewayKeyService } from './services/gateway-key-service.js';
 import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
-import { newTenantId } from './lib/tenant-id.js';
 import { createAuditReadService } from './services/audit-read-service.js';
 import {
   currentScope,
@@ -2264,6 +2264,7 @@ export function wireApi(w: Wiring): WiredApi {
   const signupService =
     accountEmail !== null && localOn && w.publicUrl !== undefined && w.publicUrl !== null
       ? createSignupService({
+          newTenantId,
           uow: createUnitOfWork(
             w.db,
             (ex) => ({
