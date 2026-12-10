@@ -141,9 +141,7 @@ export function createOrgSsoLoginService(deps: {
   });
 
   /** The org's provider with its secret opened, or why there isn't one. */
-  async function providerOf(
-    orgId: string,
-  ): Promise<
+  async function providerOf(orgId: string): Promise<
     | {
         readonly ok: true;
         readonly provider: OidcProvider;

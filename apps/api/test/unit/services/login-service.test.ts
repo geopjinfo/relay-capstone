@@ -136,7 +136,7 @@ describe('login under org SSO enforcement (REQ-736 part three)', () => {
       error: { code: 'sso_required' },
       notes: [{ event: 'login_failed', reason: 'sso_required' }],
     });
-    expect(asked).toEqual(['Ops@Example.com']);
+    expect(asked).toEqual(['ops@example.com']);
     expect(calls).toMatchObject({ verify: 0, findLoginCandidate: 0, recordFailure: 0 });
     expect(await service.login({ ...attempt, email: 'ops@other.test' })).toMatchObject({
       error: { code: 'unauthorized' },

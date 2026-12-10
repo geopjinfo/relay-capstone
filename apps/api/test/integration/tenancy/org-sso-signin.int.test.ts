@@ -321,6 +321,28 @@ describe('org SSO enforcement and MFA trust (REQ-736 part three)', () => {
     expect(JSON.parse(refused.body)).toMatchObject({ error: { code: 'sso_required' } });
     // Other domains keep their password sign-in.
     expect((await passwordLogin('ana@founders.test')).statusCode).toBe(401);
+    // Single mode, or an api without the org's sign-in wired (no public URL), never enforces:
+    // there would be no way in.
+    setTenancyMode('single');
+    try {
+      expect((await passwordLogin('pw@acme.test')).statusCode).toBe(401);
+    } finally {
+      setTenancyMode('multi');
+    }
+    const noPublicUrl: Record<string, string> = { ...ENV };
+    delete noPublicUrl.RELAY_PUBLIC_URL;
+    const unwired = await startApi({ database: owner.tdb, purgeLogin: false, env: noPublicUrl });
+    try {
+      const res = await unwired.app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        headers: { 'content-type': 'application/json', 'x-relay-csrf': '1' },
+        payload: JSON.stringify({ email: 'pw@acme.test', password: 'nope', code: '123456' }),
+      });
+      expect(res.statusCode).toBe(401);
+    } finally {
+      await unwired.close();
+    }
     const { callback } = await signIn('pw@acme.test');
     expect(callback?.headers.location).toBe('/console/');
     expect(await membership('pw@acme.test')).toMatchObject({ id, org: 'member', ws: 'editor' });

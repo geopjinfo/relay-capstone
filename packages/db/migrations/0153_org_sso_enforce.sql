@@ -77,8 +77,8 @@ BEGIN
   $f$, current_schema());
 
   -- The org that enforces SSO for this email's domain (after the last @, as the api reads it),
-  -- if any. Read without locks: a password
-  -- sign-in racing the owner turning enforcement on is as if it came a moment earlier.
+  -- if any. Read without locks: a password sign-in racing the owner turning enforcement on is as
+  -- if it came a moment earlier.
   EXECUTE format($f$
     CREATE FUNCTION relay_sso_enforced_org(p_email text) RETURNS text
       LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp

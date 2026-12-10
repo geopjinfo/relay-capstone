@@ -1,6 +1,7 @@
 import type {
   AccessRepository,
   AuditRepository,
+  OrgSsoSignInRepository,
   SessionRepository,
   UnitOfWork,
   UserRepository,
@@ -94,12 +95,13 @@ export function createOidcLoginService(deps: {
     readonly access: Pick<AccessRepository, 'accessOf' | 'syncRole'>;
     readonly sessions: SessionRepository;
     readonly audit: Pick<AuditRepository, 'append'>;
+    readonly orgSso: Pick<OrgSsoSignInRepository, 'enforcedOrgFor'>;
   }>;
   readonly lifetimes: SessionLifetimes;
   readonly lifetimesFor?: () => Promise<SessionLifetimes>;
   readonly requireTotpForAdmins?: () => Promise<boolean>;
-  /** Whether an org enforces its own provider for this email (REQ-736 part three). */
-  readonly ssoRequired?: (email: string) => Promise<boolean>;
+  /** Whether orgs may enforce their own provider here (REQ-736 part three): multi mode, the flag. */
+  readonly orgSsoEnforcement?: () => boolean;
   readonly now?: () => number;
   readonly sampler?: AuthSampler;
   /** Shared with shutdown, which waits for these rows (D-303). */
@@ -186,7 +188,7 @@ export function createOidcLoginService(deps: {
       return refuse('no_account', 'account is not in the Google Workspace domain');
     }
     const requireTotp = (await deps.requireTotpForAdmins?.()) ?? false;
-    return deps.uow.transaction(async ({ users, sessions, audit, access }) => {
+    return deps.uow.transaction(async ({ users, sessions, audit, access, orgSso }) => {
       const linkedUser = await users.findByIdentity(account.issuer, account.subject);
       let user = linkedUser;
       if (user === null) {
@@ -211,7 +213,12 @@ export function createOidcLoginService(deps: {
       }
       if (user.disabledAt !== null) return refuse('no_account', 'user is disabled', user.id);
       // The org chose its own provider for these people, so the install-wide one stands aside.
-      if (deps.ssoRequired !== undefined && (await deps.ssoRequired(user.email))) {
+      // Read on the transaction's own connection, so a burst of callbacks can't each hold one
+      // connection while waiting for a second.
+      if (
+        deps.orgSsoEnforcement?.() === true &&
+        (await orgSso.enforcedOrgFor(user.email.toLowerCase())) !== null
+      ) {
         return refuse('sso_required', "the user's org enforces its own provider", user.id);
       }
       const member = await access.accessOf(user.id);
