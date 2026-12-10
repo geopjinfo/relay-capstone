@@ -130,7 +130,8 @@ export function LiveIndicator(): JSX.Element | null {
         />
         Live <span className="visually-hidden">updates</span>
       </button>
-      <span className={connection === 'live' ? 'text-fg-muted' : 'text-fg'}>
+      {/* Live and fresh says little on a phone, so its line goes to screen readers there; a problem stays in view. */}
+      <span className={connection === 'live' ? 'text-fg-muted max-sm:sr-only' : 'text-fg'}>
         <span>{line}</span>
         {usingFallback && (
           <>

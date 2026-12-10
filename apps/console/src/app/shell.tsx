@@ -18,6 +18,8 @@ import type { SessionStore } from '../api/session-store.js';
 import { AppShell, EnvironmentBadge, type NavItem } from '../components/app-shell.js';
 import {
   ChartColumn,
+  CircleQuestionMark,
+  ICON,
   FlaskConical,
   House,
   LayoutTemplate,
@@ -254,14 +256,23 @@ export function Shell(): JSX.Element {
         <SwitcherSlot />
         {/* A Help chunk that won't load (an old tab after a deploy) costs the button only. */}
         <SectionBoundary fallback="Help couldn’t load. Reload the page to use it.">
-          <Suspense fallback={<span className={buttonClass('secondary')}>Help</span>}>
+          <Suspense
+            fallback={
+              <span className={buttonClass('secondary', 'gap-1.5')}>
+                <CircleQuestionMark {...ICON} size={16} />
+                <span className="max-sm:sr-only">Help</span>
+              </span>
+            }
+          >
             <HelpMenu />
           </Suspense>
         </SectionBoundary>
         <Suspense
           fallback={
-            <span className={buttonClass('secondary', 'max-w-60 break-all text-left')}>
-              {userName}
+            <span
+              className={buttonClass('secondary', 'max-w-60 break-all text-left max-sm:max-w-28')}
+            >
+              <span className="min-w-0 max-sm:truncate">{userName}</span>
             </span>
           }
         >

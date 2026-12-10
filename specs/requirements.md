@@ -1151,6 +1151,7 @@ Depends on REQ-237. Decision D-1140.
 - The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside their own named regions (REQ-256, D-940).
 - Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, signed in or with a token. In a real browser it shows no CSP violation in the light or the dark theme, and the skip link is on screen when focused.
 
+- On a phone (below 640 px) the top bar fits one row at 390 px and wraps below that: the mark without the wordmark, the environment badge, Live (its "Updated" line goes to screen readers while live; a problem stays in view), Help as an icon with its name kept, and the account button cut short with "…". Below md the navigation is one row that scrolls inside itself (below 24rem, as at 320 px or 400% zoom, it wraps instead), words only, current section underlined, with Overview, Workflows, Runs and Approvals in view at 390 px. Nothing becomes fixed or sticky; the preview's bottom tab bar is not used (D-1987).
 ### REQ-242 Primitives on Base UI (v2 Must, G4a)
 - The console renders under Base UI's `CSPProvider` with style elements off, so no primitive adds a `<style>` tag (REQ-083).
 - `StatusChip` shows a status as its text plus an icon hidden from screen readers, coloured by its `data-status` key. Every run, step and workflow status has its icon; an unknown status still shows its text. A running or dispatching status turns only when motion is allowed and shows a still icon otherwise.
@@ -5635,13 +5636,13 @@ Part one (D-2012): the api's loops.
 ## v3 T4 fair-share queueing
 
 ### REQ-740 Noisy-neighbour drill (v3 Must, T4)
-The baseline before any fair-share change (REQ-741 to REQ-745): it measures today's claim and changes no engine code. Decision D-2102, results in EXPERIMENTS.md E-033.
+The baseline before any fair-share change (REQ-741 to REQ-745): it measures today's claim and changes no engine code. Decisions D-2102 and D-2110, results in EXPERIMENTS.md E-033 (shared workspace) and E-034 (own workspaces).
 - `pnpm drill:noisy-neighbour` runs against a migrated Postgres named by `DATABASE_URL`. For each worker count it seeds two tenants, A and B, each with a published one-step workflow, inserts A's due runs and jobs in batches of `--batch` (default 1,000) in the trigger's column shape, then has B trigger one run every `--b-interval-ms` (default 1,000) until A has drained.
 - The runs execute on real worker processes (`apps/worker` with its shipped defaults) against the pack's mock world; the drill starts and stops both itself.
-- Defaults are REQ-740's: `--runs 10000` and `--workers 1,3`, one phase per worker count, each phase with fresh tenants. `--workspaces default` puts both workflows in `ws_default`, since the worker writes steps only there today; `--workspaces own` (each tenant its own org and workspace) is refused until REQ-714 lands.
+- Defaults are REQ-740's: `--runs 10000` and `--workers 1,3`, one phase per worker count, each phase with fresh tenants. `--workspaces own`, the default since worker tenancy (REQ-714), seeds each tenant as its own org and workspace; `--workspaces default` puts both workflows in `ws_default`, as E-033 ran before REQ-714.
 - B's queue wait is claim time (`runs.started_at`) less due time (the `now()` its job became due), reported as count, nearest-rank p50 and p95, and max; A's drain time runs from its first run due to its last run finished. Every run of both tenants must succeed or the drill fails.
 - The drill refuses to start while any job is due or leased, and a phase that stops early deletes its unfinished jobs, so an aborted run can't skew the next baseline. Every HTTP call, the mock world's start (proven by its own bound banner, not a health check), each worker's ready line and each stop have a timeout, with SIGKILL after a 10 s grace; a worker or the mock world exiting mid-phase fails it.
-- Output is one markdown row per worker count and the same as one JSON line; a failure prints `FAIL REQ-740 <reason>` and exits 1. A 40-run variant at 1 and 3 workers runs in the e2e suite.
+- Output is one markdown row per worker count and the same as one JSON line; a failure prints `FAIL REQ-740 <reason>` and exits 1. A 40-run variant at 1 and 3 workers in own workspaces, and a 20-run `default` variant at 1 worker, run in the e2e suite.
 
 ### REQ-715 Background work per workspace (v3 Must, T1)
 Part one (D-2012): the api's loops.
