@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Workflows list and page in the app preview's frame (REQ-250, D-2354): count eyebrow, template and new-workflow buttons, a projects column beside the list, one "Matching workflows" panel, and the workflow page's graph and nodes in titled panels.
 - Run page in the app preview's frame (REQ-245, D-2352): eyebrow with the workflow and version, status beside the title, one joined fact strip, and titled panels for what happened, the timeline, the open step, trigger input and the graph.
 - Runs list in the app preview's layout (REQ-246, D-2351): a count eyebrow, a facet column with status colours beside the list from 64rem of page, the list in a panel, and status-first columns.
 - Full nav with Off marks (REQ-241, D-2350): the main nav always lists every feature in the app preview's groups and order, marks one that is off with an "Off" badge and opens a page that says how to turn it on, and keeps role-only links (Builder, Audit log, Operator) to the roles that can use them.
