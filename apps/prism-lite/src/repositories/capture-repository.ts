@@ -13,6 +13,8 @@ const INSERT = `
 INSERT INTO prism.request_bodies (request_id, messages, answer) VALUES ($1, $2, $3)
 ON CONFLICT (request_id) DO NOTHING`;
 
+// No row lock in the purges: prism_gateway may delete bodies but not update them, and a lock
+// needs UPDATE. Two sweeps that pick the same rows just wait on the first delete (D-2250).
 // Retention is read when the purge runs, so shortening it takes effect on the next sweep; a
 // missing settings row keeps the migration's 7 days rather than keeping bodies forever.
 const PURGE_EXPIRED = `
@@ -21,7 +23,7 @@ WITH doomed AS (
   WHERE created_at < now() - make_interval(
     days => coalesce((SELECT retention_days FROM prism.capture_settings), 7))
   ORDER BY created_at, request_id
-  LIMIT $1 FOR UPDATE SKIP LOCKED
+  LIMIT $1
 )
 DELETE FROM prism.request_bodies b USING doomed d WHERE b.request_id = d.request_id`;
 
@@ -34,7 +36,7 @@ WITH doomed AS (
       (SELECT min(created_at) FROM prism.requests) + interval '1 hour', 'infinity')
     AND NOT EXISTS (SELECT 1 FROM prism.requests r WHERE r.id = b.request_id)
   ORDER BY b.created_at, b.request_id
-  LIMIT $1 FOR UPDATE OF b SKIP LOCKED
+  LIMIT $1
 )
 DELETE FROM prism.request_bodies b USING doomed d WHERE b.request_id = d.request_id`;
 

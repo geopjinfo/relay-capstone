@@ -167,17 +167,10 @@ export function createKnowledgeBaseService(deps: {
       }
       return deps.uow.transaction(
         async ({ knowledgeBases, audit }): Promise<Result<KbDocument>> => {
-          // Share-locked, so the base can't be removed before the insert. A base removed, or removed
-          // and made again, while we embedded is not the one the caller uploaded to.
-          const base = await knowledgeBases.getForWrite(name);
-          if (base === null || base.createdAt.getTime() !== before.createdAt.getTime())
-            return fail(
-              'not_found',
-              `knowledge base ${name} was removed while the document was embedded`,
-            );
-          if (base.embeddingModel !== model) return modelMismatch(base, model);
-          const stored = await knowledgeBases.addDocument(
-            name,
+          // A base removed, or removed and made again, while we embedded is not the one the caller
+          // uploaded to. The model can't have changed: it is fixed for a base's life.
+          const stored = await knowledgeBases.addDocumentToCurrent(
+            before,
             {
               title: doc.title,
               source: doc.source,
@@ -186,6 +179,11 @@ export function createKnowledgeBaseService(deps: {
             },
             principalOf(source),
           );
+          if (stored === null)
+            return fail(
+              'not_found',
+              `knowledge base ${name} was removed while the document was embedded`,
+            );
           await recordAudit(audit, source, {
             area: 'platform',
             action: 'knowledge_base_document_added',
