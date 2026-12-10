@@ -380,6 +380,14 @@ describe('builder keyboard flows (REQ-332)', () => {
 });
 
 async function axeViolations(page: Page): Promise<string[]> {
+  // A dialog fades in even under reduced motion, and axe samples colours mid-fade (#1024's
+  // picker chips read as low contrast under load). Wait for every finite entrance to finish.
+  await page.evaluate(async () => {
+    const entrances = document
+      .getAnimations()
+      .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+    await Promise.allSettled(entrances.map((a) => a.finished));
+  });
   // Evaluating through Playwright keeps the console's real CSP in place.
   await page.evaluate(axeSource);
   return page.evaluate(async (tags) => {
