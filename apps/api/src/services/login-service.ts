@@ -427,14 +427,15 @@ export function createLoginService(deps: {
         };
       }
       if (enforcedEmail !== null) {
-        if (candidate === null) return ssoRequired();
-        // Fed to the lockout like any wrong password, since this account may be a way in.
+        // Each refusal goes through the lockout like any failed attempt, so no address locks
+        // differently from another: an unknown one, a wrong password and a right one alike.
+        if (candidate === null) return refuse('unknown_email', undefined, 'sso_required');
         if (!passwordOk) return refuse('wrong_password', candidate.id, 'sso_required');
         if (
           deps.breakGlass === undefined ||
           !(await deps.breakGlass(candidate.id, enforcedEmail))
         ) {
-          return ssoRequired(candidate.id);
+          return refuse('sso_required', candidate.id, 'sso_required');
         }
       }
       if (candidate === null) return refuse('unknown_email');

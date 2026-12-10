@@ -306,8 +306,14 @@ describe('org SSO enforcement and MFA trust (REQ-736 part three)', () => {
     });
   const codeNow = () => totpAt(BOSS_TOTP, Math.floor(Date.now() / 1000 / TOTP_STEP_SECONDS));
 
-  // A person in the org's own domain with a password and an authenticator app.
+  // A person in the org's own domain with a password and an authenticator app; once per email.
   async function inDomain(email: string, role: 'owner' | 'member', totp = true): Promise<string> {
+    const known = await owner.db
+      .selectFrom('users')
+      .select('id')
+      .where('email', '=', email)
+      .executeTakeFirst();
+    if (known !== undefined) return known.id;
     const id = `usr_${randomUUID()}`;
     await owner.db
       .insertInto('users')
@@ -393,6 +399,7 @@ describe('org SSO enforcement and MFA trust (REQ-736 part three)', () => {
   });
 
   it('REQ-736: under enforcement a break-glass owner signs in with password and code, and nobody else gets past', async () => {
+    await inDomain('boss@acme.test', 'owner');
     const read = OrgSso.parse(
       JSON.parse((await h.app.inject({ url: '/orgs/acme-sso/sso', headers: ownerHeaders })).body),
     );

@@ -7,7 +7,8 @@ SET lock_timeout = '5s';
 
 DO $$
 BEGIN
-  -- Whether one user can sign in without any provider: the same tests the password login makes.
+  -- Whether one user can sign in without any provider: the same tests the password login makes,
+  -- including that no other org enforces SSO on their email unless they own that org too.
   EXECUTE format($f$
     CREATE FUNCTION relay_break_glass_ready(p_user text) RETURNS boolean
       LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
@@ -18,7 +19,11 @@ BEGIN
          WHERE u.id = p_user
            AND u.disabled_at IS NULL
            AND u.email_verified_at IS NOT NULL
-           AND (c.totp_secret IS NOT NULL OR c.totp_sealed IS NOT NULL))
+           AND (c.totp_secret IS NOT NULL OR c.totp_sealed IS NOT NULL)
+           AND (relay_sso_enforced_org(u.email) IS NULL
+                OR EXISTS (SELECT 1 FROM org_memberships o
+                            WHERE o.user_id = u.id AND o.role = 'owner'
+                              AND o.org_id = relay_sso_enforced_org(u.email))))
     $body$
   $f$, current_schema());
 
@@ -58,7 +63,9 @@ BEGIN
     $body$
   $f$, current_schema());
 
-  -- As 0163's, and turning enforcement on also needs a break-glass owner.
+  -- As 0163's (no later migration changed it), and turning enforcement on also needs a
+  -- break-glass owner. Other owners' rows are read without locks: a concurrent change can still
+  -- leave none, as any later change can (D-2402).
   EXECUTE format($f$
     CREATE OR REPLACE FUNCTION relay_enforce_org_sso(p_user text, p_org_id text,
                                                      p_enforced boolean)

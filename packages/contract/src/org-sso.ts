@@ -49,7 +49,6 @@ export const OrgSamlIdp = z.strictObject({
 });
 export type OrgSamlIdp = z.infer<typeof OrgSamlIdp>;
 
-/** `GET /orgs/{slug}/sso`: `provider` is `none` until the owner sets one. */
 /**
  * An org owner and what their own account has for signing in without the provider (REQ-736,
  * D-2402). `ready` owners keep a password and authenticator sign-in while SSO is enforced, so
@@ -66,6 +65,7 @@ export const BreakGlassOwner = z.strictObject({
 });
 export type BreakGlassOwner = z.infer<typeof BreakGlassOwner>;
 
+/** `GET /orgs/{slug}/sso`: `provider` is `none` until the owner sets one. */
 export const OrgSso = z.strictObject({
   provider: z.enum(['none', 'oidc', 'saml']),
   /** OIDC only. */

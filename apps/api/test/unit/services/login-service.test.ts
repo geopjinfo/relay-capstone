@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type {
   LoginAdmission,
+  LoginCandidate,
   LoginThrottleRepository,
   SessionRepository,
   UnitOfWork,
@@ -27,6 +28,11 @@ function setup(
   log?: { warn(obj: object, msg: string): void; error?(obj: object, msg: string): void },
   verify: () => Promise<boolean> = () => Promise.resolve(false),
   ssoRequired?: (email: string) => Promise<boolean>,
+  extra: {
+    readonly candidate?: LoginCandidate;
+    readonly breakGlass?: (userId: string, email: string) => Promise<boolean>;
+    readonly totpOptional?: boolean;
+  } = {},
 ) {
   const admitted: Buffer[] = [];
   const calls = { verify: 0, findLoginCandidate: 0, recordFailure: 0, admitted };
@@ -47,7 +53,7 @@ function setup(
     hasTotp: unused,
     findLoginCandidate: () => {
       calls.findLoginCandidate += 1;
-      return Promise.resolve(null);
+      return Promise.resolve(extra.candidate ?? null);
     },
     acceptTotpStep: unused,
     get: unused,
@@ -83,6 +89,8 @@ function setup(
     ...(sampler === undefined ? {} : { sampler }),
     ...(log === undefined ? {} : { log }),
     ...(ssoRequired === undefined ? {} : { ssoRequired }),
+    ...(extra.breakGlass === undefined ? {} : { breakGlass: extra.breakGlass }),
+    ...(extra.totpOptional === undefined ? {} : { totpOptional: extra.totpOptional }),
   });
   return { calls, service, audit };
 }
@@ -141,6 +149,96 @@ describe('login under org SSO enforcement (REQ-736 part three)', () => {
     expect(await service.login({ ...attempt, email: 'ops@other.test' })).toMatchObject({
       error: { code: 'unauthorized' },
     });
+  });
+});
+
+describe('break-glass owners under enforced SSO (REQ-736 part four)', () => {
+  const owner = (over: Partial<LoginCandidate> = {}): LoginCandidate => ({
+    id: 'usr_boss',
+    email: 'boss@acme.test',
+    displayName: null,
+    disabledAt: null,
+    passwordHash: '$argon2id$boss',
+    totp: { kind: 'raw', secret: Buffer.alloc(20, 1) },
+    totpLastStep: 0,
+    emailVerified: true,
+    ...over,
+  });
+  const enforced = (email: string) => Promise.resolve(email.endsWith('@acme.test'));
+  const inDomain = { ...attempt, email: 'boss@acme.test' };
+
+  it('REQ-736: an unknown address, a wrong password and a right one that is no way in all read sso_required and count alike', async () => {
+    const cases = [
+      { candidate: undefined, verify: false, glass: false },
+      { candidate: owner(), verify: false, glass: true },
+      { candidate: owner(), verify: true, glass: false },
+    ];
+    for (const c of cases) {
+      const asked: string[] = [];
+      const { calls, service } = setup(
+        { allowed: true },
+        undefined,
+        undefined,
+        () => Promise.resolve(c.verify),
+        enforced,
+        {
+          ...(c.candidate === undefined ? {} : { candidate: c.candidate }),
+          breakGlass: (_id, email) => {
+            asked.push(email);
+            return Promise.resolve(c.glass);
+          },
+        },
+      );
+      expect(await service.login(inDomain)).toMatchObject({
+        ok: false,
+        error: { code: 'sso_required' },
+      });
+      // The same hash check and the same lockout count on every path.
+      expect(calls).toMatchObject({ verify: 1, recordFailure: 1 });
+      // Only an account whose password was right is asked about.
+      expect(asked).toEqual(c.candidate !== undefined && c.verify ? ['boss@acme.test'] : []);
+    }
+  });
+
+  it('REQ-736: a break-glass owner still needs the code, even where TOTP is optional', async () => {
+    for (const over of [{}, { totp: null }] as const) {
+      const { calls, service } = setup(
+        { allowed: true },
+        undefined,
+        undefined,
+        () => Promise.resolve(true),
+        enforced,
+        { candidate: owner(over), breakGlass: () => Promise.resolve(true), totpOptional: true },
+      );
+      const { code: _omitted, ...noCode } = inDomain;
+      expect(await service.login(noCode)).toMatchObject({
+        ok: false,
+        error: { code: 'unauthorized' },
+      });
+      expect(calls.recordFailure).toBe(1);
+    }
+  });
+
+  it('REQ-736: the stored address decides when it folds differently from what was typed', async () => {
+    const asked: string[] = [];
+    const { service } = setup(
+      { allowed: true },
+      undefined,
+      undefined,
+      () => Promise.resolve(true),
+      (email) => Promise.resolve(email === 'boss@acme.test'),
+      {
+        candidate: owner(),
+        breakGlass: (_id, email) => {
+          asked.push(email);
+          return Promise.resolve(false);
+        },
+      },
+    );
+    expect(await service.login({ ...attempt, email: 'bo\u017fs@acme.test' })).toMatchObject({
+      error: { code: 'sso_required' },
+    });
+    expect(asked).toEqual(['boss@acme.test']);
   });
 });
 

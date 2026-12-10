@@ -235,3 +235,35 @@ describe('org SAML settings (REQ-737 part two)', () => {
     ).rejects.toMatchObject({ code: '23514' });
   });
 });
+
+describe('break-glass readiness (REQ-736 part four)', () => {
+  it("REQ-736: an owner whose own email another org enforces isn't ready, unless they own that org too", async () => {
+    const C = 'usr_bg_contractor';
+    await db.pool.query(
+      `INSERT INTO users (id, email, email_verified_at) VALUES ('${C}', 'c@contract.example', now());
+       INSERT INTO user_credentials (user_id, password_hash, totp_secret)
+       VALUES ('${C}', '$argon2id$v=19$x', '\\x0202020202020202020202020202020202020202');
+       INSERT INTO organizations (id, name, slug) VALUES
+         ('org_bg', 'BG', 'bg-org'), ('org_bg2', 'Contractor', 'bg-contractor');
+       INSERT INTO org_memberships (user_id, org_id, role) VALUES
+         ('${C}', 'org_bg', 'owner'), ('${C}', 'org_bg2', 'member');`,
+    );
+    const ready = async () => (await sso.breakGlass(C, 'org_bg')).map((o) => o.ready);
+    expect(await ready()).toEqual([true]);
+    await db.pool.query(
+      `INSERT INTO org_sso (org_id, issuer, client_id, client_secret_sealed, client_secret_kek, enforced)
+       VALUES ('org_bg2', 'https://idp.example.com', 'relay', $1, 'kek_test', true)`,
+      [SECRET.sealed],
+    );
+    await db.pool.query(
+      `INSERT INTO org_domains (org_id, domain, challenge, verified_at)
+       VALUES ('org_bg2', 'contract.example', $1, now())`,
+      [challenge()],
+    );
+    expect(await ready()).toEqual([false]);
+    await db.pool.query(
+      `UPDATE org_memberships SET role = 'owner' WHERE user_id = '${C}' AND org_id = 'org_bg2'`,
+    );
+    expect(await ready()).toEqual([true]);
+  });
+});
