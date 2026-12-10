@@ -1,7 +1,8 @@
 import { Menu } from '@base-ui/react/menu';
 import { useRouter } from '@tanstack/react-router';
 import type { MyOrgs } from '@relay/contract';
-import { useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
+import { clearFreshSignIn, isFreshSignIn } from '../app/fresh-sign-in.js';
 import {
   currentSpace,
   useActiveWorkspace,
@@ -13,6 +14,7 @@ import {
 } from '../hooks/use-org-settings.js';
 import { CreateSpaceDialog } from '../routes/org/create-space-dialog.js';
 import { buttonClass } from './button.js';
+import { OrgPicker } from './org-picker.js';
 import { useToast } from './toaster.js';
 
 const ITEM =
@@ -35,6 +37,11 @@ export function OrgSwitcher(): JSX.Element | null {
   const createWorkspace = useCreateWorkspace(here?.org.slug ?? null);
   const createOrg = useCreateOrg();
   const toast = useToast();
+  // Read in render (a pure read) and spent in an effect, so StrictMode's second render agrees.
+  const [asking, setAsking] = useState(isFreshSignIn);
+  useEffect(() => {
+    clearFreshSignIn();
+  }, []);
   useSettleWorkspace(orgs.data);
 
   if (!orgs.data || here === null || switchTo === null) return null;
@@ -133,6 +140,24 @@ export function OrgSwitcher(): JSX.Element | null {
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
+      {asking && data.orgs.length > 1 && creating === null && (
+        <OrgPicker
+          orgs={data}
+          current={here.org.id}
+          onCancel={() => {
+            setAsking(false);
+          }}
+          onPick={(orgId) => {
+            setAsking(false);
+            if (orgId === here.org.id) return;
+            // The org's last used workspace isn't known here, so its first open one is taken.
+            const workspace = data.orgs
+              .find((o) => o.id === orgId)
+              ?.workspaces.find((w) => !w.archived);
+            if (workspace !== undefined) enter(workspace.id);
+          }}
+        />
+      )}
       {creating !== null && (
         <CreateSpaceDialog
           kind={creating}
