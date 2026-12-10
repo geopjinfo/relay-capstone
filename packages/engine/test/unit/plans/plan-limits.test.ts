@@ -35,4 +35,13 @@ describe('plan limits (REQ-750)', () => {
     expect(parsePlanLimits({ queued_jobs: 0 }).queued_jobs).toBe(0);
     expect(parsePlanLimits({ queued_jobs: null }).queued_jobs).toBeNull();
   });
+
+  it('REQ-756: a request limit of 0 is refused, since it would lock the org or its keys out', () => {
+    for (const key of ['requests_per_window', 'api_key_requests_per_window']) {
+      expect(planLimitsSchema.safeParse({ [key]: 0 }).success).toBe(false);
+      expect(planLimitsSchema.safeParse({ [key]: 1_000_001 }).success).toBe(false);
+      expect(planLimitsSchema.safeParse({ [key]: 1 }).success).toBe(true);
+      expect(planLimitsSchema.safeParse({ [key]: 1_000_000 }).success).toBe(true);
+    }
+  });
 });

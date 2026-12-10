@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 // Null means no limit. Zero is a real limit: a plan can switch a resource off.
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().default(null);
+// Requests per rate window: zero would lock an org's keys and members out, so the range is the
+// operator's RELAY_RATE_ORG and RELAY_RATE_API_KEY range (REQ-756).
+const requests = z.number().int().min(1).max(1_000_000).nullable().default(null);
 
 /**
  * What a plan allows an org per calendar month or at once (REQ-750, D-2070). Each enforcement
@@ -22,8 +25,8 @@ export const planLimitsSchema = z.strictObject({
   queued_jobs: count,
   // Platform requests per rate window (REQ-756): the org's sessions and keys together, and the
   // per-key default. Unset takes the operator's value: the org bucket can't be switched off.
-  requests_per_window: count,
-  api_key_requests_per_window: count,
+  requests_per_window: requests,
+  api_key_requests_per_window: requests,
 });
 
 export type PlanLimits = z.infer<typeof planLimitsSchema>;
