@@ -164,15 +164,33 @@ export const AccessPolicyWrite = z
   });
 export type AccessPolicyWrite = z.infer<typeof AccessPolicyWrite>;
 
+/**
+ * Where a listed domain stands (REQ-729, D-2400). In multi mode a domain lets people join the org
+ * only once the org has proved it in DNS (REQ-736): `unclaimed` has no claim yet (add it under
+ * SSO domains), `pending` has a TXT record to publish, `verified` is proved. Single mode trusts
+ * the install's admins, so every domain is `not_needed` and has no TXT record.
+ */
+export const ACCESS_DOMAIN_STATES = ['verified', 'pending', 'unclaimed', 'not_needed'] as const;
+export const AccessDomainStatus = z.strictObject({
+  domain: z.string(),
+  state: z.enum(ACCESS_DOMAIN_STATES),
+  /** The TXT record to publish for a `pending` domain; null otherwise. */
+  txt_name: z.string().nullable(),
+  txt_value: z.string().nullable(),
+});
+export type AccessDomainStatus = z.infer<typeof AccessDomainStatus>;
+
 /** `GET /settings/access` (single) or `GET /orgs/{slug}/access` (multi) (REQ-729). */
 export const AccessPolicy = z.strictObject({
   mode: JoinMode,
   domains: z.array(z.string()),
+  /** One entry per listed domain, in the same order. */
+  domain_status: z.array(AccessDomainStatus),
   default_role: JoinRole,
   /** Set from env and not editable here when true; the page says so. */
   locked_by_env: z.boolean(),
   sso: z.strictObject({
-    provider: z.enum(['none', 'oidc']),
+    provider: z.enum(['none', 'oidc', 'saml']),
     issuer: z.string().nullable(),
     enforced: z.boolean(),
   }),

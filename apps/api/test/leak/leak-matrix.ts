@@ -55,6 +55,8 @@ const CATALOG =
   "The template catalog is checked in and the same for every workspace; instantiating one acts in the caller's own.";
 const GATEWAY =
   'Answered from the AI gateway (Prism-lite), which this suite does not run; the gateway keeps its own per-tenant keys and suite.';
+const SINGLE_ONLY_ACCESS =
+  "The install's who-may-join policy is single mode's; a multi-mode api has none to show or set.";
 const OPERATOR_ONLY =
   "Only a listed platform operator's session reaches the operator routes; A's owner session hears the not-found answer (REQ-780).";
 
@@ -291,6 +293,11 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'DELETE /orgs/{slug}/invites/{inviteId}': probe(),
   // B's usage, named by B's slug: missing to A, as its members are (REQ-755).
   'GET /orgs/{slug}/usage': probe(),
+  // B's who-may-join policy, named by B's slug: missing to A (REQ-729).
+  'GET /orgs/{slug}/access': probe(),
+  'PUT /orgs/{slug}/access': probe({
+    body: { mode: 'invite_only', domains: [], default_role: 'viewer' },
+  }),
   'GET /orgs/{slug}/sso': probe(),
   'PUT /orgs/{slug}/sso': probe({
     body: { issuer: 'https://idp.leak.example', client_id: 'leak', client_secret: 'leak-probe' },
@@ -459,6 +466,13 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /workflows/{workflowId}/intake-hold': probe(),
   'PUT /workflows/{workflowId}/intake-hold': probe(),
   'DELETE /workflows/{workflowId}/intake-hold': probe(),
+  // Single mode's install policy: a multi-mode api answers 404 to every caller (REQ-729).
+  'GET /settings/access': list({ status: [404], reason: SINGLE_ONLY_ACCESS }),
+  'PUT /settings/access': write({
+    status: [404],
+    reason: SINGLE_ONLY_ACCESS,
+    body: { mode: 'invite_only', domains: [], default_role: 'viewer' },
+  }),
   'GET /settings/retention': list(),
   'PUT /settings/retention': write(),
   'POST /runs/{runId}/erase': probe(),

@@ -321,6 +321,31 @@ describe('api config', () => {
     }
   });
 
+  it('REQ-729: RELAY_ACCESS_MODE fixes the install access policy; its domains are checked at load', () => {
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).accessPolicy).toBeNull();
+    expect(
+      loadApiConfig({
+        ...prod,
+        RELAY_ACCESS_MODE: 'allowed_domains',
+        RELAY_ACCESS_DOMAINS: ' Acme.io ,acme.dev,',
+      }).accessPolicy,
+    ).toEqual({
+      mode: 'allowed_domains',
+      domains: ['acme.io', 'acme.dev'],
+      default_role: 'viewer',
+    });
+    for (const domains of ['', 'not a domain', 'acme.io,acme.io']) {
+      expect(
+        errorFor({ ...prod, RELAY_ACCESS_MODE: 'allowed_domains', RELAY_ACCESS_DOMAINS: domains })
+          .variables,
+      ).toEqual(['RELAY_ACCESS_DOMAINS']);
+    }
+    expect(errorFor({ ...prod, RELAY_ACCESS_MODE: 'everyone' }).variables).toEqual([
+      'RELAY_ACCESS_MODE',
+    ]);
+  });
+
   it("REQ-756: RELAY_RATE_ORG sets an org's request limit where its plan sets none, 6000 by default", () => {
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
     expect(loadApiConfig(prod).rateLimits?.limits.org).toBe(6_000);

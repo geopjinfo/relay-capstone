@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Access policy API (REQ-729, D-2400): `GET`/`PUT /settings/access` in single mode and `GET`/`PUT /orgs/{slug}/access` in multi mode store who may join (invite only, allowed domains or anyone), with each listed domain's DNS state and the TXT record to publish. `RELAY_ACCESS_MODE`, `RELAY_ACCESS_DOMAINS` and `RELAY_ACCESS_DEFAULT_ROLE` pin it from env. Migration 0197 adds `access_policies`.
 - Signing in from an invite opens it next (REQ-732, D-2127): the invite page, sign-up and a refused Google or GitHub sign-in keep the invite in memory, and a password sign-in goes to the invite instead of the overview.
 - Link and unlink Google and GitHub on the Account page (REQ-722, D-2126): each offered provider shows Link or its email with Unlink, which asks first and is off for the last way to sign in; a finished link says how it went once. Sign-in and sign-up explain `link_required`, `identity_taken` and `reauth_required`, and provider sign-up keeps the invite.
 - Demo run history (REQ-652, D-2284): `pnpm demo:history` copies a fresh demo database's finished runs back over 30 days, so the overview and runs list show a month of activity.

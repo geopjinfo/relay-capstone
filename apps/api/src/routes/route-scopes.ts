@@ -208,6 +208,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'PUT /settings/org/:key': on('hierarchy:manage'),
   'GET /settings/retention': on('data:manage'),
   'PUT /settings/retention': on('data:manage'),
+  // Who may join the install (REQ-729): single mode only, the settings admins'.
+  'GET /settings/access': on('settings:manage'),
+  'PUT /settings/access': on('settings:manage'),
   // Erasure (REQ-267 part two) is workspace-wide: no per-workflow grant reaches admin.
   'POST /runs/:runId/erase': on('data:manage'),
   'POST /data/erasure': on('data:manage'),

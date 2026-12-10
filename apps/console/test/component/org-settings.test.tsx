@@ -49,6 +49,7 @@ const USAGE: OrgUsage = {
 const POLICY: AccessPolicy = {
   mode: 'invite_only',
   domains: [],
+  domain_status: [],
   default_role: 'viewer',
   locked_by_env: false,
   sso: { provider: 'oidc', issuer: 'https://id.acme.io', enforced: false },
