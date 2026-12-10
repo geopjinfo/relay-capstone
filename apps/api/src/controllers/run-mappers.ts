@@ -249,8 +249,11 @@ function toRunSummary(r: RunListRow): ProductionRunSummary | RunList['runs'][num
     duration_ms: durationMs(r.startedAt, r.finishedAt),
   };
   if (r.retry === undefined) return row;
+  // The service reads both for a production page, so one without the other is a wiring bug.
+  if (r.steps === undefined) throw new Error(`run ${r.id} has a retry read but no step counts`);
   return {
     ...row,
+    steps: { total: r.steps.total, succeeded: r.steps.succeeded },
     retry:
       r.retry === null
         ? null
