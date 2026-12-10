@@ -247,6 +247,7 @@ describe('eval schedules on the worker', () => {
 
   it('REQ-730: an archived workspace fires no eval schedule; a restore fires the due one once', async () => {
     await schedule('triage');
+    // Set directly: the org routes never archive ws_default, but the claim must not care which.
     await db.pool.query('UPDATE workspaces SET archived_at = now() WHERE id = $1', [WS]);
     try {
       expect(await fire(workerA)).toEqual([]);

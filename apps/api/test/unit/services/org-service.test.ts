@@ -216,6 +216,15 @@ describe('org service (REQ-730, REQ-731)', () => {
       newId,
     }).updateWorkspace(ANA, 'acme', 'default', { archived: true });
     expect(last.ok ? null : last.error).toMatchObject({ code: 'forbidden' });
+    const kept = await createOrgService({
+      orgs: repo({ access: admin, write: 'default_workspace' }).orgs,
+      multi: () => true,
+      newId,
+    }).updateWorkspace(ANA, 'acme', 'default', { archived: true });
+    expect(kept.ok ? null : kept.error).toEqual({
+      code: 'forbidden',
+      message: "The install's default workspace can't be archived",
+    });
     const capped = await createOrgService({
       orgs: repo({ write: 'limit' }).orgs,
       multi: () => true,
