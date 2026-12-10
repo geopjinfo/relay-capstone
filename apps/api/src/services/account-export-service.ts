@@ -143,3 +143,22 @@ export function createAccountExportService(deps: {
     },
   };
 }
+
+/**
+ * Runs each account sweep even when another fails, and reports every failure: one failure is
+ * thrown as is, several together as an AggregateError.
+ */
+export async function runAccountSweeps(
+  sweeps: readonly (() => Promise<number>)[],
+): Promise<number> {
+  const results = await Promise.allSettled(sweeps.map((sweep) => sweep()));
+  const errors: unknown[] = [];
+  let total = 0;
+  for (const r of results) {
+    if (r.status === 'fulfilled') total += r.value;
+    else errors.push(r.reason);
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, 'account sweeps failed');
+  return total;
+}

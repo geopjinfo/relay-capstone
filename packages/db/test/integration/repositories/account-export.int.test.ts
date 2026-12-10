@@ -262,8 +262,9 @@ describe('export my data (REQ-726 part three, D-2407)', () => {
       await a.query('COMMIT');
       expect((await exporting).rows[0]?.outcome).toBe('not_found');
     } finally {
-      a.release();
-      b.release();
+      await a.query('ROLLBACK').catch(() => undefined);
+      a.release(true);
+      b.release(true);
     }
   });
 
@@ -325,5 +326,22 @@ describe('export my data (REQ-726 part three, D-2407)', () => {
       [[live, old]],
     );
     expect(rows.rows.map((r) => r.id)).toEqual([live]);
+  });
+  it('REQ-726: the list is newest first and shows at most 20', async () => {
+    const me = await newUser();
+    const ids: string[] = [];
+    for (let i = 0; i < 22; i += 1) {
+      const id = newId();
+      ids.push(id);
+      expect(await exports.create(me, id)).toBe('created');
+      // Each one an hour and a minute older than the next, so the hourly limit lets it through.
+      await db.pool.query(
+        `UPDATE account_exports SET created_at = created_at - make_interval(mins => 61 * (22 - $2))
+          WHERE id = $1`,
+        [id, i],
+      );
+    }
+    const listed = await exports.list(me);
+    expect(listed.map((e) => e.id)).toEqual(ids.slice(2).reverse());
   });
 });

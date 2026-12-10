@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AccountExportSummary, CreateAccountExportOutcome, UnitOfWork } from '@relay/db';
 import {
   createAccountExportService,
+  runAccountSweeps,
   type AccountExportRepositories,
 } from '../../../src/services/account-export-service.js';
 
@@ -127,5 +128,21 @@ describe('export my data (REQ-726 part three, D-2407)', () => {
     const { service, purgeSpy } = setup('created');
     expect(await service.purge()).toBe(1_200);
     expect(purgeSpy).toHaveBeenCalledTimes(3);
+  });
+  it('REQ-726: the export purge runs when the TOTP sweep fails, and both failures are reported', async () => {
+    const purge = vi.fn(() => Promise.resolve(3));
+    await expect(
+      runAccountSweeps([() => Promise.reject(new Error('totp down')), purge]),
+    ).rejects.toThrow('totp down');
+    expect(purge).toHaveBeenCalledTimes(1);
+    expect(await runAccountSweeps([() => Promise.resolve(2), purge])).toBe(5);
+    const both = runAccountSweeps([
+      () => Promise.reject(new Error('totp down')),
+      () => Promise.reject(new Error('purge down')),
+    ]);
+    await expect(both).rejects.toBeInstanceOf(AggregateError);
+    await both.catch((err: unknown) => {
+      expect(err instanceof AggregateError ? err.errors.length : 0).toBe(2);
+    });
   });
 });

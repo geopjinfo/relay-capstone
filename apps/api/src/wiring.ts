@@ -315,7 +315,7 @@ import { createSignupGuard, type SignupGuardDeps } from './services/signup-guard
 import { loadDisposableDomains } from './lib/disposable-domains.js';
 import { createAccountController } from './controllers/account-controller.js';
 import { createAccountService } from './services/account-service.js';
-import { createAccountExportService } from './services/account-export-service.js';
+import { createAccountExportService, runAccountSweeps } from './services/account-export-service.js';
 import { createProviderSignInService } from './services/provider-sign-in-service.js';
 import { createProviderController } from './controllers/provider-controller.js';
 import { providerRoutes } from './routes/provider-routes.js';
@@ -2456,16 +2456,8 @@ export function wireApi(w: Wiring): WiredApi {
             {
               ...eventsDep,
               sweep: {
-                // Each sweep runs even when the other fails; any failure is still logged.
-                run: async () => {
-                  const [totp, exp] = await Promise.allSettled([
-                    totpEnrolment.sweep(),
-                    accountExports.purge(),
-                  ]);
-                  if (totp.status === 'rejected') throw totp.reason;
-                  if (exp.status === 'rejected') throw exp.reason;
-                  return totp.value + exp.value;
-                },
+                run: () =>
+                  runAccountSweeps([() => totpEnrolment.sweep(), () => accountExports.purge()]),
                 everyMs: TOTP_SWEEP_MS,
                 log: w.logger,
               },

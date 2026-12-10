@@ -157,3 +157,19 @@ describe('export my data in single mode (REQ-726 part three)', () => {
     expect(mail).toEqual([]);
   });
 });
+
+describe('export my data on the graded profile (REQ-726 part three)', () => {
+  it('REQ-726: the graded api has no export routes', async () => {
+    const h = await startApi();
+    try {
+      for (const [method, url] of [
+        ['POST', '/account/export'],
+        ['GET', '/account/exports'],
+      ] as const) {
+        expect((await call(h, method, url, null)).statusCode, url).toBe(404);
+      }
+    } finally {
+      await h.close();
+    }
+  });
+});
