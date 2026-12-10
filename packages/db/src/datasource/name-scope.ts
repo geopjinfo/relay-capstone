@@ -81,6 +81,7 @@ export const GLOBAL_KEYS: Readonly<Record<string, GlobalKeyKind>> = {
   run_events_run_id_seq_key: 'child_key',
   runs_parent_step_key: 'child_key',
   runs_pkey: 'server_id',
+  saml_assertions_seen_pkey: 'external_id',
   sample_captures_token_hash_key: 'secret_hash',
   security_acceptances_pkey: 'server_id',
   sessions_pkey: 'server_id',
