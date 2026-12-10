@@ -102,11 +102,16 @@ export function StepsList(props: {
   return (
     <section
       aria-labelledby={titleId}
-      className="grid content-start gap-3 rounded-control border p-3 md:max-h-[70vh] md:overflow-auto"
+      className="grid content-start gap-3 rounded-control border bg-surface px-3 pb-3 md:max-h-[70vh] md:overflow-auto @6xl:h-full @6xl:max-h-none @6xl:rounded-none @6xl:border-0 @6xl:px-4"
     >
-      <h2 id={titleId} className="m-0 text-base">
-        Steps
-      </h2>
+      <div className="-mx-3 flex min-h-12 items-center gap-2 border-b px-3 py-2.5 @6xl:-mx-4 @6xl:px-4">
+        <h2 id={titleId} className="m-0 flex-1 text-sm font-semibold">
+          Steps
+        </h2>
+        <span className="text-xs text-fg-muted">
+          {`${String(rows.length)} ${rows.length === 1 ? 'step' : 'steps'}`}
+        </span>
+      </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <CategoryMark category="trigger" />
         <span>{props.trigger}</span>
