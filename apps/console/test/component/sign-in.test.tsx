@@ -86,6 +86,19 @@ describe('console sign-in', () => {
     });
     expect(await screen.findByRole('link', { name: 'Sign in with SSO' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Sign in with SAML' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-737: an api with SAML on offers Sign in with SAML, and none without it', async () => {
+    renderSignIn({
+      'GET /auth/methods': () => json(200, { local: false, oidc: false, saml: true }),
+      'GET /auth/session': () => apiError(401, 'unauthorized', 'No active session'),
+    });
+    expect(await screen.findByRole('link', { name: 'Sign in with SAML' })).toHaveAttribute(
+      'href',
+      '/auth/saml/start',
+    );
+    expect(screen.queryByRole('link', { name: 'Sign in with SSO' })).not.toBeInTheDocument();
   });
 
   it('REQ-211, REQ-217: the email form signs in with the CSRF header; a refusal shows the api message and clears the code', async () => {

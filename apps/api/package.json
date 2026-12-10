@@ -22,6 +22,7 @@
     "@fastify/swagger": "9.9.5",
     "@fastify/swagger-ui": "6.1.5",
     "@node-rs/argon2": "2.2.2",
+    "@node-saml/node-saml": "5.2.0",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/auto-instrumentations-node": "0.83.1",
     "@opentelemetry/core": "3.1.1",
@@ -48,6 +49,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@relay/sdk": "workspace:*"
+    "@relay/sdk": "workspace:*",
+    "xml-crypto": "6.4.0"
   }
 }

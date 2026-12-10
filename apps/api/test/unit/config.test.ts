@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   API_ENV_SCHEMA,
@@ -13,6 +14,26 @@ import {
 } from '../../src/config.js';
 
 const STRONG = 'k'.repeat(MIN_TOKEN_LENGTH);
+// A self-signed certificate made for this test; only the certificate, its key was never kept.
+const TEST_CERT = `-----BEGIN CERTIFICATE-----
+MIIDFzCCAf+gAwIBAgIUG9kvduApzOST96y9STVOmzX/1qMwDQYJKoZIhvcNAQEL
+BQAwGzEZMBcGA1UEAwwQaWRwLmV4YW1wbGUudGVzdDAeFw0yNjEyMTAwODUwMTZa
+Fw0zNjEyMDcwODUwMTZaMBsxGTAXBgNVBAMMEGlkcC5leGFtcGxlLnRlc3QwggEi
+MA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDUVQefbohYGSbTB8Jm0fjUykqm
+nhPH9JFJ5Xff5ehGciWXBJnPJ/jgQRr+38cBxDDiImjRo2t1h/RLAQ5euB/aBVKQ
+pbPWKKPgYRj9+Tc26xQl+B49xgTP3u312uErTB6/tprfsy1lmlJf1q0U2E6bAcGO
+e9Px9GzlahfoxOKy25X/cUxLOENxzjCEmH6Kk26LoVgVHKntrdus+xBvayKY0FRl
+sFP8eXCvXTJeL7az1FWkVFqePF0ghVi5ldY+GNc8TZy8fkcAApwbk9LOl6bVm+Jf
+n3XpDKca76Rs6BibtnXD1RSfnPQTe1ULHf2Lk6Oohe799ou99YKLj3dobg/5AgMB
+AAGjUzBRMB0GA1UdDgQWBBTAJ9VnTFQObTlmzklpd0M2UO11dDAfBgNVHSMEGDAW
+gBTAJ9VnTFQObTlmzklpd0M2UO11dDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3
+DQEBCwUAA4IBAQDFRhQEIXc6fE6HlqbUwLwkWSpFnmfAEYvGZ5JbBZWSfVZDF0u0
+bl1zRtyWifAryPxvHXBqaNeXkeWH6uUpIF7pu/m13xcW+ELrWtTCOJBwrsqhkaCA
+h53muiw8ZHxFHnwD55qfm6ildPYjfqtJFT/mB+y1sVVyIrHWPvBYcT3FcFEvjeBm
+2MmjGc8NHEoSXoG8VKM1VkGmX7SVZ+gqYv2Hc9xb/Zf4zNVWf5DMyXF814S2vpwr
+Hy/79A/JZJoS5u51c/vCYxRrFGV6t9CbRyl4UfTI1jgVWzg1sLhoNilyjcuY0Wky
+8hlrlSVlZEb8sn93CoduL20G2ES7cSkX3YTG
+-----END CERTIFICATE-----`;
 const BASE = { DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay' };
 
 function errorFor(env: Record<string, string>): ConfigError {
@@ -672,6 +693,76 @@ describe('api config', () => {
     ).not.toContain('sekret-value');
   });
 
+  it('REQ-737: SAML sign-in needs the IdP entry point, issuer and a certificate that parses, and the public URL', () => {
+    const key = generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({
+      type: 'spki',
+      format: 'pem',
+    });
+    const SAML = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'production',
+      RELAY_SAML_LOGIN: 'true',
+      RELAY_SAML_ENTRY_POINT: 'https://idp.example.com/sso',
+      RELAY_SAML_IDP_ISSUER: 'https://idp.example.com/metadata',
+      RELAY_SAML_IDP_CERT: `${key}\n${key}`,
+      RELAY_PUBLIC_URL: 'https://relay.example.com',
+    };
+    const ok = loadApiConfig(SAML).saml;
+    expect(ok).toMatchObject({
+      spEntityId: 'https://relay.example.com/auth/saml/metadata',
+      mfa: 'context',
+      idpCerts: [key.trim(), key.trim()],
+    });
+    expect(ok?.acsUrl.href).toBe('https://relay.example.com/auth/saml/acs');
+    expect(ok?.mfaContexts).toContain('https://refeds.org/profile/mfa');
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).saml).toBeNull();
+    expect(loadApiConfig({ ...SAML, RELAY_SAML_IDP_CERT: TEST_CERT }).saml?.idpCerts).toEqual([
+      TEST_CERT,
+    ]);
+    expect(errorFor({ ...SAML, RELAY_PUBLIC_URL: 'http://relay.example.com' }).variables).toContain(
+      'RELAY_PUBLIC_URL',
+    );
+    expect(
+      errorFor({
+        ...BASE,
+        NODE_ENV: 'production',
+        RELAY_PROFILE: 'production',
+        RELAY_DEMO_TOKEN: STRONG,
+        RELAY_SAML_LOGIN: 'true',
+      }).variables,
+    ).toEqual([
+      'RELAY_SAML_ENTRY_POINT',
+      'RELAY_SAML_IDP_ISSUER',
+      'RELAY_SAML_IDP_CERT',
+      'RELAY_PUBLIC_URL',
+    ]);
+    expect(
+      errorFor({ ...SAML, RELAY_SAML_ENTRY_POINT: 'http://idp.example.com/sso' }).variables,
+    ).toEqual(['RELAY_SAML_ENTRY_POINT']);
+    for (const cert of [
+      'not a cert',
+      '-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----',
+    ]) {
+      expect(errorFor({ ...SAML, RELAY_SAML_IDP_CERT: cert }).variables, cert).toEqual([
+        'RELAY_SAML_IDP_CERT',
+      ]);
+    }
+    expect(
+      loadApiConfig({ ...SAML, RELAY_SAML_MFA: 'idp', RELAY_SAML_MFA_CONTEXTS: 'urn:a, urn:b' })
+        .saml,
+    ).toMatchObject({ mfa: 'idp', mfaContexts: ['urn:a', 'urn:b'] });
+    expect(errorFor({ ...SAML, RELAY_SAML_MFA_CONTEXTS: ' , ' }).variables).toEqual([
+      'RELAY_SAML_MFA_CONTEXTS',
+    ]);
+    expect(errorFor({ ...SAML, RELAY_PROFILE: 'graded' }).variables).toContain('RELAY_SAML_LOGIN');
+    // SAML alone is a way in, so the demo token may be off.
+    expect(
+      loadApiConfig({ ...SAML, RELAY_DEMO_TOKEN: '', RELAY_DEMO_TOKEN_DISABLED: 'true' }).saml,
+    ).not.toBeNull();
+  });
+
   it('REQ-472: a provider preset supplies the issuer and checks what it needs', () => {
     const SSO = {
       ...BASE,
@@ -977,7 +1068,9 @@ describe('api config', () => {
     const prod = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
     const err = errorFor({ ...prod, RELAY_DEMO_TOKEN_DISABLED: 'true', RELAY_API_KEYS: 'false' });
     expect(err.variables).toEqual(['RELAY_DEMO_TOKEN_DISABLED']);
-    expect(err.message).toContain('needs RELAY_API_KEYS, RELAY_LOCAL_LOGIN or RELAY_OIDC_LOGIN on');
+    expect(err.message).toContain(
+      'needs RELAY_API_KEYS, RELAY_LOCAL_LOGIN, RELAY_OIDC_LOGIN or RELAY_SAML_LOGIN on',
+    );
     expect(() => loadApiConfig({ ...prod, RELAY_DEMO_TOKEN_DISABLED: 'true' })).not.toThrow();
     // A sign-in is a way in too.
     expect(() =>

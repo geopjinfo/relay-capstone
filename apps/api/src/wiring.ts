@@ -97,6 +97,7 @@ import {
   createSupportGrantRepository,
   createOrgSsoSignInRepository,
   createOperatorUsageRepository,
+  createSamlReplayRepository,
   createUsageRepository,
   createMeterReportRepository,
   type StripeUsageMeter,
@@ -292,7 +293,7 @@ import { webhookEndpointRoutes } from './routes/webhook-routes.js';
 import { createApiKeyController } from './controllers/api-key-controller.js';
 import { apiKeyRoutes } from './routes/api-key-routes.js';
 import { createAuthController } from './controllers/auth-controller.js';
-import { createOidcController } from './controllers/oidc-controller.js';
+import { createOidcController, SAML_FLOW_COOKIES } from './controllers/oidc-controller.js';
 import type { OidcProvider } from './lib/oidc-client.js';
 import { createInFlight } from './services/auth-audit.js';
 import { createOidcLoginService } from './services/oidc-login-service.js';
@@ -445,6 +446,8 @@ import { createTxtResolver, type TxtLookup } from './lib/dns-txt.js';
 import { createOrgProviderFactory, type OrgProviderFactory } from './lib/org-sso-providers.js';
 import { createOrgSsoLoginController } from './controllers/org-sso-login-controller.js';
 import { orgSsoLoginRoutes } from './routes/org-sso-login-routes.js';
+import { samlRoutes } from './routes/saml-routes.js';
+import { createSamlProvider, type SamlSettings } from './lib/saml-client.js';
 import { createOrgSsoLoginService } from './services/org-sso-login-service.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
@@ -745,6 +748,8 @@ export interface Wiring {
   };
   /** TXT lookups for org domain proof (REQ-736); the system resolver unless a test passes one. */
   readonly orgSsoDns?: TxtLookup;
+  /** The SAML IdP from RELAY_SAML_*; main.ts passes it only when RELAY_SAML_LOGIN is on (REQ-737). */
+  readonly saml?: SamlSettings;
   /** Builds an org's provider (REQ-736 part two); through the SSRF guard unless a test passes one. */
   readonly orgSsoProviders?: OrgProviderFactory;
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
@@ -1994,6 +1999,10 @@ export function wireApi(w: Wiring): WiredApi {
   if (oidcOn && w.oidc === undefined) {
     throw new Error('RELAY_OIDC_LOGIN is on but the api was wired without an OIDC provider');
   }
+  const samlOn = flagOn(flags.flags, 'RELAY_SAML_LOGIN');
+  if (samlOn && w.saml === undefined) {
+    throw new Error('RELAY_SAML_LOGIN is on but the api was wired without SAML settings');
+  }
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
   const production = flags.profile === 'production';
   // A failed connections read leaves every badge unknown, so a risk score can only go up (REQ-601).
@@ -2034,7 +2043,9 @@ export function wireApi(w: Wiring): WiredApi {
     apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
     secrets: flagOn(flags.flags, 'RELAY_SECRETS'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
-    ssoMfaUnchecked: flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false,
+    ssoMfaUnchecked:
+      (flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false) ||
+      (flagOn(flags.flags, 'RELAY_SAML_LOGIN') && w.saml?.mfa === 'idp'),
     totpRequired: requireTotpForAdmins,
   });
   const lifetimesFor = settings.sessionLimits;
@@ -2192,8 +2203,36 @@ export function wireApi(w: Wiring): WiredApi {
           },
         }),
   });
+  const federatedLogin = (method: 'oidc' | 'saml', provider: OidcProvider) =>
+    createOidcLoginService({
+      provider,
+      method,
+      requireMfa: method === 'saml' || (w.oidcRequireMfa ?? true),
+      ...(method === 'oidc' && w.oidcPolicy?.hostedDomain !== undefined
+        ? { hostedDomain: w.oidcPolicy.hostedDomain }
+        : {}),
+      ...(method === 'oidc' && w.oidcPolicy?.groupRoles !== undefined
+        ? { groupRoles: w.oidcPolicy.groupRoles }
+        : {}),
+      uow: loginUow,
+      lifetimes,
+      ...sessionPolicy,
+      requireTotpForAdmins,
+      orgSsoEnforcement,
+      log: w.logger,
+      inFlight: refusals,
+    });
+  // SAML (REQ-737): the same sign-in service behind a SAML adapter, its replays refused through
+  // the database so every instance sees them.
+  const saml =
+    samlOn && w.saml !== undefined
+      ? createSamlProvider(
+          w.saml,
+          guardDatabase(createSamlReplayRepository(w.db), 'SAML replay check failed'),
+        )
+      : null;
   const loginRoutes =
-    localOn || oidcOn
+    localOn || oidcOn || samlOn
       ? [
           authRoutes(
             createAuthController(
@@ -2201,6 +2240,7 @@ export function wireApi(w: Wiring): WiredApi {
               {
                 local: localOn,
                 oidc: oidcOn,
+                ...(samlOn ? { saml: true } : {}),
                 ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
                   ? {}
                   : { demo_account: { email: w.demoAccountEmail } }),
@@ -2226,30 +2266,23 @@ export function wireApi(w: Wiring): WiredApi {
               local: localOn,
               oidc:
                 oidcOn && w.oidc !== undefined
-                  ? createOidcController(
-                      createOidcLoginService({
-                        provider: w.oidc,
-                        requireMfa: w.oidcRequireMfa ?? true,
-                        ...(w.oidcPolicy?.hostedDomain === undefined
-                          ? {}
-                          : { hostedDomain: w.oidcPolicy.hostedDomain }),
-                        ...(w.oidcPolicy?.groupRoles === undefined
-                          ? {}
-                          : { groupRoles: w.oidcPolicy.groupRoles }),
-                        uow: loginUow,
-                        lifetimes,
-                        ...sessionPolicy,
-                        requireTotpForAdmins,
-                        orgSsoEnforcement,
-                        log: w.logger,
-                        inFlight: refusals,
-                      }),
-                      undefined,
-                      loginService,
-                    )
+                  ? createOidcController(federatedLogin('oidc', w.oidc), undefined, loginService)
                   : null,
             },
           ),
+          ...(saml === null
+            ? []
+            : [
+                samlRoutes(
+                  createOidcController(
+                    federatedLogin('saml', saml),
+                    undefined,
+                    loginService,
+                    SAML_FLOW_COOKIES,
+                  ),
+                  () => saml.metadata(),
+                ),
+              ]),
         ]
       : [];
   // The account page's own routes (REQ-725, REQ-726): production only, with local login, either mode.
@@ -2406,7 +2439,7 @@ export function wireApi(w: Wiring): WiredApi {
   const membersController =
     members === undefined
       ? undefined
-      : createMembersController(inboundInvites(members, w.db), localOn || oidcOn);
+      : createMembersController(inboundInvites(members, w.db), localOn || oidcOn || samlOn);
   if (production && w.catalogFiles === undefined) {
     throw new Error(
       'the production profile serves GET /catalog, so the api needs its catalog files',

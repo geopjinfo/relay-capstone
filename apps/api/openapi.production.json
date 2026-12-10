@@ -11918,6 +11918,7 @@
                   "properties": {
                     "local": { "type": "boolean" },
                     "oidc": { "type": "boolean" },
+                    "saml": { "type": "boolean", "enum": [true] },
                     "demo_account": {
                       "type": "object",
                       "properties": { "email": { "type": "string" } },
@@ -272000,6 +272001,7 @@
                               "RELAY_DEMO_TOKEN_DISABLED",
                               "RELAY_LOCAL_LOGIN",
                               "RELAY_OIDC_LOGIN",
+                              "RELAY_SAML_LOGIN",
                               "RELAY_SSRF_GUARD",
                               "RELAY_LIVE_EDIT",
                               "RELAY_BUILDER_PRESENCE",
@@ -275321,6 +275323,7 @@
                               "RELAY_DEMO_TOKEN_DISABLED",
                               "RELAY_LOCAL_LOGIN",
                               "RELAY_OIDC_LOGIN",
+                              "RELAY_SAML_LOGIN",
                               "RELAY_SSRF_GUARD",
                               "RELAY_LIVE_EDIT",
                               "RELAY_BUILDER_PRESENCE",
@@ -277484,6 +277487,7 @@
                               "RELAY_DEMO_TOKEN_DISABLED",
                               "RELAY_LOCAL_LOGIN",
                               "RELAY_OIDC_LOGIN",
+                              "RELAY_SAML_LOGIN",
                               "RELAY_SSRF_GUARD",
                               "RELAY_LIVE_EDIT",
                               "RELAY_BUILDER_PRESENCE",

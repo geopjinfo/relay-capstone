@@ -268,6 +268,7 @@ export async function startApi(
     ...(opts.orgSsoProviders === undefined ? {} : { orgSsoProviders: opts.orgSsoProviders }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(opts.signInProviders === undefined ? {} : { signInProviders: opts.signInProviders }),
+    ...(config.saml === null ? {} : { saml: config.saml }),
     ...(config.oidc === null
       ? {}
       : {

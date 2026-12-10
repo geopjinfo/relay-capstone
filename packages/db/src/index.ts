@@ -483,6 +483,10 @@ export {
   type SsoProviderRow,
 } from './repositories/org-sso-signin-repository.js';
 export {
+  createSamlReplayRepository,
+  type SamlReplayRepository,
+} from './repositories/saml-replay-repository.js';
+export {
   createOrgPlanRepository,
   createPlanUsageRepository,
   PLAN_USAGE_METRICS,

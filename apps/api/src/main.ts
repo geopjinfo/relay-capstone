@@ -379,6 +379,7 @@ const wired = wireApi({
       ? []
       : [githubClient(config.signInProviders.github)]),
   ],
+  ...(config.saml === null ? {} : { saml: config.saml }),
   ...(config.oidc === null
     ? {}
     : {

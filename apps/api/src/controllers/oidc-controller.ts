@@ -1,5 +1,13 @@
 import type { SignInError } from '@relay/contract';
-import { clearedFlowCookie, flowCookie, flowFrom } from '../lib/oidc-flow.js';
+import {
+  clearedFlowCookie,
+  clearedSamlFlowCookie,
+  flowCookie,
+  flowFrom,
+  samlFlowCookie,
+  samlFlowFrom,
+  type OidcFlow,
+} from '../lib/oidc-flow.js';
 import { sessionCookie, sessionTokenFrom } from '../lib/session-token.js';
 import type { Logger } from '../observability/logger.js';
 import type {
@@ -40,6 +48,26 @@ const ERROR_PARAM: Record<OidcFailureReason, SignInError> = {
 
 const NO_STORE = { 'cache-control': 'no-store' };
 
+/** Where a sign-in's flow travels between start and callback. */
+export interface FlowCookies {
+  set(flow: OidcFlow, nowMs: number): string;
+  cleared(): string;
+  read(cookieHeader: string | undefined, nowMs: number): OidcFlow | null;
+}
+
+export const OIDC_FLOW_COOKIES: FlowCookies = {
+  set: flowCookie,
+  cleared: clearedFlowCookie,
+  read: flowFrom,
+};
+
+/** SAML's flow cookie (REQ-737), which must reach the IdP's cross-site POST. */
+export const SAML_FLOW_COOKIES: FlowCookies = {
+  set: samlFlowCookie,
+  cleared: clearedSamlFlowCookie,
+  read: samlFlowFrom,
+};
+
 function redirect(status: number, location: string, cookies: string[]): HttpResult<null> {
   return { status, body: null, headers: { ...NO_STORE, location, 'set-cookie': cookies } };
 }
@@ -54,10 +82,11 @@ export function createOidcController(
   now: () => number = Date.now,
   /** Ends a session the browser already held (REQ-276); absent in tests that don't look. */
   sessions?: Pick<LoginService, 'logout'>,
+  cookies: FlowCookies = OIDC_FLOW_COOKIES,
 ): OidcController {
   const failed = (reason: OidcFailureReason): HttpResult<null> =>
     redirect(SUCCESS_STATUS.oidcCallback, `${SIGN_IN_PATH}?error=${ERROR_PARAM[reason]}`, [
-      clearedFlowCookie(),
+      cookies.cleared(),
     ]);
   return {
     async start(log) {
@@ -66,7 +95,7 @@ export function createOidcController(
         log.warn({ reason: res.reason, detail: res.detail }, 'oidc sign-in could not start');
         return failed(res.reason);
       }
-      return redirect(SUCCESS_STATUS.oidcStart, res.url.href, [flowCookie(res.flow, now())]);
+      return redirect(SUCCESS_STATUS.oidcStart, res.url.href, [cookies.set(res.flow, now())]);
     },
 
     async callback(callbackQuery, cookieHeader, userAgent, log, trail) {
@@ -74,7 +103,7 @@ export function createOidcController(
       try {
         res = await service.finish({
           callbackQuery,
-          flow: flowFrom(cookieHeader, now()),
+          flow: cookies.read(cookieHeader, now()),
           userAgent,
           ...(trail === undefined ? {} : { trail }),
         });
@@ -99,7 +128,7 @@ export function createOidcController(
       );
       return redirect(SUCCESS_STATUS.oidcCallback, SIGNED_IN_PATH, [
         sessionCookie(token, (session.expiresAt.getTime() - now()) / 1_000),
-        clearedFlowCookie(),
+        cookies.cleared(),
       ]);
     },
   };
