@@ -287,6 +287,17 @@ const notSuspended = (column: 'j.org_id' | 'o.org_id', filter: ClaimFilter | und
     : sql``;
 
 /**
+ * The fair claim's plan running cap (REQ-744, D-2024): an org at its plan's `running_jobs` live
+ * leases is skipped. Sent only in multi mode, so a single-mode statement is the one it was. The
+ * cap comes through a definer function (migration 0190), as the worker has no grant on the plans.
+ */
+const planRunningCap = (planCaps: boolean) =>
+  planCaps
+    ? sql<boolean>`
+             AND coalesce(l.n, 0) < coalesce(relay_org_running_cap(o.org_id), 'Infinity'::numeric)`
+    : sql``;
+
+/**
  * The keyed claim's prefilter (REQ-264): every key's leased jobs, counted once per claim from
  * the partial index into one flat jsonb map, read by the probes as an InitPlan, so walking past
  * thousands of a full key's due jobs costs one map lookup each instead of a count each (E-029);
@@ -748,19 +759,8 @@ export function createJobRepository(
             FROM org_ids o
             LEFT JOIN live l ON l.org_id = o.org_id
             LEFT JOIN org_claim_marks m ON m.org_id = o.org_id
-            -- The worker sees plans only under '*', which every claim sets; scoped, the join
-            -- finds nothing and the org runs uncapped. The override wins key by key (REQ-780).
-            -- CASE keeps the cast to a number value: plan limits allow up to 2^53 - 1, so numeric.
-            LEFT JOIN LATERAL (
-              SELECT (p.limits || coalesce(p.limits_override, '{}'::jsonb)) -> 'running_jobs' AS cap
-                FROM org_plans p
-               WHERE ${planCaps}::boolean AND p.org_id = o.org_id
-            ) pc ON true
            WHERE o.org_id IS NOT NULL
-             AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)${notSuspended('o.org_id', filter)}
-             AND CASE WHEN jsonb_typeof(pc.cap) = 'number'
-                      THEN coalesce(l.n, 0) < (pc.cap #>> '{}')::numeric
-                      ELSE true END
+             AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)${notSuspended('o.org_id', filter)}${planRunningCap(planCaps)}
              AND (SELECT min(j.run_at) FROM jobs j
                    WHERE j.state = 'ready' AND j.org_id = o.org_id) <= now()
            ORDER BY coalesce(l.n, 0), m.served_at NULLS FIRST, o.org_id

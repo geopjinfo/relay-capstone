@@ -15,10 +15,6 @@ const checks = tenantLeakChecks({
       table: 'org_claim_marks',
       reason: 'Only the fair claim, which runs across workspaces, reads or stamps the marks.',
     },
-    {
-      table: 'org_plans',
-      reason: "Only the fair claim, which runs across workspaces, reads a plan's running cap.",
-    },
   ],
 });
 

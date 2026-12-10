@@ -6028,7 +6028,7 @@ Decision D-2024. Depends on REQ-742's fair claim and REQ-750's plan limits.
 - Concurrency and throttle keys (REQ-264, REQ-266) belong to a workspace: two workspaces, in different orgs, that use the same key name each get the key's limit and their own throttle window. A test proves both.
 - In multi mode, the fair claim also skips an org once it holds its plan's `running_jobs` live leases, as if every job of the org carried one implicit concurrency key. An operator override of `running_jobs` (REQ-780) wins over the plan, and a null value means no cap. `RELAY_FAIR_ORG_CAP` still applies, and the lower of the two wins. A reclaim of an expired lease ignores both caps, as before.
 - Like `RELAY_FAIR_ORG_CAP`, the cap counts committed leases, so racing claimers can pass it by a few. It holds only with the fair claim on: the shipped claims, and the keyed claim, never read plans.
-- The worker reads `org_plans` only under `*` (migration 0190): a workspace-scoped worker transaction sees no plan. Single mode never reads it.
+- The worker gets the cap through `relay_org_running_cap(org)` (migration 0190), a definer function that answers only under `*`; it has no grant on `org_plans` (REQ-750). Single mode sends the claim statement unchanged and never calls it.
 
 ### REQ-745 Fair-share metrics (v3 Should, T4)
 Decisions D-2230, D-2231. Depends on REQ-741's `jobs.org_id` and its ready org index; works whether or not REQ-742's fair claim is on.

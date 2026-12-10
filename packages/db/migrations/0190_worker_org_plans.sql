@@ -1,10 +1,28 @@
 -- Up Migration
 -- REQ-744 (D-2024). In multi mode the fair claim holds each org to its plan's running_jobs live
--- leases, an implicit org-wide concurrency key, so the worker reads the plans while it claims.
--- Read only, and only under '*': the claim is the one worker transaction that spans orgs, and a
--- workspace-scoped one has no reason to see any org's plan.
+-- leases, an implicit org-wide concurrency key. The worker gets the cap only, through this
+-- definer function, as it gets suspensions (0184): no grant on org_plans, so the plans and
+-- their other limits stay out of the worker's reach (REQ-750).
 SET lock_timeout = '5s';
 
-GRANT SELECT ON org_plans TO relay_worker;
-CREATE POLICY org_plans_worker_claim ON org_plans FOR SELECT TO relay_worker
-  USING (current_setting('relay.workspace_id', true) = '*');
+DO $$
+BEGIN
+  -- The override wins key by key (REQ-780). Plan limits allow up to 2^53 - 1, so the cap is
+  -- numeric, and anything but a JSON number (no row, null, a string) is no cap: null.
+  -- Only the claim, which runs across workspaces ('*'), gets an answer.
+  EXECUTE format($f$
+    CREATE FUNCTION relay_org_running_cap(p_org text)
+      RETURNS numeric
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
+    AS $body$
+      SELECT CASE WHEN jsonb_typeof(x.cap) = 'number' THEN (x.cap #>> '{}')::numeric END
+        FROM (SELECT (p.limits || coalesce(p.limits_override, '{}'::jsonb)) -> 'running_jobs' AS cap
+                FROM org_plans p
+               WHERE p.org_id = p_org
+                 AND current_setting('relay.workspace_id', true) = '*') x
+    $body$
+  $f$, current_schema());
+END
+$$;
+REVOKE ALL ON FUNCTION relay_org_running_cap(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION relay_org_running_cap(text) TO relay_worker;

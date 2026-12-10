@@ -242,6 +242,35 @@ describe('fair claim', () => {
     }
   });
 
+  it('REQ-744: the worker gets an org cap only across workspaces, and never reads the plans', async () => {
+    await db.pool.query(
+      `INSERT INTO org_plans (org_id, plan_key, limits) VALUES ('org_fc_a', 'free', '{"running_jobs": 3}')
+       ON CONFLICT (org_id) DO UPDATE SET limits = EXCLUDED.limits`,
+    );
+    try {
+      const capOf = (ws: string) =>
+        kdb.transaction().execute(async (trx) => {
+          await sql`SET LOCAL ROLE relay_worker`.execute(trx);
+          await sql`SELECT set_config('relay.workspace_id', ${ws}, true)`.execute(trx);
+          const { rows } = await sql<{
+            cap: string | null;
+          }>`SELECT relay_org_running_cap('org_fc_a') AS cap`.execute(trx);
+          return rows[0]?.cap ?? null;
+        });
+      expect(await capOf('*')).toBe('3');
+      expect(await capOf('ws_fc_a')).toBeNull();
+      await expect(
+        kdb.transaction().execute(async (trx) => {
+          await sql`SET LOCAL ROLE relay_worker`.execute(trx);
+          await sql`SELECT set_config('relay.workspace_id', '*', true)`.execute(trx);
+          await sql`SELECT 1 FROM org_plans`.execute(trx);
+        }),
+      ).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await db.pool.query(`DELETE FROM org_plans WHERE org_id = 'org_fc_a'`);
+    }
+  });
+
   it('REQ-744: an expired lease of a capped org is still reclaimed', async () => {
     await db.pool.query(
       `INSERT INTO org_plans (org_id, plan_key, limits) VALUES ('org_fc_a', 'free', '{"running_jobs": 1}')

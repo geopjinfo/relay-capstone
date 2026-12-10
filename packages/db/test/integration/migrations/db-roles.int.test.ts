@@ -289,8 +289,6 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     jobs: ['SELECT', 'UPDATE'],
     // The fair claim's last-served time per org (REQ-742); served_at is a column grant.
     org_claim_marks: ['SELECT'],
-    // The fair claim holds each org to its plan's running_jobs in multi mode (REQ-744).
-    org_plans: ['SELECT'],
     // Read in the result checkpoint of a failed attempt (REQ-584).
     retry_policies: ['SELECT'],
     runs: ['SELECT', 'UPDATE'],
