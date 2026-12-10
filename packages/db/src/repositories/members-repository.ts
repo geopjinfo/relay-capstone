@@ -78,7 +78,7 @@ export function createMembersRepository(
         : roster()
             .where('m.role', 'in', roles)
             .where('u.disabled_at', 'is', null)
-            // IdP-only users have no credentials row; since 0146 a multi-mode local account may
+            // IdP-only users have no credentials row; since 0145 a multi-mode local account may
             // also hold no secret (D-2130). Either way there is no Relay TOTP.
             .where(
               sql<boolean>`NOT EXISTS (SELECT 1 FROM user_credentials c WHERE c.user_id = m.user_id

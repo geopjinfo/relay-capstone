@@ -133,6 +133,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   totp_required: 409,
   password_required: 409,
   password_incorrect: 400,
+  totp_enrolment_required: 403,
 };
 
 /** One line per code for the OpenAPI description and the README catalogue. */
@@ -351,6 +352,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   totp_required: 'TOTP stays on: single mode or a shared org requires it',
   password_required: 'TOTP protects a password, and this account signs in through a provider',
   password_incorrect: 'The current password given to confirm an account change is wrong',
+  totp_enrolment_required:
+    'Someone else shares one of your orgs, so turn on TOTP at #/settings/account first',
 };
 
 /**
@@ -358,6 +361,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
  * can produce. The graded document keeps ERROR_DESCRIPTIONS as it is (REQ-085).
  */
 export const PRODUCTION_ERROR_DESCRIPTIONS: Readonly<Partial<Record<ApiErrorCode, string>>> = {
+  rate_limited:
+    'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks, API keys and, with RELAY_TENANCY=multi, each signed-in user (REQ-787); simulations running at once)',
   database_busy:
     'A run row lock wait timed out, a run to erase is in use, or a request held its database connection past DATABASE_HOLD_CAP_MS (REQ-746); retry after Retry-After',
 };

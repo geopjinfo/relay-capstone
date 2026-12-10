@@ -1,4 +1,13 @@
-import { ErrorBody, NoBody, TotpBegin, TotpCodeBody, TotpEnrolment } from '@relay/contract';
+import {
+  Account,
+  AccountUpdate,
+  ErrorBody,
+  NoBody,
+  PasswordChange,
+  TotpBegin,
+  TotpCodeBody,
+  TotpEnrolment,
+} from '@relay/contract';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
 import type { AccountController } from '../controllers/account-controller.js';
 import { errorBody } from '../controllers/http-result.js';
@@ -14,7 +23,7 @@ const always = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody,
 const writes = { ...always, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody, 429: ErrorBody };
 
 /**
- * The signed-in person's own account (REQ-725, D-2130): production only, both tenancy modes.
+ * The signed-in person's own account (REQ-725, REQ-726; D-2130, D-2132): production only, both tenancy modes.
  * Like the sign-in routes these read the session cookie themselves, in a plugin scope of their
  * own whose hook makes every request carry the CSRF header (REQ-217).
  */
@@ -59,6 +68,51 @@ export function accountRoutes(
           }),
         );
       });
+      app.get(
+        '/account',
+        { schema: { tags: ['account'], response: { 200: Account, ...always } } },
+        async (req, reply) =>
+          sendResult(reply, await controller.getAccount(sessionTokenFrom(req.headers.cookie))),
+      );
+      app.patch(
+        '/account',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: { tags: ['account'], body: AccountUpdate, response: { 200: Account, ...writes } },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.updateAccount(
+              sessionTokenFrom(req.headers.cookie),
+              req.body.display_name,
+              authTrailFor(req),
+            ),
+          ),
+      );
+      app.post(
+        '/account/password',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['account'],
+            body: PasswordChange,
+            response: { 204: NoBody, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.changePassword(
+              sessionTokenFrom(req.headers.cookie),
+              {
+                currentPassword: req.body.current_password,
+                newPassword: req.body.new_password,
+              },
+              authTrailFor(req),
+            ),
+          ),
+      );
       app.post(
         '/account/totp',
         {

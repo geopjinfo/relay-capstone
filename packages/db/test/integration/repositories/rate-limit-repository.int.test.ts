@@ -197,3 +197,17 @@ describe('sign-up buckets', () => {
     ).rejects.toThrow(/check constraint/);
   });
 });
+
+describe('session buckets', () => {
+  it("REQ-787: the api role counts a signed-in user's requests in a session bucket apart from a key's", async () => {
+    const user = id();
+    expect(await limits.hit('session', user, 60)).toMatchObject({ hits: 1 });
+    expect(await limits.hit('session', user, 60)).toMatchObject({ hits: 2 });
+    expect(await limits.hit('api_key', user, 60)).toMatchObject({ hits: 1 });
+    const stored = await db.pool.query<{ scope: string }>(
+      'SELECT scope FROM rate_limit_buckets WHERE bucket_sha256 = $1',
+      [bucketKey('session', user)],
+    );
+    expect(stored.rows).toEqual([{ scope: 'session' }]);
+  });
+});

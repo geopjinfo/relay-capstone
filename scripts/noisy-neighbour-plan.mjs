@@ -42,12 +42,11 @@ export function drillOptions(values) {
     .split(',')
     .map((w) => integer('workers', w.trim(), 1, 16));
   if (workers.length === 0) throw new Error('--workers names no worker count');
-  const workspaces = values.workspaces ?? 'default';
+  // `own` (each tenant its own org and workspace) since worker tenancy (REQ-714); `default` puts
+  // both in ws_default, as E-033 ran before the worker wrote outside it (D-2110).
+  const workspaces = values.workspaces ?? 'own';
   if (workspaces !== 'default' && workspaces !== 'own')
     throw new Error('--workspaces must be default or own');
-  // On main the worker writes steps into ws_default only, so every run elsewhere fails its first
-  // step on steps_run_workspace_fk (D-2102).
-  if (workspaces === 'own') throw new Error('--workspaces own needs worker tenancy (REQ-714)');
   return {
     runs: integer('runs', values.runs ?? '10000', 1, 1_000_000),
     workers,

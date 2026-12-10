@@ -85,7 +85,13 @@ export interface UserRepository {
    * Links an OIDC account to a user. False when the account is already linked, or the user
    * already has a link for this issuer; the caller re-reads to tell which.
    */
-  linkIdentity(userId: string, issuer: string, subject: string): Promise<boolean>;
+  /** `email` is the provider's verified email, shown on the account page (REQ-726). */
+  linkIdentity(
+    userId: string,
+    issuer: string,
+    subject: string,
+    email?: string | null,
+  ): Promise<boolean>;
   /** The operator's create (scripts/user-create): user, credentials and both memberships. */
   createLocal(user: NewLocalUser): Promise<CreateUserOutcome>;
   /** The operator's create for an OIDC user, optionally with a workspace membership. */
@@ -188,11 +194,11 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
       );
     },
 
-    async linkIdentity(userId, issuer, subject) {
+    async linkIdentity(userId, issuer, subject, email = null) {
       // Either unique key may be taken; neither aborts the transaction.
       const row = await db
         .insertInto('user_identities')
-        .values({ user_id: userId, issuer, subject })
+        .values({ user_id: userId, issuer, subject, email })
         .onConflict((oc) => oc.doNothing())
         .returning('user_id')
         .executeTakeFirst();
@@ -236,7 +242,13 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
       if (user.workspaceRole !== null) await lockWorkspaceMembers(executor, user.workspaceId);
       const inserted = await executor
         .insertInto('users')
-        .values({ id: user.id, email: user.email, display_name: user.displayName })
+        .values({
+          id: user.id,
+          email: user.email,
+          display_name: user.displayName,
+          // An operator proved who this person is before making the account (RUNBOOK).
+          email_verified_at: sql<Date>`now()`,
+        })
         .onConflict((oc) => oc.expression(sql`lower(email)`).doNothing())
         .returning('id')
         .executeTakeFirst();

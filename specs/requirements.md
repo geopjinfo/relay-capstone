@@ -1151,6 +1151,7 @@ Depends on REQ-237. Decision D-1140.
 - The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside their own named regions (REQ-256, D-940).
 - Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, signed in or with a token. In a real browser it shows no CSP violation in the light or the dark theme, and the skip link is on screen when focused.
 
+- On a phone (below 640 px) the top bar fits one row at 390 px and wraps below that: the mark without the wordmark, the environment badge, Live (its "Updated" line goes to screen readers while live; a problem stays in view), Help as an icon with its name kept, and the account button cut short with "…". Below md the navigation is one row that scrolls inside itself (below 24rem, as at 320 px or 400% zoom, it wraps instead), words only, current section underlined, with Overview, Workflows, Runs and Approvals in view at 390 px. Nothing becomes fixed or sticky; the preview's bottom tab bar is not used (D-1987).
 ### REQ-242 Primitives on Base UI (v2 Must, G4a)
 - The console renders under Base UI's `CSPProvider` with style elements off, so no primitive adds a `<style>` tag (REQ-083).
 - `StatusChip` shows a status as its text plus an icon hidden from screen readers, coloured by its `data-status` key. Every run, step and workflow status has its icon; an unknown status still shows its text. A running or dispatching status turns only when motion is allowed and shows a still icon otherwise.
@@ -1223,6 +1224,7 @@ Depends on REQ-237. Decision D-1140.
 - Recent runs: the newest 10 of any status, each linking to the run, polled every 5 seconds like the runs list, with a link to every run.
 - A stats failure blanks the tiles and the chart and says so in a status line; the two lists still load. A list's own failure shows its error where the list goes.
 
+- An empty bucket draws a faint baseline tick in the hairline colour, so an hour or day with no runs reads as zero. When any bucket has failures, the caption names the worst one ("Most failures: 8 at Dec 1, 03:00 UTC", the earliest on a tie) and a mark above that column reads "8 failed"; the mark is hidden from screen readers, which get the caption and each column's words. The chart keeps D-412's two series (D-1988).
 ### REQ-249 Graph view (v2 Should, G4b)
 - A signed-in session sees the workflow as a graph on the workflow page and on the run page, under a "Graph" heading. A token tab keeps v1's pages, markup and calls exactly. The graph is drawn by the builder canvas (`src/builder/`, React Flow and dagre) in read-only mode, so the editor (REQ-315) and this view share one renderer. It loads as the lazy builder chunk, never in the first load (REQ-244).
 - Cards: a trigger card naming the trigger type, then one card per node with its id and type. Edges follow `next`, `on_true` (labelled "Yes") and `on_false` (labelled "No"). An edge that goes back to a step already on the path from the trigger is drawn dashed, so loops read as loops. An edge to a node the definition doesn't hold (a draft) goes to a dashed "missing" card naming the id. A node id used twice (a draft) gets a card per copy, the later ones marked as duplicates. Layout is top to bottom with dagre, ignoring back edges.
@@ -5378,6 +5380,15 @@ Part two (D-2109): the ASVS L2 re-run in multi mode.
 - The B17 rows whose REQs are done move to Built or Partial with their tests.
 - `test/unit/tooling/asvs-report.test.ts` fails when a row has no multi-mode verdict, the summary counts drift from the rows, a changed row isn't a finding, a gap names no REQ, or the run section loses its commit or leak-suite pass counts.
 
+### REQ-787 Per-session request rate limit in multi mode (v3 Must, T6)
+Decision D-2111. Closes the signed-in half of ASVS V2.4.1 in multi mode; queue admission and the claim stay with REQ-743 and REQ-742.
+- With `RELAY_TENANCY=multi` and `RELAY_RATE_LIMITS` on, every platform request with a session cookie counts against its user in the REQ-260 buckets (scope `session`, migration 0146), over the same `RELAY_RATE_WINDOW_SECONDS` window. All of a user's sessions share the one bucket, so signing in again buys no more requests.
+- The limit is `RELAY_RATE_SESSION` (1 to 1,000,000, default 1,200 a window). It is an environment value, not a runtime setting, so no org or workspace admin can raise it.
+- The request is counted once its session is found, before the CSRF, membership, TOTP and role checks, so refused requests count too. A cookie that finds no session is not counted.
+- Over the limit is 429 `rate_limited` with `Retry-After` and `Cache-Control: no-store`, a `rate_limited` security event with reason `session`, and `relay_rate_limited_total{scope="session"}`.
+- Single mode is unchanged: sessions there are not limited (REQ-260). The demo token stays unlimited; multi mode refuses it (REQ-701). With `RELAY_RATE_LIMITS` off nothing is counted.
+- The graded OpenAPI document doesn't change; the production document's `rate_limited` row names the limit.
+
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
 
@@ -5401,6 +5412,8 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 
 ### REQ-726 Account and org lifecycle (v3 Must, T2)
 - `GET /account` lists the account, its linked Google and GitHub identities, whether TOTP is on or will be required, and the orgs the user is the only owner of.
+- `PATCH /account` renames the person (1 to 120 characters after trimming) and answers with the account. `POST /account/password` needs the current password when the account has one and sets a first one on a provider-only account; the new one is at least 12 characters, differs from the current and contains neither the product name nor part of the email. A change ends every other session of the user, keeps the one that made it, and is refused with `revision_conflict` if the password changed in between. Wrong current passwords are throttled per account apart from sign-in. In single mode only an operator adds a password (403), and `totp_required` is true for every password account; in multi mode it is true for a password account once an org is shared (D-V3-6). Only Google and GitHub links are listed; an install's own OIDC issuer is not. The answers carry `Cache-Control: no-store`.
+- A TOTP-less local account in a shared org is refused workspace requests with 403 `totp_enrolment_required`, its own code, so the console can send the person to set it up.
 - `DELETE /account` needs the account email typed again and a 6-digit code when TOTP is on; deletion waits while the user is the only owner of an org.
 - Console `#/settings/account`, from the user menu (D-2096): email and whether it is verified; display name; change password with the current one, or set one on a provider-only account, at least 12 characters and different from the current; sign-in methods with linked providers and two-step state, warning when an org will require it; Delete account lists the orgs the user solely owns and stays off until they're handed over, otherwise asks for the email (any case) and a 6-digit code when two-step is on, then returns to sign-in. An api without `/account` says so.
 - A saved display name shows in the user menu at once. Deleting leaves the way sign-out does: polls stop and the session's other tabs are told to leave; a refused deletion keeps the dialog open with the api's words (D-2122).
@@ -5636,16 +5649,24 @@ Part one (D-2011): the api's caches.
 - In multi mode a runtime setting written in one workspace, read through the cache, never answers another workspace (integration test).
 - Part two covers SSE subscriptions and outbound change-feed dedupe sets, with REQ-762's side-channel suite.
 
+### REQ-715 Background work per workspace (v3 Must, T1)
+Part one (D-2012): the api's loops.
+- In multi mode each api background job (schedules, the limits sweeper, bulk actions, approval expiry and reminders, the sub-workflow router, spend anomalies, AI drift, insight digests, retention) runs as a loop that lists the workspaces through `relay_workspace_ids()` (migration 0141, an owner's function that returns ids only) and runs one tick per workspace, in turn, with that workspace as the tenant. No transaction spans two workspaces.
+- A failure in one workspace is logged with its `workspace_id` and the pass goes on. Shutdown stops each loop and waits for the pass in flight.
+- Schedule rows are reconciled once per workspace at start.
+- Single mode starts the same loops as before, as the default workspace.
+- Part two: the change feed's fan-out, the audit sealer and the worker's own loops.
+
 ## v3 T4 fair-share queueing
 
 ### REQ-740 Noisy-neighbour drill (v3 Must, T4)
-The baseline before any fair-share change (REQ-741 to REQ-745): it measures today's claim and changes no engine code. Decision D-2102, results in EXPERIMENTS.md E-033.
+The baseline before any fair-share change (REQ-741 to REQ-745): it measures today's claim and changes no engine code. Decisions D-2102 and D-2110, results in EXPERIMENTS.md E-033 (shared workspace) and E-034 (own workspaces).
 - `pnpm drill:noisy-neighbour` runs against a migrated Postgres named by `DATABASE_URL`. For each worker count it seeds two tenants, A and B, each with a published one-step workflow, inserts A's due runs and jobs in batches of `--batch` (default 1,000) in the trigger's column shape, then has B trigger one run every `--b-interval-ms` (default 1,000) until A has drained.
 - The runs execute on real worker processes (`apps/worker` with its shipped defaults) against the pack's mock world; the drill starts and stops both itself.
-- Defaults are REQ-740's: `--runs 10000` and `--workers 1,3`, one phase per worker count, each phase with fresh tenants. `--workspaces default` puts both workflows in `ws_default`, since the worker writes steps only there today; `--workspaces own` (each tenant its own org and workspace) is refused until REQ-714 lands.
+- Defaults are REQ-740's: `--runs 10000` and `--workers 1,3`, one phase per worker count, each phase with fresh tenants. `--workspaces own`, the default since worker tenancy (REQ-714), seeds each tenant as its own org and workspace; `--workspaces default` puts both workflows in `ws_default`, as E-033 ran before REQ-714.
 - B's queue wait is claim time (`runs.started_at`) less due time (the `now()` its job became due), reported as count, nearest-rank p50 and p95, and max; A's drain time runs from its first run due to its last run finished. Every run of both tenants must succeed or the drill fails.
 - The drill refuses to start while any job is due or leased, and a phase that stops early deletes its unfinished jobs, so an aborted run can't skew the next baseline. Every HTTP call, the mock world's start (proven by its own bound banner, not a health check), each worker's ready line and each stop have a timeout, with SIGKILL after a 10 s grace; a worker or the mock world exiting mid-phase fails it.
-- Output is one markdown row per worker count and the same as one JSON line; a failure prints `FAIL REQ-740 <reason>` and exits 1. A 40-run variant at 1 and 3 workers runs in the e2e suite.
+- Output is one markdown row per worker count and the same as one JSON line; a failure prints `FAIL REQ-740 <reason>` and exits 1. A 40-run variant at 1 and 3 workers in own workspaces, and a 20-run `default` variant at 1 worker, run in the e2e suite.
 
 ### REQ-715 Background work per workspace (v3 Must, T1)
 Part one (D-2012): the api's loops.
@@ -5660,3 +5681,9 @@ Part one (D-2012): the api's loops.
 - `createUnitOfWork` takes `holdCapMs`. When set, a transaction that holds its pooled connection longer has its running statement cancelled with `pg_cancel_backend`, matched on both backend pid and transaction start so a later borrower of the same connection is never hit, and rolls back with `HoldCapExceededError` (code `hold_cap_exceeded`) whatever the callback returns; it is not retried as a deadlock. Unset, the unit of work runs no extra query.
 - The api reads `DATABASE_HOLD_CAP_MS` (0 to 600000, default 0 = off). When set, every request unit of work built from the api's hooks gets the cap, cancelling through a one-connection pool of its own; the api's background jobs (bulk processor, scheduler, child-run and failure routers, approval and AI sweepers), the purge role and the worker run without it, on units of work of their own. A capped request answers 503 `database_busy` with `Retry-After: 1`.
 - A slow-tenant drill (`pnpm drill:slow-tenant`) runs one tenant's slow transactions on every connection of a 4-connection pool beside another tenant's short ones and reports the second tenant's p50 and p95 with the cap off and on (EXPERIMENTS.md E-032); with the cap on that p95 stays under twice the cap and none of its requests fail.
+
+### REQ-741 Org id on jobs (v3 Must, T4, GR)
+- Migration 0143 adds a nullable `jobs.org_id` and a trigger that sets it from the job's workspace on every insert and on any update naming `workspace_id` or `org_id`, overwriting what the writer sent, so no writer changes and no caller can charge another org. The trigger function runs as the owner, because the api role sees only its own workspace. `CHECK (org_id IS NOT NULL)` and a foreign key to `organizations` go in `NOT VALID`; they bind every new row at once.
+- Migration 0144 fills `org_id` on older rows, validates both constraints, and adds `jobs_ready_org_run_at_idx` on `(org_id, run_at) WHERE state = 'ready'` for the fair claim. It refuses to finish if a prebuilt index under that name is invalid or a different shape.
+- With `org_id` on `jobs`, 0144 adds the restrictive `relay_api` org policy `jobs_api_org` (REQ-703 lint), after the backfill; the worker and purge roles are unchanged (D-2020).
+- The claim statements and their plans don't change: the graded claim text stays byte for byte (`job-claim-sql.test`) and the claim still uses `jobs_ready_run_at_idx` (`claim-depth.int.test`).

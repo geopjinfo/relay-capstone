@@ -65,25 +65,26 @@ export function AppShell(props: {
       >
         Skip to main content
       </a>
-      <header className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-4 py-2">
+      <header className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-4 py-2 max-sm:gap-x-2">
         <span className="inline-flex items-center gap-1.5 font-mono text-sm font-medium lowercase">
           <TraceMark plot />
-          relay
+          <span className="max-sm:sr-only">relay</span>
         </span>
         {props.environment}
-        <div className="ml-auto flex items-center gap-3">{props.user}</div>
+        <div className="ml-auto flex items-center gap-3 max-sm:gap-2">{props.user}</div>
       </header>
       <div className="flex flex-1 flex-col md:flex-row">
+        {/* One scrolling strip on a phone; below 24rem (320 px, 400% zoom) it wraps, as reflow (WCAG 1.4.10) asks. */}
         <nav
           aria-label="Main"
-          className={`flex flex-wrap gap-1 border-b border-border bg-surface px-2 py-2 md:w-52 md:shrink-0 md:flex-col md:items-stretch md:gap-px md:border-r md:border-b-0 ${focus ? 'md:hidden' : ''}`}
+          className={`flex flex-nowrap gap-1 overflow-x-auto border-b border-border bg-surface px-2 py-2 max-[24rem]:flex-wrap max-[24rem]:overflow-x-visible md:w-52 md:shrink-0 md:flex-col md:items-stretch md:gap-px md:overflow-x-visible md:border-r md:border-b-0 ${focus ? 'md:hidden' : ''}`}
         >
           {props.nav.map((item, i) => {
             const Icon = item.icon;
             const opensGroup = item.group !== undefined && item.group !== props.nav[i - 1]?.group;
             return (
               <Fragment key={item.href}>
-                {/* A label only where the nav is a column; the wrapped mobile row has no room. */}
+                {/* A label only where the nav is a column; the one-row phone strip has no room. */}
                 {opensGroup && (
                   <p
                     data-nav-group
@@ -95,9 +96,10 @@ export function AppShell(props: {
                 <a
                   href={item.href}
                   aria-current={item.current ? 'page' : undefined}
-                  className="flex min-h-8 items-center gap-2.5 rounded-control border-l-2 border-transparent px-2 font-medium text-fg-muted no-underline hover:bg-hover hover:text-fg aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:text-fg"
+                  className="flex min-h-8 shrink-0 items-center gap-2.5 rounded-control max-sm:px-1.5 whitespace-nowrap md:whitespace-normal border-b-2 border-transparent md:border-b-0 md:border-l-2 px-2 font-medium text-fg-muted no-underline hover:bg-hover hover:text-fg aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:text-fg"
                 >
-                  <Icon {...ICON} size={16} className="shrink-0" />
+                  {/* Words only on a phone, so the four everyday sections fit the strip without scrolling. */}
+                  <Icon {...ICON} size={16} className="shrink-0 max-sm:hidden" />
                   {item.label}
                 </a>
               </Fragment>
