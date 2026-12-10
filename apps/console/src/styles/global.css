@@ -553,6 +553,42 @@
   }
 }
 
+/*
+ * Dialogs spring in (ADR-0013, D-2155): the fade at the dialog step, the scale on the overlay
+ * spring over the slow step. They leave by fading at three quarters, never moving. Cut motion
+ * keeps a short fade and drops the scale. Base UI sets the starting and ending states and waits
+ * for the transition before it unmounts.
+ */
+.overlay-spring {
+  transition:
+    opacity var(--dur-base) var(--ease),
+    scale var(--dur-slow) var(--ease-spring);
+
+  @variant motion-cut {
+    transition: opacity var(--dur-fast) var(--ease);
+    scale: none;
+  }
+}
+
+.overlay-spring[data-starting-style] {
+  opacity: 0;
+  scale: 0.96;
+}
+
+.overlay-spring[data-ending-style] {
+  opacity: 0;
+  transition: opacity calc(var(--dur-base) * var(--dur-exit-factor)) var(--ease);
+}
+
+.scrim-fade {
+  transition: opacity var(--dur-base) var(--ease);
+}
+
+.scrim-fade[data-starting-style],
+.scrim-fade[data-ending-style] {
+  opacity: 0;
+}
+
 /* The dimmed page behind a modal dialog (REQ-303). */
 @utility scrim {
   background: var(--scrim);
