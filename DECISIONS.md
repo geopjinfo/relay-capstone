@@ -6894,3 +6894,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** a signed-in workflow page draws `PageHeader` (D-1986) with the workflow id as eyebrow and the workflow's links as actions, then a new `FactStrip` component (a `<dl>` of small bordered tiles, mono values) for status, trigger, entry, step cap, timeout and AI token cap, then the graph, the nodes table and the definition JSON in that order. The Test cases link moves from the graph section to the header. A token tab keeps v1's markup unchanged.
 - **Why:** the design re-score scored the workflow page 3 out of 7 with no gain: a label/value stack with no header, and the JSON above the graph. The graph is what most visitors open the page for, and the facts read faster side by side. `FactStrip` is shared so the run page can use it next.
 - **Trade-off:** editors see both Edit in builder (header) and Open in builder (graph); the second stays because approvers and viewers need a way to the read-only builder too (D-1818).
+
+## D-2162 Run callouts take a leading rule and an icon instead of a coloured box
+- **Date:** 2026-12-10
+- **Decision:** `run-callouts.tsx` draws its four callouts through one `Note`: the `--border` hairline on three edges, a 2 px rule on the leading edge in the tone's solid colour (`danger`, `warning`, or `border-strong` for a plain wait), the tone's existing subtle tint, and an aria-hidden Lucide icon (CircleX, Hand, RotateCw, Hourglass) in a column before the text. Labels, roles and text are unchanged.
+- **Why:** the design re-score marked the run page down for a full red box around the error, where the app preview uses a tinted callout with a left rule. The rule keeps the tone visible at a glance and the tint keeps it findable, without an outline competing with the page's other panels.
+- **Trade-off:** the fact strip the re-score also asked for waits for `FactStrip` from D-2161 to reach main, so that each PR stays small.
