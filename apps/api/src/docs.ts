@@ -165,7 +165,10 @@ function securityFor(url: string): Record<string, string[]>[] {
     url.startsWith('/slack/links/') ||
     url === '/teams/links' ||
     url.startsWith('/teams/links/') ||
-    url.startsWith('/operator/')
+    url.startsWith('/operator/') ||
+    // A grant needs a signed-in org owner or admin; a key is refused (REQ-781).
+    url === '/support-access' ||
+    url.startsWith('/support-access/')
   )
     return [{ session: [] }];
   // Stripe's signature is the credential, checked by the route itself (REQ-771).

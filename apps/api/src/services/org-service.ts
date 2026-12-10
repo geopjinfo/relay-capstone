@@ -30,6 +30,7 @@ import type {
 import { DatabaseFailureError, UNLIMITED_PLAN, type PlanLimitKey } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import { planAdmits, type PlanRepositories, type PlanWarning } from './plan-gate.js';
+import type { OrgInviteService } from './org-invite-service.js';
 import { fail, ok, type Result } from './result.js';
 
 /** A new workspace, with the plan warning when it leaves the org at 80% or more (REQ-752). */
@@ -205,6 +206,8 @@ export function createOrgService(deps: {
     readonly uow: (workspaceId: string) => UnitOfWork<PlannedWorkspaceRepos>;
     readonly log: Logger;
   };
+  /** The org's open invites for its members page (REQ-732); none when invites aren't wired. */
+  readonly invites?: Pick<OrgInviteService, 'pending'>;
   /**
    * The usage page's read (REQ-755), in one of the org's workspaces since the plan and the counts
    * are read through a workspace's org. Without it the route answers not_found.
@@ -394,8 +397,8 @@ export function createOrgService(deps: {
       const org = await adminOf(user, orgSlug);
       if (!org.ok) return org;
       const rows = await deps.orgs.members(user.id, org.value.orgId);
-      // Invites come with REQ-732; until then the list has none to show.
-      return ok({ current_user_id: user.id, members: rows.map(memberOut), invites: [] });
+      const invites = (await deps.invites?.pending(user, org.value.orgId)) ?? [];
+      return ok({ current_user_id: user.id, members: rows.map(memberOut), invites });
     },
 
     async updateMember(user, orgSlug, userId, change) {

@@ -30,6 +30,7 @@ import type {
 import type { Cache } from '@relay/platform';
 import { sessionLimitIssue } from '../config.js';
 import { auditSourceOf, type AuditSource, type AuthTrail } from '../lib/audit-source.js';
+import { apiKeyLimit, type OrgRateLimits } from '../lib/org-rate-plans.js';
 import { can, type Actor } from '../lib/permissions.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
@@ -81,6 +82,11 @@ export interface LimitsFacts {
   // The cap admission enforces, or would enforce with its flag on.
   readonly maxReadyJobs: number;
   readonly maxBodyBytes: number;
+  /** Multi mode with rate limits on: `RELAY_RATE_SESSION` and the request workspace's org limits (REQ-787). */
+  readonly requests?: {
+    readonly session: number;
+    readonly org: () => Promise<OrgRateLimits | null>;
+  };
 }
 
 const RATE_LIMIT_KEYS = ['hook_ip', 'hook_workflow', 'api_key'] as const;
@@ -488,6 +494,8 @@ export function createSettingsService(deps: {
         };
       });
       const window = boot.rate_window_seconds;
+      const requests = facts.requests;
+      const org = requests === undefined ? null : await requests.org();
       return {
         limits: [
           ...rate,
@@ -522,6 +530,18 @@ export function createSettingsService(deps: {
             editable: false,
           },
         ],
+        ...(requests === undefined
+          ? {}
+          : { session: { value: requests.session, unit: 'requests', env: 'RELAY_RATE_SESSION' } }),
+        ...(org === null
+          ? {}
+          : {
+              org: {
+                requests_per_window: org.requests,
+                // The same pick the limiter makes for a key of this workspace.
+                api_key_requests_per_window: apiKeyLimit(effective('api_key', rows), org),
+              },
+            }),
       };
     },
     put(key: SettingKey, body: unknown, actor: Actor | undefined, log: Logger, trail: AuthTrail) {

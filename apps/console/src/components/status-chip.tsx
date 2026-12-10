@@ -36,6 +36,16 @@ export const STATUS_ICONS: Readonly<Record<string, LucideIcon>> = {
   published: Send,
 };
 
+/** A run status's colour as a fill, for a swatch beside its name (the chip's ink colour). */
+export const STATUS_SWATCH: Readonly<Record<string, string>> = {
+  queued: 'bg-status-queued-fg',
+  running: 'bg-status-running-fg',
+  waiting_approval: 'bg-status-waiting-approval-fg',
+  succeeded: 'bg-status-succeeded-fg',
+  failed: 'bg-status-failed-fg',
+  cancelled: 'bg-status-cancelled-fg',
+};
+
 const SPINS = new Set(['running', 'dispatching']);
 
 /** Status as text first, with its icon and chip colour repeating it (REQ-041, REQ-242). */

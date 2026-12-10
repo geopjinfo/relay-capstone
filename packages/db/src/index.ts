@@ -480,6 +480,12 @@ export {
   type SpaceWrite,
 } from './repositories/org-repository.js';
 export {
+  createOrgInviteRepository,
+  type InviteWrite,
+  type OrgInviteRepository,
+  type OrgInviteRow,
+} from './repositories/org-invite-repository.js';
+export {
   createOrgSsoRepository,
   type OrgDomainRow,
   type OrgSamlSettings,
