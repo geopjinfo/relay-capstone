@@ -70,7 +70,7 @@ const toOrg = (raw: unknown): OperatorOrg => {
  * definer function, so the api role gains no read of any org's tenant data.
  */
 export interface OperatorRepository {
-  /** Up to `limit` (1 to 200) orgs in id order, after `after` when given. `since`: YYYY-MM-DD. */
+  /** Up to `limit` (1 to 201: a page and one more) orgs in id order, after `after` when given. `since`: YYYY-MM-DD. */
   list(after: string | null, limit: number, since: string): Promise<readonly OperatorOrg[]>;
   get(orgId: string, since: string): Promise<OperatorOrg | null>;
   /** Sets or, with null, clears the org's limits override; audited in the org when it changes. */

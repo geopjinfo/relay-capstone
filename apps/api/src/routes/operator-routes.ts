@@ -13,7 +13,12 @@ import type { RelayFastify, RouteRegistrar } from '../app.js';
 import type { OperatorActor, OperatorController } from '../controllers/operator-controller.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { errorBody } from '../controllers/http-result.js';
-import { hashSessionToken, sessionTokenFrom, type SessionVerifier } from '../lib/session-token.js';
+import {
+  hashSessionToken,
+  sessionTokenFrom,
+  TOTP_ENROLMENT_MESSAGE,
+  type SessionVerifier,
+} from '../lib/session-token.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import { DEFAULT_TENANT, runAsTenant } from '../tenancy/request-tenant.js';
 import { csrfHeaderOk } from './auth-prehandler.js';
@@ -47,10 +52,16 @@ const operators = new WeakMap<FastifyRequest, string>();
  */
 function operatorAuth(opts: OperatorRouteOptions) {
   const allowed = new Set(opts.operatorUserIds);
-  const notFound = (reply: FastifyReply) =>
-    reply.code(ERROR_STATUS.not_found).send(errorBody({ code: 'not_found', message: 'Not found' }));
+  // The app's own not-found answer, word for word, so a tenant can't tell the routes exist.
+  const notFound = (req: FastifyRequest, reply: FastifyReply) =>
+    reply.code(ERROR_STATUS.not_found).send(
+      errorBody({
+        code: 'not_found',
+        message: `No route for ${req.method} ${req.url.split('?')[0] ?? ''}`,
+      }),
+    );
   return async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    if (req.headers.authorization !== undefined) return notFound(reply);
+    if (req.headers.authorization !== undefined) return notFound(req, reply);
     const token = sessionTokenFrom(req.headers.cookie);
     if (token === null) {
       await reply
@@ -67,7 +78,7 @@ function operatorAuth(opts: OperatorRouteOptions) {
       opts.events?.record(req, 'session_forbidden', {
         reason: found === null ? 'no_active_session' : 'not_operator',
       });
-      return notFound(reply);
+      return notFound(req, reply);
     }
     req.log = req.log.child({ operator_id: found.userId, session_id: found.sessionId });
     reply.log = reply.log.child({ operator_id: found.userId, session_id: found.sessionId });
@@ -78,6 +89,18 @@ function operatorAuth(opts: OperatorRouteOptions) {
           message: `A signed-in change needs the ${CSRF_HEADER}: 1 header`,
         }),
       );
+      return;
+    }
+    // An operator outranks any org's owner, so the owners' TOTP rule applies to it (D-2180).
+    const mustEnrol = await runAsTenant(
+      DEFAULT_TENANT,
+      async () => (await opts.sessions.requiresTotpEnrolment?.(found.userId, 'owner')) ?? false,
+    );
+    if (mustEnrol) {
+      opts.events?.record(req, 'session_forbidden', { reason: 'totp_enrolment_required' });
+      await reply
+        .code(ERROR_STATUS.forbidden)
+        .send(errorBody({ code: 'forbidden', message: TOTP_ENROLMENT_MESSAGE }));
       return;
     }
     void reply.header('cache-control', 'private, no-store');

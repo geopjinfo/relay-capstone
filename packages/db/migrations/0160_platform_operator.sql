@@ -9,6 +9,7 @@ SET lock_timeout = '5s';
 -- The operator's per-org limits, laid over the plan's (D-2182): a key here wins, null included
 -- (no limit). Billing (relay_billing_apply) replaces `limits` and never touches this column.
 ALTER TABLE org_plans ADD COLUMN limits_override jsonb
+  CONSTRAINT org_plans_limits_override_object
   CHECK (limits_override IS NULL OR jsonb_typeof(limits_override) = 'object');
 
 -- A suspended org starts no new runs (D-2181). One row while suspended; unsuspending deletes it.
@@ -29,6 +30,24 @@ CREATE POLICY org_suspensions_api_org ON org_suspensions AS RESTRICTIVE FOR ALL 
 
 DO $$
 BEGIN
+  -- The callers' checks, repeated here because any code running as relay_api can call the
+  -- functions below (D-2180): an operator's user id and an operator channel, else 22023.
+  EXECUTE format($f$
+    CREATE FUNCTION relay_operator_check_actor(p_actor text, p_channel text)
+      RETURNS void
+      LANGUAGE plpgsql SET search_path = pg_catalog, %I, pg_temp
+    AS $body$
+    BEGIN
+      IF p_actor IS NULL OR p_actor !~ '^usr_[A-Za-z0-9_-]{1,64}$' THEN
+        RAISE EXCEPTION 'operator actor must be a user id (usr_...)' USING ERRCODE = '22023';
+      END IF;
+      IF p_channel IS NULL OR p_channel NOT IN ('console', 'api', 'cli') THEN
+        RAISE EXCEPTION 'operator channel must be console, api or cli' USING ERRCODE = '22023';
+      END IF;
+    END
+    $body$
+  $f$, current_schema());
+
   -- Orgs in id order after `p_after`, or the one `p_org_id` names: metadata, plan, state, counts
   -- and usage summed from `p_since`. Counts only: nothing inside a workspace is returned.
   EXECUTE format($f$
@@ -56,7 +75,8 @@ BEGIN
        WHERE (p_org_id IS NULL OR o.id = p_org_id)
          AND (p_after IS NULL OR o.id > p_after)
        ORDER BY o.id
-       LIMIT least(greatest(p_limit, 1), 200)
+       -- 201: a page of 200 plus the one row that tells the caller another page follows.
+       LIMIT least(greatest(p_limit, 1), 201)
     $body$
   $f$, current_schema());
 
@@ -69,8 +89,37 @@ BEGIN
       LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
     DECLARE
+      -- planLimitsSchema's keys (REQ-750); a db test pins this list to the Zod schema.
+      allowed CONSTANT text[] := ARRAY['runs_per_month', 'steps_per_month',
+        'ai_spend_micros_per_month', 'members', 'workspaces', 'workflows', 'storage_bytes',
+        'retention_days', 'running_jobs', 'queued_jobs'];
       before jsonb;
+      k text;
+      v jsonb;
     BEGIN
+      PERFORM relay_operator_check_actor(p_actor, p_channel);
+      IF p_override IS NOT NULL THEN
+        IF jsonb_typeof(p_override) <> 'object' THEN
+          RAISE EXCEPTION 'limits override must be an object' USING ERRCODE = '22023';
+        END IF;
+        -- Each value as planLimitsSchema takes it: null, or a whole number in range.
+        FOR k, v IN SELECT * FROM jsonb_each(p_override) LOOP
+          IF NOT k = ANY (allowed) THEN
+            RAISE EXCEPTION 'unknown plan limit %%', k USING ERRCODE = '22023';
+          END IF;
+          IF jsonb_typeof(v) = 'null' THEN
+            CONTINUE;
+          END IF;
+          -- Counts run 0 to 2^53 - 1; retention_days 1 to 3650, as a workspace's own (0028).
+          IF jsonb_typeof(v) <> 'number' OR v::text::numeric <> trunc(v::text::numeric)
+             OR v::text::numeric < (CASE WHEN k = 'retention_days' THEN 1 ELSE 0 END)
+             OR v::text::numeric > (CASE WHEN k = 'retention_days' THEN 3650
+                                         ELSE 9007199254740991 END) THEN
+            RAISE EXCEPTION 'plan limit %% must be null or a whole number in range', k
+              USING ERRCODE = '22023';
+          END IF;
+        END LOOP;
+      END IF;
       IF NOT EXISTS (SELECT 1 FROM organizations WHERE id = p_org_id) THEN
         RETURN 'unknown_org';
       END IF;
@@ -105,6 +154,7 @@ BEGIN
     DECLARE
       result text;
     BEGIN
+      PERFORM relay_operator_check_actor(p_actor, p_channel);
       IF NOT EXISTS (SELECT 1 FROM organizations WHERE id = p_org_id) THEN
         RETURN 'unknown_org';
       END IF;
@@ -134,6 +184,7 @@ BEGIN
   $f$, current_schema());
 END
 $$;
+REVOKE ALL ON FUNCTION relay_operator_check_actor(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION relay_operator_orgs(text, text, integer, date) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION relay_operator_orgs(text, text, integer, date) TO relay_api;
 REVOKE ALL ON FUNCTION relay_operator_set_limits(text, jsonb, text, text, text) FROM PUBLIC;

@@ -4,15 +4,21 @@ import { z } from 'zod';
 import { WORKSPACE_HEADER } from '@relay/contract';
 import { createApiKeyRepository, createSessionRepository, DEFAULT_WORKSPACE_ID } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
-import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
+import {
+  mintSessionToken,
+  sessionCookie,
+  TOTP_ENROLMENT_MESSAGE,
+} from '../../../src/lib/session-token.js';
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
+import { failedRecoverySource, startRecoveryApi } from '../../support/recovery-fixture.js';
 
 // REQ-780 on a multi-mode api logged in as relay_api, so every operator read and write goes
 // through the definer functions and the org policies still hold for tenants.
 const B = 'ws_op_b';
 const ORG_B = 'org_op_b';
 const OPERATOR = 'usr_operator_1';
+const UNENROLLED = 'usr_operator_2';
 const JSON_TYPE = { 'content-type': 'application/json' };
 const ENV = {
   RELAY_PROFILE: 'production',
@@ -20,7 +26,9 @@ const ENV = {
   RELAY_DEMO_TOKEN: '',
   RELAY_DEMO_TOKEN_DISABLED: 'true',
   RELAY_LOCAL_LOGIN: 'true',
-  RELAY_OPERATOR_USER_IDS: OPERATOR,
+  RELAY_RECOVERY: 'true',
+  RELAY_REQUIRE_TOTP_FOR_ADMINS: '1',
+  RELAY_OPERATOR_USER_IDS: `${OPERATOR},${UNENROLLED}`,
 };
 let owner: ApiHarness;
 let h: ApiHarness;
@@ -46,6 +54,18 @@ async function session(userId: string, workspaceId: string | null) {
     .values({ id: userId, email: `${userId}@example.com` })
     .onConflict((oc) => oc.doNothing())
     .execute();
+  // A local login always carries a TOTP secret; the unenrolled operator has none.
+  if (userId === OPERATOR) {
+    await owner.db
+      .insertInto('user_credentials')
+      .values({
+        user_id: userId,
+        password_hash: '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA',
+        totp_secret: Buffer.alloc(20, 1),
+      })
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+  }
   if (workspaceId !== null) {
     await owner.db
       .insertInto('workspace_memberships')
@@ -119,7 +139,7 @@ const auditInB = async (action: string) =>
 describe('platform operator (REQ-780)', () => {
   beforeAll(async () => {
     setTenancyMode('multi');
-    owner = await startApi({ env: ENV });
+    owner = await startRecoveryApi({ env: ENV });
     await owner.db.insertInto('organizations').values({ id: ORG_B, name: 'B' }).execute();
     await owner.db.insertInto('workspaces').values({ id: B, org_id: ORG_B, name: 'B' }).execute();
     await owner.tdb.pool.query(
@@ -163,7 +183,15 @@ describe('platform operator (REQ-780)', () => {
     const member = await session(`usr_${randomUUID()}`, B);
     const asMember = await op({ ...member, [WORKSPACE_HEADER]: B }, 'GET', '/operator/orgs');
     expect(asMember.statusCode).toBe(404);
-    expect((await op(await key(B), 'GET', '/operator/orgs')).statusCode).toBe(404);
+    // Word for word what a route that doesn't exist answers.
+    const absent = await op(member, 'GET', '/operator/nothing-here');
+    expect(absent.statusCode).toBe(404);
+    expect(JSON.parse(asMember.body)).toEqual(
+      JSON.parse(absent.body.replace('/operator/nothing-here', '/operator/orgs')),
+    );
+    const asKey = await op(await key(B), 'GET', '/operator/orgs?limit=5');
+    expect(asKey.statusCode).toBe(404);
+    expect(asKey.body).toBe(asMember.body);
     expect((await op({}, 'GET', '/operator/orgs')).statusCode).toBe(401);
   });
 
@@ -254,5 +282,48 @@ describe('platform operator (REQ-780)', () => {
     expect(bad.statusCode).toBe(400);
     const cleared = await op(operator, 'PUT', `/operator/orgs/${ORG_B}/limits`, { limits: null });
     expect(JSON.parse(cleared.body)).toMatchObject({ limits_override: null });
+  });
+
+  it('REQ-780: an operator without an enrolled authenticator is refused, as an owner would be', async () => {
+    const unenrolled = await session(UNENROLLED, null);
+    const refused = await op(unenrolled, 'GET', '/operator/orgs');
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(JSON.parse(refused.body)).toMatchObject({
+      error: { code: 'forbidden', message: TOTP_ENROLMENT_MESSAGE },
+    });
+    expect((await op(await session(OPERATOR, null), 'GET', '/operator/orgs')).statusCode).toBe(200);
+  });
+
+  it("REQ-780: a suspended org's failed run can't be recovered until it's unsuspended", async () => {
+    const { source } = await failedRecoverySource(owner.tdb.pool, { workspaceId: B });
+    const b = await key(B);
+    const recover = () =>
+      h.app.inject({
+        method: 'POST',
+        url: `/runs/${source}/recover`,
+        headers: { ...b, ...JSON_TYPE },
+        payload: JSON.stringify({ confirm: true }),
+      });
+    const operator = await session(OPERATOR, null);
+    await op(operator, 'POST', `/operator/orgs/${ORG_B}/suspend`, { reason: 'chargeback' });
+    const refused = await recover();
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(refused.body).toContain('suspended by the platform operator');
+    const preview = await h.app.inject({
+      method: 'GET',
+      url: `/runs/${source}/recover`,
+      headers: b,
+    });
+    expect(JSON.parse(preview.body)).toMatchObject({
+      outcome: 'ineligible',
+      reason: 'org_suspended',
+    });
+    const children = async () =>
+      (await owner.tdb.pool.query(`SELECT 1 FROM runs WHERE recovery_of = $1`, [source])).rowCount;
+    expect(await children()).toBe(0);
+
+    await op(operator, 'POST', `/operator/orgs/${ORG_B}/unsuspend`);
+    const started = await recover();
+    expect(started.statusCode, started.body).toBe(202);
   });
 });
