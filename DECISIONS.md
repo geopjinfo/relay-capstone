@@ -7274,3 +7274,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the meter marks the budget when the spend or the projection is greater than or equal to the limit, and its caption ends "Budget reached." or "Projected to reach the budget.". The SVG takes its name from the caption with `aria-labelledby`, and the likely-range line draws even when the projection equals the spend.
 - **Why:** review of D-2271: the forecast API counts equal as reached, so at exactly the limit the meter disagreed with the Budgets list; and the over state was colour plus a pulse that Reduced motion removes, so nothing said it in words. The same sentence as label and caption was read twice.
 - **Trade-off:** none worth noting; the caption gets one more sentence when a budget is at risk.
+
+## D-2274 The workflows list filters its loaded rows by name or id
+- **Date:** 2026-12-10
+- **Decision:** a search box above the workflows table filters the rows already loaded, case-insensitive on name or id, with a `role="status"` count beside it. While more pages remain the count says "loaded" and to load more; no match shows a Clear the filter button. The text stays in component state, not the URL.
+- **Why:** the app preview audit's workflows-list row asks for a count of matches next to the search; the console list had no search at all. Filtering what's loaded needs no API change and answers at once; the count is honest about pages not yet loaded.
+- **Trade-off:** it doesn't search past the loaded pages; a workspace with more than 50 workflows has to Load more first, and the count says so. A server-side name filter can replace it later without changing the control.
