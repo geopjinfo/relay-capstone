@@ -5721,7 +5721,7 @@ Decision D-2072.
 - Through the table the api reads only its own org's counters and writes them only through the rollup. The rollup and recount functions are the rollup job's system calls and see every org; the worker can't call either.
 
 ### REQ-752 Enforcement points (v3 Must, T5)
-Part one (D-2183, D-2184) holds runs and workflows to the org's plan; part two (D-2185, D-2234) holds members and workspaces; part three (D-2260, D-2261, D-2262) holds AI spend in the worker. Storage is still to come.
+Part one (D-2183, D-2184) holds runs and workflows to the org's plan; part two (D-2185, D-2234) holds members and workspaces; part three (D-2260, D-2261, D-2262) holds AI spend in the worker; part four (D-2322, D-2323) holds storage.
 - In multi mode a manual trigger, hook, schedule fire, re-run (single or bulk) or recovery counts against the plan's `runs_per_month` (REQ-750) before the run is inserted, in the api's own transaction and never in a worker checkpoint. A refused schedule fire is recorded as a failed occurrence and the schedule moves on; a refused bulk re-run item is marked failed with the code. A failed run's handler and a call_workflow child still start, as they belong to a run already going.
 - A new workflow (create, compile, template, promotion import, the setup wizard's starter) counts against the plan's `workflows`.
 - A new workspace (`POST /orgs/{slug}/workspaces`) counts against the plan's `workspaces`, in the transaction that writes it. Archived workspaces still count. A new org's first workspace is not held, as it starts on the free plan.
@@ -5739,7 +5739,15 @@ Part three, AI spend in the worker. The limit caps the operator's money (D-2261)
 - The attempt's result checkpoint drops the hold as it books the real cost, on every outcome (succeeded, failed, cancelled), as REQ-417's do; a crashed attempt's hold expires the same way, and the reclaimed attempt holds again in its place without counting it twice.
 - The worker still can't read plans: it asks `relay_plan_ai_spend` (migration 0182), an owner's function only `relay_worker` may run, for the workspace its transaction acts in only (any other is refused), which answers nothing when the plan sets no limit.
 - Single mode, and a mock or recorded worker, build no plan check. A routed step on the workspace's own key, a step on the tenant mock and a step refused `ai_key_required` take no plan hold and are never refused by the plan; their spend and their budget-only holds don't count against it.
-- Part four (not built): storage (`storage_bytes`) at write, against the measure the usage page (REQ-755, D-2321) defines.
+
+Part four, storage at write (D-2322, D-2323):
+- In multi mode a knowledge-base document upload, a workflow sample create or update, a pin and a captured sample count their bytes against the plan's `storage_bytes` (REQ-750) before they are stored, in the api's own transaction. An upload is also checked before it embeds, so an org at its limit calls no embeddings provider.
+- Use is the org's storage as the usage page measures it (REQ-755, D-2321), read through the owner's function `relay_plan_storage` (migration 0193) for the transaction's org only, which only `relay_api` may call. The write adds its own estimate before comparing: for an upload, each chunk's text bytes plus a 4-byte header and one full 1536-dimension embedding; for a sample or pin, `pg_column_size` of its value as jsonb. A sample update or a pin that replaces one counts only what it grows by, so a save that doesn't grow storage is never refused.
+- A write that would take the org past the limit is refused with 409 `plan_limit_reached`, a message saying what the plan allows, what is used and what the write adds, and that deleting knowledge-base documents or samples or a larger plan makes room, and one detail at `plan.limits.storage_bytes` with "used of limit used". Nothing is written: no document, chunk, sample or audit row, and a captured sample's address still works.
+- From 80%, counting the write, a successful upload, sample create or update or pin answers with `Relay-Plan-Warning: storage_bytes; used=<n>; limit=<n>`. The public `POST /capture/{token}` gets no warning, and its refusal names no numbers, as its sender holds only the URL.
+- The storage read runs under the usage read's 5 s statement timeout, and the transaction's own timeout is put back after it. Past it, or stuck behind a lock past the pool's lock timeout, the write answers 503 `database_busy` with Retry-After 30 and nothing is written.
+- Run triggers, step outputs and other writes aren't checked against storage (D-2323); runs are held by `runs_per_month` and their data by retention (REQ-753).
+- No storage limit, or no plan row for the org, reads no storage and refuses nothing. Single mode never reads the plan.
 
 ### REQ-754 AI keys in multi mode (v3 Must, T5)
 Decisions D-2186 to D-2188, D-2235 and D-2236. Part one is run steps in the worker; part two is eval runs, knowledge-base embeddings and the api's NL compiler.
