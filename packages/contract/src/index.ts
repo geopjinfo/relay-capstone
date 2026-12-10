@@ -1018,6 +1018,8 @@ export {
 export {
   OperatorLimitsOverride,
   OperatorLimitsRequest,
+  OperatorOverride,
+  OperatorRequestLimitsOverride,
   OperatorOrg,
   OperatorOrgList,
   OperatorOrgListQuery,

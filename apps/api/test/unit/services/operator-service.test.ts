@@ -105,4 +105,38 @@ describe('operator service (REQ-780)', () => {
       error: { code: 'not_found' },
     });
   });
+
+  it("REQ-780: request limits are overridden like the counted ones and win over the plan's in the effective limits", async () => {
+    const { r, calls } = repo([
+      org('org_a', {
+        limits: { requests_per_window: 1200, api_key_requests_per_window: 300 },
+        limitsOverride: { requests_per_window: 50, api_key_requests_per_window: null },
+      }),
+    ]);
+    const svc = createOperatorService({ repo: r });
+    await svc.setLimits('org_a', { requests_per_window: 50, workflows: 5 }, ACTOR, log);
+    expect(calls.overrides).toEqual([{ requests_per_window: 50, workflows: 5 }]);
+    const a = await svc.get('org_a');
+    expect(a.ok && a.value.planLimits).toEqual({
+      requests_per_window: 1200,
+      api_key_requests_per_window: 300,
+    });
+    // Null hands the key back to the install's default, ahead of the plan's value.
+    expect(a.ok && a.value.effectiveLimits).toMatchObject({
+      requests_per_window: 50,
+      api_key_requests_per_window: null,
+    });
+  });
+
+  it("REQ-780: a request limit the plan's schema refuses is refused before anything is stored", async () => {
+    const { r, calls } = repo([org('org_a')]);
+    const svc = createOperatorService({ repo: r });
+    for (const bad of [{ requests_per_window: 0 }, { api_key_requests_per_window: 1_000_001 }]) {
+      expect(await svc.setLimits('org_a', bad, ACTOR, log)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_request' },
+      });
+    }
+    expect(calls.overrides).toEqual([]);
+  });
 });

@@ -136,6 +136,28 @@ const auditInB = async (action: string) =>
     )
   ).rows;
 
+/** A fresh org with one workspace and a plan; nothing has read its plan yet, so no cache holds it. */
+async function orgWithPlan(limits: object): Promise<{ org: string; ws: string }> {
+  const id = randomUUID().slice(0, 8);
+  const [org, ws] = [`org_rq_${id}`, `ws_rq_${id}`];
+  await owner.db.insertInto('organizations').values({ id: org, name: id }).execute();
+  await owner.db.insertInto('workspaces').values({ id: ws, org_id: org, name: id }).execute();
+  await owner.tdb.pool.query(
+    `INSERT INTO org_plans (org_id, plan_key, limits) VALUES ($1, 'team', $2)`,
+    [org, JSON.stringify(limits)],
+  );
+  return { org, ws };
+}
+
+const overridesOf = async (org: string) =>
+  (
+    await owner.tdb.pool.query<{ workspace_id: string; actor_id: string; summary: unknown }>(
+      `SELECT workspace_id, actor_id, summary FROM audit_events
+        WHERE action = 'org_limits_overridden' AND target_id = $1 ORDER BY id`,
+      [org],
+    )
+  ).rows;
+
 describe('platform operator (REQ-780)', () => {
   beforeAll(async () => {
     setTenancyMode('multi');
@@ -325,5 +347,77 @@ describe('platform operator (REQ-780)', () => {
     await op(operator, 'POST', `/operator/orgs/${ORG_B}/unsuspend`);
     const started = await recover();
     expect(started.statusCode, started.body).toBe(202);
+  });
+
+  it("REQ-780: the operator overrides an org's REQ-756 request limits over its plan's, audited in the org, and the org's limiter holds to them", async () => {
+    const { org, ws } = await orgWithPlan({
+      requests_per_window: 1200,
+      api_key_requests_per_window: 300,
+    });
+    const operator = await session(OPERATOR, null);
+    const set = await op(operator, 'PUT', `/operator/orgs/${org}/limits`, {
+      limits: { requests_per_window: 3, api_key_requests_per_window: 2 },
+    });
+    expect(set.statusCode, set.body).toBe(200);
+    expect(JSON.parse(set.body)).toMatchObject({
+      plan_limits: { requests_per_window: 1200, api_key_requests_per_window: 300 },
+      limits_override: { requests_per_window: 3, api_key_requests_per_window: 2 },
+      effective_limits: { requests_per_window: 3, api_key_requests_per_window: 2 },
+    });
+    expect(await overridesOf(org)).toEqual([
+      {
+        workspace_id: ws,
+        actor_id: OPERATOR,
+        summary: {
+          operator: true,
+          before: null,
+          after: { requests_per_window: 3, api_key_requests_per_window: 2 },
+        },
+      },
+    ]);
+    const list = (headers: Record<string, string>) =>
+      h.app.inject({ method: 'GET', url: '/workflows', headers });
+    const [first, second] = [await key(ws), await key(ws)];
+    // The key limit is the override's 2; a request its own bucket refuses spends nothing of the org's.
+    for (let i = 0; i < 2; i++) expect((await list(first)).statusCode).toBe(200);
+    expect((await list(first)).statusCode).toBe(429);
+    // The org's 3 is spent by the third request that got past its key.
+    expect((await list(second)).statusCode).toBe(200);
+    const over = await list(second);
+    expect(over.statusCode).toBe(429);
+    expect(JSON.parse(over.body)).toMatchObject({ error: { code: 'rate_limited' } });
+  });
+
+  it("REQ-780: a request limit off the plan's range is refused with 400 and changes nothing", async () => {
+    const { org } = await orgWithPlan({ requests_per_window: 1200 });
+    const operator = await session(OPERATOR, null);
+    for (const limits of [
+      { requests_per_window: 0 },
+      { api_key_requests_per_window: 1_000_001 },
+      { requests_per_window: 2.5 },
+      { requests_per_window: '10' },
+    ]) {
+      const res = await op(operator, 'PUT', `/operator/orgs/${org}/limits`, { limits });
+      expect(res.statusCode, JSON.stringify(limits)).toBe(400);
+    }
+    const got = await op(operator, 'GET', `/operator/orgs/${org}`);
+    expect(JSON.parse(got.body)).toMatchObject({
+      limits_override: null,
+      effective_limits: { requests_per_window: 1200 },
+    });
+    expect(await overridesOf(org)).toEqual([]);
+  });
+
+  it("REQ-780: an org's own owner and its API keys can't override its request limits; they hear 404", async () => {
+    const { org, ws } = await orgWithPlan({ requests_per_window: 1200 });
+    const ownerSession = await session(`usr_${randomUUID()}`, ws);
+    const body = { limits: { requests_per_window: 1_000_000 } };
+    for (const headers of [{ ...ownerSession, [WORKSPACE_HEADER]: ws }, await key(ws)]) {
+      const res = await op(headers, 'PUT', `/operator/orgs/${org}/limits`, body);
+      expect(res.statusCode, res.body).toBe(404);
+    }
+    const got = await op(await session(OPERATOR, null), 'GET', `/operator/orgs/${org}`);
+    expect(JSON.parse(got.body)).toMatchObject({ limits_override: null });
+    expect(await overridesOf(org)).toEqual([]);
   });
 });

@@ -14,8 +14,9 @@ export interface OrgPlanRepository {
    */
   operatorAiKey(): Promise<boolean>;
   /**
-   * The scope's org and its plan's raw limits (REQ-756), null limits with no plan row; null when
-   * the workspace isn't visible. Unparsed, so a rate check can fall back on a malformed plan.
+   * The scope's org and its plan's raw limits (REQ-756) with the operator's override on top
+   * (REQ-780), null limits with no plan row; null when the workspace isn't visible. Unparsed, so
+   * a rate check can fall back on a malformed plan.
    */
   orgLimits(): Promise<{ readonly orgId: string; readonly limits: unknown } | null>;
   /**
@@ -67,7 +68,11 @@ export function createOrgPlanRepository(
       const row = await db
         .selectFrom('workspaces as w')
         .leftJoin('org_plans as p', 'p.org_id', 'w.org_id')
-        .select(['w.org_id', 'p.limits'])
+        // As current(): an override key wins, null included (D-2182); no plan row stays null.
+        .select([
+          'w.org_id',
+          sql`p.limits || coalesce(p.limits_override, '{}'::jsonb)`.as('limits'),
+        ])
         .where('w.id', '=', scope.workspaceId)
         .executeTakeFirst();
       return row === undefined ? null : { orgId: row.org_id, limits: row.limits ?? null };

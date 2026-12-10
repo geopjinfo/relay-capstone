@@ -436,11 +436,13 @@ export {
   PLAN_LIMIT_KEYS,
   parsePlanLimits,
   planLimitsSchema,
+  REQUEST_LIMIT_KEYS,
   UNLIMITED_PLAN,
   UNLIMITED_PLAN_KEY,
   type OrgPlan,
   type PlanLimitKey,
   type PlanLimits,
+  type RequestLimitKey,
 } from './plans/plan-limits.js';
 export {
   extensionRefusal,
