@@ -82,4 +82,50 @@ describe('run runtime limits (migration 0143)', () => {
     expect(await stampOf(id)).toEqual({ code_step_time_ms: 200 });
     await db.pool.query(`UPDATE org_plans SET limits = '{}' WHERE org_id = 'org_default'`);
   });
+
+  it('REQ-765: plan values out of range or off-shape are left out of the stamp', async () => {
+    await db.pool.query(`UPDATE org_plans SET limits = $1 WHERE org_id = 'org_default'`, [
+      {
+        code_step_time_ms: 120_000,
+        code_step_memory_bytes: 1.5,
+        extension_nodes: ['code', null],
+      },
+    ]);
+    expect(await stampOf(await insertRun())).toBeNull();
+    await db.pool.query(`UPDATE org_plans SET limits = $1 WHERE org_id = 'org_default'`, [
+      { code_step_time_ms: 0, extension_nodes: ['send_email'] },
+    ]);
+    expect(await stampOf(await insertRun())).toEqual({ extension_nodes: ['send_email'] });
+    await db.pool.query(`UPDATE org_plans SET limits = '{}' WHERE org_id = 'org_default'`);
+  });
+
+  it('REQ-765: a recovery run keeps the limits its source run was created with', async () => {
+    await db.pool.query(
+      `UPDATE org_plans SET limits = '{"code_step_time_ms": 300}' WHERE org_id = 'org_default'`,
+    );
+    const source = await insertRun();
+    await db.pool.query(
+      `UPDATE org_plans SET limits = '{"code_step_time_ms": 50}' WHERE org_id = 'org_default'`,
+    );
+    const child = newRunId();
+    await db.pool.query(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, workspace_id, input, recovery_of)
+       SELECT $1, workflow_id, definition_snapshot, 'manual', workspace_id, '{}', id FROM runs WHERE id = $2`,
+      [child, source],
+    );
+    expect(await stampOf(child)).toEqual({ code_step_time_ms: 300 });
+    expect(await stampOf(await insertRun())).toEqual({ code_step_time_ms: 50 });
+    await db.pool.query(`UPDATE org_plans SET limits = '{}' WHERE org_id = 'org_default'`);
+  });
+
+  it('REQ-765: a workspace whose org has no plan row runs with no stamp, as an unlimited plan', async () => {
+    await db.pool.query(`DELETE FROM org_plans WHERE org_id = 'org_default'`);
+    try {
+      expect(await stampOf(await insertRun())).toBeNull();
+    } finally {
+      await db.pool.query(
+        `INSERT INTO org_plans (org_id, plan_key) VALUES ('org_default', 'unlimited')`,
+      );
+    }
+  });
 });

@@ -192,7 +192,7 @@ async function runToEnd(def: WorkflowDefinition, input: Record<string, unknown>)
   }>('SELECT node_id, status, output, error FROM steps WHERE run_id = $1 ORDER BY step_seq', [
     runId,
   ]);
-  return { run: run.rows[0], steps: steps.rows };
+  return { runId, run: run.rows[0], steps: steps.rows };
 }
 
 describe('code step in the worker', () => {
@@ -256,7 +256,7 @@ describe('runtime limits from the org plan (REQ-765)', () => {
   }
 
   it("REQ-765: a code step runs under its org plan's time limit, stamped on the run", async () => {
-    const { run, steps } = await withPlan({ code_step_time_ms: 50 }, () =>
+    const { runId, run, steps } = await withPlan({ code_step_time_ms: 50 }, () =>
       runToEnd(definition({ source: 'while (true) {}' }), { items: [] }),
     );
     expect(run?.status).toBe('failed');
@@ -264,9 +264,22 @@ describe('runtime limits from the org plan (REQ-765)', () => {
     // The plan's 50 ms, not the sandbox's 1 s default.
     expect(steps[0]?.error?.message).toContain('past its 50 ms');
     const stamp = await db.pool.query<{ runtime_limits: unknown }>(
-      `SELECT runtime_limits FROM runs ORDER BY created_at DESC LIMIT 1`,
+      'SELECT runtime_limits FROM runs WHERE id = $1',
+      [runId],
     );
     expect(stamp.rows[0]?.runtime_limits).toEqual({ code_step_time_ms: 50 });
+  });
+
+  it("REQ-765: a code step runs under its org plan's memory limit", async () => {
+    // About 16 MiB of string: inside the sandbox's 64 MiB default, past a 4 MiB plan.
+    const big = "const s = 'x'.repeat(16 * 1024 * 1024); return { total: s.length };";
+    const capped = await withPlan({ code_step_memory_bytes: 4 * 1024 * 1024 }, () =>
+      runToEnd(definition({ source: big }), { items: [] }),
+    );
+    expect(capped.run?.status).toBe('failed');
+    expect(capped.steps[0]?.error?.body?.reason).toBe('memory_limit');
+    const free = await runToEnd(definition({ source: big }), { items: [] });
+    expect(free.steps[0]?.status).toBe('succeeded');
   });
 
   it('REQ-765: a plan that leaves code out of its extension nodes fails the step before it runs', async () => {
@@ -277,11 +290,12 @@ describe('runtime limits from the org plan (REQ-765)', () => {
     expect(run?.error?.code).toBe('not_in_plan');
     expect(steps).toHaveLength(1);
     expect(steps[0]?.error?.message).toBe("The org's plan does not include code steps");
-    // A plan that lists code runs it.
+    // A plan that lists code runs it, and the pack's condition after it, which no list names.
     const listed = await withPlan({ extension_nodes: ['code'] }, () =>
       runToEnd(definition({ source: 'return { total: 3 };' }), { items: [] }),
     );
     expect(listed.run?.status).toBe('succeeded');
+    expect(listed.steps.map((s) => s.node_id)).toEqual(['count', 'check']);
   });
 
   it('REQ-765: a plan change after the run was created does not change what the run may do', async () => {

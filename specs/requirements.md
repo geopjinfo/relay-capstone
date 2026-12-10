@@ -5356,9 +5356,9 @@ The record behind the sign-up form's terms box and the re-accept prompt (D-2056)
 ### REQ-765 Shared runtime limits per org (v3 Must, T6)
 Part one (D-2172): code steps and extension nodes, enforced by the worker from a stamp on the run.
 - The plan limits object (REQ-750) gains `code_step_time_ms` (1 to 60,000), `code_step_memory_bytes` (1 MiB to 1 GiB) and `extension_nodes` (a list of node types, at most 64; an empty list allows none). Null or missing means the sandbox's defaults and every extension type the install enables.
-- Migration 0143 adds `runs.runtime_limits`. A trigger stamps it on every insert from the run's org plan, through an owner's function, so the api role needs no read of other orgs' plans and no trigger path can leave it out. It holds only the runtime keys the plan sets, is null when it sets none (single mode's unlimited plan), and can't be changed afterwards (23514).
+- Migration 0143 adds `runs.runtime_limits`. An owner's trigger stamps it on every insert from the run's org plan, so no trigger path can leave it out and the api role gains no read of any plan. It holds only the runtime keys the plan sets within their ranges (an off-shape value is left out), is null when it sets none (single mode's unlimited plan) or the org has no plan row, and can't be changed afterwards (23514). A recovery run copies its source run's stamp.
 - A code step runs with the stamp's time and memory instead of the sandbox's defaults; past them it fails `code_error` with reason `time_limit` or `memory_limit`.
-- A step whose type is an extension type that the stamp's `extension_nodes` leaves out fails permanently with `not_in_plan` before anything is sent. The pack's node types are never refused.
+- A step whose type is an extension type that the stamp's `extension_nodes` leaves out fails permanently with `not_in_plan` before any dispatch row, budget hold or secret. The pack's node types are never refused.
 - A plan change after a run was created doesn't change that run.
 - Part two covers agent turns and tool calls, and refuses at publish time a workflow its org's plan can't run.
 

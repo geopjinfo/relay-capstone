@@ -808,18 +808,6 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     if (executor === undefined) {
       throw new DomainError('unreachable', `no executor for node type ${planned.nodeType}`);
     }
-    const refused = extensionRefusal(planned.nodeType, extensionTypes, p.run.runtimeLimits);
-    if (refused !== null) {
-      return {
-        result: {
-          kind: 'failed',
-          class: 'permanent',
-          error: { code: 'not_in_plan', message: refused },
-        },
-        elapsedMs: null,
-        blockedBeforeExecutor: true,
-      };
-    }
     const started = now();
     // Secret values go into this copy of the input only, just before the call; every stored
     // copy (resolved_input, the trace) keeps the references (REQ-223).
@@ -1160,6 +1148,19 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           ? { ...result, next: continuation.targetNodeId }
           : result;
       return commitResult(lease, ctx, p, planned, resumed, attempt, null);
+    }
+    // Before any dispatch row, budget hold or secret: a type the org's plan leaves out sends nothing.
+    const notInPlan =
+      planned.result === undefined
+        ? extensionRefusal(planned.nodeType, extensionTypes, p.run.runtimeLimits)
+        : null;
+    if (notInPlan !== null) {
+      const failed: StepResult = {
+        kind: 'failed',
+        class: 'permanent',
+        error: { code: 'not_in_plan', message: notInPlan },
+      };
+      return commitResult(lease, ctx, p, planned, failed, attempt, null);
     }
     if (open?.status === 'dispatching') {
       // The previous lease may have sent. Invalidate its evidence before reusing its key.
