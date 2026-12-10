@@ -226,13 +226,21 @@ describe('fair claim', () => {
       // The plan caps at 1; the override lifts it to no cap.
       await setPlan('{"running_jobs": 1}', '{"running_jobs": null}');
       expect(await next(null)).toBe(a2);
-      // An invalid value (a string, a negative, a fraction) holds the org, not every org.
-      for (const bad of ['"5"', '-1', '1.5', '{"n": 5}']) {
+      // With a1's lease handed back the org holds none, so only a cap of 0 stops the next claim:
+      // an invalid value (a string, a negative, a fraction, an object) is a cap of 0, as is 0.
+      const lease = (state: 'ready' | 'leased') =>
+        db.pool.query(
+          `UPDATE jobs SET state = $2, lease_owner = CASE WHEN $2 = 'leased' THEN 'w-other' END,
+                  lease_expires_at = CASE WHEN $2 = 'leased' THEN now() + interval '1 minute' END
+            WHERE run_id = $1`,
+          [a1, state],
+        );
+      await lease('ready');
+      for (const bad of ['"5"', '-1', '1.5', '{"n": 5}', '0']) {
         await setPlan(`{"running_jobs": ${bad}}`, null);
         expect(await next(null), bad).toBeNull();
       }
-      await setPlan('{"running_jobs": 0}', null);
-      expect(await next(null)).toBeNull();
+      await lease('leased');
       // A cap past int4 is a number like any other, not an error that stops every claim.
       await setPlan('{"running_jobs": 3000000000}', null);
       expect(await next(null)).toBe(a2);

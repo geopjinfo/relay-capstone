@@ -170,8 +170,8 @@ it('REQ-780: with the deep-backlog org suspended the fair claim stays within bud
   }
 });
 
-// REQ-744 (D-2024): with plan caps, the claim asks each candidate org for its running cap. With
-// many orgs due, each with a plan row, it still stays within budget.
+// REQ-744 (D-2024): with plan caps, the claim reads every org's cap once and joins it to the
+// candidate orgs. With many orgs due, each with a plan row, it still stays within budget.
 const CAPPED_ORGS = 500;
 
 it('REQ-744: with plan caps and 500 due orgs on plans the fair claim stays within budget', async () => {
