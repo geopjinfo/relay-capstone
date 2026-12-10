@@ -698,6 +698,27 @@
 }
 
 /*
+ * A run the list held back while it was being read (useHeldRows) tints once as it lands at the
+ * top, about a second (AUDIT runs list, D-2230). Cut motion skips the tint; the row says "new".
+ */
+.row-arrive {
+  animation: row-arrive calc(var(--dur-watch) * 4) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes row-arrive {
+  from {
+    background-color: var(--status-running-bg);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+/*
  * An empty state's drawing plots itself once when it mounts (ADR-0013, D-2157): every shape in
  * the files has pathLength 1, so a dash of 1 runs out each line. Ink first, then the accent, in
  * the pen steps of the Trace. Both properties inherit through `<use>` into the file's shapes.

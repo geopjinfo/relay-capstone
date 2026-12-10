@@ -51,7 +51,13 @@ function byDuration(rows: RunSummary[]): RunSummary[] {
 }
 
 /** One run; a poll that changes its status flashes the row once (REQ-352). */
-function RunRow(props: { run: RunSummary; now: number; entering: boolean }): JSX.Element {
+function RunRow(props: {
+  run: RunSummary;
+  now: number;
+  entering: boolean;
+  /** Shown by "Show N new runs": tints once as it lands (D-2230). */
+  arrived: boolean;
+}): JSX.Element {
   const { run } = props;
   const { ref, updated } = useChangeFlash<HTMLTableRowElement>(run.status);
   const retry = retryOf(run);
@@ -61,7 +67,8 @@ function RunRow(props: { run: RunSummary; now: number; entering: boolean }): JSX
     <tr
       role="row"
       ref={ref}
-      className={`max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2 ${props.entering ? 'row-enter' : ''}`}
+      data-arrived={props.arrived ? '' : undefined}
+      className={`max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2 ${props.entering ? 'row-enter' : ''} ${props.arrived ? 'row-arrive' : ''}`}
     >
       <td role="cell" data-label="Run" className={`${CELL} md:whitespace-nowrap`}>
         <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
@@ -78,6 +85,10 @@ function RunRow(props: { run: RunSummary; now: number; entering: boolean }): JSX
         <span className="grid justify-items-start gap-0.5">
           <LiveStatusChip status={run.status} labelled />
           {updated && <span className="text-xs text-fg-muted">updated</span>}
+          {/* With motion cut the tint doesn't play, so the row says it is new instead. */}
+          {props.arrived && (
+            <span className="hidden text-xs text-fg-muted motion-cut:inline">new</span>
+          )}
           {run.error !== null &&
             (simple ? (
               // The Simple view (REQ-359) reads the error's plain title; the code is Developer.
@@ -156,6 +167,12 @@ export function RunsExplorer(props: {
   const rows = filter.sort === 'longest' ? byDuration(history.rows) : history.rows;
   const held = useHeldRows(rows, first.data?.runs, filter.sort);
   const entering = useRowEntrance(held.visible.map((r) => r.run_id));
+  const [arrived, setArrived] = useState<ReadonlySet<string>>(() => new Set());
+  const showNew = (): void => {
+    const shown = new Set(held.visible.map((r) => r.run_id));
+    setArrived(new Set(rows.filter((r) => !shown.has(r.run_id)).map((r) => r.run_id)));
+    held.reveal();
+  };
   const byStatus = counts.data?.runs.by_status;
   const byTrigger: Partial<Record<string, number>> | undefined = counts.data?.runs.by_trigger;
 
@@ -367,7 +384,7 @@ export function RunsExplorer(props: {
             </EmptyState>
           )}
           {held.fresh > 0 && (
-            <Button variant="secondary" className="justify-self-start" onClick={held.reveal}>
+            <Button variant="secondary" className="justify-self-start" onClick={showNew}>
               {`Show ${String(held.fresh)} new run${held.fresh === 1 ? '' : 's'}`}
             </Button>
           )}
@@ -411,6 +428,7 @@ export function RunsExplorer(props: {
                       run={run}
                       now={history.first.dataUpdatedAt}
                       entering={entering.has(run.run_id)}
+                      arrived={arrived.has(run.run_id)}
                     />
                   ))}
                 </tbody>
