@@ -265,6 +265,11 @@ export const API_ENV_SCHEMA = z
       .string()
       .regex(/^price_[A-Za-z0-9]{1,64}$/, 'must be a Stripe price id')
       .optional(),
+    // The yearly price of the same plan (REQ-771 part four); unset offers monthly only.
+    STRIPE_TEAM_YEARLY_PRICE_ID: z
+      .string()
+      .regex(/^price_[A-Za-z0-9]{1,64}$/, 'must be a Stripe price id')
+      .optional(),
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
@@ -620,6 +625,8 @@ export interface ApiConfig {
     readonly checkout: {
       readonly secretKey: string;
       readonly teamPriceId: string;
+      /** Null when only monthly billing is offered. */
+      readonly teamYearlyPriceId: string | null;
       /** The console's billing page, where Stripe sends the browser back. */
       readonly returnUrl: string;
     } | null;
@@ -1644,6 +1651,7 @@ function meterEventsOf(raw: string): Partial<Record<'runs' | 'steps' | 'ai_spend
 function checkoutOf(e: {
   readonly STRIPE_SECRET_KEY?: string | undefined;
   readonly STRIPE_TEAM_PRICE_ID?: string | undefined;
+  readonly STRIPE_TEAM_YEARLY_PRICE_ID?: string | undefined;
   readonly RELAY_PUBLIC_URL?: string | undefined;
 }) {
   const base = publicUrlOf(e.RELAY_PUBLIC_URL);
@@ -1652,6 +1660,7 @@ function checkoutOf(e: {
     : {
         secretKey: e.STRIPE_SECRET_KEY,
         teamPriceId: e.STRIPE_TEAM_PRICE_ID,
+        teamYearlyPriceId: e.STRIPE_TEAM_YEARLY_PRICE_ID ?? null,
         returnUrl: `${base}/console/#/billing`,
       };
 }
@@ -1660,8 +1669,21 @@ function checkoutOf(e: {
 function checkoutIssues(e: {
   readonly STRIPE_SECRET_KEY?: string | undefined;
   readonly STRIPE_TEAM_PRICE_ID?: string | undefined;
+  readonly STRIPE_TEAM_YEARLY_PRICE_ID?: string | undefined;
   readonly RELAY_PUBLIC_URL?: string | undefined;
 }): { path: string; message: string }[] {
+  const yearly = e.STRIPE_TEAM_YEARLY_PRICE_ID;
+  if (
+    yearly !== undefined &&
+    (e.STRIPE_TEAM_PRICE_ID === undefined || yearly === e.STRIPE_TEAM_PRICE_ID)
+  ) {
+    return [
+      {
+        path: 'STRIPE_TEAM_YEARLY_PRICE_ID',
+        message: 'needs STRIPE_TEAM_PRICE_ID, and must be a different price',
+      },
+    ];
+  }
   if (e.STRIPE_SECRET_KEY === undefined) {
     return e.STRIPE_TEAM_PRICE_ID === undefined
       ? []

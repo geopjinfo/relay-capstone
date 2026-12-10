@@ -1021,7 +1021,13 @@ export {
   type UsageLevel,
 } from './tenancy-rules.js';
 export {
+  BillingChangeRequest,
   BillingCheckoutRequest,
+  BillingInterval,
+  BillingPreview,
+  BillingPreviewRequest,
+  BillingPrice,
+  BillingPrices,
   BillingRedirect,
   BillingState,
   BillingWebhookAck,
