@@ -7695,3 +7695,15 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** the nav hid each add-on page until its flag was on, so a member on a default install never learned Templates, the AI pages or Organization existed, and the demo shots showed a much shorter menu than the app preview.
 - **Decision:** every feature page keeps its nav link in the preview's groups and order. A page whose flag is off is marked Off (only once the flags are read, so nothing flashes) and opens a teaching state naming the flag, with a link to Settings > Features. Role-only pages stay hidden from roles the api would refuse (Builder below editor, Audit log below admin, Operator for non-operators), since showing a link that always fails teaches nothing. Settings and Organization show to every member because every member may read them. Labels follow the preview (Usage and cost, Request log, Evals); page titles keep their names. Builder links the new-workflow page, since the builder itself needs a workflow. AI add-ons is not in the preview but is a real page, so it joins the AI group.
 - **Trade-off:** a default install shows six Off items. That is the point: each one is a feature the operator can turn on.
+
+## D-2293 Sign-in leads with providers and reset shows its steps
+- **Date:** 2026-12-10
+- **Decision:** the sign-in page lists Google and GitHub first, then company SSO and SAML as secondary buttons, then the email form under an "or with email" line, with the reset link beside the Password label. Password reset shows a three-bar step strip (an ordered list with `aria-current="step"`), and a mismatched repeat is shown under the repeat field.
+- **Why:** the App Preview audit (v3 sign-in and reset rows). Most hosted people sign in with a provider; only orgs with their own identity provider use SSO, and those still get it in one click.
+- **Trade-off:** single-mode installs that only offer SSO now show it as a secondary button. The step strip is not a progressbar, because the steps are discrete pages, not a fill.
+
+## D-2294 The invite page explains each refused accept
+- **Date:** 2026-12-10
+- **Decision:** the invite page maps refused accepts by status and code: unverified email asks for verification and the resend page, the wrong signed-in account names the invited address and keeps the invite for sign-in, and an already-member 409 opens the joined-style page.
+- **Why:** the invite-accept API now distinguishes the cases people can fix, and the console needs to say the next action without exposing or storing the invite token.
+- **Trade-off:** status 409 is matched instead of the code until the contract carries it. The token is never stored, so a password sign-up asks for the link again after verifying.
