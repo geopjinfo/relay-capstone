@@ -727,6 +727,17 @@
   }
 }
 
+/* The check beside a saved setting (D-2272) draws once, the same pen stroke as the illustrations. */
+.saved-check path {
+  stroke-dasharray: 1;
+  animation: illustration-draw var(--dur-slow) var(--ease-progress) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+    stroke-dasharray: none;
+  }
+}
+
 /* The dimmed page behind a modal dialog (REQ-303). */
 @utility scrim {
   background: var(--scrim);
