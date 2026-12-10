@@ -1384,3 +1384,118 @@ describe('REQ-377: GenAI message capture on spans', () => {
     expect(errorFor({ ...BASE, [CAPTURE]: 'yes' }).variables).toEqual([CAPTURE]);
   });
 });
+
+describe('org egress exception (REQ-719 part two)', () => {
+  const MULTI = {
+    ...BASE,
+    RELAY_PROFILE: 'production',
+    RELAY_TENANCY: 'multi',
+    RELAY_EMAIL_TRANSPORT: 'smtp',
+    RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
+    RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
+    MOCK_WORLD_URL: 'http://mock-world:9210',
+  };
+  const VAR = 'RELAY_ORG_EGRESS_ALLOW';
+
+  it('REQ-719: parses an org id and its host:port pairs, in the guard spelling, sorted', () => {
+    const c = loadWorkerConfig({
+      ...MULTI,
+      [VAR]: ' org_trial = Mock-World:9210, mock-github:9213,[fd00::5]:443, ',
+    });
+    expect(c.orgEgress).toEqual({
+      orgId: 'org_trial',
+      allow: ['fd00::5:443', 'mock-github:9213', 'mock-world:9210'],
+    });
+    // The rest of the guard is as multi mode has it: no allowlist, the service hosts denied.
+    expect(c.ssrf.allow).toEqual([]);
+    expect(c.ssrf.deny).toContain('mock-world');
+    expect(loadWorkerConfig(MULTI).orgEgress).toBeNull();
+    expect(loadWorkerConfig({ ...MULTI, [VAR]: '' }).orgEgress).toBeNull();
+  });
+
+  it('REQ-719: a malformed value stops the worker without echoing it', () => {
+    for (const bad of [
+      'org_trial',
+      'org_trial=',
+      '=mock-world:9210',
+      'Org_Trial=mock-world:9210',
+      'ws_trial=mock-world:9210',
+      'org_trial=mock-world',
+      'org_trial=mock-world:0',
+      'org_trial=mock-world:65536',
+      'org_trial=*.internal:80',
+      'org_trial=10.0.0.0/8:80',
+      'org_trial=http://mock-world:9210',
+      'org_trial=a:1;org_b=b:2',
+      'org_trial=a:1=b:2',
+    ]) {
+      const err = errorFor({ ...MULTI, [VAR]: bad });
+      expect(err.variables, bad).toEqual([VAR]);
+      expect(err.message, bad).not.toContain(bad);
+    }
+  });
+
+  it('REQ-719: single mode and the graded profile refuse it; single mode keeps RELAY_SSRF_ALLOWLIST', () => {
+    const value = 'org_trial=mock-world:9210';
+    const single = errorFor({ ...BASE, RELAY_PROFILE: 'production', [VAR]: value });
+    expect(single.variables).toEqual([VAR]);
+    expect(single.message).toContain(`${VAR}: needs RELAY_TENANCY=multi`);
+    const graded = errorFor({ ...BASE, [VAR]: value });
+    expect(graded.variables).toEqual([VAR]);
+    expect(graded.message).toContain(`${VAR}: is refused under the graded profile`);
+    // Single mode is unchanged: its allowlist still works and no exception is built.
+    const c = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      MOCK_WORLD_URL: 'http://mock-world:9210',
+      RELAY_SSRF_ALLOWLIST: 'mock-github:9213',
+    });
+    expect(c.ssrf).toEqual({
+      enabled: true,
+      allow: ['mock-github:9213', 'mock-world:9210'],
+      deny: [],
+    });
+    expect(c.orgEgress).toBeNull();
+  });
+
+  it('REQ-719: a host REQ-764 protects is refused at start; the mock world and email relay are not', () => {
+    const stack = {
+      ...MULTI,
+      DATABASE_URL: 'postgres://relay:relay@postgres:5432/relay',
+      DATABASE_LISTEN_URL: 'postgres://relay:relay@pg-direct:5432/relay',
+      AI_BASE_URL: 'http://mock-llm:9001/v1',
+      OTEL_EXPORTER_OTLP_ENDPOINT: 'http://jaeger:4318',
+      METRICS_HOST: '198.51.7.4',
+      WORKER_LOOPBACK_TARGET: 'forwarder:9210',
+      NOTIFY_EMAIL_URL: 'http://chaos:9211',
+      RELAY_SSRF_DENY: '203.0.113.9,self.example,10.8.0.0/16',
+    };
+    for (const host of [
+      'postgres',
+      'Postgres',
+      'pg-direct',
+      'mock-llm',
+      'mail.example.com',
+      'jaeger',
+      '198.51.7.4',
+      'forwarder',
+      'metadata',
+      'metadata.google.internal',
+      'instance-data.ec2.internal',
+      '169.254.169.254',
+      '[fd00:ec2::254]',
+      '203.0.113.9',
+      'self.example',
+      '10.8.1.2',
+    ]) {
+      const err = errorFor({ ...stack, [VAR]: `org_trial=mock-world:9210,${host}:80` });
+      expect(err.variables, host).toEqual([VAR]);
+      expect(err.message, host).toContain(
+        `${VAR}: must not name a host the SSRF guard protects (REQ-764)`,
+      );
+    }
+    expect(
+      loadWorkerConfig({ ...stack, [VAR]: 'org_trial=mock-world:9210,chaos:9211' }).orgEgress,
+    ).toEqual({ orgId: 'org_trial', allow: ['chaos:9211', 'mock-world:9210'] });
+  });
+});
