@@ -434,6 +434,7 @@ describe('run events outbox', () => {
     try {
       await client.query('BEGIN');
       await client.query('SET LOCAL ROLE relay_worker');
+      await client.query(`SELECT set_config('relay.workspace_id', '*', true)`);
       await client.query(`UPDATE runs SET status = 'running' WHERE id = $1`, [runId]);
       await client.query('COMMIT');
     } finally {

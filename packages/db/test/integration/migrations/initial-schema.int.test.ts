@@ -214,6 +214,7 @@ describe('initial migration', () => {
       '0175_org_sso_enforce',
       '0176_workspace_key_shred',
       '0177_free_plan_request_limits',
+      '0178_worker_workspace_policies',
     ]);
   });
 

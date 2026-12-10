@@ -21,6 +21,10 @@ async function as(role: Role, fn: (client: pg.PoolClient) => Promise<unknown>): 
   try {
     await client.query('BEGIN');
     await client.query(`SET LOCAL ROLE ${role}`);
+    // The worker names the run's workspace on every transaction (REQ-714); these rows are in ws_default.
+    if (role === 'relay_worker') {
+      await client.query(`SELECT set_config('relay.workspace_id', 'ws_default', true)`);
+    }
     await fn(client);
   } finally {
     await client.query('ROLLBACK');

@@ -19,6 +19,7 @@ import {
   createSecretReader,
   createUnitOfWork,
   createWebhookSendRepository,
+  type WebhookSendRepository,
 } from '@relay/db';
 import {
   SecretsUnavailableError,
@@ -39,6 +40,7 @@ import {
   type WebhookSender,
 } from '../../src/services/webhook-sender.js';
 import type { TeamsBotTokens } from '../../src/services/teams-bot-token.js';
+import { ALL_WORKSPACES } from '../../src/tenancy/worker-scope.js';
 
 // REQ-237 part two, D-340: workers drain due deliveries with a lease, sign them (Standard
 // Webhooks), retry with backoff for about three days, give up as `dead`, and disable an endpoint
@@ -197,10 +199,15 @@ function sender(
 ): WebhookSender {
   const kdb = createDb(workerPool);
   return createWebhookSender({
-    uow: createUnitOfWork(kdb, (ex) => ({
-      webhookSends: createWebhookSendRepository(ex),
-      secretReads: createSecretReader(ex),
-    })),
+    uow: createUnitOfWork(
+      kdb,
+      (ex) => ({
+        webhookSends: createWebhookSendRepository(ex),
+        secretReads: createSecretReader(ex),
+      }),
+      // As compose wires it: the sender's pass spans workspaces (REQ-714).
+      { workspaceId: ALL_WORKSPACES },
+    ),
     cipher: opts.cipher ?? createLocalSecretCipher(KEK),
     post:
       opts.post ??
@@ -983,19 +990,33 @@ describe('webhook sender', () => {
 
     // A worker whose lease another took can't write its outcome over the new holder's.
     const id = await delivery();
-    const repo = createWebhookSendRepository(createDb(workerPool));
-    expect(await repo.claim('worker-a', 60, 1)).toHaveLength(1);
+    // The repository's calls in the sender's scope, one committed transaction each.
+    const uow = createUnitOfWork(
+      createDb(workerPool),
+      (ex) => ({ webhookSends: createWebhookSendRepository(ex) }),
+      { workspaceId: ALL_WORKSPACES },
+    );
+    const sends = async <T>(fn: (r: WebhookSendRepository) => Promise<T>): Promise<T> =>
+      (
+        await uow.transaction(async ({ webhookSends }) => ({
+          ok: true,
+          value: await fn(webhookSends),
+        }))
+      ).value;
+    expect(await sends((r) => r.claim('worker-a', 60, 1))).toHaveLength(1);
     await db.pool.query(`UPDATE webhook_deliveries SET lease_owner = 'worker-b' WHERE id = $1`, [
       id,
     ]);
-    expect(await repo.succeeded(id, 'worker-a', 200)).toBe(false);
+    expect(await sends((r) => r.succeeded(id, 'worker-a', 200))).toBe(false);
     expect(
-      await repo.failed(id, 'worker-a', {
-        status: 500,
-        error: 'x',
-        retryAt: new Date(),
-        disableAfterSeconds: DISABLE_AFTER_SECONDS,
-      }),
+      await sends((r) =>
+        r.failed(id, 'worker-a', {
+          status: 500,
+          error: 'x',
+          retryAt: new Date(),
+          disableAfterSeconds: DISABLE_AFTER_SECONDS,
+        }),
+      ),
     ).toEqual({ leaseLost: true, endpointDisabled: false });
     expect(await row(id)).toMatchObject({ state: 'pending', attempts: 0, lease_owner: 'worker-b' });
   });

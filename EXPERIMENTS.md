@@ -567,6 +567,19 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **What the numbers say:** own workspaces and the shared one measure the same queue. On the same box, minutes apart, the two modes are within 4% at 1 worker and 1% at 3, which is run-to-run noise. The claim still reads neither workspace nor org, so B waits behind A's whole flood either way: p50 about half of A's drain and p95 almost all of it, as in E-033. Against E-033 itself, A drained at 21% fewer runs a second with 1 worker and 40% more with 3 on this container; the shape holds and both modes moved together, so the difference is the shared host, not the seeding. 3 workers drain 3.1 times as fast as 1 here (1.7 in E-033), so B's p95 drops from about 3 minutes to 1. The T1 lane's own-workspace numbers (cross-checked in E-033) have the same shape at 1 worker; its 3-worker p50 of 5.8 s is far below every run here and is not reproduced.
 - **Decision:** `--workspaces own` is now the drill's default and this is the REQ-740 baseline REQ-742's fair claim has to beat: with fair claiming on, B's p95 at these settings should be about one claim cycle, not most of A's drain (D-2110). Compare REQ-742's run against the same-box `own` rows, rerun on its host, not against E-033's numbers. Raw output (the drill's table and JSON line) is kept outside the repository with the other run output.
 
+## E-035 Cost of the worker role's restrictive policies (REQ-714 part three)
+- **Question:** what does the `relay_worker` restrictive policy add to a checkpoint?
+- **Setup:** `feature/worker-policies`, a scratch integration test against the test Postgres 16 container while a full `ci:local` ran beside it (load average about 3.5): one leased job, a transaction that sets the workspace, runs the fence and loads the run, 6,000 runs on one-connection pools alternating the owner (which skips row-level security) and a `relay_worker` login, the first 500 of each dropped. Two runs.
+- **Result:**
+
+  | Role | p50 ms | p95 ms | p99 ms |
+  |---|---|---|---|
+  | Owner, no policies | 2.84 to 3.18 | 6.02 to 7.14 | 10.10 to 10.82 |
+  | `relay_worker`, restrictive policies | 2.94 to 3.27 | 6.28 to 6.66 | 9.46 to 10.29 |
+
+- **What the numbers say:** about 0.1 ms at the median; the tails overlap and swap order between runs, so the policy cost there is below the host's noise.
+- **Decision:** ship it (D-2019).
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

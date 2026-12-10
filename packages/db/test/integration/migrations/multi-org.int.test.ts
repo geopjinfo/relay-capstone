@@ -261,6 +261,8 @@ describe('REQ-452: two orgs with two workspaces each', () => {
     try {
       await client.query('BEGIN');
       await client.query('SET LOCAL ROLE relay_worker');
+      // The claims' scope (REQ-714): every workspace.
+      await client.query(`SELECT set_config('relay.workspace_id', '*', true)`);
       expect(await column(client, 'SELECT id AS v FROM runs')).toEqual(
         TENANTS.map((t) => t.run).sort(),
       );

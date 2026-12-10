@@ -853,6 +853,10 @@ describe('workspace row-level security', () => {
       try {
         await client.query('BEGIN');
         await client.query(`SET LOCAL ROLE ${role}`);
+        // The worker spans workspaces only as the claims do, with '*' (REQ-714).
+        if (role === 'relay_worker') {
+          await client.query(`SELECT set_config('relay.workspace_id', '*', true)`);
+        }
         const res = await client.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM runs WHERE id = ANY($1)`,
           [[homeRun, otherRun]],
@@ -877,6 +881,7 @@ describe('workspace row-level security', () => {
     try {
       await client.query('BEGIN');
       await client.query('SET LOCAL ROLE relay_worker');
+      await client.query(`SELECT set_config('relay.workspace_id', '*', true)`);
       const read = await client.query<{ n: number }>(
         'SELECT count(*)::int AS n FROM connection_versions v JOIN connections c USING (workspace_id, name)',
       );
