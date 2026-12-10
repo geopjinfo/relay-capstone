@@ -188,6 +188,7 @@ describe('demo account in the trial org on a multi-mode api (REQ-719)', () => {
     expect((await login()).statusCode).toBe(200);
   });
 
+  // Three CLI processes, each a cold tsx start: the 5 s default is too tight under load.
   it('REQ-719: user-create refuses a workspace of another org, or none, and writes nothing', async () => {
     const sso = (email: string, ws: string) =>
       userCreate(['--sso-only', '--email', email, '--org', ORG, '--workspace', ws]);
@@ -206,7 +207,7 @@ describe('demo account in the trial org on a multi-mode api (REQ-719)', () => {
     expect(users).toEqual([]);
     const made = await sso('trial-member@example.com', WS);
     expect(made.code, made.stderr).toBe(0);
-  });
+  }, 60_000);
 
   it('REQ-719: with no workspace membership left, the password-only path is off', async () => {
     await owner.tdb.pool.query(`DELETE FROM workspace_memberships WHERE user_id = $1`, [demoId]);

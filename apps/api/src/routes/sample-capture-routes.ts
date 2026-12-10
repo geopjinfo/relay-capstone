@@ -100,9 +100,10 @@ export function captureRoutes(
     }
     setRequestTenant({ workspaceId });
   };
+  // The limit comes first, so probing unknown tokens counts against the address (REQ-766).
   const onRequest = [
-    ...(tenantOf === undefined ? [] : [resolveTenant]),
     ...(opts.limiter === null ? [] : [hookRateLimit(opts.limiter, opts.events)]),
+    ...(tenantOf === undefined ? [] : [resolveTenant]),
   ];
   return (app) => {
     app.post(
