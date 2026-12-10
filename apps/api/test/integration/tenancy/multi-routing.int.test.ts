@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { WORKSPACE_HEADER } from '@relay/contract';
 import {
   createApiKeyRepository,
@@ -205,5 +206,29 @@ describe('multi mode tenant routing (REQ-710)', () => {
       payload: '{}',
     });
     expect(unknown.statusCode).toBe(404);
+  });
+
+  it("REQ-716: a workspace's runtime setting, read through the cache, never answers another workspace", async () => {
+    const a = await key(DEFAULT_WORKSPACE_ID, ['settings:manage']);
+    const b = await key(B, ['settings:manage']);
+    const read = async (h2: Record<string, string>) =>
+      z
+        .object({ value: z.number(), source: z.string() })
+        .parse(
+          JSON.parse(
+            (await h.app.inject({ url: '/settings/runtime/hook_workflow', headers: h2 })).body,
+          ),
+        );
+    const beforeB = await read(b);
+    const put = await h.app.inject({
+      method: 'PUT',
+      url: '/settings/runtime/hook_workflow',
+      headers: { ...a, 'content-type': 'application/json' },
+      payload: JSON.stringify({ version: 0, value: beforeB.value + 7 }),
+    });
+    expect(put.statusCode, put.body).toBe(200);
+    expect(await read(a)).toMatchObject({ value: beforeB.value + 7, source: 'workspace' });
+    expect(await read(a)).toMatchObject({ value: beforeB.value + 7 });
+    expect(await read(b)).toEqual(beforeB);
   });
 });

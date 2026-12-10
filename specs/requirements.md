@@ -5305,3 +5305,10 @@ Part one (D-2006): webhooks.
 - The `workspace_id` default on `workflows`, `runs`, `steps`, `approvals` and `jobs` follows the transaction's `relay.workspace_id` and falls back to `ws_default` where none is set, so a job enqueued for a webhook's run lands in the run's workspace. Single mode writes the same rows as before.
 - Part two covers Slack and Teams callbacks, inbound approval links, invite tokens and sample captures.
 
+### REQ-716 Per-tenant in-memory state (v3 Must, T1)
+Part one (D-2011): the api's caches.
+- Every long-lived api cache is listed with why one tenant can't read another's entry, and a unit test fails when a new one appears unlisted: settings by the workspace read at each call, route permissions by route, session touches by token hash, the node catalog install-wide.
+- Rate-limit buckets key on install-unique ids (API key id, workflow id, client address); their limits are read per workspace. Input-schema checks key on workflow id and version, unique across the install.
+- In multi mode a runtime setting written in one workspace, read through the cache, never answers another workspace (integration test).
+- Part two covers SSE subscriptions and outbound change-feed dedupe sets, with REQ-762's side-channel suite.
+
