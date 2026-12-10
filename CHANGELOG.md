@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Org usage api (REQ-755, D-2320, D-2321): `GET /orgs/{slug}/usage` gives an org's owners and admins the plan, the UTC month, when the counters were last rolled up (null when never or with metering off) and one line per metric (runs, steps, AI spend, members, workspaces, workflows, storage) with its use, its plan limit and its use by workspace, so the console's Usage and limits page works. AI spend is the operator's key spend the plan caps, or all spend in single mode, where the plan is `unlimited` with no limits. Storage is the bytes stored for run inputs, step outputs, samples and knowledge-base chunks. Migration 0191 adds `relay_org_usage`; `counted_at` in the contract is now nullable. The graded OpenAPI document is unchanged.
 - Run page fact strip (REQ-302, D-2167): the run's trigger, timing, steps, tokens, cost and tenant sit in the same hairline tiles as the workflow page instead of a loose line of labels.
 - New runs land with a tint (REQ-352, D-2270): runs shown by "Show N new runs" on the runs list tint once for about a second, or show a "new" mark when motion is cut.
 - Run now from a saved sample (REQ-251, D-2168): on a production api, Run now opens filled from the workflow's first trigger sample, with a Start from choice of the others or an empty input.
