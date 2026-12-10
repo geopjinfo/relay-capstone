@@ -729,7 +729,7 @@
 /* Confusion counts arrive largest first, so a good run's diagonal reads before noise. */
 .cell-fade {
   animation: fade-in var(--dur-base) var(--ease) both;
-  animation-delay: calc(var(--fade-rank) * 40ms);
+  animation-delay: calc(var(--fade-rank, 0) * 40ms);
 
   @variant motion-cut {
     animation: none;
