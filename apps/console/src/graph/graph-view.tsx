@@ -13,6 +13,9 @@ export function WorkflowGraph(props: { definition: WorkflowDefinition }): JSX.El
       graph={graph}
       label="Workflow graph"
       developer
+      // Left to right, as the preview's "How it runs" draws a workflow (D-2358).
+      direction="LR"
+      heightClass="h-80"
       {...(onFailure === undefined ? {} : { onFailure })}
     />
   );

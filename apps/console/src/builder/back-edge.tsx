@@ -6,6 +6,26 @@ import { CARD } from './layout.js';
 /** A loop: out of the card's right side, under its row, up its own lane right of the graph, back in. */
 export function BackEdge(props: EdgeProps<GraphEdge>): JSX.Element {
   const { id, sourceX, sourceY, targetX, targetY, data, markerEnd, label } = props;
+  // Left to right (D-2358): out of the card's bottom, along its own lane under the graph, back up.
+  if (data?.laneY !== undefined) {
+    const laneY = data.laneY;
+    const path = [
+      `M ${String(sourceX)} ${String(sourceY)}`,
+      `V ${String(laneY)}`,
+      `H ${String(targetX)}`,
+      `V ${String(targetY)}`,
+    ].join(' ');
+    return (
+      <>
+        <BaseEdge id={id} path={path} {...(markerEnd === undefined ? {} : { markerEnd })} />
+        {typeof label === 'string' ? (
+          <text className="graph-loop-label" x={sourceX - 6} y={laneY - 4} textAnchor="end">
+            {label}
+          </text>
+        ) : null}
+      </>
+    );
+  }
   const lane = data?.laneX ?? Math.max(sourceX, targetX) + 32;
   // Below the source's own row first, so the lane never crosses a card beside it.
   const below = sourceY + CARD.height / 2 + 16;
