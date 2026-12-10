@@ -5,6 +5,7 @@ import { Button } from '../../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../../components/confirm-dialog.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
+import { CountUp } from '../../motion/count-up.js';
 import {
   currentOrgSlug,
   useActiveWorkspace,
@@ -21,6 +22,13 @@ const DONE: Record<WorkspaceChange['kind'], string> = {
   rename: 'Workspace renamed.',
   archive: 'Workspace updated.',
 };
+
+const COUNT = new Intl.NumberFormat('en-US');
+
+// CountUp counts only when a row first mounts; later reads replace the number.
+function WorkspaceCount(props: { value: number }): JSX.Element {
+  return <CountUp value={props.value} format={(v) => COUNT.format(v)} run />;
+}
 
 function RenameCell(props: {
   ws: OrgWorkspace;
@@ -160,8 +168,12 @@ export function WorkspacesPage(): JSX.Element {
                   </span>
                   <span className="block font-mono text-sm text-fg-muted">{ws.slug}</span>
                 </th>
-                <td className="py-2 pr-3">{ws.members.toLocaleString('en-US')}</td>
-                <td className="py-2 pr-3">{ws.runs_this_period.toLocaleString('en-US')}</td>
+                <td className="py-2 pr-3">
+                  <WorkspaceCount value={ws.members} />
+                </td>
+                <td className="py-2 pr-3">
+                  <WorkspaceCount value={ws.runs_this_period} />
+                </td>
                 <td className="py-2">
                   <div className="flex flex-wrap gap-2">
                     <RenameCell

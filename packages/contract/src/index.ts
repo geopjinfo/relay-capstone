@@ -964,6 +964,8 @@ export {
   OrgMember,
   OrgMemberUpdate,
   OrgMemberParams,
+  OrgMemberRemoval,
+  MEMBER_REMOVAL_UNDO_SECONDS,
   OrgMembers,
   OrgRole,
   OrgUpdate,

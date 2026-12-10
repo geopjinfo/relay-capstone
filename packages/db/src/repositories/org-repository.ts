@@ -76,6 +76,24 @@ export interface OrgMemberRow {
 export type MemberWrite =
   'done' | 'denied' | 'not_member' | 'protected' | 'invalid_workspace' | 'last_owner';
 
+/** Why a removal would be refused (REQ-733); null when it would go through. */
+export type RemovalBlock = 'not_member' | 'protected' | 'last_owner';
+
+/** What removing one member would do (D-2404); `denied` for anyone but owners and admins. */
+export interface RemovalImpactRow {
+  readonly blocked: RemovalBlock | null;
+  /** Their API keys in the org that would stop working. */
+  readonly apiKeys: number;
+  /** Waiting gates whose policy names them and that they haven't voted on. */
+  readonly approvalsNamed: number;
+  /** Of those, the ones the remaining named people can no longer bring to the count. */
+  readonly approvalsStalled: number;
+  /** Waiting gates they already voted on; the votes stay counted. */
+  readonly approvalsVoted: number;
+}
+
+export type UndoRemoval = 'done' | 'denied' | 'not_found' | 'already_member';
+
 /** A field left undefined is kept as it is. */
 export interface SpaceChange {
   readonly name?: string | undefined;
@@ -154,6 +172,14 @@ export interface OrgRepository {
   removeMember(userId: string, orgId: string, targetId: string): Promise<MemberWrite>;
   /** Makes another member the owner; the caller, who must own the org, becomes an admin. */
   transferOrg(userId: string, orgId: string, targetId: string): Promise<MemberWrite>;
+  /** Asked by the remove dialog before a removal; also open to the member leaving. */
+  removalImpact(
+    userId: string,
+    orgId: string,
+    targetId: string,
+  ): Promise<RemovalImpactRow | 'denied'>;
+  /** Puts back the latest removal of the target made in the last 15 minutes (D-2404). */
+  undoRemoval(userId: string, orgId: string, targetId: string): Promise<UndoRemoval>;
 }
 
 const ORG_ROLES: readonly OrgRoleColumn[] = ['owner', 'admin', 'member'];
@@ -281,6 +307,13 @@ const MEMBER_RESULTS: readonly MemberWrite[] = [
   'invalid_workspace',
   'last_owner',
 ];
+
+function removalBlock(value: string | null): RemovalBlock | null {
+  if (value === null || value === 'not_member' || value === 'protected' || value === 'last_owner') {
+    return value;
+  }
+  throw new Error(`unexpected removal block ${value}`);
+}
 
 function memberWrite(value: unknown): MemberWrite {
   const found = MEMBER_RESULTS.find((w) => w === value);
@@ -446,6 +479,37 @@ export function createOrgRepository(db: Kysely<Database>): OrgRepository {
         result: string;
       }>`SELECT relay_remove_org_member(${userId}, ${orgId}, ${targetId}) AS result`.execute(db);
       return memberWrite(res.rows[0]?.result);
+    },
+    async removalImpact(userId, orgId, targetId) {
+      const res = await sql<{
+        allowed: boolean | null;
+        blocked: string | null;
+        api_keys: number;
+        approvals_named: number;
+        approvals_stalled: number;
+        approvals_voted: number;
+      }>`SELECT * FROM relay_org_member_removal_impact(${userId}, ${orgId}, ${targetId})`.execute(
+        db,
+      );
+      const row = res.rows[0];
+      if (row?.allowed !== true) return 'denied';
+      return {
+        blocked: removalBlock(row.blocked),
+        apiKeys: row.api_keys,
+        approvalsNamed: row.approvals_named,
+        approvalsStalled: row.approvals_stalled,
+        approvalsVoted: row.approvals_voted,
+      };
+    },
+    async undoRemoval(userId, orgId, targetId) {
+      const res = await sql<{
+        result: string;
+      }>`SELECT relay_undo_org_member_removal(${userId}, ${orgId}, ${targetId}) AS result`.execute(
+        db,
+      );
+      const r = res.rows[0]?.result;
+      if (r === 'done' || r === 'denied' || r === 'not_found' || r === 'already_member') return r;
+      throw new Error(`unexpected undo result ${String(r)}`);
     },
     async transferOrg(userId, orgId, targetId) {
       const res = await sql<{

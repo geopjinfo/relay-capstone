@@ -328,6 +328,45 @@ describe('plan limits on workspaces and members in multi mode (REQ-752)', () => 
     expect(res.statusCode, res.body).toBe(201);
     expect(res.headers['relay-plan-warning']).toBeUndefined();
   });
+
+  it("REQ-733: undoing a removal is refused once someone else has taken the member's seat", async () => {
+    const made = await org('plan-undo', { members: 2 });
+    const bo = await person(owner, 'undo-bo@plan.example');
+    const cy = await person(owner, 'undo-cy@plan.example');
+    await owner.db
+      .insertInto('org_memberships')
+      .values({ user_id: bo.id, org_id: made.id, role: 'member' })
+      .execute();
+    // Full, but nothing to undo for Cy: the undo's own answer, not the plan's.
+    const nothing = await send(h, ana, `/orgs/plan-undo/members/${cy.id}/restore`);
+    expect(nothing.statusCode, nothing.body).toBe(404);
+    const removed = await h.app.inject({
+      method: 'DELETE',
+      url: `/orgs/plan-undo/members/${bo.id}`,
+      headers: ana.headers,
+    });
+    expect(removed.statusCode, removed.body).toBe(204);
+    await owner.db
+      .insertInto('org_memberships')
+      .values({ user_id: cy.id, org_id: made.id, role: 'member' })
+      .execute();
+    const full = await send(h, ana, `/orgs/plan-undo/members/${bo.id}/restore`);
+    expect(full.statusCode, full.body).toBe(409);
+    expect(errorOf(full.body)).toMatchObject({
+      code: 'plan_limit_reached',
+      details: [{ path: 'plan.limits.members', message: '2 of 2 used' }],
+    });
+    expect(
+      await count(`SELECT count(*)::text AS n FROM org_memberships WHERE user_id = $1`, [bo.id]),
+    ).toBe('0');
+    await owner.db
+      .updateTable('org_plans')
+      .set({ limits: JSON.stringify({ members: 3 }) })
+      .where('org_id', '=', made.id)
+      .execute();
+    const back = await send(h, ana, `/orgs/plan-undo/members/${bo.id}/restore`);
+    expect(back.statusCode, back.body).toBe(200);
+  });
 });
 
 describe('plan limits on workspaces and members in single mode (REQ-752)', () => {

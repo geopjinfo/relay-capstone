@@ -68,11 +68,8 @@ const screens: Screen[] = [
     path: '/runs/:run?step=1',
     heading: /^Run /,
     ready: '#step-title',
+    // Trigger input is open in its own panel (D-2352), so only the disclosures need opening.
     reveal: [
-      {
-        trigger: 'summary:text-is("Trigger input")',
-        content: '[role="tablist"][aria-label="Trigger input views"]',
-      },
       {
         trigger: 'summary:text-is("Definition snapshot")',
         content: 'pre[aria-label="Definition snapshot"]',
