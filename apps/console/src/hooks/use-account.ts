@@ -6,7 +6,10 @@ import { queryKeys } from './query-keys.js';
 import { SessionsContext } from '../app/shell.js';
 import { notifyRunEventSignOut } from '../api/run-events.js';
 import {
+  beginTotp,
   changePassword,
+  confirmTotp,
+  disableTotp,
   deleteAccount,
   getAccount,
   renameAccount,
@@ -63,4 +66,26 @@ export function useDeleteAccount() {
       notifyRunEventSignOut(now.runEventSession);
     },
   });
+}
+
+/**
+ * TOTP set-up and turn-off (REQ-725). The secret from `begin` lives only in the mutation's
+ * result, never in the query cache, so it is gone once the card resets or unmounts.
+ */
+export function useTotp() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const refresh = async (): Promise<void> => {
+    await cache.invalidateQueries({ queryKey: queryKeys.account() });
+  };
+  const begin = useMutation({ mutationFn: (password: string) => beginTotp(client, password) });
+  const confirm = useMutation({
+    mutationFn: (code: string) => confirmTotp(client, code),
+    onSuccess: refresh,
+  });
+  const disable = useMutation({
+    mutationFn: (code: string) => disableTotp(client, code),
+    onSuccess: refresh,
+  });
+  return { begin, confirm, disable };
 }
