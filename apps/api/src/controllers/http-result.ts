@@ -88,6 +88,7 @@ export const SUCCESS_STATUS = {
   updateOrgMember: 200,
   removeOrgMember: 204,
   transferOrg: 204,
+  getOrgUsage: 200,
   getOrgSso: 200,
   putOrgSso: 200,
   enforceOrgSso: 200,
