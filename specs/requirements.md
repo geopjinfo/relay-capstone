@@ -5326,6 +5326,7 @@ Part two (D-1601) is the panel on the Try page.
 - A selected run gets a Kill worker button, enabled only while the run is `running`. A kill says the other worker takes over in about 10 s; each refusal (`not_leased`, `too_soon` with its wait, `rate_limited`, `worker_not_killable`) gets its own sentence, and anything else the usual error banner.
 - The crash test shows each worker holding runs, marks the worker a visitor killed, and names the worker that took their run over.
 - The visitor routes answer errors in the api's `{ error: { code, message } }` shape, so the console reads them like any api answer, and a lapsed token's 401 ends the visit as it does on the trial api.
+- The counters are KPI tiles (label over a large mono number). A tile whose number changes flashes once (none under reduced motion); the duplicates tile is green at 0 and red above it, and its label and number say the same without the colour.
 
 ### REQ-491 Chaos controller isolation (v2 Must, G12)
 - `apps/chaos` builds one image with two processes, run only by `compose.demo.yaml` under the `demo` profile: `chaos-gate`, the only process with the Docker socket, and `chaos`, the kill switch the demo page calls (D-1453).

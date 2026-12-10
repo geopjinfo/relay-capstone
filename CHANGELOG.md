@@ -5,6 +5,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Changed
+- Chaos demo counters as tiles (REQ-490, D-2387): each counter is a KPI tile that flashes once when its number moves, and the duplicates tile is green at 0 and red above it.
+
 ### Fixed
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
