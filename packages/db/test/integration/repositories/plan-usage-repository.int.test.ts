@@ -111,4 +111,87 @@ describe('plan usage (REQ-752)', () => {
       client.release();
     }
   });
+
+  it('REQ-752: members are each person in the org once, those reached only through a workspace role included', async () => {
+    await db.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_r', 'R');
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_r1', 'org_r', 'R1'), ('ws_r2', 'org_r', 'R2');
+      INSERT INTO users (id, email) VALUES ('usr_r1', 'r1@example.test'), ('usr_r2', 'r2@example.test');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES ('usr_r1', 'org_r', 'owner');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_r1', 'usr_r1', 'owner'), ('ws_r2', 'usr_r1', 'owner'),
+        ('ws_r1', 'usr_r2', 'viewer'), ('ws_r2', 'usr_r2', 'viewer'),
+        ('ws_r2', 'usr_q1', 'viewer')`);
+    // usr_r1 by org role and two workspaces, usr_r2 and usr_q1 by workspace roles alone.
+    expect(await usedIn('ws_r1', 'members')).toBe(3);
+    // Org Q's own count doesn't take in its owner's workspace role in R.
+    expect(await usedIn('ws_q1', 'members')).toBe(1);
+  });
+
+  it("REQ-752: whether a user already counts is answered for the transaction's org only, to the api role only", async () => {
+    const counted = (workspaceId: string, userId: string) =>
+      createUnitOfWork(
+        createDb(db.pool),
+        (ex) => createPlanUsageRepository(ex, { counters: false }),
+        {
+          workspaceId,
+        },
+      )
+        .transaction(async (plan) => ({ ok: true, counted: await plan.memberCounted(userId) }))
+        .then((res) => res.counted);
+    expect(await counted('ws_p1', 'usr_p2')).toBe(true);
+    expect(await counted('ws_p1', 'usr_q1')).toBe(false);
+    expect(await counted('ws_r1', 'usr_r2')).toBe(true);
+    expect(await counted('ws_r1', 'usr_q1')).toBe(true);
+    expect(await counted('ws_q1', 'usr_r2')).toBe(false);
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_api');
+      await expect(
+        client.query(`SELECT relay_plan_member_counted('usr_p1')`),
+      ).rejects.toMatchObject({ code: '42501' });
+      await client.query('ROLLBACK');
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_worker');
+      await client.query("SELECT set_config('relay.workspace_id', 'ws_p1', true)");
+      await expect(
+        client.query(`SELECT relay_plan_member_counted('usr_p1')`),
+      ).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  it("REQ-752: the anchor workspace is one of the org's, live first, for its owners and admins only", async () => {
+    await db.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_s', 'S');
+      INSERT INTO workspaces (id, org_id, name, archived_at) VALUES ('ws_s0', 'org_s', 'S0', now());
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_s2', 'org_s', 'S2'), ('ws_s1', 'org_s', 'S1');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES ('usr_p1', 'org_s', 'admin'),
+        ('usr_p2', 'org_s', 'member');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_s1', 'usr_q1', 'owner')`);
+    const client = await db.pool.connect();
+    const anchor = async (user: string, org: string) =>
+      (
+        await client.query<{ id: string | null }>(
+          'SELECT relay_org_anchor_workspace($1, $2) AS id',
+          [user, org],
+        )
+      ).rows[0]?.id;
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_api');
+      expect(await anchor('usr_p1', 'org_s')).toBe('ws_s1');
+      expect(await anchor('usr_p1', 'org_p')).toBe('ws_p1');
+      // A plain member, someone with only a workspace role, and a stranger get nothing.
+      expect(await anchor('usr_p2', 'org_s')).toBeNull();
+      expect(await anchor('usr_q1', 'org_s')).toBeNull();
+      expect(await anchor('usr_q1', 'org_p')).toBeNull();
+      expect(await anchor('usr_p1', 'org_missing')).toBeNull();
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
 });

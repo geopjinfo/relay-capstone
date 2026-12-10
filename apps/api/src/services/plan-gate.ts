@@ -50,6 +50,8 @@ export async function planAdmits(
   repos: PlanRepositories,
   metric: PlanUsageMetric,
   log: Logger,
+  /** True when the one being added already counts (a member joining another workspace). */
+  alreadyCounted?: () => Promise<boolean>,
 ): Promise<Result<PlanWarning | null>> {
   if (repos.plans === undefined || repos.planUsage === undefined) {
     throw new Error('the plan repositories are not wired');
@@ -58,15 +60,20 @@ export async function planAdmits(
   const max = (await repos.plans.current())?.limits[key] ?? null;
   // No limit, no count: the unlimited plan costs one read.
   if (max === null) return ok(null);
+  // Someone already counted changes no use, so neither a refusal nor a warning applies.
+  if (alreadyCounted !== undefined && (await alreadyCounted())) return ok(null);
   const used = await repos.planUsage.used(metric);
   if (usageLevel(used, max) === 'over') {
     log.warn({ plan_limit: key, used, limit: max }, 'refused: plan limit reached');
     const unit = NOUN[metric];
-    // Nothing can be deleted to get under a workflows limit (no delete route), so only a plan helps.
+    // Nothing can be deleted to get under a workflows or workspaces limit (no delete route, and
+    // archived workspaces still count), so only a plan helps; a member can be removed.
     const after =
       metric === 'runs'
         ? 'new runs start again next UTC month, or sooner on a larger plan'
-        : 'move to a larger plan to add more';
+        : metric === 'members'
+          ? 'remove a member or move to a larger plan to add more'
+          : 'move to a larger plan to add more';
     return fail(
       'plan_limit_reached',
       `This organization's plan allows ${String(max)} ${unit} and ${String(used)} are used; ${after}`,

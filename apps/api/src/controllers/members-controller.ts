@@ -3,6 +3,7 @@ import type { AuditSource, AuthTrail } from '../lib/audit-source.js';
 import type { Actor } from '../lib/permissions.js';
 import { sessionTokenFrom } from '../lib/session-token.js';
 import type { MembersService } from '../services/members-service.js';
+import { planWarningHeader } from '../services/plan-gate.js';
 import type { Result } from '../services/result.js';
 import { toErrorResult } from './http-result.js';
 
@@ -34,7 +35,14 @@ export function createMembersController(service: MembersService, signInEnabled: 
       if (!signInEnabled || cookie === null) {
         return toErrorResult({ code: 'unauthorized', message: 'Missing or invalid session' });
       }
-      return response(await service.accept(cookie, attempt.token, attempt.trail), 201);
+      const res = await service.accept(cookie, attempt.token, attempt.trail);
+      if (!res.ok) return toErrorResult(res.error);
+      const { planWarning, ...member } = res.value;
+      return {
+        status: 201,
+        body: member,
+        ...(planWarning === undefined ? {} : { headers: planWarningHeader(planWarning) }),
+      };
     },
   };
 }

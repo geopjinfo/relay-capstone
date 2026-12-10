@@ -78,6 +78,8 @@ export type PlanUsageMetric = (typeof PLAN_USAGE_METRICS)[number];
 export interface PlanUsageRepository {
   /** Runs this UTC month, or workflows, org members or workspaces right now. */
   used(metric: PlanUsageMetric): Promise<number>;
+  /** Whether the user already counts as a member of the org, through any role in it. */
+  memberCounted(userId: string): Promise<boolean>;
 }
 
 /**
@@ -96,6 +98,10 @@ export function createPlanUsageRepository(
       );
       // bigint comes back as text from pg; a count never passes 2^53.
       return z.object({ used: z.coerce.number().int().nonnegative() }).parse(res.rows[0]).used;
+    },
+    async memberCounted(userId) {
+      const res = await sql`SELECT relay_plan_member_counted(${userId}) AS counted`.execute(db);
+      return z.object({ counted: z.boolean() }).parse(res.rows[0]).counted;
     },
   };
 }

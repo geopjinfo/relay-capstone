@@ -76,6 +76,12 @@ beforeAll(async () => {
     .insertInto('org_memberships')
     .values({ user_id: mo.id, org_id: (await orgId('northwind')) ?? '', role: 'member' })
     .execute();
+  // The free plan holds one workspace (REQ-752); these tests make several.
+  await owner.db
+    .updateTable('org_plans')
+    .set({ limits: JSON.stringify({ workspaces: 10 }) })
+    .where('org_id', '=', (await orgId('northwind')) ?? '')
+    .execute();
 });
 afterAll(async () => {
   setTenancyMode('single');
