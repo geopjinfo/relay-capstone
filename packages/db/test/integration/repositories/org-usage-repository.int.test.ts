@@ -1,0 +1,307 @@
+import { randomBytes } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createDb,
+  createOrgUsageRepository,
+  createUnitOfWork,
+  type OrgUsageAiMeter,
+  type OrgUsageCount,
+  type OrgUsageMetric,
+} from '@relay/db';
+import { insertWorkflow, newRunId } from '../../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
+
+// REQ-755: the usage page's counts, read through an owner's function for the caller's org only.
+const DAY_MS = 86_400_000;
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const OWNER = 'usr_u_owner';
+const ADMIN = 'usr_u_admin';
+const MEMBER = 'usr_u_member';
+const STRANGER = 'usr_v_owner';
+const COUNTED_AT = '2025-12-31T00:00:00.000Z';
+let db: TestDatabase;
+// Days of this month before yesterday: the counters hold them, the live count the rest.
+let countedDays = 0;
+let monthStart = 0;
+let wfU1 = '';
+let wfU2 = '';
+
+async function run(workspaceId: string, workflowId: string, at: Date, input: string) {
+  const id = newRunId();
+  await db.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, input, trace_id,
+                       workspace_id, created_at)
+     SELECT $1, w.id, w.definition, 'manual', $2, $3, $4, $5 FROM workflows w WHERE w.id = $6`,
+    [id, input, randomBytes(16).toString('hex'), workspaceId, at, workflowId],
+  );
+  return id;
+}
+
+async function step(
+  workspaceId: string,
+  runId: string,
+  seq: number,
+  output: string,
+  carriedFrom: string | null = null,
+) {
+  await db.pool.query(
+    `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, output, workspace_id,
+                        carried_from_run_id, carried_from_step_seq)
+     VALUES ($1, $2, $3, 'notify', 'succeeded', $4, $5, $6, $7)`,
+    [
+      runId,
+      seq,
+      `n${String(seq)}`,
+      output,
+      workspaceId,
+      carriedFrom,
+      carriedFrom === null ? null : 1,
+    ],
+  );
+}
+
+async function spend(workspaceId: string, workflowId: string, micros: number, operator: boolean) {
+  await db.pool.query(
+    `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
+       node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_micros,
+       cost_source, operator_key)
+     VALUES ($1, $2, $3, 1, 1, 1, 'ai', 'm', 'm', 1, 1, $4, 'provider', $5)`,
+    [workspaceId, workflowId, newRunId(), micros, operator],
+  );
+}
+
+const read = (workspaceId: string, counters: boolean) =>
+  createUnitOfWork(createDb(db.pool), (ex) => createOrgUsageRepository(ex, { counters }), {
+    workspaceId,
+  });
+
+async function usage(
+  workspaceId: string,
+  opts: { counters?: boolean; user?: string; ai?: OrgUsageAiMeter } = {},
+): Promise<Map<OrgUsageMetric, OrgUsageCount>> {
+  const res = await read(workspaceId, opts.counters ?? true).transaction(async (repo) => ({
+    ok: true,
+    counts: await repo.usage(opts.user ?? OWNER, opts.ai ?? 'ai_operator_spend_micros'),
+  }));
+  return new Map(res.counts.map((c) => [c.metric, c]));
+}
+
+const byWs = (c: OrgUsageCount | undefined) =>
+  Object.fromEntries((c?.byWorkspace ?? []).map((w) => [w.workspaceId, w.used]));
+
+// A value's size as stored: a computed value has a longer header than the same value in a row,
+// so each literal is stored in a scratch row of the same type and measured there.
+const PROBE_COLUMN = { jsonb: 'j', text: 't', vector: 'v' } as const;
+async function size(literal: string, type: keyof typeof PROBE_COLUMN): Promise<number> {
+  const col = PROBE_COLUMN[type];
+  const made = await db.pool.query<{ id: string }>(
+    `INSERT INTO usage_probe (${col}) VALUES ($1::${type}) RETURNING id`,
+    [literal],
+  );
+  const read = await db.pool.query<{ n: number }>(
+    `SELECT pg_column_size(${col}) AS n FROM usage_probe WHERE id = $1`,
+    [made.rows[0]?.id],
+  );
+  const n = read.rows[0]?.n;
+  if (n === undefined) throw new Error(`no probe size for ${type}`);
+  return n;
+}
+
+const EMBEDDING = `[${Array.from({ length: 1536 }, () => '0.5').join(',')}]`;
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  await db.pool.query(`CREATE TABLE usage_probe (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, j jsonb, t text, v vector(1536))`);
+  await db.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_u', 'U'), ('org_v', 'V');
+    INSERT INTO workspaces (id, org_id, name) VALUES ('ws_u1', 'org_u', 'U1'),
+      ('ws_u2', 'org_u', 'U2'), ('ws_v1', 'org_v', 'V1');
+    INSERT INTO users (id, email) VALUES ('${OWNER}', 'uo@example.test'),
+      ('${ADMIN}', 'ua@example.test'), ('${MEMBER}', 'um@example.test'),
+      ('${STRANGER}', 'vo@example.test');
+    INSERT INTO org_memberships (user_id, org_id, role) VALUES ('${OWNER}', 'org_u', 'owner'),
+      ('${ADMIN}', 'org_u', 'admin'), ('${MEMBER}', 'org_u', 'member'),
+      ('${STRANGER}', 'org_v', 'owner');
+    INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+      ('ws_u1', '${OWNER}', 'owner'), ('ws_u1', '${MEMBER}', 'editor'),
+      ('ws_u2', '${OWNER}', 'owner'), ('ws_v1', '${STRANGER}', 'owner')`);
+  // Today is the database's, as the function reads it, so a row near midnight can't disagree.
+  const clock = await db.pool.query<{ now: Date }>('SELECT now() AS now');
+  const now = (clock.rows[0] ?? { now: new Date() }).now.getTime();
+  const today = Date.parse(isoDay(now));
+  monthStart = Date.parse(`${isoDay(now).slice(0, 8)}01`);
+  const live = Math.max(monthStart, today - DAY_MS);
+  // Counters on every day from the last of the previous month to today; only this month's days
+  // before yesterday count, the rest is the live count's or another month's. Org V's rows are
+  // counted later than org U's, so a counted_at that leaked across orgs would show.
+  for (let d = monthStart - DAY_MS; d <= today; d += DAY_MS) {
+    await db.pool.query(
+      `INSERT INTO org_usage_daily (org_id, day, meter, value, counted_at) VALUES
+         ('org_u', $1, 'runs', 10, $2), ('org_u', $1, 'steps', 20, $2),
+         ('org_u', $1, 'ai_spend_micros', 1000, $2),
+         ('org_u', $1, 'ai_operator_spend_micros', 300, $2),
+         ('org_v', $1, 'runs', 5000, now()), ('org_v', $1, 'steps', 5000, now())`,
+      [isoDay(d), d === today ? COUNTED_AT : '2025-01-01T00:00:00Z'],
+    );
+    if (d >= monthStart && d < live) countedDays += 1;
+  }
+  wfU1 = await insertWorkflow(db.pool, { workspaceId: 'ws_u1' });
+  wfU2 = await insertWorkflow(db.pool, { workspaceId: 'ws_u2' });
+  await insertWorkflow(db.pool, { workspaceId: 'ws_u1' });
+  const wfV = await insertWorkflow(db.pool, { workspaceId: 'ws_v1' });
+  const r1 = await run('ws_u1', wfU1, new Date(now), '{"order": 1}');
+  await run('ws_u2', wfU2, new Date(now), '{"order": 2}');
+  await step('ws_u1', r1, 1, '{"sent": true}');
+  // A recovered run's copied step ran once, in its source: never counted again (REQ-751).
+  await step('ws_u1', r1, 2, '{"copied": true}', r1);
+  const rv = await run('ws_v1', wfV, new Date(now), '{"other": "org"}');
+  await step('ws_v1', rv, 1, '{"other": "org"}');
+  await spend('ws_u1', wfU1, 500, true);
+  await spend('ws_u2', wfU2, 700, false);
+  await spend('ws_v1', wfV, 9999, true);
+  await db.pool.query(`INSERT INTO ai_operator_usage (workspace_id, origin, ref, model,
+      prompt_tokens, completion_tokens, cost_micros) VALUES
+      ('ws_u2', 'embedding', 'kb', 'e', 1, 0, 40), ('ws_v1', 'compile', 'c', 'm', 1, 1, 8888)`);
+});
+afterAll(async () => db.drop());
+
+describe('org usage (REQ-755)', () => {
+  it('REQ-755: runs and steps are the counters before yesterday plus a live count, split by workspace', async () => {
+    const u = await usage('ws_u2');
+    expect(u.get('runs')?.used).toBe(countedDays * 10 + 2);
+    expect(byWs(u.get('runs'))).toEqual({ ws_u1: 1, ws_u2: 1 });
+    // The copied step of a recovered run isn't counted.
+    expect(u.get('steps')?.used).toBe(countedDays * 20 + 1);
+    expect(byWs(u.get('steps'))).toEqual({ ws_u1: 1, ws_u2: 0 });
+  });
+
+  it('REQ-755: with metering off every count is live over the month and no counter is read', async () => {
+    const u = await usage('ws_u1', { counters: false });
+    expect(u.get('runs')?.used).toBe(2);
+    expect(u.get('steps')?.used).toBe(1);
+    expect(u.get('ai_spend_micros')?.used).toBe(540);
+  });
+
+  it("REQ-755: the AI spend line counts the operator's key (ledger and calls outside runs), or all spend when asked", async () => {
+    const operator = await usage('ws_u1');
+    expect(operator.get('ai_spend_micros')?.used).toBe(countedDays * 300 + 540);
+    expect(byWs(operator.get('ai_spend_micros'))).toEqual({ ws_u1: 500, ws_u2: 40 });
+    const all = await usage('ws_u1', { ai: 'ai_spend_micros' });
+    expect(all.get('ai_spend_micros')?.used).toBe(countedDays * 1000 + 1240);
+    expect(byWs(all.get('ai_spend_micros'))).toEqual({ ws_u1: 500, ws_u2: 740 });
+  });
+
+  it('REQ-755: members, workspaces and workflows are counted live, members by workspace role', async () => {
+    const u = await usage('ws_u1');
+    expect(u.get('members')?.used).toBe(3);
+    expect(byWs(u.get('members'))).toEqual({ ws_u1: 2, ws_u2: 1 });
+    expect(u.get('workspaces')?.used).toBe(2);
+    // One workspace each is the count itself, so there is no split to show.
+    expect(u.get('workspaces')?.byWorkspace).toEqual([]);
+    expect(u.get('workflows')?.used).toBe(3);
+    expect(byWs(u.get('workflows'))).toEqual({ ws_u1: 2, ws_u2: 1 });
+  });
+
+  it('REQ-755: storage is the stored bytes of run inputs, step outputs, samples and knowledge-base chunks', async () => {
+    const before = await usage('ws_u1');
+    const input1 = await size('{"order": 1}', 'jsonb');
+    const input2 = await size('{"order": 2}', 'jsonb');
+    const outputs =
+      (await size('{"sent": true}', 'jsonb')) + (await size('{"copied": true}', 'jsonb'));
+    expect(before.get('storage_bytes')?.used).toBe(input1 + input2 + outputs);
+    expect(byWs(before.get('storage_bytes'))).toEqual({ ws_u1: input1 + outputs, ws_u2: input2 });
+    await db.pool.query(
+      `INSERT INTO workflow_samples (workspace_id, workflow_id, id, kind, name, data, expires_at)
+       VALUES ('ws_u2', $1, 'smp_usage1', 'trigger', 's', '{"sample": "data"}',
+               now() + interval '1 day')`,
+      [wfU2],
+    );
+    await db.pool.query(`INSERT INTO knowledge_bases (workspace_id, name, embedding_model)
+        VALUES ('ws_u2', 'kb', 'e')`);
+    const doc = await db.pool.query<{ id: string }>(
+      `INSERT INTO kb_documents (workspace_id, kb_name, title, bytes, chunk_count)
+       VALUES ('ws_u2', 'kb', 'd', 5, 1) RETURNING id`,
+    );
+    await db.pool.query(
+      `INSERT INTO kb_chunks (workspace_id, kb_name, document_id, seq, text, embedding)
+       VALUES ('ws_u2', 'kb', $1, 0, 'hello', $2::vector)`,
+      [doc.rows[0]?.id, EMBEDDING],
+    );
+    const added =
+      (await size('{"sample": "data"}', 'jsonb')) +
+      (await size('hello', 'text')) +
+      (await size(EMBEDDING, 'vector'));
+    const after = await usage('ws_u1');
+    expect(after.get('storage_bytes')?.used).toBe(input1 + input2 + outputs + added);
+    expect(byWs(after.get('storage_bytes'))).toEqual({
+      ws_u1: input1 + outputs,
+      ws_u2: input2 + added,
+    });
+  });
+
+  it('REQ-755: storage counts a large value as stored, after compression, not as its text length', async () => {
+    const big = JSON.stringify({ text: 'relay '.repeat(20_000) });
+    const before = (await usage('ws_u1')).get('storage_bytes')?.used ?? 0;
+    await run('ws_u1', wfU1, new Date(), big);
+    const after = (await usage('ws_u1')).get('storage_bytes')?.used ?? 0;
+    expect(after - before).toBeGreaterThan(0);
+    expect(after - before).toBeLessThan(big.length / 10);
+  });
+
+  it("REQ-755: no row of another org is counted, and the other org's counts are its own", async () => {
+    const v = await usage('ws_v1', { user: STRANGER });
+    expect(v.get('runs')?.used).toBe(countedDays * 5000 + 1);
+    expect(byWs(v.get('runs'))).toEqual({ ws_v1: 1 });
+    expect(v.get('ai_spend_micros')?.used).toBe(9999 + 8888);
+    expect(v.get('workspaces')?.used).toBe(1);
+  });
+
+  it("REQ-755: only the org's owners and admins may read, through the api role, in one of its workspaces", async () => {
+    expect((await usage('ws_u1', { user: ADMIN })).get('workspaces')?.used).toBe(2);
+    await expect(usage('ws_u1', { user: MEMBER })).rejects.toMatchObject({ code: '42501' });
+    // The owner of another org, naming this org's workspace, is refused too.
+    await expect(usage('ws_u1', { user: STRANGER })).rejects.toMatchObject({ code: '42501' });
+    const client = await db.pool.connect();
+    const asRole = async (role: string, workspaceId: string | null) => {
+      await client.query('BEGIN');
+      await client.query(`SET LOCAL ROLE ${role}`);
+      if (workspaceId !== null) {
+        await client.query("SELECT set_config('relay.workspace_id', $1, true)", [workspaceId]);
+      }
+    };
+    const call = (meter: string) =>
+      client.query(
+        `SELECT used FROM relay_org_usage($1, false, $2)
+          WHERE metric = 'workspaces' AND workspace_id IS NULL`,
+        [OWNER, meter],
+      );
+    try {
+      await asRole('relay_api', null);
+      await expect(call('ai_spend_micros')).rejects.toMatchObject({ code: '42501' });
+      await client.query('ROLLBACK');
+      await asRole('relay_api', 'ws_u1');
+      await expect(call('runs')).rejects.toMatchObject({ code: '22023' });
+      await client.query('ROLLBACK');
+      await asRole('relay_api', 'ws_u1');
+      expect((await call('ai_spend_micros')).rows).toEqual([{ used: '2' }]);
+      await client.query('ROLLBACK');
+      await asRole('relay_worker', 'ws_u1');
+      await expect(call('ai_spend_micros')).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  it('REQ-755: the period is the UTC month and counted_at the latest rollup of the org, null with metering off', async () => {
+    const period = (counters: boolean) =>
+      read('ws_u1', counters).transaction(async (repo) => ({ ok: true, p: await repo.period() }));
+    const on = (await period(true)).p;
+    expect(on.start.getTime()).toBe(monthStart);
+    expect(on.end.toISOString().slice(8)).toBe('01T00:00:00.000Z');
+    expect(on.end.getTime()).toBeGreaterThan(monthStart + 27 * DAY_MS);
+    // Org V's rows were counted later, but only org U's are read.
+    expect(on.countedAt?.toISOString()).toBe(COUNTED_AT);
+    expect((await period(false)).p.countedAt).toBeNull();
+  });
+});

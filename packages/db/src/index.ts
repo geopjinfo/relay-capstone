@@ -454,6 +454,15 @@ export {
   type PendingMeterReport,
 } from './repositories/usage-repository.js';
 export {
+  createOrgUsageRepository,
+  ORG_USAGE_METRICS,
+  type OrgUsageAiMeter,
+  type OrgUsageCount,
+  type OrgUsageMetric,
+  type OrgUsagePeriod,
+  type OrgUsageRepository,
+} from './repositories/org-usage-repository.js';
+export {
   createOrgRepository,
   type MyOrg,
   type MyWorkspace,
