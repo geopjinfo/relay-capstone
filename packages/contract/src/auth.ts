@@ -67,4 +67,10 @@ export type AuthMethods = z.infer<typeof AuthMethods>;
  * parameter (REQ-211). The console shows one line for each.
  */
 export type SignInError =
-  'sso_unavailable' | 'sso_failed' | 'no_account' | 'mfa_required' | 'totp_enrolment_required';
+  | 'sso_unavailable'
+  | 'sso_failed'
+  | 'no_account'
+  | 'mfa_required'
+  | 'totp_enrolment_required'
+  // An org's own provider (REQ-736): no org has single sign-on for the email's domain.
+  | 'sso_not_configured';

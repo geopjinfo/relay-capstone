@@ -444,6 +444,13 @@ export {
   type SsoWrite,
 } from './repositories/org-sso-repository.js';
 export {
+  createOrgSsoSignInRepository,
+  type OrgSsoSignInRepository,
+  type SsoCreateOutcome,
+  type SsoJoinOutcome,
+  type SsoProviderRow,
+} from './repositories/org-sso-signin-repository.js';
+export {
   createOrgPlanRepository,
   type OrgPlanRepository,
 } from './repositories/org-plan-repository.js';

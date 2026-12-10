@@ -70,6 +70,12 @@ export type OrgSsoEnforce = z.infer<typeof OrgSsoEnforce>;
 export const OrgDomainCreate = z.strictObject({ domain: EmailDomain });
 export type OrgDomainCreate = z.infer<typeof OrgDomainCreate>;
 
+/** `GET /auth/sso/start`: the email whose domain picks the org's provider. */
+export const OrgSsoStartQuery = z.strictObject({
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+});
+export type OrgSsoStartQuery = z.infer<typeof OrgSsoStartQuery>;
+
 export const OrgDomainParams = z.strictObject({
   slug: z.string().min(1).max(100),
   domain: z.string().min(1).max(253),

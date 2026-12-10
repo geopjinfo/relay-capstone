@@ -203,7 +203,11 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
 
 // The OIDC and connection-consent callbacks' queries are a provider's one-time code and the
 // flow's state (REQ-211, REQ-466): the request line logs the path only, so neither reaches a log.
-const QUERY_NOT_LOGGED = new Set(['/auth/oidc/callback', '/connections/oauth/callback']);
+const QUERY_NOT_LOGGED = new Set([
+  '/auth/oidc/callback',
+  '/auth/sso/callback',
+  '/connections/oauth/callback',
+]);
 
 // A capture URL's path is its credential (REQ-336): the request line logs the route only.
 const PATH_NOT_LOGGED = ['/capture/'];

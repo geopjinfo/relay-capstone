@@ -77,6 +77,11 @@ export {
   type HttpSideEffectClientConfig,
 } from './http/side-effect-client.js';
 export {
+  createGuardedFetch,
+  GuardedFetchError,
+  type GuardedFetchInit,
+} from './http/guarded-fetch.js';
+export {
   allowKey,
   createSsrfGuardedAgent,
   DestinationBlockedError,

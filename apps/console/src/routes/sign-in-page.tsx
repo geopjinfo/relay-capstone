@@ -16,6 +16,7 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
     'Your provider signed you in with one factor. Turn on two-step sign-in there, then start again.',
   totp_enrolment_required:
     'Admins and owners must enrol a Relay authenticator. Contact your operator to set up TOTP, then sign in again.',
+  sso_not_configured: 'No organization has single sign-on for that email domain.',
 };
 
 function providerError(code: string | null): string | null {

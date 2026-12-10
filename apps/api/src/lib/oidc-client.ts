@@ -28,6 +28,8 @@ export interface OidcSettings {
   /** Group names or ids to the workspace role they grant at sign-in, and the claim holding them. */
   readonly groupRoles?: GroupRoles;
   readonly groupsClaim?: string;
+  /** Every request to the provider goes through this (an org's own provider: the SSRF guard). */
+  readonly fetch?: oidc.CustomFetch;
 }
 
 /** The provider account a callback proved, from the verified ID token. */
@@ -120,6 +122,7 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
     configuration ??= oidc
       .discovery(s.issuer, s.clientId, s.clientSecret, undefined, {
         timeout: Math.ceil(s.timeoutMs / 1_000),
+        ...(s.fetch === undefined ? {} : { [oidc.customFetch]: s.fetch }),
         // The ID token's signature is checked against the provider's JWKS even though it comes
         // straight from the token endpoint, which OIDC Core would let TLS alone vouch for.
         execute: s.allowInsecure

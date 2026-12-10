@@ -978,6 +978,7 @@ export {
   OrgDomain,
   OrgDomainCreate,
   OrgDomainParams,
+  OrgSsoStartQuery,
   OrgSso,
   OrgSsoEnforce,
   OrgSsoWrite,
