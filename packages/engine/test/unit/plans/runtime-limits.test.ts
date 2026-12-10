@@ -20,9 +20,12 @@ describe('run runtime limits (REQ-765)', () => {
     expect(extensionRefusal('code', EXTENSION, undefined)).toBeNull();
   });
 
-  it("REQ-765: a run's stamp holds only the runtime keys, each as the plan bounds it", () => {
+  it("REQ-765: a run's stamp reads only the runtime keys, each as the plan bounds it", () => {
     expect(runRuntimeLimitsSchema.safeParse({ code_step_time_ms: 100 }).success).toBe(true);
-    expect(runRuntimeLimitsSchema.safeParse({ runs_per_month: 5 }).success).toBe(false);
+    // A key this release doesn't know is dropped, so a newer stamp never wedges an older worker.
+    const read = runRuntimeLimitsSchema.parse({ code_step_time_ms: 100, later_key: 5 });
+    expect(read.code_step_time_ms).toBe(100);
+    expect(read).not.toHaveProperty('later_key');
     expect(runRuntimeLimitsSchema.safeParse({ code_step_time_ms: 0 }).success).toBe(false);
   });
 

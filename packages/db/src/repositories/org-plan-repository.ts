@@ -1,5 +1,5 @@
-import { parsePlanLimits, type OrgPlan } from '@relay/engine';
-import type { Kysely } from 'kysely';
+import { parsePlanLimits, planLimitsSchema, type OrgPlan } from '@relay/engine';
+import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 
@@ -7,13 +7,30 @@ import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 export interface OrgPlanRepository {
   /** Null when the org has no plan row; each enforcement point decides what that means. */
   current(): Promise<OrgPlan | null>;
+  /**
+   * Only the plan's `extension_nodes`, read as leniently as the run stamp (0143): null when the
+   * org has no plan row, no list, or a list off its shape, so a bad key elsewhere can't block
+   * a publish (REQ-765).
+   */
+  extensionNodes(): Promise<readonly string[] | null>;
 }
 
 export function createOrgPlanRepository(
   db: Kysely<Database>,
   scope: WorkspaceScope = DEFAULT_SCOPE,
 ): OrgPlanRepository {
+  const extensionList = planLimitsSchema.shape.extension_nodes;
   return {
+    async extensionNodes() {
+      const row = await db
+        .selectFrom('org_plans as p')
+        .innerJoin('workspaces as w', 'w.org_id', 'p.org_id')
+        .select(sql`p.limits -> 'extension_nodes'`.as('list'))
+        .where('w.id', '=', scope.workspaceId)
+        .executeTakeFirst();
+      const parsed = extensionList.safeParse(row?.list ?? null);
+      return parsed.success ? parsed.data : null;
+    },
     async current() {
       const row = await db
         .selectFrom('org_plans as p')

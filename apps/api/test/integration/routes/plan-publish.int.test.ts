@@ -63,6 +63,7 @@ describe('publish under the org plan (REQ-765)', () => {
     expect(refused.statusCode, refused.body).toBe(422);
     expect(errorOf(refused.body)).toMatchObject({
       code: 'invalid_node_type',
+      message: "Node count is a code step, which is not part of this organization's plan",
       details: [{ code: 'invalid_node_type', path: 'nodes.1.type' }],
     });
     // The pack's notify step is never the plan's to leave out; listing code lets it publish.
@@ -75,5 +76,16 @@ describe('publish under the org plan (REQ-765)', () => {
     await setPlan({ code_step_time_ms: 100 });
     expect((await post('/workflows', def('wf_plan_free'))).statusCode).toBe(201);
     expect((await post('/workflows/wf_plan_free/publish')).statusCode).toBe(200);
+    // A key the api's schema doesn't know doesn't block a publish; only the list is read.
+    await setPlan({ some_later_key: true, extension_nodes: ['code'] });
+    expect((await post('/workflows/wf_plan_free/publish')).statusCode).toBe(200);
+    await h.tdb.pool.query(`DELETE FROM org_plans WHERE org_id = 'org_default'`);
+    try {
+      expect((await post('/workflows/wf_plan_free/publish')).statusCode).toBe(200);
+    } finally {
+      await h.tdb.pool.query(
+        `INSERT INTO org_plans (org_id, plan_key) VALUES ('org_default', 'unlimited')`,
+      );
+    }
   });
 });

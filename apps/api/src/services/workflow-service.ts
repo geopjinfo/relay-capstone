@@ -363,19 +363,26 @@ async function typesOutsideOrgPlanOf(
   extension: ExtensionCatalog | null | undefined,
 ): Promise<Result<never> | undefined> {
   if (extension === null || extension === undefined) return undefined;
-  const plan = await repos.orgPlans.current();
-  const allowed = plan?.limits.extension_nodes ?? null;
   const types = definition.nodes.map((n) => n.type);
-  const [first] = typesOutsidePlan(types, new Set(extension.nodeTypes), allowed);
+  const extensionTypes = new Set(extension.nodeTypes);
+  // Only a definition with an extension step reads the plan at all.
+  if (!types.some((t) => extensionTypes.has(t))) return undefined;
+  const allowed = await repos.orgPlans.extensionNodes();
+  const [first] = typesOutsidePlan(types, extensionTypes, allowed);
   if (first === undefined) return undefined;
   const index = definition.nodes.findIndex((n) => n.type === first);
-  return fail('invalid_node_type', `Node type ${first} is not part of this organization's plan`, [
-    {
-      code: 'invalid_node_type',
-      path: `nodes.${String(index)}.type`,
-      message: `${first} steps are not part of this organization's plan`,
-    },
-  ]);
+  const nodeId = definition.nodes[index]?.id ?? first;
+  return fail(
+    'invalid_node_type',
+    `Node ${nodeId} is a ${first} step, which is not part of this organization's plan`,
+    [
+      {
+        code: 'invalid_node_type',
+        path: `nodes.${String(index)}.type`,
+        message: `${first} steps are not part of this organization's plan`,
+      },
+    ],
+  );
 }
 
 export function createWorkflowService(deps: {

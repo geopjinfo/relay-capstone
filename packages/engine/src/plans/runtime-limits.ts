@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import { planLimitsSchema } from './plan-limits.js';
 
 /**
@@ -6,15 +6,17 @@ import { planLimitsSchema } from './plan-limits.js';
  * is created, so the worker enforces them without reading plans. A key the plan doesn't set is
  * left out; a run with none has no stamp at all.
  */
-export const runRuntimeLimitsSchema = planLimitsSchema
-  .pick({
-    code_step_time_ms: true,
-    code_step_memory_bytes: true,
-    agent_turns: true,
-    extension_nodes: true,
-  })
-  .partial()
-  .strict();
+// Not strict: a key a later release stamps is ignored by an older worker mid-deploy.
+export const runRuntimeLimitsSchema = z
+  .object(
+    planLimitsSchema.pick({
+      code_step_time_ms: true,
+      code_step_memory_bytes: true,
+      agent_turns: true,
+      extension_nodes: true,
+    }).shape,
+  )
+  .partial();
 
 export type RunRuntimeLimits = z.infer<typeof runRuntimeLimitsSchema>;
 

@@ -130,14 +130,21 @@ describe('run runtime limits (migration 0143)', () => {
   });
 
   it('REQ-765: the stamp carries the plan agent_turns within 1 to 20 (migration 0144)', async () => {
-    await db.pool.query(`UPDATE org_plans SET limits = $1 WHERE org_id = 'org_default'`, [
-      { agent_turns: 4 },
-    ]);
-    expect(await stampOf(await insertRun())).toEqual({ agent_turns: 4 });
-    await db.pool.query(`UPDATE org_plans SET limits = $1 WHERE org_id = 'org_default'`, [
-      { agent_turns: 21, extension_nodes: ['agent'] },
-    ]);
-    expect(await stampOf(await insertRun())).toEqual({ extension_nodes: ['agent'] });
-    await db.pool.query(`UPDATE org_plans SET limits = '{}' WHERE org_id = 'org_default'`);
+    try {
+      await db.pool.query(`UPDATE org_plans SET limits = $1 WHERE org_id = 'org_default'`, [
+        { agent_turns: 4 },
+      ]);
+      expect(await stampOf(await insertRun())).toEqual({ agent_turns: 4 });
+      await db.pool.query(`UPDATE org_plans SET limits = $1 WHERE org_id = 'org_default'`, [
+        { agent_turns: 21, extension_nodes: ['agent'] },
+      ]);
+      expect(await stampOf(await insertRun())).toEqual({ extension_nodes: ['agent'] });
+      await db.pool.query(`UPDATE org_plans SET limits = $1 WHERE org_id = 'org_default'`, [
+        { agent_turns: '4' },
+      ]);
+      expect(await stampOf(await insertRun())).toBeNull();
+    } finally {
+      await db.pool.query(`UPDATE org_plans SET limits = '{}' WHERE org_id = 'org_default'`);
+    }
   });
 });
