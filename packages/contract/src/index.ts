@@ -977,3 +977,4 @@ export {
   type EmailTokenError,
   type UsageLevel,
 } from './tenancy-rules.js';
+export { BillingWebhookAck } from './billing.js';

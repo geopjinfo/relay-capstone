@@ -186,3 +186,12 @@ export {
   ROUTE_COMPLETE_MAX_TOKENS,
   RouteVersion,
 } from './provider-routes.js';
+export {
+  createStripeClient,
+  STRIPE_API_VERSION,
+  StripeError,
+  type CheckoutRequest,
+  type MeterEvent,
+  type StripeClient,
+  type StripeClientConfig,
+} from './billing/stripe-client.js';

@@ -174,6 +174,9 @@ describe('initial migration', () => {
       '0133_signup_rate_scopes',
       '0134_terms_acceptances',
       '0135_tenant_lookups',
+      '0136_org_plans',
+      '0137_org_usage_daily',
+      '0138_org_billing',
     ]);
   });
 

@@ -183,6 +183,8 @@ export const API_ENV_SCHEMA = z
       .default('groups'),
     // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
+    // Stripe billing (REQ-771); required with RELAY_BILLING on. Comma-separated while rotating.
+    STRIPE_WEBHOOK_SECRET: z.string().min(16).max(1_024).optional(),
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
@@ -291,6 +293,8 @@ export const API_ENV_SCHEMA = z
     // (one transaction each), how often the job looks, and the relay_purge login it deletes as.
     RELAY_PURGE_BATCH: int(1, 5_000).default(500),
     RELAY_PURGE_EVERY_SECONDS: int(60, 86_400).default(3_600),
+    // Usage metering (REQ-751); read only with RELAY_USAGE_METERING on.
+    RELAY_USAGE_ROLLUP_EVERY_SECONDS: int(60, 86_400).default(900),
     DATABASE_PURGE_URL: z
       .url()
       .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL')
@@ -438,6 +442,8 @@ export interface ApiConfig {
   readonly publicUrl: string | null;
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
+  /** Stripe billing (REQ-771); null unless RELAY_BILLING is on. */
+  readonly billing: { readonly webhookSecrets: readonly string[] } | null;
   /** Set only when RELAY_EMAIL_APPROVALS is on (REQ-464). The secret is never logged. */
   readonly emailApprovals: { readonly linkSecret: string } | null;
   /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
@@ -499,6 +505,8 @@ export interface ApiConfig {
      */
     readonly purgeDatabase: DatabasePoolConfig | null;
   } | null;
+  /** The daily usage rollup (REQ-751); null unless RELAY_USAGE_METERING is on. */
+  readonly usageMetering: { readonly everyMs: number } | null;
   /** Bulk cancel and re-run (REQ-232); null under graded, which has no bulk routes. */
   readonly bulk: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
   readonly otel: {
@@ -574,6 +582,7 @@ export const API_SECRET_FILES = [
   'EMBEDDINGS_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
   'RELAY_SLACK_SIGNING_SECRET',
+  'STRIPE_WEBHOOK_SECRET',
   'RELAY_APPROVAL_LINK_SECRET',
   'RELAY_TEAMS_APP_PASSWORD',
   // The URL can carry the Redis password.
@@ -795,6 +804,12 @@ export function loadApiConfig(
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SLACK_APPROVALS')
       ? slackIssues(parsed.data, profile.flags)
       : []),
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_BILLING') &&
+    parsed.data.STRIPE_WEBHOOK_SECRET === undefined
+      ? [{ path: 'STRIPE_WEBHOOK_SECRET', message: 'is required when RELAY_BILLING=true' }]
+      : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS')
       ? emailApprovalIssues(parsed.data, profile.flags)
       : []),
@@ -1002,6 +1017,14 @@ export function loadApiConfig(
             publicUrl: e.RELAY_PUBLIC_URL.replace(/\/+$/, ''),
           }
         : null,
+    billing:
+      flagOn(profile.flags, 'RELAY_BILLING') && e.STRIPE_WEBHOOK_SECRET !== undefined
+        ? {
+            webhookSecrets: e.STRIPE_WEBHOOK_SECRET.split(',')
+              .map((s) => s.trim())
+              .filter((s) => s.length > 0),
+          }
+        : null,
     emailApprovals:
       flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS') && e.RELAY_APPROVAL_LINK_SECRET !== undefined
         ? { linkSecret: e.RELAY_APPROVAL_LINK_SECRET }
@@ -1043,6 +1066,9 @@ export function loadApiConfig(
           everyMs: e.RELAY_PURGE_EVERY_SECONDS * 1_000,
           purgeDatabase,
         }
+      : null,
+    usageMetering: flagOn(profile.flags, 'RELAY_USAGE_METERING')
+      ? { everyMs: e.RELAY_USAGE_ROLLUP_EVERY_SECONDS * 1_000 }
       : null,
     bulk:
       profile.profile === 'production'

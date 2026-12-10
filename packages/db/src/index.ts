@@ -392,6 +392,28 @@ export {
   type PurgeRepository,
 } from './repositories/purge-repository.js';
 export {
+  BILLING_OUTCOMES,
+  BILLING_STATUSES,
+  createBillingHoldRepository,
+  createBillingRepository,
+  type BillingEvent,
+  type BillingHoldRepository,
+  type BillingOutcome,
+  type BillingRepository,
+  type BillingStatus,
+} from './repositories/billing-repository.js';
+export {
+  createUsageRepository,
+  USAGE_METERS,
+  type UsageDrift,
+  type UsageMeter,
+  type UsageRepository,
+} from './repositories/usage-repository.js';
+export {
+  createOrgPlanRepository,
+  type OrgPlanRepository,
+} from './repositories/org-plan-repository.js';
+export {
   createRetentionRepository,
   type RetentionRepository,
 } from './repositories/retention-repository.js';

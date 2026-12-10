@@ -5443,3 +5443,59 @@ Part one (D-2006): webhooks.
 - Single mode does no lookup and answers exactly as v1 (the pack's webhook path, secret header and response bodies are unchanged).
 - The `workspace_id` default on `workflows`, `runs`, `steps`, `approvals` and `jobs` follows the transaction's `relay.workspace_id` and falls back to `ws_default` where none is set, so a job enqueued for a webhook's run lands in the run's workspace. Single mode writes the same rows as before.
 - Part two covers Slack and Teams callbacks, inbound approval links, invite tokens and sample captures.
+
+## v3 T5 quotas, limits and usage
+
+### REQ-750 Plan limits model (v3 Must, T5)
+Decision D-2070.
+- `org_plans` (migration 0136) holds one plan per org: a `plan_key` (lowercase, up to 40 characters) and a `limits` JSON object. The org is the quota boundary, so every workspace of an org reads the same plan.
+- The limits object is one Zod schema in `@relay/engine` (`planLimitsSchema`): `runs_per_month`, `steps_per_month`, `ai_spend_micros_per_month`, `members`, `workspaces`, `workflows`, `storage_bytes`, `retention_days` (1 to 3650), `running_jobs`, `queued_jobs`. Each is a non-negative integer or null; null or missing means no limit, and 0 is a real limit. Unknown keys, negatives and fractions are refused.
+- Single mode's org (`org_default`) gets the `unlimited` plan, with every limit unset, from the migration.
+- The api reads only the plan of its transaction's org and can't change any plan; the worker can't read plans. A stored limits object that doesn't parse fails the read rather than counting as unlimited.
+
+### REQ-753 Retention per org (v3 Must, T5)
+Decision D-2071.
+- The retention job reads the org plan's `retention_days` (REQ-750) with the workspace's own run retention (REQ-267) and purges at the shorter of the two; null on either side means that side keeps everything. A plan with retention purges a workspace that set none.
+- The purge stays scoped to the workspace being purged, so one org's plan never deletes another org's runs. No plan row, or an unlimited plan, leaves the workspace setting as it was.
+- Prism batches use the same effective retention.
+- A plan that can't be read is logged at error level and the pass purges at the workspace's own setting, as before plans existed.
+- Each `purge_batch` audit row records the days used and both inputs (`workspace_days`, `plan_days`).
+- The job still runs for the install's one workspace; running it for every workspace comes with the background-service scoping on the T1 path.
+
+### REQ-751 Usage metering (v3 Must, T5)
+Decision D-2072.
+- `org_usage_daily` (migration 0137) holds one counter per org, UTC day and meter: `runs` (by creation), `steps` (by start) and `ai_spend_micros` (the AI cost ledger by booking, simulations included, unpriced calls as zero). An org's counters sum all its workspaces.
+- `relay_usage_rollup(day)` fills the counters from the source rows. Nothing is written inside a worker checkpoint or a trigger transaction. Steps a recovered run carried from its source (REQ-581) aren't counted again. A day is counted again while open and closes an hour after it ends; once closed, the day takes no new rows and no changes, and a count never lowers a stored value, so retention deleting counted runs leaves usage as it was.
+- `relay_usage_recount(day)` is the recount check: each org and meter whose stored value differs from a fresh count. A count above the stored value is usage the rollup missed; a count below it is source rows removed since.
+- With `RELAY_USAGE_METERING` on (off by default, refused under graded) the api rolls up today and the 7 days before it every `RELAY_USAGE_ROLLUP_EVERY_SECONDS` (900), so a day is still counted and closed after an outage of up to a week, then recounts the latest closed day and logs an error when usage was missed. A pass that fails is logged as an error.
+- Through the table the api reads only its own org's counters and writes them only through the rollup. The rollup and recount functions are the rollup job's system calls and see every org; the worker can't call either.
+
+## v3 T7 plans and billing
+
+### REQ-770 Plan catalog (v3 Could, T7)
+Decision D-2073.
+- `PLAN_CATALOG` in `@relay/engine` lists `free`, `team` and `contact`, each with a REQ-750 limits object that parses with `planLimitsSchema`.
+- Team allows more than free of every limit free sets. AI spend is unset on all three, since tenant runs use their own keys or Mock until a plan grants the operator key (REQ-754).
+- Free and team are self-serve; `contact` is a starting point the operator overrides per org.
+- `catalogPlan(key)` returns the plan as an org plan and refuses a key outside the catalog, `unlimited` included.
+
+### REQ-771 Stripe Checkout and Customer Portal (v3 Could, T7)
+Part one (D-2074) is the Stripe client in `packages/clients`.
+- `createStripeClient` calls Stripe over plain HTTPS with no SDK: create a customer, a subscription Checkout session, a Customer Portal session, and a billing meter event (REQ-772).
+- Every request pins `Stripe-Version` (`2026-11-18.endive`), sends an `Idempotency-Key`, has a timeout and a response size cap, and posts a form body.
+- Checkout carries the org id as `client_reference_id` and in the subscription's metadata with the plan key, so subscription events name the org without a lookup.
+- A non-2xx answer throws `StripeError` with Stripe's status, error code and message (cut to 300 characters), never the request or the key. A 2xx that doesn't parse fails loudly. A negative or fractional meter value is refused before sending.
+
+Part two (D-2075) keeps each org's subscription from Stripe's webhook.
+- With `RELAY_BILLING` on (off by default, refused under graded, and refused without `STRIPE_WEBHOOK_SECRET`), `POST /billing/stripe/webhook` takes Stripe's events with no Relay credential: the `Stripe-Signature` over the exact bytes, checked with the REQ-469 verifier and its 5-minute window, is the credential. A missing signature is 401, a wrong or stale one 403; nothing is applied.
+- Only `customer.subscription.created`, `.updated` and `.deleted` change anything; other event types and subscriptions without an `org_id` in their metadata answer 200 `ignored`.
+- Stripe's status folds into `active` (active, trialing), `past_due` (past_due, unpaid), `canceled` (canceled, incomplete_expired, or a deleted subscription) and `none` (anything else).
+- An active subscription whose `plan_key` is a self-serve catalog plan (REQ-770) sets that plan's limits on the org; a cancelled one drops the org to `free`; any other event leaves the plan.
+- `org_billing` (migration 0138) keeps the customer, subscription, status and the start of a failing streak. `relay_billing_apply` records each event id once (a redelivery answers `duplicate`), ignores an event older than the last applied (`stale`), records an unknown org as `unknown_org`, a customer or subscription another org holds as `mismatch` (also when two orgs race for one customer), an old subscription while a newer one is live as `superseded`, and sets the plan in the same transaction. It sets only `free` or `team` and never replaces an operator-set `contact` or `unlimited` plan. The api reads only its own org's billing row and writes it only through the function; the worker can't call it.
+
+### REQ-773 Dunning: read-only after a payment grace (v3 Could, T7)
+With `RELAY_BILLING` on (D-2076), an org whose subscription has been `past_due` for 7 days (from the first failing event, REQ-771) gets no new runs until Stripe reports it paid.
+- A manual trigger, a webhook, a scheduled fire, a re-run (a failure handler's included) and a recovery confirm are refused with 403 `forbidden`, a message naming when the payment became overdue, and no run, job or audit row. A refused scheduled fire is recorded as `failed` and the schedule moves on. A recovery preview lists the run as ineligible with `payment_overdue`.
+- A failure handler and a `call_workflow` child still start, because they belong to a run already going; runs already queued or running finish.
+- Reading data, editing workflows and settings stay allowed, so an owner can see what is stopped and fix billing.
+- Within the grace, once paid, with no billing row, or with the flag off, nothing changes and the billing state is never read. The cut-over uses the database clock.

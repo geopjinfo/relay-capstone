@@ -1362,6 +1362,35 @@ interface OrgSettingsTable {
   changed_at: Generated<Date>;
 }
 
+/** An org's plan (REQ-750); limits holds only the keys the plan sets. */
+interface OrgPlansTable {
+  org_id: string;
+  plan_key: string;
+  limits: Json;
+  updated_at: Generated<Date>;
+}
+
+/** An org's usage on one UTC day and meter (REQ-751); written only by relay_usage_rollup. */
+interface OrgUsageDailyTable {
+  org_id: string;
+  day: Date;
+  meter: 'runs' | 'steps' | 'ai_spend_micros';
+  value: string;
+  closed: boolean;
+  counted_at: Date;
+}
+
+/** An org's Stripe billing state (REQ-771); written only by relay_billing_apply. */
+interface OrgBillingTable {
+  org_id: string;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  status: 'none' | 'active' | 'past_due' | 'canceled';
+  past_due_since: Date | null;
+  last_event_at: Date | null;
+  updated_at: Generated<Date>;
+}
+
 /** An integration imported from an OpenAPI spec (REQ-493); points at its current version. */
 export interface IntegrationsTable {
   workspace_id: string;
@@ -1448,6 +1477,9 @@ export interface Database {
   workspace_templates: WorkspaceTemplatesTable;
   workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
+  org_plans: OrgPlansTable;
+  org_usage_daily: OrgUsageDailyTable;
+  org_billing: OrgBillingTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;

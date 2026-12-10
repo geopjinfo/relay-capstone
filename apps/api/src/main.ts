@@ -70,6 +70,7 @@ import {
   wireDemoSweep,
   wireLimitsSweeper,
   wireRetentionJob,
+  wireUsageRollupJob,
 } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
@@ -319,6 +320,7 @@ const wired = wireApi({
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   ...(config.aiGateway === null ? {} : { routeChat: createGatewayRouteChat(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
+  ...(config.billing === null ? {} : { billing: config.billing }),
   ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
   demo: config.demo,
   ...(config.teams === null
@@ -416,6 +418,12 @@ const retentionJob =
         metrics,
         retention: config.retention,
       });
+// Usage metering (REQ-751, D-2072): RELAY_USAGE_METERING on only. Replicas may overlap; the
+// rollup's upsert keeps the larger count, so a second pass changes nothing.
+const usageRollup =
+  config.usageMetering === null
+    ? null
+    : wireUsageRollupJob({ db, logger, everyMs: config.usageMetering.everyMs });
 // The hosted trial's sweep (REQ-486 part three): it erases through the purge login, so a trial
 // without one would keep every visitor's runs; say so loudly rather than fail the start.
 const demoProblem = demoSweepProblem(config);
@@ -457,6 +465,7 @@ const shutdown = createShutdown({
     // A purge batch in flight commits or rolls back before its pool goes.
     async () => {
       await retentionJob?.stop();
+      await usageRollup?.stop();
       await demoSweep?.stop();
       await purgePool?.end();
     },
@@ -511,6 +520,7 @@ await runAsTenant(DEFAULT_TENANT, async () => {
   wired.spendAnomalies?.start();
   wired.aiDrift?.start();
   wired.insightDigests?.start();
+  usageRollup?.start();
   // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
   retentionJob?.start();
   // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.

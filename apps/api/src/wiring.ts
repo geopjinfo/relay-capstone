@@ -77,6 +77,10 @@ import {
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
+  createOrgPlanRepository,
+  createUsageRepository,
+  createBillingHoldRepository,
+  createBillingRepository,
   createHealthRepository,
   createRetentionRepository,
   MIGRATIONS_DIR,
@@ -223,6 +227,9 @@ import { emailApprovalLinkRoutes } from './routes/email-approval-link-routes.js'
 import { createEmailApprovalLinkController } from './controllers/email-approval-link-controller.js';
 import { createEmailApprovalLinkService } from './services/email-approval-link-service.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
+import { billingWebhookRoutes } from './routes/billing-webhook-routes.js';
+import { createBillingWebhookController } from './controllers/billing-webhook-controller.js';
+import { createStripeWebhookService } from './services/stripe-webhook-service.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
 import { createTeamsPressService } from './services/teams-press-service.js';
@@ -390,6 +397,7 @@ import { retentionRoutes } from './routes/retention-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
 import { erasureRoutes } from './routes/erasure-routes.js';
 import { createErasureService } from './services/erasure-service.js';
+import { createUsageRollupJob, type UsageRollupJob } from './services/usage-rollup-service.js';
 import {
   createRetentionJob,
   createRetentionService,
@@ -480,6 +488,8 @@ const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 // The anomaly job judges yesterday; hourly passes catch midnight within the hour (REQ-598).
 const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
 const AI_DRIFT_SWEEP_MS = 3_600_000;
+// A week to update a card before new runs stop (REQ-773, D-2076).
+const BILLING_GRACE_DAYS = 7;
 // The digest covers the week that ended on Monday; hourly checks catch it within the hour (REQ-599).
 const INSIGHT_DIGEST_SWEEP_MS = 3_600_000;
 
@@ -536,6 +546,8 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
   };
+  /** Stripe billing (REQ-771), from the config; absent unless RELAY_BILLING is on. */
+  readonly billing?: { readonly webhookSecrets: readonly string[] };
   /** Email approval links' shared secret (REQ-464), from the config. */
   readonly emailApprovals?: { readonly linkSecret: string };
   /** Teams approvals' bot (REQ-462), from the config; `verifier` is replaced in tests. */
@@ -757,6 +769,23 @@ export function wireLimitsSweeper(w: {
 }
 
 /**
+ * The daily usage rollup (REQ-751, D-2072): unscoped, since an org's counters span its
+ * workspaces; the database functions it calls run as owner. main.ts starts it only when
+ * `config.usageMetering` is set.
+ */
+export function wireUsageRollupJob(w: {
+  readonly db: Kysely<Database>;
+  readonly logger: Logger;
+  readonly everyMs: number;
+}): UsageRollupJob {
+  return createUsageRollupJob({
+    usage: createUsageRepository(w.db),
+    everyMs: w.everyMs,
+    log: w.logger,
+  });
+}
+
+/**
  * The retention job (REQ-267, D-328): reads the setting and audits through the api's own scoped
  * unit of work, and deletes through the purge role's pool. main.ts starts it only when
  * `config.retention` is set, which needs the production profile and RELAY_RETENTION on.
@@ -775,7 +804,10 @@ export function wireRetentionJob(w: {
   return createRetentionJob({
     apiUow: createUnitOfWork(
       w.db,
-      (ex) => createRepositories(ex, currentScope()),
+      (ex) => ({
+        ...createRepositories(ex, currentScope()),
+        plans: createOrgPlanRepository(ex, currentScope()),
+      }),
       apiHooks(w.logger),
     ),
     purgeUow,
@@ -1337,8 +1369,9 @@ export function wireApi(w: Wiring): WiredApi {
   // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets
   // repository in the same transaction as the run insert.
   // Connections (REQ-460) pin the same way, through their own scoped repository.
+  const billingOn = w.billing !== undefined;
   const triggerUow =
-    secretsOn || connectionsOn
+    secretsOn || connectionsOn || billingOn
       ? createUnitOfWork(
           w.db,
           (ex) => ({
@@ -1353,6 +1386,7 @@ export function wireApi(w: Wiring): WiredApi {
                   secretBindings: createWorkflowSecretBindingRepository(ex, currentScope()),
                 }
               : {}),
+            ...(billingOn ? { billingHolds: createBillingHoldRepository(ex, DEFAULT_SCOPE) } : {}),
           }),
           hooks,
         )
@@ -1392,6 +1426,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(intakeHoldOn
       ? { intakeHold: { maxHeldRuns, retryAfterSeconds: HELD_FULL_RETRY_AFTER_SECONDS } }
       : {}),
+    ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
   });
   const triggers = createTriggerController(triggerService, { idempotencyKeys });
   // Sub-workflows (REQ-285): the child-run router starts each parked call_workflow step's child
@@ -2487,6 +2522,21 @@ export function wireApi(w: Wiring): WiredApi {
               }
             : {}),
           ...(intakeHoldOn ? { intakeHold: { maxHeldRuns } } : {}),
+          ...(billingOn
+            ? {
+                overdueSince: async () => {
+                  const read = await createUnitOfWork(
+                    w.db,
+                    (ex) => ({ billingHolds: createBillingHoldRepository(ex, DEFAULT_SCOPE) }),
+                    hooks,
+                  ).transaction(async ({ billingHolds }) => ({
+                    ok: true,
+                    since: await billingHolds.readOnlySince(BILLING_GRACE_DAYS),
+                  }));
+                  return read.since;
+                },
+              }
+            : {}),
         })
       : null;
   const demoOn = flagOn(flags.flags, 'RELAY_HOSTED_DEMO');
@@ -2532,6 +2582,19 @@ export function wireApi(w: Wiring): WiredApi {
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,
+      // Stripe's webhook (REQ-771): the database function owns every write it makes.
+      ...(w.billing === undefined
+        ? []
+        : [
+            billingWebhookRoutes({
+              controller: createBillingWebhookController(
+                createStripeWebhookService({
+                  billing: createBillingRepository(w.db),
+                  secrets: w.billing.webhookSecrets,
+                }),
+              ),
+            }),
+          ]),
       ...demo,
       ...(sampleCaptures === undefined
         ? []

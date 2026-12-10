@@ -228,6 +228,12 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workspace_settings: ['INSERT', 'SELECT', 'UPDATE'],
     // Org-level settings (REQ-450): cleared with a JSON null, never deleted.
     org_settings: ['INSERT', 'SELECT', 'UPDATE'],
+    // Plans (REQ-750): read only; the operator and billing change them.
+    org_plans: ['SELECT'],
+    // Daily usage (REQ-751): only relay_usage_rollup writes it.
+    org_usage_daily: ['SELECT'],
+    // Billing state (REQ-771): only relay_billing_apply writes it.
+    org_billing: ['SELECT'],
     workspaces: ['SELECT'],
   },
   relay_worker: {
