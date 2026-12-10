@@ -31,7 +31,7 @@ async function loneUser(h: ApiHarness, opts: { password?: boolean } = {}) {
     .insertInto('organizations')
     .values({ id: orgId, name: `Org ${suffix}` })
     .execute();
-  await h.db.insertInto('users').values({ id, email }).execute();
+  await h.db.insertInto('users').values({ id, email, email_verified_at: new Date() }).execute();
   await h.db
     .insertInto('org_memberships')
     .values({ user_id: id, org_id: orgId, role: 'owner' })
@@ -132,7 +132,7 @@ describe('account page in multi mode (REQ-726, D-2132)', () => {
       id: u.id,
       email: u.email,
       display_name: null,
-      email_verified: false,
+      email_verified: true,
       has_password: true,
       totp_enabled: false,
       totp_required: false,

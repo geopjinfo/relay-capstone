@@ -1,0 +1,50 @@
+import { afterAll, describe, expect, it } from 'vitest';
+import { createDb, createPool } from '@relay/db';
+import { aiKeyPolicyFor } from '../../src/compose.js';
+import { loadWorkerConfig, type WorkerConfig } from '../../src/config.js';
+
+// A pool connects on its first query, and building the policy runs none.
+const pool = createPool(
+  {
+    connectionString: 'postgres://relay:relay@127.0.0.1:1/relay',
+    max: 1,
+    applicationName: 'relay-worker:test',
+    statementTimeoutMs: 1_000,
+    idleInTransactionTimeoutMs: 1_000,
+  },
+  { onIdleClientError: () => undefined },
+);
+const db = createDb(pool);
+const base = loadWorkerConfig({
+  DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
+  AI_MODEL: 'alpha-small',
+  AI_API_KEY: 'mock-key',
+});
+
+function config(
+  tenancy: WorkerConfig['tenancy'],
+  provider: WorkerConfig['ai']['provider'],
+): WorkerConfig {
+  return { ...base, tenancy, ai: { ...base.ai, provider } };
+}
+
+afterAll(async () => {
+  await pool.end();
+});
+
+describe('aiKeyPolicyFor (REQ-754)', () => {
+  it('REQ-754: single mode builds no key policy, whatever the provider', () => {
+    for (const provider of ['mock', 'recorded', 'direct', 'prism'] as const)
+      expect(aiKeyPolicyFor(config('single', provider), db)).toBeNull();
+  });
+
+  it('REQ-754: a multi-mode worker on AI_PROVIDER=mock or recorded spends no key and builds no policy', () => {
+    expect(aiKeyPolicyFor(config('multi', 'mock'), db)).toBeNull();
+    expect(aiKeyPolicyFor(config('multi', 'recorded'), db)).toBeNull();
+  });
+
+  it('REQ-754: only a multi-mode worker on AI_PROVIDER=direct or prism builds a key policy', () => {
+    expect(aiKeyPolicyFor(config('multi', 'direct'), db)).not.toBeNull();
+    expect(aiKeyPolicyFor(config('multi', 'prism'), db)).not.toBeNull();
+  });
+});

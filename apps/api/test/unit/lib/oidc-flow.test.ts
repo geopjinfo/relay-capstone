@@ -4,6 +4,8 @@ import {
   flowCookie,
   flowFrom,
   OIDC_FLOW_SECONDS,
+  ssoFlowCookie,
+  ssoFlowFrom,
 } from '../../../src/lib/oidc-flow.js';
 
 const flow = {
@@ -47,5 +49,17 @@ describe('OIDC flow cookie', () => {
     expect(flowFrom(value.replace('sss', 's!s'), NOW)).toBeNull();
     expect(flowFrom(undefined, NOW)).toBeNull();
     expect(flowFrom(`__Host-relay_oidc=${'x'.repeat(9_000)}`, NOW)).toBeNull();
+  });
+
+  it('REQ-736: an org sign-in carries its org beside the flow, in its own cookie', () => {
+    const set = ssoFlowCookie('org_acme-1', flow, NOW);
+    expect(set).toMatch(/^__Host-relay_sso=org_acme-1\.s{43}\./);
+    expect(ssoFlowFrom(header(set), NOW + 1_000)).toEqual({ orgId: 'org_acme-1', flow });
+    // The OIDC cookie and this one never stand in for each other.
+    expect(flowFrom(header(set), NOW)).toBeNull();
+    expect(ssoFlowFrom(header(flowCookie(flow, NOW)), NOW)).toBeNull();
+    expect(ssoFlowFrom(header(set), NOW + (OIDC_FLOW_SECONDS + 1) * 1_000)).toBeNull();
+    expect(ssoFlowFrom(header(set).replace('org_acme-1', 'ws_acme'), NOW)).toBeNull();
+    expect(ssoFlowFrom(header(set).replace('org_acme-1.', 'org_acme-1'), NOW)).toBeNull();
   });
 });

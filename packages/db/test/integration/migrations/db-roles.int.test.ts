@@ -157,6 +157,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     sample_captures: ['DELETE', 'INSERT', 'SELECT'],
     // Accepted security risks (REQ-602): revoking is a column grant (checked below).
     security_acceptances: ['INSERT', 'SELECT'],
+    // Support-access grants (REQ-781): granting and revoking are column grants; nothing deletes one.
+    support_grants: ['SELECT'],
     // Draft reviews (REQ-591): deciding is a column grant (checked below); never deleted.
     workflow_reviews: ['INSERT', 'SELECT'],
     // Review comments (REQ-591 part two): only added, never edited or deleted.
@@ -223,7 +225,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Tenant secret bindings (REQ-384): a tenant's map is replaced by delete and insert.
     workflow_secret_bindings: ['DELETE', 'INSERT', 'SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
-    workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
+    // A key is rewrapped through a column grant (checked below); shredding is the owner's (REQ-763).
+    workspace_keys: ['INSERT', 'SELECT'],
     workspace_invites: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workspace_memberships: ['DELETE', 'INSERT', 'SELECT'],
     // Run retention per workspace (REQ-267): set by admins, never deleted.
@@ -237,6 +240,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     org_usage_daily: ['SELECT'],
     // Billing state (REQ-771): only relay_billing_apply writes it.
     org_billing: ['SELECT'],
+    // Suspensions (REQ-780): read at trigger time; only relay_operator_suspend writes them.
+    org_suspensions: ['SELECT'],
     workspaces: ['SELECT'],
   },
   relay_worker: {
@@ -274,6 +279,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // OAuth2 consents (REQ-466 part two): refreshing and revoking are column grants.
     connection_grants: ['SELECT'],
     jobs: ['SELECT', 'UPDATE'],
+    // The fair claim's last-served time per org (REQ-742); served_at is a column grant.
+    org_claim_marks: ['SELECT'],
     // Read in the result checkpoint of a failed attempt (REQ-584).
     retry_policies: ['SELECT'],
     runs: ['SELECT', 'UPDATE'],
@@ -323,6 +330,7 @@ describe('database roles', () => {
       'relay_user_sole_owner_orgs(text)',
       'relay_unlink_identity(text, text)',
       'relay_delete_account(text)',
+      'relay_sign_up(text, text, text, text, text, text, text, text)',
     ]) {
       const res = await db.pool.query<{ role: string; ok: boolean }>(
         `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok
@@ -378,6 +386,21 @@ describe('database roles', () => {
     const fn = await db.pool.query<{ definer: boolean; config: string[] | null }>(
       `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc
         WHERE oid = 'relay_intake_holds_exist()'::regprocedure`,
+    );
+    expect(fn.rows[0]?.definer).toBe(true);
+    expect(fn.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
+  });
+
+  it('REQ-719: only the api role may run relay_password_only_allowed, a definer function with a pinned path', async () => {
+    const res = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, 'relay_password_only_allowed(text)', 'EXECUTE') AS ok
+       FROM unnest($1::text[]) r ORDER BY 1`,
+      [[...ROLES]],
+    );
+    for (const row of res.rows) expect(row.ok, row.role).toBe(row.role === 'relay_api');
+    const fn = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+      `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc
+        WHERE oid = 'relay_password_only_allowed(text)'::regprocedure`,
     );
     expect(fn.rows[0]?.definer).toBe(true);
     expect(fn.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
@@ -442,7 +465,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('account_tokens', 'ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'user_credentials', 'users', 'workflow_reviews', 'workspace_memberships')
+         AND table_name IN ('account_tokens', 'ai_budgets', 'ai_run_keys', 'ai_spend_anomalies', 'ai_spend_anomaly_days', 'builder_locks', 'builder_presence', 'connections', 'eval_runs', 'integration_marks', 'integrations', 'project_grants', 'secrets', 'security_acceptances', 'sessions', 'support_grants', 'user_credentials', 'users', 'workflow_reviews', 'workspace_keys', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
@@ -499,6 +522,8 @@ describe('database roles', () => {
       { table_name: 'security_acceptances', column_name: 'revoked_at', privilege_type: 'UPDATE' },
       { table_name: 'security_acceptances', column_name: 'revoked_by', privilege_type: 'UPDATE' },
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
+      { table_name: 'support_grants', column_name: 'revoked_at', privilege_type: 'UPDATE' },
+      { table_name: 'support_grants', column_name: 'revoked_by', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'users', column_name: 'display_name', privilege_type: 'UPDATE' },
@@ -508,6 +533,9 @@ describe('database roles', () => {
       { table_name: 'workflow_reviews', column_name: 'decided_by', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'note', privilege_type: 'UPDATE' },
       { table_name: 'workflow_reviews', column_name: 'status', privilege_type: 'UPDATE' },
+      { table_name: 'workspace_keys', column_name: 'kek_id', privilege_type: 'UPDATE' },
+      { table_name: 'workspace_keys', column_name: 'rewrapped_at', privilege_type: 'UPDATE' },
+      { table_name: 'workspace_keys', column_name: 'wrapped_key', privilege_type: 'UPDATE' },
       { table_name: 'workspace_memberships', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'workspace_memberships', column_name: 'updated_at', privilege_type: 'UPDATE' },
     ]);
@@ -625,6 +653,19 @@ describe('database roles', () => {
        ORDER BY 1, 2`,
     );
     expect(throttleCols.rows).toEqual([{ grantee: 'relay_worker', column_name: 'starts' }]);
+    // REQ-781: a support grant's created_at always defaults to now(), so the 7-day bound it
+    // anchors can't be dodged by backdating the row.
+    const grantInsert = await db.pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.role_column_grants
+       WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'INSERT'
+         AND table_name = 'support_grants' ORDER BY 1`,
+    );
+    expect(grantInsert.rows.map((r) => r.column_name)).toEqual([
+      'expires_at',
+      'granted_by',
+      'id',
+      'org_id',
+    ]);
     // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
     const audit = await db.pool.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.role_column_grants

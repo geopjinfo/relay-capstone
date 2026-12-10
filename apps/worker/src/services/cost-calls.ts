@@ -45,6 +45,8 @@ export function ledgerCalls(
   step: { readonly stepSeq: number; readonly nodeId: string },
   attempt: number,
   result: StepResult,
+  /** Multi mode: the calls ran on the operator's key, which the org's plan granted (REQ-754). */
+  operatorKey = false,
 ): LedgerCall[] {
   const attempts =
     result.kind === 'succeeded' || result.kind === 'failed' || result.kind === 'wait_approval'
@@ -64,6 +66,7 @@ export function ledgerCalls(
       completionTokens: a.tokens.completion,
       providerCostMicros: providerCostMicros(a.meta),
       ...(a.meta?.['x-prism-cache'] === 'hit' ? { cacheHit: true } : {}),
+      ...(operatorKey ? { operatorKey: true } : {}),
     });
   }
   return calls;

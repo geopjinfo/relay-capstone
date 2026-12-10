@@ -30,6 +30,7 @@ function setup(opts: {
       markEmailVerified: vi.fn(() => Promise.resolve(true)),
       endAllSessions: vi.fn(() => Promise.resolve(0)),
       deleteAccount: vi.fn(() => Promise.resolve('deleted' as const)),
+      signUp: vi.fn(() => Promise.resolve('created' as const)),
       profile: vi.fn(() => Promise.resolve(profile)),
       identities: vi.fn(() =>
         Promise.resolve([

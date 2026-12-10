@@ -35,6 +35,7 @@ const ERROR_PARAM: Record<OidcFailureReason, SignInError> = {
   no_account: 'no_account',
   mfa_required: 'mfa_required',
   totp_enrolment_required: 'totp_enrolment_required',
+  sso_required: 'sso_required',
 };
 
 const NO_STORE = { 'cache-control': 'no-store' };

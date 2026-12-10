@@ -124,3 +124,91 @@ describe('OIDC session policy', () => {
     },
   );
 });
+
+describe('install-wide OIDC under org SSO enforcement (REQ-736 part three)', () => {
+  const unused = (): Promise<never> => Promise.reject(new Error('not used by this test'));
+  const user = { id: 'usr_ent', email: 'Ent@Acme.test', displayName: null, disabledAt: null };
+  const flow = {
+    state: 's'.repeat(43),
+    nonceSeed: 'n'.repeat(43),
+    codeVerifier: 'v'.repeat(43),
+    maxAgeSeconds: 3_600,
+  };
+  function serviceWith(enforcement: boolean, enforcedFor: string | null) {
+    const asked: string[] = [];
+    const service = createOidcLoginService({
+      provider: {
+        begin: unused,
+        finish: () =>
+          Promise.resolve({
+            issuer: 'https://idp.example.test',
+            subject: 'sub-ent',
+            email: 'ent@acme.test',
+            emailVerified: true,
+            name: null,
+            mfa: true,
+            hostedDomain: null,
+            groups: [],
+          }),
+      },
+      lifetimes: DEFAULT_SESSION_LIFETIMES,
+      orgSsoEnforcement: () => enforcement,
+      sampler: { take: () => ({ write: false, skipped: 0 }) },
+      uow: {
+        transaction: (fn) =>
+          fn({
+            users: {
+              findByIdentity: () => Promise.resolve(user),
+              findLoginCandidate: unused,
+              acceptTotpStep: unused,
+              get: unused,
+              hasTotp: unused,
+              findByEmail: unused,
+              linkIdentity: unused,
+              createLocal: unused,
+              createSsoOnly: unused,
+              totpSecrets: unused,
+              storeTotp: unused,
+            },
+            access: { accessOf: () => Promise.resolve(null), syncRole: unused },
+            sessions: {
+              create: () => Promise.reject(new Error('signed in')),
+              findActive: unused,
+              touch: unused,
+              deleteByToken: unused,
+            },
+            audit: { append: () => Promise.resolve() },
+            orgSso: {
+              enforcedOrgFor: (email) => {
+                asked.push(email);
+                return Promise.resolve(enforcedFor);
+              },
+            },
+          }),
+      },
+    });
+    return { service, asked };
+  }
+
+  it('REQ-736: a user whose org enforces its own provider is sent back with sso_required', async () => {
+    const { service, asked } = serviceWith(true, 'org_acme');
+    const now = Date.now();
+    const cookie = flowCookie(flow, now).split(';')[0];
+    const res = await createOidcController(service).callback(
+      'code=x&state=s',
+      cookie,
+      null,
+      pino({ level: 'silent' }),
+    );
+    expect(res.headers?.location).toBe('/console/#/sign-in?error=sso_required');
+    expect(asked).toEqual(['ent@acme.test']);
+  });
+
+  it('REQ-736: with enforcement off for the install the org is not asked', async () => {
+    const { service, asked } = serviceWith(false, 'org_acme');
+    await expect(
+      service.finish({ callbackQuery: 'code=x', flow, userAgent: null }),
+    ).rejects.toThrow('signed in');
+    expect(asked).toEqual([]);
+  });
+});

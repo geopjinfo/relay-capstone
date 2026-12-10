@@ -7,8 +7,9 @@ import type {
 } from '@relay/contract';
 import type { z } from 'zod';
 import type { AuditSource } from '../lib/audit-source.js';
-import { PAYMENT_OVERDUE } from '../services/recovery-plan.js';
+import { ORG_SUSPENDED, PAYMENT_OVERDUE } from '../services/recovery-plan.js';
 import type { RecoveryService } from '../services/recovery-service.js';
+import { orgSuspendedFailure } from '../services/trigger-service.js';
 import { toErrorResult, type HttpResult } from './http-result.js';
 
 export type PreviewResponse = HttpResult<z.infer<typeof RecoveryPreview> | ErrorBody>;
@@ -57,6 +58,14 @@ export function toConfirmResponse(
       message: `this workflow is on hold with ${String(value.heldCap)} or more runs waiting; retry after the hold is released`,
       retryAfterSeconds: HELD_RETRY_AFTER_SECONDS,
     });
+  }
+  if (plan.reason === ORG_SUSPENDED && value.suspendedAt !== undefined) {
+    return toErrorResult(orgSuspendedFailure(value.suspendedAt));
+  }
+  if (value.planRefusal !== undefined) {
+    // The recover 409 has no details in its schema; the message carries the use and the limit.
+    const { code, message } = value.planRefusal;
+    return toErrorResult({ code, message });
   }
   if (plan.reason === PAYMENT_OVERDUE) {
     return toErrorResult({

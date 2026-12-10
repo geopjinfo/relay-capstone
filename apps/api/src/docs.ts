@@ -164,7 +164,8 @@ function securityFor(url: string): Record<string, string[]>[] {
     url.startsWith('/approvals/email-links/') ||
     url.startsWith('/slack/links/') ||
     url === '/teams/links' ||
-    url.startsWith('/teams/links/')
+    url.startsWith('/teams/links/') ||
+    url.startsWith('/operator/')
   )
     return [{ session: [] }];
   // Stripe's signature is the credential, checked by the route itself (REQ-771).

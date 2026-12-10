@@ -1056,6 +1056,44 @@ describe('webhook sender', () => {
     expect(Number(r.next_attempt_at) - before).toBeGreaterThan(50_000);
   });
 
+  it("REQ-763: a shredded workspace's delivery fails without holding back another tenant's in the same batch", async () => {
+    const shredWs = `ws_shred_${suffix}`;
+    const shredEndpoint = `whk_${'b'.repeat(24)}`;
+    await db.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ($1, 'org_default', 'Shredded')`,
+      [shredWs],
+    );
+    await db.pool.query(
+      `INSERT INTO workspace_keys (workspace_id, kek_id, wrapped_key, shredded_at)
+       VALUES ($1, '0000000000000000', ''::bytea, now())`,
+      [shredWs],
+    );
+    await db.pool.query(
+      `INSERT INTO webhook_endpoints (id, workspace_id, url, event_types, secret_ciphertext)
+       VALUES ($1, $2, $3, '{run.succeeded}', '\\x01'::bytea)`,
+      [shredEndpoint, shredWs, `${base}/hook?token=s`],
+    );
+    try {
+      await db.pool.query(
+        `INSERT INTO webhook_deliveries (id, workspace_id, endpoint_id, event_id, event_type, payload)
+         VALUES ('msg_ffffffffffffffffffffffff', $1, $2, '1-999999', 'run.succeeded', '{"type":"run.succeeded","data":{}}')`,
+        [shredWs, shredEndpoint],
+      );
+      const live = await delivery();
+      await sender().pass();
+      expect(received).toHaveLength(1);
+      expect(await row(live)).toMatchObject({ state: 'succeeded' });
+      expect(await row('msg_ffffffffffffffffffffffff')).toMatchObject({
+        attempts: 1,
+        lease_owner: null,
+        last_error: 'the workspace key was shredded',
+      });
+    } finally {
+      await db.pool.query('DELETE FROM webhook_deliveries WHERE workspace_id = $1', [shredWs]);
+      await db.pool.query('DELETE FROM webhook_endpoints WHERE workspace_id = $1', [shredWs]);
+    }
+  });
+
   it('REQ-237: retention deletes finished deliveries past the window and keeps pending and recent ones', async () => {
     const oldDone = await delivery({ state: 'succeeded' });
     const oldDead = await delivery({ state: 'dead' });

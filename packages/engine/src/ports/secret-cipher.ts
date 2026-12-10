@@ -21,6 +21,18 @@ export class SecretsUnavailableError extends Error {
 }
 
 /**
+ * The workspace's data key was destroyed (REQ-763): nothing sealed under it opens again, and no
+ * write may give the workspace a new one. Only an org being deleted is shredded. It is a
+ * SecretsUnavailableError, so every path that already answers a missing key (the api's 503
+ * `secrets_unavailable`, the worker's failed step) answers this the same way.
+ */
+export class WorkspaceKeyShreddedError extends SecretsUnavailableError {
+  constructor(readonly workspaceId: string) {
+    super(`workspace ${workspaceId}'s data key was shredded`);
+  }
+}
+
+/**
  * The key was found but the bytes don't authenticate: a wrapped key or a sealed value was changed
  * or moved to another workspace, name or version. Retrying can't help, so the worker fails the
  * step permanently and the api answers 500.

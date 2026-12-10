@@ -4,6 +4,7 @@ import { createLocalSecretCipher } from '@relay/clients';
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { CreateRunOutcome, NewRun, RunState, TriggerTarget } from '@relay/db';
+import { UNLIMITED_PLAN } from '@relay/engine';
 import { createTriggerController } from '../../../src/controllers/trigger-controller.js';
 import {
   type ChildTriggerRepositories,
@@ -1254,5 +1255,250 @@ describe('references by slug (REQ-705)', () => {
     // The child runs the workflow found, under its id, not the name the step used.
     expect(f.created.map((r) => r.workflowId)).toContain(workflow.id);
     expect(f.created.map((r) => r.workflowId)).not.toContain('child-flow');
+  });
+});
+
+describe('org suspension (REQ-780)', () => {
+  const SINCE = new Date('2026-12-09T00:00:00Z');
+  function suspendedOrg(since: Date | null, target: TriggerTarget = workflow, on = true) {
+    const f = fakeUow([]);
+    let reads = 0;
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      workflows: { getTriggerTarget: () => Promise.resolve(target) },
+      orgSuspensions: {
+        suspendedSince: () => {
+          reads += 1;
+          return Promise.resolve(since);
+        },
+      },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+      ...ids,
+      ...(on ? { orgSuspension: true } : {}),
+    });
+    return { f, svc, repos, reads: () => reads };
+  }
+
+  it("REQ-780: a suspended org's manual trigger, hook, re-run and schedule are 403 and start nothing", async () => {
+    const m = suspendedOrg(SINCE);
+    const res = await m.svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(res.ok ? null : res.error).toMatchObject({ code: 'forbidden' });
+    expect(res.ok ? '' : res.error.message).toContain('suspended by the platform operator');
+    expect(m.f.created).toHaveLength(0);
+    expect(m.f.audited).toHaveLength(0);
+
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const h = suspendedOrg(SINCE, hooked);
+    const hook = await h.svc.webhook('wf_a', 'whsec_right', {}, log);
+    expect(hook.ok ? null : hook.error.code).toBe('forbidden');
+    expect(h.f.created).toHaveLength(0);
+
+    const r = suspendedOrg(SINCE);
+    const rerun = await r.svc.rerun('run_old', { version: 'current' }, log, TEST_SOURCE);
+    expect(rerun.ok ? null : rerun.error.code).toBe('forbidden');
+    expect(r.f.created).toHaveLength(0);
+
+    const scheduled: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'schedule', cron: '* * * * *' } },
+    };
+    const s = suspendedOrg(SINCE, scheduled);
+    const fire = await s.svc.scheduledIn(s.repos, 'wf_a', new Date(0), log);
+    expect(fire.ok ? null : fire.error.code).toBe('forbidden');
+    expect(s.f.created).toHaveLength(0);
+  });
+
+  it("REQ-780: a suspended org's failure handler and call_workflow child, of runs already going, still start", async () => {
+    const handler: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'on_failure' } },
+    };
+    const fh = suspendedOrg(SINCE, handler);
+    const routed = await fh.svc.failureIn(
+      {
+        ...fh.repos,
+        runs: { ...fh.repos.runs, findFailureHandlerRunId: () => Promise.resolve(null) },
+      },
+      {
+        runId: 'run_failed',
+        workflowId: 'wf_source',
+        handlerId: 'wf_a',
+        errorCode: 'timeout',
+        nodeId: null,
+        failedAt: new Date(0),
+        input: {},
+        succeeded: [],
+      },
+      log,
+    );
+    expect(routed.ok, JSON.stringify(routed)).toBe(true);
+    expect(fh.f.created).toHaveLength(1);
+
+    const c = suspendedOrg(SINCE);
+    const child = await c.svc.childIn(
+      { ...c.repos, runs: { ...c.repos.runs, findChildRunId: () => Promise.resolve(null) } },
+      { parentRunId: 'run_parent', stepSeq: 2, depth: 1, workflowId: 'wf_a', input: {} },
+      log,
+    );
+    expect(child.ok, JSON.stringify(child)).toBe(true);
+    expect(c.f.created).toHaveLength(1);
+    expect(fh.reads() + c.reads()).toBe(0);
+  });
+
+  it('REQ-780: an org that is not suspended starts runs, and single mode never reads the suspension', async () => {
+    const m = suspendedOrg(null);
+    expect((await m.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(m.f.committed).toHaveLength(1);
+    const single = suspendedOrg(SINCE, workflow, false);
+    expect((await single.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(single.reads()).toBe(0);
+  });
+});
+
+describe('plan run limits (REQ-752)', () => {
+  function planned(used: number, max: number | null, serving = workflow) {
+    const f = fakeUow([], serving);
+    const counted: string[] = [];
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      plans: {
+        current: () =>
+          Promise.resolve({
+            planKey: 'team',
+            limits: { ...UNLIMITED_PLAN.limits, runs_per_month: max },
+          }),
+      },
+      planUsage: {
+        used: (metric) => {
+          counted.push(metric);
+          return Promise.resolve(used);
+        },
+      },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+      ...ids,
+      planLimits: true,
+    });
+    return { f, svc, repos, counted };
+  }
+
+  it('REQ-752: at the month limit a manual trigger and a re-run are 409 plan_limit_reached and start nothing', async () => {
+    const p = planned(100, 100);
+    const res = await p.svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(res.ok ? null : res.error).toMatchObject({
+      code: 'plan_limit_reached',
+      details: [{ path: 'plan.limits.runs_per_month', message: '100 of 100 used' }],
+    });
+    const rerun = await p.svc.rerun('run_old', { version: 'current' }, log, TEST_SOURCE);
+    expect(rerun.ok ? null : rerun.error.code).toBe('plan_limit_reached');
+    expect(p.counted).toEqual(['runs', 'runs']);
+    expect(p.f.created).toHaveLength(0);
+    expect(p.f.audited).toHaveLength(0);
+  });
+
+  it('REQ-752: at the month limit a webhook is 409 plan_limit_reached and starts nothing', async () => {
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const p = planned(3, 3, hooked);
+    const res = await p.svc.webhook('wf_a', 'whsec_right', {}, log);
+    expect(res.ok ? null : res.error.code).toBe('plan_limit_reached');
+    expect(p.counted).toEqual(['runs']);
+    expect(p.f.created).toHaveLength(0);
+    expect(p.f.committed).toHaveLength(0);
+  });
+
+  it('REQ-752: at the month limit a schedule fire is refused in the fire transaction and starts nothing', async () => {
+    const scheduled: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'schedule', cron: '* * * * *' } },
+    };
+    const p = planned(3, 3, scheduled);
+    const res = await p.svc.scheduledIn(p.repos, 'wf_a', new Date(0), log);
+    expect(res.ok ? null : res.error.code).toBe('plan_limit_reached');
+    expect(p.f.created).toHaveLength(0);
+  });
+
+  it("REQ-752: a failed run's handler still starts at the limit, since it belongs to a run already going", async () => {
+    const handler: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'on_failure' } },
+    };
+    const p = planned(5, 5, handler);
+    const res = await p.svc.failureIn(
+      {
+        ...p.repos,
+        runs: { ...p.repos.runs, findFailureHandlerRunId: () => Promise.resolve(null) },
+      },
+      {
+        runId: 'run_failed',
+        workflowId: 'wf_source',
+        handlerId: 'wf_a',
+        errorCode: 'timeout',
+        nodeId: null,
+        failedAt: new Date(0),
+        input: {},
+        succeeded: [],
+      },
+      log,
+    );
+    expect(res.ok).toBe(true);
+    expect(p.counted).toEqual([]);
+    expect(p.f.created).toHaveLength(1);
+  });
+
+  it('REQ-752: a run that leaves the org at 80% carries the warning, one below it does not', async () => {
+    const warned = await planned(79, 100).svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(warned).toMatchObject({
+      ok: true,
+      value: { planWarning: { limit: 'runs_per_month', used: 80, max: 100 } },
+    });
+    const quiet = await planned(78, 100).svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(quiet.ok && quiet.value.planWarning).toBeUndefined();
+  });
+
+  it('REQ-752: a call_workflow child still starts at the limit, since it belongs to a run already going', async () => {
+    const p = planned(5, 5);
+    const child = await p.svc.childIn(
+      { ...p.repos, runs: { ...p.repos.runs, findChildRunId: () => Promise.resolve(null) } },
+      { parentRunId: 'run_parent', stepSeq: 2, depth: 1, workflowId: 'wf_a', input: {} },
+      log,
+    );
+    expect(child.ok).toBe(true);
+    expect(p.counted).toEqual([]);
+  });
+
+  it('REQ-752: with no runs limit nothing is counted, and without planLimits no plan is read', async () => {
+    const p = planned(1_000_000, null);
+    expect((await p.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(p.counted).toEqual([]);
+    const f = fakeUow([]);
+    let reads = 0;
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      plans: {
+        current: () => {
+          reads += 1;
+          return Promise.resolve(null);
+        },
+      },
+    };
+    const svc = createTriggerService({ uow: { transaction: (fn) => fn(repos) }, ...ids });
+    expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(reads).toBe(0);
+  });
+
+  it('REQ-752: the trigger answer carries Relay-Plan-Warning from 80%', async () => {
+    const controller = createTriggerController(planned(899, 1000).svc);
+    const res = await controller.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(res.status).toBe(202);
+    expect(res.headers).toEqual({ 'relay-plan-warning': 'runs_per_month; used=900; limit=1000' });
   });
 });

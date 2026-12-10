@@ -3,8 +3,11 @@ import type { BucketScope, RateLimitBuckets } from '@relay/platform';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 
-/** What a bucket counts (REQ-260), and a signed-in user's requests in multi mode (REQ-787). */
-export const RATE_SCOPES = ['hook_ip', 'hook_workflow', 'api_key', 'session'] as const;
+/**
+ * What a bucket counts (REQ-260), and in multi mode a signed-in user's requests (REQ-787) and an
+ * org's platform requests (REQ-756).
+ */
+export const RATE_SCOPES = ['hook_ip', 'hook_workflow', 'api_key', 'session', 'org'] as const;
 /** Sign-up buckets (REQ-724) count over an hour, so the sweep keeps them at least two. */
 const SIGNUP_KEEP_SECONDS = 7_200;
 export type { RateHit, RateScope } from '@relay/platform';
