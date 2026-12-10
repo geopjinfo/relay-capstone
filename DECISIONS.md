@@ -7604,3 +7604,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the colour comes from tokens the console already had (status `-fg/-bg/-dot`, success/danger text, accent), which hold the preview's exact values. A second, unpolled `GET /stats` for the window before (same length, `to` = this window's start, cached ten minutes, errors read as no change) feeds the tiles' changes. The headline is a paragraph under the h1, not the h1 itself as in the preview.
 - **Why:** George found the port right in layout but greyer than the preview: its colour is in the trend lines, the up/down changes, the status squares on each list row and the headline counts.
 - **Trade-off:** one more stats read per range visit. Keeping "Overview" as the h1 keeps the page's name stable for navigation, titles and every test that finds the page by it; the sentence still leads the page visually. Changes stay off Duration, Approvals waiting and AI tokens, which have no fair earlier window in `/stats` (approvals are a right-now count).
+
+## D-2295 The workspace switcher is a searchable combobox
+- **Date:** 2026-12-10
+- **Decision:** The header workspace switcher uses a combobox popup with a search input and grouped workspace options, while keeping create actions below the list.
+- **Why:** Menu has typeahead but no free-text search; with many orgs a search is the fast way.
+- **Trade-off:** create entries are plain buttons after the list, reached with Tab, not arrow keys.

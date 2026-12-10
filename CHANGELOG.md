@@ -5,6 +5,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Changed
+- The org and workspace switcher has a search box, lists archived workspaces greyed out, and keeps arrow keys and Esc (REQ-731, D-2295).
+
 ### Added
 - Signing in from an invite opens it next (REQ-732, D-2127): the invite page, sign-up and a refused Google or GitHub sign-in keep the invite in memory, and a password sign-in goes to the invite instead of the overview.
 - Link and unlink Google and GitHub on the Account page (REQ-722, D-2126): each offered provider shows Link or its email with Unlink, which asks first and is off for the last way to sign in; a finished link says how it went once. Sign-in and sign-up explain `link_required`, `identity_taken` and `reauth_required`, and provider sign-up keeps the invite.
