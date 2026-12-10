@@ -186,6 +186,7 @@ describe('initial migration', () => {
       '0145_archived_workspaces',
       '0148_org_members',
       '0149_slug_redirects',
+      '0150_org_member_lock_order',
     ]);
   });
 

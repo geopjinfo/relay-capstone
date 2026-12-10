@@ -652,3 +652,86 @@ describe('slug redirects (REQ-707)', () => {
     ]);
   });
 });
+
+describe('member change lock order (REQ-733)', () => {
+  const OWN = 'usr_org_lock_own';
+  const MEM = 'usr_org_lock_mem';
+  beforeAll(async () => {
+    await db.pool.query(`
+      INSERT INTO users (id, email) VALUES ('${OWN}', 'lockown@example.com'), ('${MEM}', 'lockmem@example.com');
+      INSERT INTO organizations (id, name, slug) VALUES ('org_lock', 'Lock', 'lock-org');
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_lock', 'org_lock', 'L', 'lock-ws');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES
+        ('${OWN}', 'org_lock', 'owner'), ('${MEM}', 'org_lock', 'member');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_lock', '${OWN}', 'owner'), ('ws_lock', '${MEM}', 'editor');
+    `);
+  });
+
+  // Holds `lock` on one connection and runs `call` on another with a short lock timeout.
+  async function waitsBehind(lock: string, call: string): Promise<string | undefined> {
+    const holder = await db.pool.connect();
+    const caller = await db.pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(lock);
+      await caller.query('BEGIN');
+      await caller.query(`SET LOCAL lock_timeout = '200ms'`);
+      try {
+        await caller.query(call);
+        return undefined;
+      } catch (err) {
+        return typeof err === 'object' && err !== null && 'code' in err
+          ? String(err.code)
+          : 'error';
+      }
+    } finally {
+      await caller.query('ROLLBACK');
+      await holder.query('ROLLBACK');
+      caller.release();
+      holder.release();
+    }
+  }
+
+  it("REQ-733: a transfer, removal or role change waits on the target's users row, where account deletion starts", async () => {
+    const lock = `SELECT 1 FROM users WHERE id = '${MEM}' FOR UPDATE`;
+    for (const call of [
+      `SELECT relay_transfer_org('${OWN}', 'org_lock', '${MEM}')`,
+      `SELECT relay_remove_org_member('${OWN}', 'org_lock', '${MEM}')`,
+      `SELECT relay_update_org_member('${OWN}', 'org_lock', '${MEM}', 'admin', NULL)`,
+    ]) {
+      expect(await waitsBehind(lock, call), call).toBe('55P03');
+    }
+  });
+
+  it('REQ-733: member changes wait on the org row that account deletion locks for orgs it owns', async () => {
+    const lock = `SELECT 1 FROM organizations WHERE id = 'org_lock' FOR NO KEY UPDATE`;
+    for (const call of [
+      `SELECT relay_transfer_org('${OWN}', 'org_lock', '${MEM}')`,
+      `SELECT relay_remove_org_member('${OWN}', 'org_lock', '${MEM}')`,
+    ]) {
+      expect(await waitsBehind(lock, call), call).toBe('55P03');
+    }
+  });
+
+  it('REQ-733: removal and role changes take the workspace member lock before any row', async () => {
+    const lock = `SELECT pg_advisory_xact_lock(hashtextextended('relay.members:ws_lock', 0))`;
+    for (const call of [
+      `SELECT relay_remove_org_member('${OWN}', 'org_lock', '${MEM}')`,
+      `SELECT relay_update_org_member('${OWN}', 'org_lock', '${MEM}', 'admin', NULL)`,
+    ]) {
+      expect(await waitsBehind(lock, call), call).toBe('55P03');
+    }
+  });
+
+  it("REQ-733: org and workspace writes wait on the caller's users row, so they queue behind deleting that account", async () => {
+    const lock = `SELECT 1 FROM users WHERE id = '${OWN}' FOR UPDATE`;
+    for (const call of [
+      `SELECT relay_update_org('${OWN}', 'org_lock', 'Renamed', NULL)`,
+      `SELECT relay_update_workspace('${OWN}', 'org_lock', 'lock-ws', 'Renamed', NULL, NULL)`,
+      `SELECT relay_create_workspace('${OWN}', 'org_lock', 'ws_lock_two', 'Two', 'lock-two')`,
+    ]) {
+      expect(await waitsBehind(lock, call), call).toBe('55P03');
+    }
+  });
+});
