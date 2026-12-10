@@ -14,7 +14,7 @@ import { errorBody, type HttpResult } from '../controllers/http-result.js';
 import type { TriggerController } from '../controllers/trigger-controller.js';
 import type { RateLimiter } from '../lib/rate-limiter.js';
 import { hookRateLimit } from './rate-limit-hooks.js';
-import { setRequestTenant } from '../tenancy/request-tenant.js';
+import { DEFAULT_TENANT, runAsTenant, setRequestTenant } from '../tenancy/request-tenant.js';
 import { rawBodyOf } from '../lib/raw-body.js';
 import { inboundSecret } from '../lib/inbound-email.js';
 import {
@@ -268,10 +268,19 @@ export function webhookRoutes(
     }
     setRequestTenant({ workspaceId });
   };
+  // The per-address limit comes before the tenant lookup (REQ-766): a probe of unknown ids
+  // counts and never reaches the database lookup unlimited. No tenant is known yet, so its value
+  // is the install's (the default workspace's settings), which a tenant can't raise for itself.
+  const byAddress = limiter === null ? null : hookRateLimit(limiter, opts.events);
   const onRequest = [
     ...(opts.closed === true ? [closed] : []),
+    ...(byAddress === null
+      ? []
+      : [
+          (req: FastifyRequest, reply: FastifyReply) =>
+            runAsTenant(DEFAULT_TENANT, () => byAddress(req, reply)),
+        ]),
     ...(tenantOf === undefined ? [] : [resolveTenant]),
-    ...(limiter === null ? [] : [hookRateLimit(limiter, opts.events)]),
   ];
   const noteRefusal = (req: FastifyRequest, workflowId: string, res: HttpResult<unknown>): void => {
     if (opts.events === undefined || res.status < 400) return;

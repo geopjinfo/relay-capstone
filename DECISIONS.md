@@ -6786,3 +6786,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** ADR-0013. It adds a 420 ms reveal token and an entrance easing, allows springs for overlays only, staggered first-load lists (16 rows), in-view reveals, count-ups, drawn checks, and parallax on the landing and sign-in pages, and lets `src/motion/` import `spring`, `stagger`, `inView` and `scroll` from `motion` into mini `animate`. Everything stays behind REQ-348's setting and `prefers-reduced-motion`. ADR-0005 is left as written.
 - **Why:** George asked for more animation, motion and parallax with a reduce setting (2026-12-10), and the app preview's motion system shows the target. The named imports keep the bundle near the mini tier instead of the 27 KB hybrid build.
 - **Trade-off:** more effects to keep honest; each lands with a test that Reduced skips it, and each new import is measured against a 6 KB first-load budget.
+
+## D-2176 Webhook limits in multi mode: the address first, as the install
+- **Date:** 2026-12-10
+- **Decision:** REQ-766. `/hooks/{workflowId}` keeps its path; in multi mode the per-address check runs before the tenant lookup, under the default workspace's settings, and the per-workflow check stays after it, under the workflow's workspace.
+- **Why:** the tenant lookup ran first, so a 404 for an unknown id returned before the address was counted: an unlimited id probe, each one a database lookup. The id's 80 random bits make guessing hopeless, but the limit is what stops the cost. Reading the address limit as the install also means a tenant can't raise the limit that guards everyone's lookup.
+- **Trade-off:** a workspace's own `hook_ip` setting no longer applies to webhooks in multi mode; the operator's value does. Single mode is unchanged, since its only tenant is the default workspace.
