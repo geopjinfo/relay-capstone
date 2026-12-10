@@ -5331,6 +5331,6 @@ Part one (D-2012): the api's loops.
 ## v3 T4 fair share
 
 ### REQ-741 Org id on jobs (v3 Must, T4, GR)
-- Migration 0134 adds a nullable `jobs.org_id` and a `BEFORE INSERT` trigger that fills it from the job's workspace, so no writer changes. The trigger function runs as the owner, because the api role sees only its own workspace. `CHECK (org_id IS NOT NULL)` and a foreign key to `organizations` go in `NOT VALID`; they bind every new row at once.
+- Migration 0134 adds a nullable `jobs.org_id` and a trigger that sets it from the job's workspace on every insert and on any update naming `workspace_id` or `org_id`, overwriting what the writer sent, so no writer changes and no caller can charge another org. The trigger function runs as the owner, because the api role sees only its own workspace. `CHECK (org_id IS NOT NULL)` and a foreign key to `organizations` go in `NOT VALID`; they bind every new row at once.
 - Migration 0135 fills `org_id` on older rows, validates both constraints, and adds `jobs_ready_org_run_at_idx` on `(org_id, run_at) WHERE state = 'ready'` for the fair claim. It refuses to finish if a prebuilt index under that name is invalid or a different shape.
 - The claim statements and their plans don't change: the graded claim text stays byte for byte (`job-claim-sql.test`) and the claim still uses `jobs_ready_run_at_idx` (`claim-depth.int.test`).

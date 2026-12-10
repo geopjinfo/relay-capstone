@@ -6,7 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
-- Org id on jobs (v3, REQ-741, D-2013): migration 0134 adds `jobs.org_id`, filled on insert by a trigger from the job's workspace; 0135 fills older rows, validates `NOT NULL` and the org foreign key, and adds the partial index the fair claim will read. The claim statements and their plans are unchanged.
+- Org id on jobs (v3, REQ-741, D-2013): migration 0134 adds `jobs.org_id`, set by a trigger from the job's workspace whatever the writer sends; 0135 fills older rows, validates `NOT NULL` and the org foreign key, and adds the partial index the fair claim will read. The claim statements and their plans are unchanged.
 - Background work per workspace (v3, REQ-715 part one, D-2012): in multi mode the api's schedules, sweepers, retention and AI jobs run one tick per workspace, each as that workspace. Migration 0133 adds `relay_workspace_ids()`. Single mode is unchanged.
 - Workflow ids in multi mode (v3, REQ-705 part one, D-2009): with `RELAY_TENANCY=multi` the server picks `wf_<ulid>` ids and the id the client sent becomes a slug unique per workspace, so tenants can't squat or probe each other's workflow names. Migration 0132 adds `workflows.slug`. Single mode keeps client ids exactly.
 - Worker tenancy (v3, REQ-714 part one, D-2008): the statement that fences a job's lease (and the keyed claim's lease) also sets the transaction's workspace to the job's, so everything the worker writes in that checkpoint lands in the right workspace. The worker now starts with `RELAY_TENANCY=multi`. Single mode writes the same rows; the fence costs about 0.03 ms more (E-031).

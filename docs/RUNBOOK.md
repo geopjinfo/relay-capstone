@@ -240,11 +240,11 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 
 ## Backfills on a large table
 
-**You see.** A deploy about to run a migration that fills a column on every row of `jobs`, such as 0135 (REQ-741, `org_id`). The `UPDATE` holds each row's lock until the migration commits: claims skip ready jobs it has touched and a heartbeat on a leased one waits. A lease whose heartbeat waits longer than `WORKER_LEASE_MS` (10 s by default) expires, and its worker's next checkpoint fails the fence, so the job runs again from its last checkpoint.
+**You see.** A deploy about to run a migration that fills a column on every row of `jobs`, such as 0135 (REQ-741, `org_id`). The `UPDATE` holds each row's lock until the migration commits: claims skip ready jobs it has touched and a heartbeat on a leased one waits. A lease whose heartbeat waits longer than `WORKER_LEASE_MS` (10 s by default, 20 s under graded) expires, and its worker's next checkpoint fails the fence, so the job runs again from its last checkpoint.
 
 **Act.**
 - Prebuild the migration's index whenever the queue is live (Indexes on a large table). Otherwise its `CREATE INDEX` holds a `SHARE` lock on `jobs` until commit and every claim, heartbeat and enqueue waits.
-- Count the rows: `SELECT count(*) FROM jobs WHERE org_id IS NULL;`. 0135 took 1.2 s for 100,000 rows and 7.9 s for 500,000, index included (D-2013).
+- Count the rows: `SELECT count(*) FROM jobs WHERE org_id IS NULL;`. 0135 took 2.1 s for 100,000 rows and 10.2 s for 500,000, index included (D-2013).
 - If that estimate is well under `WORKER_LEASE_MS`, deploy as usual. Otherwise scale the worker to zero, run the migration, then scale it back. Runs wait in the queue and nothing is lost.
 
 ## Indexes on a large table

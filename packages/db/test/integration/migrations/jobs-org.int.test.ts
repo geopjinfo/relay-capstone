@@ -115,16 +115,15 @@ describe('jobs org_id (0134, 0135)', () => {
     await expect(enqueueAs('relay_api', 'ws_jo', wfB, 'org_default')).resolves.toBe('org_jo');
   });
 
-  it('REQ-741: a job with no org is refused', async () => {
+  it('REQ-741: a job whose workspace has no org row is refused', async () => {
     const run = await queue(db.pool, wfB, 'ws_jo');
-    await db.pool.query('ALTER TABLE jobs DISABLE TRIGGER jobs_org_default');
-    try {
-      await expect(
-        db.pool.query('UPDATE jobs SET org_id = NULL WHERE run_id = $1', [run]),
-      ).rejects.toThrow(/jobs_org_id_present/);
-    } finally {
-      await db.pool.query('ALTER TABLE jobs ENABLE TRIGGER jobs_org_default');
-    }
+    await db.pool.query('DELETE FROM jobs WHERE run_id = $1', [run]);
+    await expect(
+      db.pool.query(
+        `INSERT INTO jobs (run_id, state, workspace_id) VALUES ($1, 'ready', 'ws_missing')`,
+        [run],
+      ),
+    ).rejects.toThrow(/jobs_org_id_present/);
   });
 });
 
