@@ -81,7 +81,8 @@ function apiEnv(mode: Mode, port: number, metrics: number): Record<string, strin
   return {
     NODE_ENV: 'production',
     RELAY_PROFILE: 'production',
-    LOG_LEVEL: 'warn',
+    // info, so the drill sees our own process log that it listens on the port.
+    LOG_LEVEL: 'info',
     RELAY_API_PORT: String(port),
     API_METRICS_PORT: String(metrics),
     RELAY_LOCAL_LOGIN: 'true',
@@ -123,29 +124,53 @@ interface Api {
   ): Promise<Response>;
 }
 
-/** Starts the api and waits for /health, or for the process to exit, whichever comes first. */
-async function startApi(mode: Mode): Promise<Api | { exitCode: number | null; output: string }> {
-  const port = await freePort();
-  const proc = spawnWorker(API, apiEnv(mode, port, await freePort()));
+function spawnApi(mode: Mode, port: number, metrics: number): WorkerProcess {
+  const proc = spawnWorker(API, apiEnv(mode, port, metrics));
   running.push(proc);
+  return proc;
+}
+
+/** Messages and stderr, so a refusal's wording can be read as the operator sees it. */
+function outputOf(proc: WorkerProcess): string {
+  return [
+    ...proc.lines.map((l) => (typeof l['msg'] === 'string' ? l['msg'] : JSON.stringify(l))),
+    ...proc.stderr,
+  ].join('\n');
+}
+
+/**
+ * Starts the api and waits until it is up. The port was only free a moment ago, so /health
+ * alone could be another process: the start counts once our process has logged that it listens
+ * on this port, /health answers and our process is still alive.
+ */
+async function started(mode: Mode): Promise<Api> {
+  const port = await freePort();
+  const proc = spawnApi(mode, port, await freePort());
   const base = `http://127.0.0.1:${String(port)}`;
-  const deadline = Date.now() + STEP_MS;
+  const listening = `listening at ${base}`;
   const exit: { code: number | null; done: boolean } = { code: null, done: false };
   void proc.ended().then((e) => {
     exit.code = e.code;
     exit.done = true;
   });
+  // A call, so the check after the awaited /health reads the flag afresh.
+  const alive = () => !exit.done;
+  const deadline = Date.now() + STEP_MS;
   for (;;) {
-    if (exit.done) {
+    if (!alive()) {
       await proc.drained();
-      const output = [...proc.lines.map((l) => JSON.stringify(l)), ...proc.stderr].join('\n');
-      return { exitCode: exit.code, output };
+      throw new Error(`api exited ${String(exit.code)} in ${mode} mode:\n${outputOf(proc)}`);
     }
-    const up = await fetch(`${base}/health`).then(
-      (r) => r.ok,
-      () => false,
+    const ours = proc.lines.some(
+      (l) => typeof l['msg'] === 'string' && l['msg'].includes(listening),
     );
-    if (up) break;
+    const up =
+      ours &&
+      (await fetch(`${base}/health`).then(
+        (r) => r.ok,
+        () => false,
+      ));
+    if (up && alive()) break;
     if (Date.now() > deadline) throw new Error(`api did not start in ${mode} mode`);
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -160,10 +185,20 @@ async function startApi(mode: Mode): Promise<Api | { exitCode: number | null; ou
   };
 }
 
-async function started(mode: Mode): Promise<Api> {
-  const api = await startApi(mode);
-  if (!('proc' in api)) throw new Error(`api exited ${String(api.exitCode)}:\n${api.output}`);
-  return api;
+/** Starts the api expecting it to refuse: waits for the process to exit, never reads /health. */
+async function refused(mode: Mode): Promise<{ exitCode: number | null; output: string }> {
+  const proc = spawnApi(mode, await freePort(), await freePort());
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => {
+      resolve('timeout');
+    }, STEP_MS);
+  });
+  const ended = await Promise.race([proc.ended(), timeout]);
+  clearTimeout(timer);
+  if (ended === 'timeout') throw new Error(`api kept running in ${mode} mode:\n${outputOf(proc)}`);
+  await proc.drained();
+  return { exitCode: ended.code, output: outputOf(proc) };
 }
 
 async function stopAll(): Promise<void> {
@@ -303,7 +338,9 @@ describe('REQ-783: single to multi upgrade drill', () => {
       // The old key still reads, and still sees both workflows.
       const list = await api.call('GET', '/workflows', keyAuth);
       expect(list.status).toBe(200);
-      expect(await list.text()).toContain(CRON);
+      const listed = await list.text();
+      expect(listed).toContain(GATE);
+      expect(listed).toContain(CRON);
       // The approval left waiting in single mode is decided here and the run finishes.
       const decided = await api.call(
         'POST',
@@ -376,12 +413,11 @@ describe('REQ-783: single to multi upgrade drill', () => {
       await tdb.pool.query(
         `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_u2m_b', 'org_u2m_b', 'Second')`,
       );
-      const refused = await startApi('single');
-      expect('proc' in refused).toBe(false);
-      if ('proc' in refused) return;
-      expect(refused.exitCode).toBe(1);
-      expect(refused.output).toContain('the database holds 2 orgs');
-      expect(refused.output).toContain('RELAY_TENANCY=multi');
+      const refusal = await refused('single');
+      expect(refusal.exitCode, refusal.output).toBe(1);
+      expect(refusal.output).toContain('the database holds 2 orgs');
+      expect(refusal.output).toContain('RELAY_TENANCY=multi');
+      expect(refusal.output).toContain('RUNBOOK "Switch a single install to multi mode"');
       // Multi mode still starts on the same database.
       await started('multi');
       await stopAll();

@@ -97,4 +97,23 @@ describe('tenant lookups (0135)', () => {
     expect(counted).toEqual({ n: Number(all.rows[0]?.n), visible: 1 });
     expect(counted.n).toBeGreaterThanOrEqual(2);
   });
+
+  it('REQ-783: only the api role may run relay_org_count; relay_worker and PUBLIC may not', async () => {
+    const roles = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, 'relay_org_count()', 'EXECUTE') AS ok
+       FROM unnest(ARRAY['relay_api', 'relay_worker']) r ORDER BY 1`,
+    );
+    expect(roles.rows).toEqual([
+      { role: 'relay_api', ok: true },
+      { role: 'relay_worker', ok: false },
+    ]);
+    // Grantee 0 in the ACL is PUBLIC, which has_function_privilege can't name.
+    const pub = await db.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+         FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+        WHERE p.oid = 'relay_org_count()'::regprocedure
+          AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'`,
+    );
+    expect(pub.rows[0]?.n).toBe(0);
+  });
 });

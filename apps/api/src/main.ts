@@ -197,15 +197,18 @@ const orgsRefusal = await singleModeOrgsRefusal(
   config.tenancy,
   createTenantLookupRepository(db),
 ).catch(async (err: unknown) => {
-  // 42883: relay_org_count() doesn't exist, so migration 0165 hasn't run yet.
-  const missing = typeof err === 'object' && err !== null && 'code' in err && err.code === '42883';
+  // 42883: relay_org_count() doesn't exist yet; 42501: this login may not run it.
+  const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
   logger.error(
     { err },
-    missing
-      ? 'org check needs migration 0165_org_count: run migrations first'
-      : 'org check could not reach the database',
+    code === '42883'
+      ? 'org check needs relay_org_count(): run migrations first'
+      : code === '42501'
+        ? 'org check was denied relay_org_count(): a permission problem, connect the api as a member of relay_api'
+        : 'org check could not reach the database',
   );
   await pool.end();
+  await errors?.flush(2_000);
   process.exit(1);
 });
 if (orgsRefusal !== null) {
