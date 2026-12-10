@@ -838,6 +838,8 @@ export function BuilderEditor(props: {
       />
       {bar.actions !== null &&
         createPortal(
+          // A portal's keys still bubble to the editor's root through React, but that handler
+          // only takes keys from inside its own DOM, so these groups carry it themselves.
           <div className="flex flex-wrap items-center gap-2" onKeyDown={onBuilderKey}>
             {/* The bar's count of what publish refuses or warns about; it opens the Issues list. */}
             {(toFix > 0 || toCheck > 0) && (

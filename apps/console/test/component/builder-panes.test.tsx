@@ -2,7 +2,7 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ValidateResponse } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
@@ -83,9 +83,17 @@ describe('builder panes (D-1981)', () => {
     expect(within(bar).getByRole('button', { name: 'Publish…' })).toBeInTheDocument();
     // Undo, Redo and Commands sit in the bar's tools row, icon buttons named for screen readers.
     const tools = within(bar).getByRole('toolbar', { name: 'Edit' });
-    for (const name of ['Undo', 'Redo', /Commands/]) {
+    for (const name of ['Undo', 'Redo', /Commands/, 'JSON']) {
       expect(within(tools).getByRole('button', { name })).toBeInTheDocument();
     }
+    // Ctrl+K from the bar opens the builder's palette, not the console's page list, and only once.
+    within(tools).getByRole('button', { name: 'Undo' }).focus();
+    await user.keyboard('{Control>}k{/Control}');
+    expect(await screen.findAllByRole('dialog', { name: 'Builder palette' })).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Builder palette' })).not.toBeInTheDocument();
+    });
     await user.click(count);
     expect(screen.getByRole('heading', { level: 2, name: 'Issues' })).toHaveFocus();
     // The Steps pane header counts the steps; the zoom group shows the zoom between its buttons.
