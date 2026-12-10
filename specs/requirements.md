@@ -5566,3 +5566,9 @@ Part one (D-2008): the lease sets the workspace.
 - `claimNext` keeps its pinned graded statement and sets nothing (its transaction only marks the run running); the batch claim spans workspaces and sets none of its own; each claimed job's first checkpoint fence sets it.
 - The worker starts in multi mode (the D-2007 refusal goes). The fence's added cost is measured in E-031.
 - Part two adds restrictive workspace policies for the worker role on every table except the claim on `jobs`.
+
+### REQ-717 Tenant ids in logs and spans (v3 Must, T1)
+Part one (D-2010): api log lines.
+- In multi mode every api log line written inside a request or a per-workspace task carries `workspace_id`, once: a value the logger binds or the call passes wins. Lines before authentication carry none.
+- Single mode's lines are unchanged.
+- Part two adds `org_id`, the worker's lines and span attributes; metrics keep no workspace label.

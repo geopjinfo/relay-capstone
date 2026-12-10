@@ -6539,3 +6539,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** `workflows.id` is a global primary key the client chooses, with 8 foreign keys on it; in a shared install one tenant could take a name another wants, or learn that a name exists elsewhere from the 409. A generated id fixes both without touching the keys. The id is unguessable, so `/hooks/{workflowId}` needs no tenant slug (D-V3-5).
 - **Trade-off:** in multi mode a client must read the id back from the 201 before it can update, publish or trigger. The slug isn't in responses yet, and sub-workflow references, templates, imports and promotions still name ids; part two resolves them by slug. Backfill is one `UPDATE` under the migration's lock, fine for a table with one row per workflow; the unique index builds under the same lock.
 
+## D-2010 The log mixin names the request's workspace in multi mode only (REQ-717 part one)
+- **Date:** 2026-12-09
+- **Decision:** the api's pino mixin reads the tenant slot without throwing (`peekTenant`) and, in multi mode, adds `workspace_id` to every line, unless the logger binds it or the call passes it. Single mode adds nothing.
+- **Why:** in a shared install a line without its tenant can't be filtered or handed to the tenant it concerns. The mixin already carries `request_id`, so this rides the same path with no change at call sites. Keeping single mode's lines as they were avoids churn in dashboards and the graded log tests.
+- **Trade-off:** `org_id` needs a lookup the request doesn't do yet, so it comes with the worker's lines and span attributes in part two. Lines logged before authentication carry no workspace, which is right: none is known then.
+
