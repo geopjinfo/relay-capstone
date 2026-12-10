@@ -2114,6 +2114,146 @@ Runs started on the new release are lost.
 
 Drill on 2026-12-01 (E-014): a 5 MB base (51 MB before compression) restored to a chosen second with exactly the 10 runs that existed then (15 at the end), 33 s from the command to a healthy stack, the replaced data kept with its 15 runs, and the smoke test passed. A later drill followed the restored timeline to the live 14 runs. Rollback: a base taken on `v1.0-graded` (9 runs, 2 migrations), an upgrade to main (28 migrations, 3 more runs), then a restore on the v1 images gave back 9 runs and 2 migrations and a green smoke test 36 s after the restore started.
 
+## Multi-mode operations
+
+Running an install with `RELAY_TENANCY=multi` (REQ-701). "Multi mode" above starts one with the compose override or the Helm values; this section covers what to set, who can do what, backups, limits, what to do when something looks wrong, and upgrading. How it is built (org > workspace > project > workflow, tenant resolution, RLS, the worker) is in [SAD, Tenancy in multi mode](architecture/SAD.md#tenancy-in-multi-mode-v3-adr-0012).
+
+**What multi mode does on `main` today.** It serves every org and workspace already in the database: an API key acts in its own workspace, a signed-in person names one per request, webhooks find their workflow's workspace, the api's background jobs run per workspace, and the api is held by RLS. Nothing on `main` creates an org or workspace yet, and the operator's command-line tools act on `org_default` and `ws_default` only, so a fresh multi install serves `org_default` until the routes below land. Don't create orgs in SQL on a live install: an org needs memberships, a default project and workspace keys that the routes will create together.
+
+**In progress.** Each item lands with its REQ; until then it isn't on `main`, whatever the console or the plan describes.
+
+| Item | REQ | State |
+|---|---|---|
+| Platform operator role: orgs list, usage, limits override, suspend and unsuspend | REQ-780 | In review |
+| Support access granted by an org owner, read-only and time-boxed | REQ-781 | In review |
+| Plan limits enforced on runs and workflows | REQ-752 | In review |
+| Request limits per org and per key from the plan | REQ-756 | In review |
+| The operator's AI key for a tenant only when its plan grants it | REQ-754 | In review |
+| Single to multi upgrade drill, and a single-mode api that refuses to start once a second org exists | REQ-783 | In review |
+| Fair claim across orgs behind `RELAY_FAIR_CLAIM` | REQ-742 | In review |
+| Sign-up, email verification and password reset routes | REQ-720, REQ-721, REQ-723 | Planned |
+| Org, workspace, invite and membership routes, and `GET /me/orgs` for the console's switcher | REQ-730 to REQ-733 | Planned |
+| Restrictive worker policies, so the worker role is held by RLS too | REQ-714 part two | Planned |
+| Per-org queue admission, fair-share metrics and the noisy-neighbour alert | REQ-743, REQ-745, REQ-785 | Planned |
+| Org export and import, and restoring one org from its export | REQ-769, REQ-782 part two | Planned |
+
+### Settings and startup checks
+
+Set these on top of the production settings you already run. The compose override and the Helm values set the ones marked so; the rest are yours.
+
+| Variable | Process | Value in multi mode |
+|---|---|---|
+| `RELAY_PROFILE` | api, worker | `production` (override sets it) |
+| `RELAY_TENANCY` | api, worker | `multi` on both (override sets it) |
+| `DATABASE_URL` | api, worker | A login in `relay_api` for the api and in `relay_worker` for the worker, never the owner (override sets a role through a startup parameter; see Roles and logins below) |
+| `RELAY_DEMO_TOKEN` | api | Unset or empty |
+| `RELAY_DEMO_TOKEN_DISABLED` | api | `true`, or the api asks for a demo token (override sets it). It also needs `RELAY_API_KEYS` (on by default), `RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN` on |
+| `RELAY_HOSTED_DEMO` | api | Off |
+| `RELAY_SECRETS`, `RELAY_SECRETS_KEK` | api, worker | On, with the same KEK on both (override sets the flag; the KEK is yours) |
+| `RELAY_SSRF_GUARD`, `RELAY_SSRF_ALLOWLIST` | worker | On, and empty (override sets both) |
+| `RELAY_SSRF_DENY` | worker | This host's public address; on Kubernetes the ingress and node addresses |
+| `RELAY_EMAIL_TRANSPORT` and its settings | worker | `smtp` or `resend`, not `none`. The override uses `smtp` with `RELAY_SMTP_URL` (no password in it), `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the password) and `RELAY_EMAIL_FROM`; see Email and Account email |
+| `RELAY_RATE_LIMITS`, `RELAY_RATE_SESSION` | api | On (the production default), and the per-person request limit, 1200 a window by default (see Rate limits) |
+
+A process that refuses to start logs which variable and why, and exits 1:
+
+| Process | Log line | Fix |
+|---|---|---|
+| api, worker | `RELAY_TENANCY: must be single or multi` | A typo in the value |
+| api, worker | `RELAY_TENANCY: multi needs RELAY_PROFILE=production` | Set the production profile; graded never runs multi |
+| api | `RELAY_DEMO_TOKEN: must be unset with RELAY_TENANCY=multi` | Remove the token from `.env` or the api Secret |
+| api | `RELAY_DEMO_TOKEN: is required unless RELAY_DEMO_TOKEN_DISABLED=true` | Set `RELAY_DEMO_TOKEN_DISABLED=true` |
+| api | `RELAY_HOSTED_DEMO: must be off with RELAY_TENANCY=multi` | Turn the hosted trial off |
+| api | `RELAY_TENANCY=multi needs a database role held by row-level security: …` | `DATABASE_URL` is the owner, a superuser or a `BYPASSRLS` role; use the api login |
+| worker | `RELAY_SSRF_GUARD: must be on with RELAY_TENANCY=multi` | Turn the guard on |
+| worker | `RELAY_SSRF_ALLOWLIST: must be empty with RELAY_TENANCY=multi` | Empty it. There is no per-tenant allowlist: a team that must reach a private service runs its own single-mode install |
+| worker | `RELAY_EMAIL_TRANSPORT: must name a sender with RELAY_TENANCY=multi` | Set a transport as in the table above |
+
+**Check.**
+
+1. The api's mode: `GET /ops/flags`, with an API key that has `flags:read`, lists `RELAY_TENANCY` with `value: true` in multi mode. Graded's list has no such row.
+2. Each login is held by RLS. As the api's login, and as the worker's, run the api's own startup query; it must return `false`:
+   ```sql
+   SELECT r.rolsuper OR r.rolbypassrls OR pg_has_role(current_user, c.relowner, 'USAGE') AS bypass
+     FROM pg_roles r, pg_class c
+    WHERE r.rolname = current_user AND c.oid = 'workflows'::regclass;
+   ```
+   The worker doesn't run this check itself, so an owner login there starts without a word.
+3. The deny list the worker loaded: `docker compose logs worker | grep ssrf_deny | tail -1` shows the `outbound http` line with `ssrf_deny`.
+
+### Roles and logins
+
+- **Database.** The api and the worker each connect as a LOGIN member of their group role, from Database roles above. The compose override reaches the group roles with `options=-c role=…` on the owner's URL; PgBouncer drops startup parameters, so behind it only a real login works. Keep the owner login for migrate, backups and the command-line tools. The api login sees only the workspace its transaction names. The worker login sets the job's workspace on every lease and checkpoint, so what it writes lands in the job's workspace, but its policies still let it read every workspace until REQ-714 part two.
+- **People.** An org role (`owner`, `admin`, `member`) and a workspace role (`viewer`, `approver`, `editor`, `admin`, `owner`, as in Roles and grants) per workspace. `user:create` and `user:access` act on `org_default` and `ws_default` only. Workspace owners and admins manage their own workspace's members through the members routes, as in single mode.
+- **Signed-in requests.** Every request with a session cookie names its workspace in `X-Relay-Workspace`; without it the api answers 400 `invalid_request`, and for a workspace the person isn't a member of, 404. The console sends the header only once its org switcher has a pick, and the switcher needs `GET /me/orgs` (REQ-731's api part, planned), so on `main` a signed-in console gets 400 on workspace pages in multi mode. Use API keys, or a client that sends the header, until then.
+- **TOTP.** A local account signs in on its password alone until it shares an org with someone; then every workspace request is 403 `totp_enrolment_required` until the person turns TOTP on from the account page (`POST /account/totp`, REQ-725). In single mode local login always asks for TOTP.
+- **API keys** act in the workspace they were made in, and their rate limit is read there.
+
+### The operator
+
+There is no platform operator role on `main`: listing orgs, overriding limits, suspending an org and support access come with REQ-780 and REQ-781, both in review. Until then the operator is whoever holds the owner login and the command-line tools, which can read every tenant's rows. Keep that login for migrations, backups and the tools, and record any read of a tenant's data made with it, with the reason.
+
+To cut one person off at once, do what Local login says for leaving: `UPDATE users SET disabled_at = now() WHERE id = '<usr_…>'` as the owner ends every session at its next request, and revoke their API keys.
+
+### Backups and restore with many orgs
+
+Nothing changes in what to run: `pnpm db:backup` dumps the whole database, every org included, and `pnpm db:restore` brings every org back together (Backup and restore, Point-in-time recovery). `pnpm drill:two-org-restore` checks both with two orgs and that `relay_api` still sees only the workspace it names after the restore; run it after any change to the backup scripts, the roles or the policies.
+
+- A restore rolls **every** org back to the same moment. Tell every tenant, not only the one that asked.
+- Restoring one org alone needs its export (REQ-769, planned). Until then the only restore is the whole database.
+- Each workspace's secrets are sealed under its own data key, wrapped by the KEK. A dump without the KEK opens no tenant's secrets, and a lost KEK loses all of them: keep the KEK backed up apart from the dumps.
+
+### Limits per tenant
+
+| Limit | Applies per | Where it's set |
+|---|---|---|
+| Accepted hooks, hooks per address | Workflow, client address | Rate limits |
+| Platform requests | API key | Rate limits; a workspace admin can change it for their workspace |
+| Platform requests, signed in | Person, across their sessions and workspaces | `RELAY_RATE_SESSION` on the api only (REQ-787) |
+| Ready jobs before 503 `queue_full` | Workspace | Queue admission |
+| Time one request may hold a database connection | Request | `DATABASE_HOLD_CAP_MS`, off by default (Database roles, Hold cap) |
+| Run retention | Workspace, capped by the org plan's `retention_days` | Run retention (REQ-753) |
+| AI budgets, runtime settings | Workspace | AI budgets, Admin API |
+
+Every org has a plan in `org_plans` (REQ-750): `org_default` gets `unlimited`, Stripe billing sets `free` or `team` (Stripe billing), and daily usage per org is counted with `RELAY_USAGE_METERING` on (Usage metering). Only retention reads a plan's limits on `main`; enforcing the rest is REQ-752, in review. To see an org's plan, as the owner: `SELECT plan_key, limits FROM org_plans WHERE org_id = '<org_…>';`.
+
+### Troubleshooting
+
+**One org's backlog is delaying the others.** Today's claim takes the oldest due job from any org, so a flood from one org delays every other org by its drain time (E-034, [CAPACITY.md](CAPACITY.md#per-tenant-numbers)).
+
+- Check who holds the due work:
+  ```sql
+  SELECT org_id, count(*) AS due FROM jobs
+   WHERE state = 'ready' AND run_at + priority_ms * interval '1 millisecond' <= now()
+   GROUP BY 1 ORDER BY 2 DESC LIMIT 10;
+  ```
+- If the runs are unwanted, cancel them (Bulk cancel and re-run) or revoke the keys sending them. If they are real, add workers to drain faster, and lower `RELAY_MAX_READY_JOBS` if a smaller per-workspace queue suits every tenant. Suspending an org waits for REQ-780, and sharing the queue fairly for REQ-742.
+
+**A signed-in call gets 400 `A signed-in request needs the X-Relay-Workspace header naming a workspace`.** The client sent no workspace, or a malformed one (`ws_` and up to 64 letters, digits, `_` or `-`). See Roles and logins for the console.
+
+**A signed-in call gets 404 on every route.** The person isn't a member of the workspace the header names; the security log records `session_forbidden` with reason `not_member`. Add them to that workspace, or send the right id.
+
+**A signed-in call gets 403 `totp_enrolment_required`.** The account shares an org and has no TOTP. The person turns it on from the account page; the account routes stay open so they can.
+
+**A signed-in call gets 429 `rate_limited`.** The person passed `RELAY_RATE_SESSION` in the window, across all their sessions. Watch `relay_rate_limited_total{scope="session"}`; raise the value on the api only if the traffic is real.
+
+**An api log line says `no tenant context: this call ran outside a request or a per-workspace task`.** In multi mode, code asked for the workspace outside a request or a per-workspace task and was refused (`UnscopedError`); a transaction refused this way rolls back before its first statement. Treat it as a bug in that code path and note the route or job on the line.
+
+**A tenant's steps fail `destination_blocked`.** The SSRF guard refused the host. A step aimed at one of the platform's own services or a metadata address is the guard working: tell the tenant, don't allowlist. See SSRF guard.
+
+**Requests get 503 `database_busy`.** The hold cap cut a request transaction that held its connection too long, usually one tenant's slow requests. Find them as Database roles, Hold cap says.
+
+**A tenant reports seeing another tenant's data.** Treat it as a security incident ([PLAYBOOK section 15](PLAYBOOK.md#15-incidents-and-postmortems)). Keep the reporter's request ids, times and what they saw, then check the reported id's workspace as the owner (`SELECT id, workspace_id FROM runs WHERE id = '<run_…>'`, and the same for the table the id belongs to), that the api login is still held by RLS (the query under Settings and startup checks), and that no `relay_api` policy was loosened (`SELECT tablename, policyname, qual FROM pg_policies WHERE 'relay_api' = ANY (roles) ORDER BY 1;`). The worker's `USING (true)` policies are expected until REQ-714 part two. If you can't name the path, stop the api until you can. Add the route to the leak matrix (`apps/api/test/leak/leak-matrix.ts`) before the fix merges, and record the incident in DECISIONS.md.
+
+### Upgrading to the v3 schema
+
+These notes apply to every install, single or multi, taking a release with the v3 migrations (0131 on).
+
+1. **Single mode is unchanged.** `RELAY_TENANCY` defaults to `single`, graded refuses `multi`, and a single install keeps client workflow ids, the demo token and its one org. Nothing needs setting.
+2. **Read three migrations before deploying on a large database.** 0140 adds `workflows.slug` and fills it from the id in one statement; workflows are few, so it is quick. 0142 sets a 5 s `statement_timeout` on the group roles, which a login only gets when it is set on the login itself (Database roles; undoing it is under Undoing 0036, 0037 or 0142). 0143 and 0144 add and fill `jobs.org_id`: prebuild 0144's index (Indexes on a large table) and plan the fill (Backfills on a large table).
+3. **New settings, all off or unchanged by default.** `RELAY_SSRF_DENY` works in both modes: put the host's public address in it. `DATABASE_HOLD_CAP_MS` (0, off), `RELAY_USAGE_METERING` and `RELAY_BILLING` are off. `RELAY_RATE_SESSION` only applies in multi mode.
+4. **Moving a single install with data to multi mode** follows "Switch a single install to multi mode" under Multi mode, which comes with the upgrade drill (REQ-783, in review). Until that section is on `main`, take a backup before any switch and keep the install to its one org, so it can still go back to single.
+
 ## Chaos controls (demo deployment only)
 
 The demo's Kill worker button (REQ-490, REQ-491) runs from `compose.demo.yaml` only. Never load that file on a production or graded host.
