@@ -268,10 +268,12 @@ export function webhookRoutes(
     }
     setRequestTenant({ workspaceId });
   };
+  // The per-address limit comes before the tenant lookup (REQ-766): a probe of unknown ids
+  // counts and never reaches the database lookup unlimited.
   const onRequest = [
     ...(opts.closed === true ? [closed] : []),
-    ...(tenantOf === undefined ? [] : [resolveTenant]),
     ...(limiter === null ? [] : [hookRateLimit(limiter, opts.events)]),
+    ...(tenantOf === undefined ? [] : [resolveTenant]),
   ];
   const noteRefusal = (req: FastifyRequest, workflowId: string, res: HttpResult<unknown>): void => {
     if (opts.events === undefined || res.status < 400) return;

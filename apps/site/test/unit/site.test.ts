@@ -253,7 +253,7 @@ describe('legal pages (REQ-784)', () => {
       ),
     );
     const listed = new Set([...prose('privacy.html').matchAll(/__Host-\w+/g)].map((m) => m[0]));
-    expect(set.size).toBe(4);
+    expect(set.size).toBe(5);
     expect(listed).toEqual(set);
   });
 

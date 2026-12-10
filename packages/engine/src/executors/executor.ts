@@ -1,6 +1,6 @@
 import type { StepType } from '../catalog/catalog.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
-import type { AiRoute } from '../ports/ai-provider.js';
+import type { AiProvider, AiRoute } from '../ports/ai-provider.js';
 import type { StepResult } from '../types.js';
 import type { ModelPin } from './node-models.js';
 import type { RunRuntimeLimits } from '../plans/runtime-limits.js';
@@ -33,6 +33,11 @@ export interface ExecutionContext {
    * node the snapshot's `ai_routes` names; never stored, logged or traced.
    */
   readonly aiRoute?: AiRoute;
+  /**
+   * The provider for this step instead of the executor's own: in multi mode, the tenant mock for
+   * an org whose plan doesn't include the operator's key (REQ-754). Never set in single mode.
+   */
+  readonly aiProvider?: AiProvider;
   /** The snapshot set `ai_cache`: an `ai` step's first call may be answered from the cache (REQ-422). */
   readonly aiCache?: boolean;
   /**

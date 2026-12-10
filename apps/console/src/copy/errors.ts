@@ -145,6 +145,13 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Ask an admin to mint the run key under AI routes, then re-run.',
     action: 'workflow',
   },
+  ai_key_required: {
+    title:
+      "The AI step needs a model key, and neither the workspace nor the organization's plan provides one.",
+    safe: 'The model was not called and nothing was sent.',
+    next: 'Ask an admin to add an AI route with its own key, or an org owner to move to a plan that includes AI, then re-run.',
+    action: 'workflow',
+  },
   code_error: {
     title: "A code step's program failed or returned something its output schema does not allow.",
     safe: 'The code runs in a sandbox with no network, so it sent nothing.',

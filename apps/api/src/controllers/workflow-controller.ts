@@ -14,6 +14,7 @@ import type { Logger } from '../observability/logger.js';
 import { locateIssue } from '../lib/issue-location.js';
 import { triggerPath } from '../lib/workflow-facts.js';
 import type { DiscoveredView, WorkflowService } from '../services/workflow-service.js';
+import { planWarningHeader } from '../services/plan-gate.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 import { toWorkflow, toWorkflowSummary } from './workflow-mappers.js';
 
@@ -97,9 +98,13 @@ export function createWorkflowController(service: WorkflowService): WorkflowCont
     },
     async create(body, log, source) {
       const res = await service.create(body, log, source);
-      return res.ok
-        ? { status: SUCCESS_STATUS.createWorkflow, body: toWorkflow(res.value) }
-        : toErrorResult(res.error);
+      if (!res.ok) return toErrorResult(res.error);
+      const warning = res.value.planWarning;
+      return {
+        status: SUCCESS_STATUS.createWorkflow,
+        body: toWorkflow(res.value),
+        ...(warning === undefined ? {} : { headers: planWarningHeader(warning) }),
+      };
     },
     async update(id, body, log, source) {
       const res = await service.update(id, body, log, source);

@@ -4,6 +4,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { SignedRequest } from '../lib/standard-webhooks.js';
 import type { QueuedRun, TriggerService } from '../services/trigger-service.js';
+import { planWarningHeader } from '../services/plan-gate.js';
 import type { Result } from '../services/result.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 import { derivedKeyPrefix } from '../lib/trigger-keys.js';
@@ -43,11 +44,15 @@ function toResponse(
   status: number = SUCCESS_STATUS.trigger,
 ): HttpResult<TriggerResponse | ErrorBody> {
   if (!res.ok) return toErrorResult(res.error);
+  const headers = {
+    // The replay is the first answer again, so the body is the same; the header tells them apart.
+    ...(res.value.replayed === true ? { 'idempotent-replayed': 'true' } : {}),
+    ...(res.value.planWarning === undefined ? {} : planWarningHeader(res.value.planWarning)),
+  };
   return {
     status,
     body: { run_id: res.value.runId, status: 'queued' },
-    // The replay is the first answer again, so the body is the same; the header tells them apart.
-    ...(res.value.replayed === true ? { headers: { 'idempotent-replayed': 'true' } } : {}),
+    ...(Object.keys(headers).length === 0 ? {} : { headers }),
   };
 }
 

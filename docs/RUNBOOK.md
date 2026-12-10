@@ -246,6 +246,12 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 - Prebuild the migration's index whenever the queue is live (Indexes on a large table). Otherwise its `CREATE INDEX` holds a `SHARE` lock on `jobs` until commit and every claim, heartbeat and enqueue waits.
 - Count the rows: `SELECT count(*) FROM jobs WHERE org_id IS NULL;`. 0144 took 2.1 s for 100,000 rows and 10.2 s for 500,000, index included (D-2013).
 - If that estimate is well under `WORKER_LEASE_MS`, deploy as usual. Otherwise scale the worker to zero, run the migration, then scale it back. Runs wait in the queue and nothing is lost.
+- Migration 0149 (REQ-767) fills `org_id` on `audit_events`. Writers only insert, so its row locks hold up no request; only a retention purge waits for it. On a large trail, deploy 0148 first, then fill one monthly partition per transaction, oldest first, so 0149 finds nothing to do. The api's reads see every row throughout, since its org policy only arrives with 0149:
+  ```sql
+  -- For each partition listed by: SELECT inhrelid::regclass FROM pg_inherits WHERE inhparent = 'audit_events'::regclass;
+  UPDATE <partition> e SET org_id = w.org_id FROM workspaces w
+   WHERE w.id = e.workspace_id AND e.org_id IS NULL;
+  ```
 
 ## Indexes on a large table
 
@@ -279,6 +285,14 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) 
   ```
   Skip a partition that already has the index, which happens when the sealer creates a partition after the parent index exists; the sealer's copy gets an automatic name, so look it up rather than by name: `SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = 'audit_events_run_acknowledged'::regclass;` lists the partitions' indexes already attached. The parent index turns valid once every partition's index is attached. Check `SELECT indisvalid FROM pg_index WHERE indexrelid = 'audit_events_run_acknowledged'::regclass;` before the deploy: the migration skips an existing parent index even when it is still invalid.
 - Migration 0144 (REQ-741) adds `CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_ready_org_run_at_idx ON jobs (org_id, run_at) WHERE state = 'ready';`. Prebuild it after 0143, which adds the column. The migration refuses to finish if the index exists but is invalid or a different shape.
+- Migration 0149 (REQ-767) indexes the partitioned `audit_events` by org. Prebuild it after 0148, which adds the column, the same way as 0106:
+  ```sql
+  CREATE INDEX IF NOT EXISTS audit_events_org_idx ON ONLY audit_events (org_id, occurred_at DESC, id DESC);
+  -- For each partition without it:
+  CREATE INDEX CONCURRENTLY IF NOT EXISTS <partition>_org_idx ON <partition> (org_id, occurred_at DESC, id DESC);
+  ALTER INDEX audit_events_org_idx ATTACH PARTITION <partition>_org_idx;
+  ```
+  The migration refuses to finish while the parent index is invalid or a different shape.
 - Migration 0120 (REQ-264) builds `jobs_concurrency_leased_idx`; prebuild it after 0119, which adds its columns (see Concurrency keys).
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
@@ -699,6 +713,16 @@ With `RELAY_SECRETS=true` (production profile only, on the api and the worker) t
 - **A leaked value.** `PUT` a new value, then revoke the old version with `POST /secrets/{name}/versions/{n}/revoke`. Versions are kept, so the leaked one stays listed as `revoked`.
 - **Without a signed-in admin.** `RELAY_SECRET_VALUE=... node dist/secret-put.js --name NAME [--if-absent]` in the api image (or `pnpm --filter api secret:put`), with the api's `DATABASE_URL` and KEK (REQ-509). The value comes from `RELAY_SECRET_VALUE` or the file `RELAY_SECRET_VALUE_FILE` names, never an argument. `--if-absent` leaves a secret that has an active version alone, so a deploy can run it on every start. It prints the name and version only, and the audit row names the system on the cli channel.
 
+### Crypto-shred an org
+
+**You see.** An org is being deleted for good and its secrets must become unreadable everywhere, backups included (REQ-763).
+
+**Act.** Run `pnpm --filter api secrets:shred --org <org id> --confirm <org id>` (or `node dist/secrets-shred.js …` in the api image) with the owner's `DATABASE_URL`. It destroys the data key of every workspace in that org in one transaction and writes one `key_shredded` audit row per workspace, then prints how many it shredded; a second run shreds nothing. A workspace that never stored a secret gets a shredded key row too, so it can't start sealing later. It refuses the install's own org and a role that row-level security limits (exit 2), and fails on an org id that doesn't exist (exit 1).
+
+- It can't be undone. Every secret, connection credential, AI run key and webhook signing secret of those workspaces is sealed under the destroyed key, so restoring a backup taken before the shred brings the rows back but never the values, once the backups that still hold the old key have aged out.
+- After the shred, any secret write or read in those workspaces answers 503 `secrets_unavailable`, a step that needs a secret fails as a missing key does, and pending webhook deliveries fail with `the workspace key was shredded` without holding up other orgs' deliveries. Purge the org's rows afterwards as part of its deletion.
+- Check: `SELECT workspace_id, shredded_at FROM workspace_keys WHERE shredded_at IS NOT NULL;`. The api's role can't shred: it may only update a key's wrap, and a shredded row refuses a new wrap.
+
 ## Per-tenant secret bindings
 
 With `RELAY_SECRET_BINDINGS=true` (production profile only, needs `RELAY_SECRETS`) one workflow serves several tenants, and each tenant's runs send that tenant's own credential (REQ-384, D-1689). The tenant comes from the API key that started the run, never from the request body.
@@ -1058,7 +1082,7 @@ curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" -X PUT \
 
 Use the current version from the read response. Version 0 creates the first stored value.
 
-Each setting resolves env first, then the workspace and organization values, then the default, and the response names the `source` (`env`, `workspace`, `org` or `default`). `levels` and `workspace_override` say where it can be set: a workspace value beats the organization's only where `workspace_override` is true. Otherwise an organization value binds the workspace, which gets 403 and `readonly: true`, and a workspace value only fills in while the organization has none. Today `hook_ip` is bound that way, because the per-address limit protects ingress every workspace shares. Send `"value": null` at the current version to clear a value so the next level applies.
+Each setting resolves env first, then the workspace and organization values, then the default, and the response names the `source` (`env`, `workspace`, `org` or `default`). `levels` and `workspace_override` say where it can be set: a workspace value beats the organization's only where `workspace_override` is true. Otherwise an organization value binds the workspace, which gets 403 and `readonly: true`, and a workspace value only fills in while the organization has none. Today `hook_ip` is bound that way, because the per-address limit protects ingress every workspace shares. In multi mode `/hooks/{workflowId}` and `/capture/{token}` check `hook_ip` before any tenant is known, so they use the install's value (env, else the default workspace's organization) and a tenant's own `hook_ip` value has no effect on them, even though its settings read shows it (D-2176). Send `"value": null` at the current version to clear a value so the next level applies.
 
 An organization owner or admin sets the value every workspace inherits with a workspace admin session; API keys are refused. Use `org_version` from the read response:
 
@@ -1526,6 +1550,8 @@ To move the mock GitHub or change the token after the first deploy, start from a
 
 #### Demo account and add-ons on the VPS
 
+**Deprecated (REQ-719, D-2196).** The separate account stack below keeps working until you cut over to the demo org on the shared multi-mode stack (next section); deleting it is a later change.
+
 With `RELAY_VPS_ACCOUNT=true` in the env file (REQ-652, REQ-653, D-1974), `deploy.sh` also loads `compose.vps-account.yaml`:
 
 - **The demo account.** A small Relay of its own in the same project: database `relay_account` on the trial's Postgres, `account-api`, one `account-worker`, `account-mock-world` and `account-chaos` (email relay, scripted model, mock GitHub), on the internal network `relay-trial_account`, which has no route out. Anyone with the shared login can build a workflow, so its worker can't reach the internet. The edge switches to `vps/edge-account.Caddyfile`: `/demo/*` and `/chaos/*` go to the trial as before, every other path to `account-api`, so the domain's `/console/` opens the sign-in page and `#/try` still works. About 1.5 GB more at the caps.
@@ -1537,6 +1563,37 @@ With `RELAY_VPS_ACCOUNT=true` in the env file (REQ-652, REQ-653, D-1974), `deplo
 4. Check the add-ons: on `#/try`, the add-ons panel lists the models; a call with a real key answers with the provider and cost. A model the allowlist doesn't price is refused by the gateway (403), so keep `RELAY_BYOK_MODELS` and `PRISM_BYOK_ALLOWLIST` in step and run `deploy.sh up` after changing either. Lower `RELAY_BYOK_CALLS_PER_HOUR` (20 per visitor and per address) if the host gets busy.
 
 To turn it off, empty `RELAY_VPS_ACCOUNT` and run `deploy.sh up`; `--remove-orphans` stops the account's services and Prism-lite, and `relay_account` stays until you drop it.
+
+#### Demo account as an org
+
+REQ-719 (D-2195, D-2196) moves the demo account off its own stack and into an ordinary org, `org_trial` with workspace `ws_trial`, on the shared multi-mode stack (Multi mode, below). The anonymous Try page stays on the trial stack, since `RELAY_HOSTED_DEMO` is single mode only. The org runs on the free plan with the trial override (D-2195 lists each old limit and where it went); the operator console (REQ-780) shows it and can change it.
+
+Before cutting over, check the gaps: on the shared stack the SSRF guard denies the stack's own mock world, scripted model and mock GitHub (REQ-764), so the showcases' email, refund, model and GitHub steps fail there (REQ-719 part two); the console needs the org switcher's `/me/orgs` (REQ-731) to pick `ws_trial` by itself; and the limits are recorded but only enforced once REQ-752 lands.
+
+1. Copy `deploy/hosted-trial/trial-org.env.example` outside the checkout (mode 600) and fill it: the multi-mode values, then `RELAY_DEMO_ACCOUNT_EMAIL` and `RELAY_DEMO_ACCOUNT_PASSWORD` (reuse the old env file's pair so graders keep their login).
+2. Start the stack with `vps/compose.vps-org-stack.yaml` over it, which, as `compose.vps.yaml` does for the trial, publishes no host port and runs the GHCR images the trial runs instead of building on the VPS (D-1845). Take the image names and tag from the file the last pulling `deploy.sh up` wrote, so both stacks run one commit; compose refuses to start without them:
+   ```sh
+   set -a; . ~/.config/relay-trial/deployed-images; set +a
+   docker compose -p relay-multi -f compose.yaml -f compose.multi.yaml \
+     -f deploy/hosted-trial/compose.trial-org.yaml -f deploy/hosted-trial/vps/compose.vps-org-stack.yaml \
+     --env-file <env file> up -d --wait --no-build
+   ```
+   The stack makes the network the trial edge reaches its api on, `relay-trial-org`, with the fixed subnet `172.31.219.0/24` (`RELAY_TRIAL_ORG_SUBNET` in the env file changes it, if that range is taken on the host), and the api trusts `X-Forwarded-For` from that subnet only. The trial's edge overwrites the header with the visitor's address (`header_up X-Forwarded-For {client_ip}` in `edge-account.Caddyfile`). Anything else you attach to `relay-trial-org`, or any other proxy you put in front of this api, must overwrite `X-Forwarded-For` the same way, never append to it, or a visitor can pick the address the sign-in lockout and rate limits count.
+   `trial-org` runs after `migrate` on every start and logs `trial org ready` with what it made (`created` or `existing`, and the seeds inserted). Run it again at any time with `... run --rm trial-org` (the same files and env); it adds only what is missing. After each trial `deploy.sh up`, run step 2 again to move this stack to the same images.
+3. Make the shared login once, an editor and org member, with the password on stdin and the owner's login (the api's own role can't make users):
+   ```sh
+   printf '%s\n' "$RELAY_DEMO_ACCOUNT_PASSWORD" | docker compose -p relay-multi -f compose.yaml \
+     -f compose.multi.yaml -f deploy/hosted-trial/compose.trial-org.yaml \
+     -f deploy/hosted-trial/vps/compose.vps-org-stack.yaml --env-file <env file> \
+     run --rm -T --no-deps -e DATABASE_URL=postgres://relay:relay@postgres:5432/relay api \
+     node dist/user-create.js --org org_trial --workspace ws_trial --email "$RELAY_DEMO_ACCOUNT_EMAIL" \
+     --name "Demo account" --org-role member --role editor
+   ```
+   It refuses a workspace that doesn't exist or belongs to another org. Ignore the TOTP lines it prints: the shared login signs in on its password alone while it is admin or owner nowhere and is not a platform operator (D-2196).
+4. Cut over: in the trial's env file, empty `RELAY_VPS_ACCOUNT` and set `RELAY_VPS_ORG_NETWORK=relay-trial-org`, then `deploy.sh up`. The edge now sends every path but `/demo/*` and `/chaos/*` to the multi api, and `--remove-orphans` stops the account's services; `relay_account` stays. `deploy.sh status` should show the edge's `/ready` answering. Removing the `relay-trial-reset` line (`crontab -e`) that `deploy.sh install-reset` added is optional: with the account off, `reset-account` exits at once with a message and changes nothing.
+5. Check: sign in at `https://trial.example.com/console/` with the shared login, pick the demo workspace, and see the seven workflows; `#/try` still runs the showcases on the trial stack.
+
+**Roll back:** empty `RELAY_VPS_ORG_NETWORK`, set `RELAY_VPS_ACCOUNT=true` again, and run `deploy.sh up` (and `install-reset`). The account stack comes back on its kept database; the demo org stays on the multi stack untouched.
 
 #### Hosted trial images
 
@@ -1571,7 +1628,7 @@ To copy settings between workspaces or keep them in review, export them with `GE
 
 To see every limit in one place, `GET /settings/limits` (admin session or a `settings:manage` key) lists `hook_ip`, `hook_workflow`, `api_key`, `rate_window_seconds`, `max_ready_jobs` and `max_body_bytes` with the effective value, its source, the env variable that sets it, the flag that turns it on and `enforced`. A limit whose flag is off still shows the value it would use. `editable: false` on a rate limit means a write would change nothing: env sets it, the organization binds it, or the profile is graded.
 
-Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. With `RELAY_TENANCY=multi`, each signed-in user also gets `RELAY_RATE_SESSION` (1200) platform requests per window across all their sessions (REQ-787); a console that hits it waits out `Retry-After` and retries. It is an environment value only, so no workspace admin can raise it. The demo token, and console sessions in single mode, aren't limited.
+Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. With `RELAY_TENANCY=multi`, each signed-in user also gets `RELAY_RATE_SESSION` (1200) platform requests per window across all their sessions (REQ-787); a console that hits it waits out `Retry-After` and retries. It is an environment value only, so no workspace admin can raise it. The demo token, and console sessions in single mode, aren't limited. Also in multi mode, each org's keys and signed-in members share one bucket of its plan's `requests_per_window` (free 1,200, team 6,000), or `RELAY_RATE_ORG` (6000) when the plan sets none (REQ-756); a refusal logs `rate_limited` with reason `org`. A key's limit defaults to the plan's `api_key_requests_per_window`, but `RELAY_RATE_API_KEY` pins every key on the install when set, plans included, so leave it unset in multi mode to let plans decide. A plan change reaches each api process within 5 seconds.
 
 For a running production API, use an owner or admin session or a key with `settings:manage` to read and write runtime limits (see [Admin API](#admin-api)). The quota keys are `hook_ip`, `hook_workflow`, and `api_key`. If you get 409, read the current version before retrying. Each successful write records the editor, timestamp, and stored before/after values. Quota changes apply on the writing replica immediately and on other replicas within five seconds while rate limiting is enabled.
 
@@ -1723,6 +1780,10 @@ Migration 0119 only adds two nullable columns and a `NOT VALID` check. On a larg
 With `RELAY_INTAKE_HOLD` on as well, a held run's job is parked with its key and limit, and a release hands it back as an ordinary keyed job (D-1764). A released job of a full key stays `ready` with `intake_released_at` set until its key has room, so `relay_intake_holds_exist()` keeps refusing an api start with the hold flag off until those jobs run, and their queue TTL counts from the release. Drain the key, or wait, before turning the hold flag off.
 
 To see why one queued run isn't starting, read `GET /runs/{runId}/wait-reason` (scope `runs:read`, REQ-382). `waiting` names the key, its limit and how many of its runs hold a lease; null means the key has room, the run isn't due yet, it isn't keyed, it already holds a lease, or it is parked (an intake hold included), so look at worker capacity or the hold instead. Run detail shows the same as a chip beside the status.
+
+## Fair claim
+
+Off by default (REQ-742, D-2014, D-2015), for multi-tenant installs where one org's backlog must not hold up the others. Set `RELAY_FAIR_CLAIM=true` (refused under `graded`) on every worker and restart them; the api needs nothing. Optionally set `RELAY_FAIR_ORG_CAP` to the most live leases one org may hold; the cap is soft, so racing claims can pass it by a few. A worker refuses to start with the flag and `RELAY_CONCURRENCY_KEYS`, or with `RELAY_CLAIM_BATCH` above 1. Until every worker has the flag, the ones without it still take the oldest job first. To turn it off, unset the flag and restart the workers.
 
 ## Throttle keys
 
@@ -2046,6 +2107,19 @@ To install the saturation alert through Prometheus Operator, set `keda.prometheu
 ## Multi mode
 
 `RELAY_TENANCY=multi` (REQ-701) serves many orgs from one install and refuses to start without the production profile, a database role that row-level security holds, the SSRF guard and an email sender, or with a demo or run token set (REQ-782, D-2105). On compose, set `RELAY_SECRETS_KEK`, `RELAY_SMTP_URL` (no password in it), `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the SMTP password), `RELAY_EMAIL_FROM` and `RELAY_SSRF_DENY` (this host's public address) in `.env`, then `docker compose -f compose.yaml -f compose.multi.yaml up -d --wait`; compose names any that are missing and starts nothing. The override connects the api and worker as `relay_api` and `relay_worker` through a startup parameter, which PgBouncer drops, so a pooled deploy needs the logins from Database roles. On Kubernetes, add `-f deploy/helm/relay/values-multi.yaml` before your own values, set `worker.env.RELAY_SSRF_DENY` to your ingress and node addresses, and give the api Secret no `RELAY_DEMO_TOKEN`; the file's header lists what each Secret holds. Backups need nothing new: `pnpm db:backup` dumps every org and `pnpm db:restore` brings every org back together (`pnpm drill:two-org-restore` checks it). Restoring one org alone waits for org export (REQ-769).
+
+### Switch a single install to multi mode
+
+A single install's data is already tenant one: `org_default` and its workspace `ws_default` become the first org of the multi install, and nothing is copied or moved (REQ-783, D-2191). `pnpm drill:single-to-multi` runs steps 3 and 4 with the real api and worker on a fresh test database; it doesn't take a backup or run a release's migrate step.
+
+1. Take a backup: `pnpm db:backup`.
+2. Stop the api and the workers; leave Postgres up. Run the migrate step of the release you are moving to, so `relay_org_count()` exists.
+3. Start the api and the workers with `RELAY_TENANCY=multi` and everything Multi mode above needs: on compose, add `-f compose.multi.yaml`. Unset `RELAY_DEMO_TOKEN` (remove it from `.env` or the api Secret), since multi mode refuses to start with it set. Anyone who used the demo token moves to an API key (see API keys without the demo token) or a sign-in, since multi mode has no shared token.
+4. Check: existing API keys keep working and see the same workflows; runs waiting on an approval can be approved and finish; schedules keep firing; new runs go through. A signed-in session now names its workspace with `X-Relay-Workspace: ws_default` on every request (the console's switcher sends it); without it the api answers 400. New workflows get server-picked `wf_…` ids, and the id a client sends is kept as the slug (REQ-705); existing workflows keep theirs.
+
+To go back, start the api and workers without `RELAY_TENANCY` (and without the override). That works while `org_default` is the only org. Once a second org exists, a single-mode api refuses to start with `RELAY_TENANCY is single but the database holds N orgs` and exits 1, because single mode serves `org_default` alone and the other orgs' people, keys and runs would be stranded: keep the install in multi mode. Workflows created while in multi mode keep their server-picked `wf_…` ids after the flip back, with the client's id only as the slug, so a single-mode client can't GET them by the id it sent. Drills that seed their own orgs, such as `pnpm drill:noisy-neighbour`, leave those orgs behind, so don't point them at a single-mode database you want to keep starting.
+
+Drill on 2026-12-10 (REQ-783, `pnpm drill:single-to-multi`, 24 s): a production single install with two published workflows (one scheduled), a run waiting on approval, an API key and a session came up in multi mode on `relay_api` and `relay_worker` logins; the waiting run and a new one were approved and succeeded, the schedule fired, the session got 400 without the header and 200 with `ws_default`, and every run stayed in `ws_default` under `org_default`. Back in single mode it started and served the same key and session; with a second org added it exited 1 with the refusal, and multi mode still started.
 
 ## Backup and restore
 

@@ -5374,7 +5374,7 @@ Part one (D-2052) is the outbox and its drain; part two adds the verify, reset a
 - The api can insert and read a row's state but never its subject or body; the worker can only settle (column grants), read and delete settled rows. A settle that fails after the email went never records it as failed: the lease lapses and the next send is the provider's replay.
 
 ### REQ-724 Sign-up abuse controls (v3 Must, T2)
-The checks a sign-up runs before it creates anything (D-2054). The `/signup` route that calls them waits on tenant routing (T1); trial limits for unverified orgs come with it.
+The checks a sign-up runs before it creates anything (D-2054); `POST /signup` runs them (D-2200), with Turnstile on when `RELAY_TURNSTILE_SITE_KEY` and `RELAY_TURNSTILE_SECRET` are set (`RELAY_TURNSTILE_FAIL_OPEN` to let sign-ups through while Cloudflare is down).
 - Attempts count per client address (`signup_ip`) and per network (`signup_net`: the IPv4 /24, or the IPv6 /48) in hour-long windows in `rate_limit_buckets`: 5 an hour per address and 20 per network by default. Every attempt counts, refused or not, and a refusal carries the seconds left in the window. The request limiter's minute sweep keeps sign-up buckets for two hours, so a slow script can't reset its count.
 - An address whose domain, or any domain above it, is on the shipped disposable-domain list is refused. `pnpm disposable:refresh` regenerates `apps/api/data/disposable-domains.txt` from the CC0 community list, refusing a download with fewer than 1,000 domains or any line that isn't a domain; `--check` reports a stale copy without writing.
 - With a Turnstile secret configured, the visitor's token is checked against Cloudflare's siteverify over plain HTTPS (a form POST with the secret, token, client address and an idempotency key, a timeout on every call, one retry with the same key on a transient failure only). A rejected, reused or wrong-host token, or a 4xx answer, refuses the sign-up; an unreachable service, a 5xx, an unreadable answer or our own bad secret fails closed unless the install chooses fail open; a misconfiguration throws. An empty or oversized token is refused without a call.
@@ -5388,6 +5388,21 @@ The record behind the sign-up form's terms box and the re-accept prompt (D-2056)
 - Only the current version can be accepted: a form opened before a terms update answers `terms_outdated` and records nothing.
 
 ## v3 T6 isolation hardening
+
+### REQ-766 Webhook URLs in multi mode (v3 Must, T6)
+D-2176. The path stays `POST /hooks/{workflowId}` with `X-Relay-Secret`; no tenant appears in it.
+- In multi mode the path takes the server's `wf_<ulid>` id (REQ-705); the definition's slug names nothing there and answers 404 like any unknown id.
+- With `RELAY_RATE_LIMITS` on, the per-address limit (`hook_ip`) is checked before the workflow's workspace is looked up, so probing unknown ids counts against it and a flood of probes stops at 429 without reaching the lookup. No tenant is known at that point, so the value is the install's (the default workspace's settings and env), never a tenant's. `/capture/{token}` shares that limit and checks it the same way.
+- The per-workflow limit (`hook_workflow`) counts per workflow id and resolves in the workflow's own workspace: one tenant's flood of its workflow leaves another tenant's workflows untouched, and a workspace's own `hook_workflow` setting applies to its workflows only.
+- ADR-0012 records why no tenant slug is needed.
+
+### REQ-763 Keys per tenant (v3 Should, T6)
+Part one (D-2177) is crypto-shred. Per-org data key rotation and an optional per-org KEK come next; org deletion (REQ-726) calls the shred when it is built.
+- `workspace_keys.shredded_at` marks a destroyed key, whose wrap is then empty; a check keeps every row either live (a wrap, no shred time) or shredded (no wrap, a shred time).
+- Shredding an org destroys the key of each of its workspaces (a workspace with no key yet gets a shredded row), and no other org's, in one transaction with one `key_shredded` audit row per workspace (system, `cli`); a second shred finds nothing.
+- A shredded key never opens again: the worker's key read and the api's key lock refuse it as a missing key service (api 503 `secrets_unavailable`), and a secret write can't give the workspace a new key. A webhook delivery of a shredded workspace fails on its own without holding back other workspaces' deliveries.
+- The api role can't shred: its update grant covers only the wrap's columns, and a rewrap of a shredded row fails the check. The KEK rewrap tool skips shredded keys.
+- The operator's `secrets-shred --org <id> --confirm <id>` runs it with the owner's database URL, refuses the install's own org, an unknown org and a role row-level security limits, and prints only a count.
 
 ### REQ-764 SSRF guard in multi mode (v3 Must, T6)
 - The worker reads `RELAY_TENANCY` (`single` by default, or `multi`) until REQ-701 moves it into the flag registry; any other value stops the worker.
@@ -5404,7 +5419,10 @@ Part one (D-2172): code steps and extension nodes, enforced by the worker from a
 - A code step runs with the stamp's time and memory instead of the sandbox's defaults; past them it fails `code_error` with reason `time_limit` or `memory_limit`.
 - A step whose type is an extension type that the stamp's `extension_nodes` leaves out fails permanently with `not_in_plan` before any dispatch row, budget hold or secret. The pack's node types are never refused.
 - A plan change after a run was created doesn't change that run.
-- Part two covers agent turns and tool calls, and refuses at publish time a workflow its org's plan can't run.
+
+Part two (D-2173): agent turns and the publish check.
+- The plan limits gain `agent_turns` (1 to 20). Migration 0170 adds it to the run's stamp, with the same range check. An agent step's turn cap is the lower of the stamp's and the node's own `max_turns`, so its last allowed turn may only finish; this bounds its tool calls, MCP ones included, since each follows a turn.
+- Publish (and so rollback, promotion and git deploys) refuses, with 422 `invalid_node_type` naming the node, a workflow with an extension node type that the org plan's `extension_nodes` leaves out. Only a definition with an extension step reads the plan, and only that key: a plan with no list, a list off its shape, or no plan row publishes as before.
 
 ### REQ-768 Threat model rows for tenancy (v3 Must, T6)
 Part one is the threat model rows (D-2103). Part two is the ASVS L2 re-run in multi mode (D-2109).
@@ -5436,7 +5454,8 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - Sign-up request: email trimmed and lower-cased, a password of 12 to 256 characters, a display name, the accepted terms version and an optional `rly_inv_` invite token; unknown fields are refused.
 - `POST /signup` answers 202 with `{ status: "verification_sent" }` whether or not the address has an account, so the form reveals nothing about who has signed up.
 - `GET /auth/options` tells the console the tenancy mode, the sign-in methods, whether sign-up is open, the Turnstile site key (or null) and the current terms version.
-- `GET /auth/options` is served in production in both modes; the terms version is `RELAY_TERMS_VERSION` (default `2026-12-01`). Until `POST /signup` lands it says `signup: false` and `captcha_site_key: null`.
+- `GET /auth/options` is served in production in both modes; the terms version is `RELAY_TERMS_VERSION` (default `2026-12-01`); `signup` is true when sign-up is wired and `RELAY_SIGNUP` is `open`, and `captcha_site_key` is `RELAY_TURNSTILE_SITE_KEY` or null.
+- `POST /signup` (D-2200) runs in production, multi mode, with local passwords and `RELAY_PUBLIC_URL`; elsewhere 404. The REQ-724 checks run first; past them a new address gets an unverified account with its password, a personal org (`personal`, named after the person, a slug from the name or email plus a random tail) with a `default` workspace the person owns, the terms acceptance and a verify link, all in one transaction. Signing up with an invite token makes no personal org (D-V3-7). An address that already has an unverified account gets a reset link within the resend limits (so the inbox owner sets the password), a verified one nothing, and both answer as a new address does; two sign-ups for one address at once make one account, and the one that loses sends the reset link as for an existing account. Refusals: `terms_outdated` (409) for a version other than the current one, `signup_refused` (400) for a throwaway address or failed bot check, `signup_unavailable` (503) when the bot check can't be reached and the install fails closed, 429 past the limits, `invalid_request` for a password with the product name or part of the email. `RELAY_SIGNUP=invite_only` turns sign-up off (404) until REQ-732 can check invites.
 - Console `#/signup` (D-2091): name, email, password and terms on one form, checked before sending (name, email shape, 12 to 256 characters, terms ticked); a Google or GitHub button per provider the options list. Without the v3 routes (404 on `/auth/options`), or with sign-up closed and no invite, the page says the install joins people by invite. A sent form shows the check-your-inbox page.
 - The signed-out pages (sign-up, verify, reset, invite) move focus to the new heading when a step swaps the page, and to the failure line when a submit fails. An answer with an HTTP status but no Relay error body says Relay couldn't answer, with the status, instead of blaming the connection (D-2120).
 - Console sign-in adds Continue with Google or GitHub, Forgot your password? and Create an account when `/auth/options` lists them, read outside the query cache so signing out still leaves it empty; without the route sign-in looks as before.
@@ -5446,8 +5465,9 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - `POST /signup/verify` takes a 43-character base64url token (32 random bytes); `POST /signup/resend` takes an email and answers 202 every time.
 - A refused link is `token_invalid`, `token_expired` or `token_used`, each an api error code in the registry and sent only by production routes, so the graded OpenAPI document doesn't change.
 - Console `#/verify?token=…` spends the token once (one POST even when React mounts twice), drops it from the address bar, and shows confirmed or the one line for the refusal; `#/verify?email=…` offers a resend on a 60 s cooldown.
-- Production, multi mode, with `RELAY_PUBLIC_URL` (D-2136); elsewhere both routes answer 404. Resend queues a link only for an account whose email isn't verified yet, at most one a minute and five an hour per account and per address, and answers the same whether it queued one or not. The token row and the outbox row commit together and the worker sends the email (REQ-728).
-- Spending a verify link marks the address verified, only while the account still has the address the link went to; a reset link is not a verify link.
+- Production, multi mode, with `RELAY_PUBLIC_URL` (D-2136); elsewhere both routes answer 404. Resend queues a link only for an account whose email isn't verified yet: a reset link, after retiring its live verify links, when the account has a password, else a verify link; at most one a minute and five an hour per account and per address, and answers the same whether it queued one or not. The token row and the outbox row commit together and the worker sends the email (REQ-728).
+- Spending a verify link marks the address verified, only while the account still has the address the link went to; a reset link can't be spent at `/signup/verify`.
+- In multi mode a local account whose email isn't verified doesn't sign in: the right password answers 403 `email_unverified`, which counts no failure; a wrong one is refused as before.
 
 ### REQ-722 Sign in with Google or GitHub (v3 Must, T2)
 - Production, multi mode, each provider on when its client id and secret are set and `RELAY_PUBLIC_URL` is https; the callback is `RELAY_PUBLIC_URL/auth/{provider}/callback`. A provider not set up answers 404, as does the graded api.
@@ -5509,6 +5529,21 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - Console Admin > Access > Organization members: each member with org role, workspace access and two-step state; the org role of anyone but the owner and yourself changes in place; Remove asks first and says API keys in the org stop working; only the owner sees Make owner, which needs the member's email typed. An api without the route points to Members. Remove and Make owner name the member they act on; every change, a transfer included, re-reads the org menu's list, and a refused invite keeps what was typed (D-2121).
 
 - Member changes lock in the order account deletion does (D-2212): the org's workspace member locks, then the caller's and target's users rows, then their org rows, then the org. A transfer, removal or role change racing an account deletion waits for it instead of leaving an org with no owner.
+
+### REQ-736 Per-org SSO (v3 Could, T3)
+Part one (D-2213) stores an org's own OIDC provider and the domains it has proven; sign-in through it is part two and enforcement part three. Off unless `RELAY_ORG_SSO` is on, which needs `RELAY_SECRETS` and a secrets KEK.
+- `GET /orgs/{slug}/sso` returns the provider (issuer, client id, whether a secret is stored, the role new members join with, whether SSO is enforced) and the org's domains with their TXT record name and value. Owners and admins read it; a plain member gets 403, anyone else 404. Single mode answers 403: the install-wide OIDC sign-in (REQ-211) stays the single-mode path.
+- `PUT /orgs/{slug}/sso` sets the issuer (an `https:` URL), client id, client secret and join role (editor, approver or viewer, default viewer); the secret may be left out only when one is stored. The secret is sealed with the secrets KEK and bound to the org, and is never returned. `DELETE` removes the provider. Only the owner writes.
+- `POST /orgs/{slug}/sso/domains` adds a domain with a fresh challenge (20 per org); `POST .../domains/{domain}/verify` reads the TXT record `_relay-challenge.<domain>` and marks the domain verified only when it holds `relay-domain-verification=<challenge>` (400 when the record is missing or the lookup fails). A verified domain belongs to one org: verifying a domain another org has verified answers 409 `domain_taken`. `DELETE .../domains/{domain}` removes it.
+- `PATCH /orgs/{slug}/sso` turns enforcement on or off; on needs a provider and a verified domain. Removing the last verified domain turns enforcement off.
+Part two (D-2214) signs people in through that provider, in multi mode, with the public URL set.
+- `GET /auth/sso/start?email=` finds the org that verified the email's domain and has a provider, and sends the browser there with a fresh flow in the `__Host-relay_sso` cookie, bound to the org; with no such org (or in single mode) it goes back to the sign-in page with `sso_not_configured`. The org registers `<public URL>/auth/sso/callback` at its provider.
+- `GET /auth/sso/callback` signs in only when the ID token shows a second factor and a verified email in a domain that org verified. The person is found by the provider account, else by that email, else created without a password; anyone not yet in the org joins it as a plain member with the join role in its oldest active workspace, which becomes their last workspace. An existing member's roles never change. A user with a local password is not linked by email (D-289's rule), and an owner or admin of the org or of any of its workspaces without Relay TOTP is refused while the install's TOTP rule for admins is on. Every refusal lands on the sign-in page with its reason and clears the flow cookie, and nothing is written for a refused sign-in.
+- Every request to an org's provider goes through the SSRF guard, with no redirects and a 1 MB answer cap, since the org owner chose its URL; the browser is sent only to the issuer's own origin. A provider that didn't answer isn't asked again for 30 s, and one address (an IPv6 /64) may start 20 sign-ins a minute. The callback's query never reaches a log.
+Part three (D-2215) makes enforcement bite and lets orgs whose provider enforces MFA without saying so sign in.
+- `PUT /orgs/{slug}/sso` takes `mfa` (like every field of the PUT, left out means the default): `amr` (default) needs the ID token to show a second factor; `idp` says the org's provider enforces MFA itself (Google Workspace sends no `amr`), so the token's `amr` isn't checked. `GET` returns it.
+- While an org enforces SSO, a password sign-in (`POST /auth/login`) for an email in one of its verified domains answers 403 `sso_required` before any password check, and the install-wide OIDC sign-in refuses such a user with `sso_required` on the sign-in page. The address is lowercased as the account lookup does, and the stored address is checked too. Other domains keep their sign-in. Enforcement applies only where the org's own sign-in is wired: multi mode, `RELAY_ORG_SSO`, sealed secrets and a public URL; elsewhere turning it on changes no sign-in, so no one is locked out.
+- While an org enforces SSO, a user with a password whose verified email is in the org's domain is linked to the org's provider on first SSO sign-in, since their password no longer works there. Without enforcement the D-289 rule stands.
 ### REQ-755 Usage page (v3 Must, T5)
 - `GET /orgs/{slug}/usage` returns the plan, the period, when the counters were last rolled up, and one line per metric (runs, steps, AI spend in micro-dollars (`ai_spend_micros`, as the AI cost ledger), members, workspaces, workflows, storage) with its use, its limit or null, and its use by workspace.
 - `usageLevel` is `warning` from 80% of a limit, `over` at 100% and always `ok` with no limit.
@@ -5561,6 +5596,16 @@ Part two (D-2171) covers what the api's answers say beyond their rows, in the AP
 - Every GET probe answers B's id exactly as it answers an id of the same format that no tenant holds: same status, and the same body once the id is put back, so an error never tells A that B's row exists. A control shows the check tells a found row from a missing one.
 - Every GET list that filters by an id (workflow, run, run id prefix, actor, target, decider, project), exports included, given B's value as A, answers 200 or 400 and shows none of B.
 - After A reads every GET list twice, filling any cache on the way, B's reads of the same lists show none of A's ids.
+
+### REQ-767 Audit by org (v3 Must, T6)
+Part one (D-2174) is the data: the org column, its backfill and the org read and export in the repository. Part two adds the org-admin routes; operator actions join the org's audit with REQ-780.
+- Every audit event carries `org_id`, set on insert from its workspace by a trigger that ignores the writer's value, and rows written before the migration are backfilled. The column is never null.
+- The api role stays held to its workspace on `audit_events`, and to its org as well (REQ-703 org rule).
+- `relay_org_audit_page` reads one page of the org of the transaction's workspace, newest first, across every workspace in it and no other org; the caller can't name an org. It takes the workspace list's filters plus one workspace, applies them before the limit, pages by (time, id), and says per event whether that workspace's chain has sealed it. Only the api role may call it; unknown filter keys, a half cursor or a limit outside 1..50001 (the export cap plus one) are refused. Times without an offset read as UTC.
+- Seal hashes don't cover `org_id`, so seals written before the upgrade still verify after it.
+- The column comes in two steps (0161 adds it with a trigger and an unvalidated check; 0162 backfills, validates, indexes and adds the api's org policy), so the upgrade never holds the table's exclusive lock through a scan, the index can be prebuilt per partition, and between the two the api still reads every row.
+
+- Part two (D-2175): `GET /org/audit-events` and `GET /org/audit-events/export` (production only, scope `audit:read`) answer the org of the request's workspace across its workspaces, each event with its `workspace_id`, filtered like the workspace list plus `workspaceId`, paged by a cursor the workspace list doesn't accept. Only a signed-in person who is an owner or admin of that org, and an owner or admin of the request's workspace (the `audit:read` gate), may call them: a workspace owner who is a plain org member, an API key and the demo token get 403 `forbidden`. The export answers JSON Lines or CSV (the workspace columns plus `workspace_id`) and records `org_audit_exported` in the caller's workspace.
 
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
@@ -5615,7 +5660,11 @@ Part one (D-2006): webhooks.
 - In multi mode, `POST /hooks/{workflowId}` and `POST /hooks/{workflowId}/email/postmark` look up the workflow's workspace first, through `relay_workflow_workspace(text)` (migration 0135), a `SECURITY DEFINER` function that returns only the workspace id. The rate limit, the secret check and the run then act in that workspace. An unknown id is 404 before anything else runs.
 - Single mode does no lookup and answers exactly as v1 (the pack's webhook path, secret header and response bodies are unchanged).
 - The `workspace_id` default on `workflows`, `runs`, `steps`, `approvals` and `jobs` follows the transaction's `relay.workspace_id` and falls back to `ws_default` where none is set, so a job enqueued for a webhook's run lands in the run's workspace. Single mode writes the same rows as before.
-- Part two covers Slack and Teams callbacks, inbound approval links, invite tokens and sample captures.
+
+Part two (D-2017): the other routes without a workspace in the request.
+- In multi mode a Slack or Teams approval press acts in its run's workspace, a sample capture URL in its capture's, and invitation acceptance in the invitation's, each found through an owner's function that returns only the workspace id (migration 0158: `relay_run_workspace`, `relay_capture_workspace`, `relay_invite_workspace`). An invite token that matches no workspace, or two, is refused as not found; an unknown capture token is a 404 before the rate limiter runs.
+- When nothing matches, the call acts in the default workspace, where the same id or token finds nothing either, so each route answers as it does for an unknown id today.
+- Teams install and removal events name no workspace and act in the default workspace until bots are bound per workspace (part three). Single mode does no lookup.
 
 ## v3 T5 quotas, limits and usage
 
@@ -5642,6 +5691,34 @@ Decision D-2072.
 - `relay_usage_recount(day)` is the recount check: each org and meter whose stored value differs from a fresh count. A count above the stored value is usage the rollup missed; a count below it is source rows removed since.
 - With `RELAY_USAGE_METERING` on (off by default, refused under graded) the api rolls up today and the 7 days before it every `RELAY_USAGE_ROLLUP_EVERY_SECONDS` (900), so a day is still counted and closed after an outage of up to a week, then recounts the latest closed day and logs an error when usage was missed. A pass that fails is logged as an error.
 - Through the table the api reads only its own org's counters and writes them only through the rollup. The rollup and recount functions are the rollup job's system calls and see every org; the worker can't call either.
+
+### REQ-752 Enforcement points (v3 Must, T5)
+Part one (D-2183, D-2184) holds runs and workflows to the org's plan; part two adds AI spend, storage, members and workspaces.
+- In multi mode a manual trigger, hook, schedule fire, re-run (single or bulk) or recovery counts against the plan's `runs_per_month` (REQ-750) before the run is inserted, in the api's own transaction and never in a worker checkpoint. A refused schedule fire is recorded as a failed occurrence and the schedule moves on; a refused bulk re-run item is marked failed with the code. A failed run's handler and a call_workflow child still start, as they belong to a run already going.
+- A new workflow (create, compile, template, promotion import, the setup wizard's starter) counts against the plan's `workflows`.
+- Use is the whole org's across its workspaces, read through the owner's function `relay_plan_usage` (migration 0165) for the transaction's org only: runs this UTC month are the REQ-751 counters for days before yesterday plus a live count from yesterday on, or with `RELAY_USAGE_METERING` off a live count of the whole month; workflows, members and workspaces are counted live.
+- At 100% of a limit the call is refused with 409 `plan_limit_reached`, a message saying what the plan allows, what is used and how to get past it (runs: the next UTC month or a larger plan; workflows: a larger plan, as no route deletes one), and one detail with the path `plan.limits.<key>` and "used of limit used" (the recover route's 409 has no details, so its message alone carries them). Nothing is written.
+- From 80% (REQ-755's `usageLevel`, counting the one just admitted) a successful trigger, hook or workflow create answers with `Relay-Plan-Warning: <key>; used=<n>; limit=<n>`.
+- No limit on the key, or no plan row for the org, reads no usage and refuses nothing. Single mode never reads the plan, so a single-mode install behaves as before whatever its plan row says.
+
+### REQ-754 AI keys in multi mode (v3 Must, T5)
+Decisions D-2186 to D-2188. Part one is run steps in the worker; part two (eval runs, embeddings, the api's NL compiler) is listed below.
+- In multi mode, on a worker whose model key is real (`AI_PROVIDER` direct or prism), an `ai` or `agent` step picks its key in order: the workspace's own key, when the step is routed (`ai_routes`, REQ-416); else the operator's key, only if the org's plan sets `operator_ai_key: true`; else the tenant mock at `AI_TENANT_MOCK_URL`, when the worker has one; else the step fails permanent `ai_key_required` before any call, with a message naming the two fixes.
+- The key is decided before the REQ-417 budget hold: a refused step takes no hold and fails `ai_key_required`, never `ai_budget_exceeded`. A step on the tenant mock takes no hold and none of its calls is booked in `ai_cost_ledger`, even when `ai_prices` prices the model it names, so `ai_spend_micros`, budgets and Stripe metering never count mock calls. A step on the operator's key is held at the operator's model as before.
+- `operator_ai_key` is an optional boolean in the REQ-750 limits object; missing means no. It is a flag, not a counted limit. The worker still can't read plans: it asks `relay_org_operator_ai_key(workspace)` (migration 0166), an owner's function that answers true only for a JSON `true` in the org's plan and false for anything else, no plan or an unknown workspace. A failed read throws, so the attempt is retried rather than guessed.
+- Every call on the operator's key is booked in `ai_cost_ledger` with `operator_key` true. The REQ-751 rollup counts that spend per org and day as its own meter, `ai_operator_spend_micros`, a part of `ai_spend_micros`; an org with none gets no row for it. It is not a Stripe meter: the report path's types take only `runs`, `steps` and `ai_spend_micros`.
+- A multi-mode worker with a real key refuses to start without `RELAY_COST_LEDGER`, so operator-key spend is always booked. `AI_TENANT_MOCK_URL` is refused unless `RELAY_TENANCY=multi` and `AI_PROVIDER` is direct or prism, and its host joins the SSRF deny list. A mock or recorded worker spends no key and is unchanged.
+- Single mode builds none of this: every step runs on the install's key exactly as before, and ledger rows read `operator_key` false.
+- Part two (not built): eval runs, knowledge-base embeddings and the api's NL compiler (`AI_API_KEY`) go through the same grant.
+
+### REQ-756 Rate limits per org and per key (v3 Must, T5)
+Decisions D-2189, D-2190. The plan row names "the REQ-234 limiter"; REQ-234 enforces a definition's limits inside a run, so the request limiter here is REQ-260's.
+- With `RELAY_TENANCY=multi` and `RELAY_RATE_LIMITS` on, every platform request from an org's API keys and signed-in members counts against one bucket per org in the REQ-260 buckets (scope `org`, migration 0167), over the same `RELAY_RATE_WINDOW_SECONDS` window, wherever the org's workspaces are.
+- The org's limit is its plan's `requests_per_window` (REQ-750; free 1,200, team 6,000). It and `api_key_requests_per_window` take 1 to 1,000,000, the range of `RELAY_RATE_ORG` and `RELAY_RATE_API_KEY`; a plan setting either to 0 is refused, since it would lock the org or its keys out. A plan that sets none, an org with no plan row, or a stored plan that doesn't parse (logged at error level) gets `RELAY_RATE_ORG` (1 to 1,000,000, default 6,000).
+- A key's limit defaults to its plan's `api_key_requests_per_window` (free 300, team 600) in place of the built-in default; `RELAY_RATE_API_KEY`, an org or a workspace setting still wins over the plan.
+- A request is counted against the org only after its key's or user's own limit lets it through, and a session only once its membership of the named workspace is found, so neither a runaway key nor a non-member naming the workspace spends the org's allowance. Requests the role or scope check then refuses still count.
+- Over the limit is 429 `rate_limited` with `Retry-After` and `Cache-Control: no-store`, a `rate_limited` security event with reason `org`, and `relay_rate_limited_total{scope="org"}`.
+- Single mode is unchanged: no org bucket, no plan read, and keys keep their runtime setting. With `RELAY_RATE_LIMITS` off nothing is counted. The graded OpenAPI document doesn't change; the production document's `rate_limited` row names the limit.
 
 ## v3 T7 plans and billing
 
@@ -5690,6 +5767,26 @@ With `RELAY_BILLING` on (D-2076), an org whose subscription has been `past_due` 
 
 ## v3 T8 hosted operations
 
+### REQ-780 Platform operator (v3 Must, T8)
+Part one (D-2180, D-2181, D-2182) is the api; part two is the console screens (`#/operator/orgs`, `#/operator/orgs/:id`) and the claim-side filter.
+- `RELAY_OPERATOR_USER_IDS` lists up to 20 user ids (`usr_...`) as platform operators. It is refused without `RELAY_TENANCY=multi`, so single mode and graded have no operator surface. An operator needs no org membership, and an org role never makes anyone an operator.
+- The `/operator` routes exist only in multi mode with the list set. Only a signed-in session whose user is listed reaches them, with no workspace header; a listed user's unsafe request needs the CSRF header. Any other session, and any API key, is answered 404 with the same body as a route that doesn't exist; no credential is 401. On a production profile with `require_totp_for_admins` on, an operator without an enrolled authenticator is refused with 403, as an owner is.
+- `GET /operator/orgs` pages every org in id order (`limit` 1 to 200, `cursor`; a full page of 200 still carries the next cursor) and `GET /operator/orgs/{orgId}` reads one: name, creation time, plan key, the plan's limits, the override, the limits in force, whether and since when it is suspended and why, its workspace and member counts, and its runs, steps and AI spend this UTC month from the REQ-751 counters. No workflow, run, step, approval, secret or member identity is returned (D-V3-15). An unknown org is 404.
+- `PUT /operator/orgs/{orgId}/limits` replaces the org's limits override: any REQ-750 limit keys, each a count or null for no limit; `{"limits": null}` or an empty object clears it. A key set in the override wins over the plan's; keys left out stay with the plan, and a plan change from billing keeps the override. An org without a plan is refused with 400; an off-shape body is 400. The functions check their input again: an unknown key, a value that isn't null or a whole number in range, an actor that isn't a user id or a channel other than `console`, `api` or `cli` raises 22023 and changes nothing.
+- `POST /operator/orgs/{orgId}/suspend` with a reason (1 to 500 characters) and `POST /operator/orgs/{orgId}/unsuspend` change the org's state; repeating one changes nothing.
+- While an org is suspended its manual triggers, webhooks, scheduled fires, re-runs and recovery confirms are refused with 403 `forbidden`, a message saying the platform operator suspended it, and no run, job or audit row; a recovery preview lists the run as ineligible with `org_suspended`. Other orgs are unaffected. A failure handler and a `call_workflow` child still start, as with dunning (REQ-773). Stopping the claim of the org's queued jobs is part two.
+- Each change that takes effect writes one audit row (`platform`, `org_limits_overridden`, `org_suspended` or `org_unsuspended`, target the org, actor the operator's user id, `operator: true` in the summary) to every workspace of the org, in the same transaction as the change. An org with no workspace gets no row until REQ-767's org chain.
+- The api role reads and changes other orgs only through `relay_operator_orgs`, `relay_operator_set_limits` and `relay_operator_suspend` (migration 0164); it reads only its own org's `org_suspensions` row and writes none. The worker can neither call the functions nor read suspensions.
+
+### REQ-781 Support access (v3 Should, T8)
+Part one (D-2193, D-2194) is the api; part two is the console screens (the org's Support access page and the operator's org detail), more reads and the REQ-767 org chain taking over the audit rows.
+- In multi mode a signed-in org owner or admin (`org_memberships`) who is also an admin of the request's workspace can `POST /support-access` with `hours` (1 to 168) to grant the platform operator read-only access to the whole org until then, `GET /support-access` to list the org's active grants, and `POST /support-access/{grantId}/revoke` to end one at once. Anyone else is refused with 403, and an API key never reaches the routes. Granting and revoking each write an audit row in the request's workspace. Single mode registers none of these routes.
+- While a grant is active, an operator (REQ-780) can `GET /operator/orgs/{orgId}/support/workflows` and `GET /operator/orgs/{orgId}/support/runs` (newest 50 per workspace) across every workspace of the org, and `GET /operator/orgs/{orgId}/support/workspaces/{workspaceId}/runs/{runId}` for one run with its steps. Workflows show id, name, status, published version and times; runs show status, trigger type, error and times; steps show node, type, status, attempt, error and times; an error is its code and message, the message cut to 200 characters. No definition, run input, step input or output, secret or member is returned.
+- Without an active grant (none given, expired or revoked), or for an org, workspace or run the grant doesn't cover, each of these reads is 404, like the operator's other refusals; a non-operator also gets 404.
+- Every read writes one audit row (`platform`, `support_read`, actor the operator's user id, `operator: true` and the grant id in the summary) in each workspace it read, in the same transaction as the read, which also re-checks the grant; a revoke stops the next read.
+- Each workspace is read as that workspace: the transaction sets `relay.workspace_id` and the api role's row-level security holds the read to it. The api role finds the org's workspaces and active grant only through `relay_support_access` (migration 0169); `support_grants` is held to the transaction workspace's org, and the operator never writes tenant data.
+- The api role can't set a grant's `created_at`, so the 7-day bound always runs from the database's now, and `expires_at` must be after `created_at`. A revoked grant can't be changed or restored by any role.
+
 ### REQ-782 Multi-mode deploy and two-org restore (v3 Must, T8)
 Part one (D-2105) is the deploy files and the restore drill; part two, restoring one org from its export, waits on REQ-769 (org export).
 - `compose.multi.yaml`, loaded over `compose.yaml`, runs migrate, the api and the worker with `RELAY_PROFILE=production` and `RELAY_TENANCY=multi`. The api and worker connect as `relay_api` and `relay_worker`, so row-level security holds them; the api has no demo or run token and the demo token is disabled; the worker has the SSRF guard on, an empty `RELAY_SSRF_ALLOWLIST`, no loopback forwarder and an SMTP sender. The KEK, SMTP URL and password, sender and `RELAY_SSRF_DENY` are required `${VAR:?}` placeholders, so compose refuses to start without them. Migrate seeds no pack demo workflows. `compose.yaml` itself never names `RELAY_TENANCY`, so graded stays single.
@@ -5697,6 +5794,25 @@ Part one (D-2105) is the deploy files and the restore drill; part two, restoring
 - Backups cover every tenant: `pnpm db:backup` dumps the whole database with no schema, table or workspace filter, and `pnpm db:restore` restores every object in the dump (tests).
 - Two-org restore drill (`pnpm drill:two-org-restore`): two orgs, each with a workspace, a workflow, runs waiting on an approval, their steps, a workspace key and a secret, are dumped with `scripts/db-backup.sh` and restored with `scripts/db-restore.sh` into a fresh volume. Each org's row counts and row hashes match the source, a row written after the dump is gone, and the `relay_api` role still sees only the workspace its transaction names (and nothing with none named).
 - Part two (not built): restore one org into a running multi install from its REQ-769 export, without touching the other orgs.
+
+### REQ-783 Upgrade drill: single to multi and back (v3 Must, T8)
+Decisions D-2191, D-2192. Depends on REQ-711; the second org is made in SQL, so it doesn't wait on sign-up (REQ-720).
+- A single-mode api refuses to start while the database holds more than one org, with an error that names the org count, `RELAY_TENANCY=multi` as the fix and RUNBOOK "Switch a single install to multi mode". One org, or multi mode, starts as before; multi mode never counts.
+- The count comes from an owner's function, `relay_org_count()` (migration 0168), so an api held by row-level security counts every org while it still sees only its own.
+- Upgrade drill (`pnpm drill:single-to-multi`), with the real api and worker entrypoints as processes: a production single-mode install gets two published workflows (one on a schedule), a run waiting on its approval, an API key and a signed-in session.
+- Restarted in multi mode on the RLS-held logins, `org_default` is tenant one: the old key lists both workflows, the waiting approval is approved and its run succeeds, a new run is triggered, approved and succeeds, the schedule fires a run that succeeds, a session without `X-Relay-Workspace` is a 400 naming the header and with `ws_default` named is a 200, and every run is still in `ws_default` under `org_default`, the only org.
+- Restarted back in single mode with one org, the api starts and the key and the session work with no header.
+- With a second org added, the single-mode api exits with code 1 and the refusal above, and the multi-mode api still starts on the same database.
+
+### REQ-719 The hosted trial's demo account as an ordinary org (v3 Could, T8)
+Dependencies REQ-711, REQ-780. Decisions D-2195, D-2196. Part one replaces the demo account's separate stack (REQ-652) with an org on the shared multi-mode stack; the old stack keeps working, deprecated, until the operator cuts over.
+- `node dist/trial-org.js` (worker image, owner's login) makes the demo org `org_trial` with workspace `ws_trial` (both overridable), the free plan with the trial override (`TRIAL_LIMITS_OVERRIDE` in `@relay/engine`), and the pack's seeds and the three showcases published in that workspace. Each seed gets a server-picked id with its own id as the slug, and each webhook trigger a fresh secret.
+- Every part is insert-if-absent: a second run changes nothing, keeps an operator's later override and a grader's workflow edits, and publishes again only a seed that is gone. A workspace id another org holds is refused, and the default org is never touched.
+- The REQ-486 limits that map become the org's override (runs, steps, AI spend, members, workspaces, workflows, storage, one day of retention, 2 running and 50 queued jobs), each no looser than free; D-2195 says where each other trial limit lives.
+- `user-create --org <id> --workspace <id>` places the shared login in that org, with its audit row in that workspace, and refuses with a clear error, writing nothing, a workspace that doesn't exist or belongs to another org.
+- In multi mode the shared login's password-only sign-in asks `relay_password_only_allowed` (migration 0174), an owner's function that answers only whether the user is a member of some workspace and admin or owner of no workspace and no org, in any org; a user listed in `RELAY_OPERATOR_USER_IDS` is always refused, so the shared password never opens the operator surface. Single mode keeps its own workspace check.
+- `deploy/hosted-trial/compose.trial-org.yaml`, over `compose.yaml` and `compose.multi.yaml`, runs the provisioning after migrate and turns the shared login on, trusting `X-Forwarded-For` only from the fixed subnet of the network the trial's edge reaches it on; on the VPS `vps/compose.vps-org-stack.yaml` publishes no host port and runs the GHCR images; `deploy.sh` with `RELAY_VPS_ORG_NETWORK` sends the trial edge's non-trial paths to that api instead of the account stack, and refuses both at once.
+- Part two (not built): the showcases' mock-backed steps on the shared stack, and deleting the account stack after the cut-over.
 
 ### REQ-784 Legal pages and abuse address (v3 Should, T8)
 Decision D-2104.
@@ -5720,7 +5836,12 @@ Part one (D-2008): the lease sets the workspace.
 - A row the checkpoint writes without naming a workspace (a step, an approval, a job) lands in the job's workspace. A lost lease sets nothing and still throws `LeaseLostError`.
 - `claimNext` keeps its pinned graded statement and sets nothing (its transaction only marks the run running); the batch claim spans workspaces and sets none of its own; each claimed job's first checkpoint fence sets it.
 - The worker starts in multi mode (the D-2007 refusal goes). The fence's added cost is measured in E-031.
-- Part two adds restrictive workspace policies for the worker role on every table except the claim on `jobs`.
+Part two (D-2018): every worker transaction names its workspace.
+- A claim returns the run's workspace with its lease. Every transaction the worker runs under that lease (each checkpoint, the heartbeat, the releases, and the reads between them: secrets, run keys, connections, OAuth tokens) sets `relay.workspace_id` to it when it begins.
+- The claim transactions and the queue gauges set `relay.workspace_id` to `*`, which is never a workspace's id, and the outbound webhook sender does too. An emailed approval link's gate lookup acts in the run's workspace, and the eval runner opens a routed eval run's key in that run's workspace.
+- A worker transaction that has no scope throws `UnscopedWorkerError` before it takes a connection, so a new path that forgets one fails its first test.
+- The added round trip per transaction is measured in E-036.
+- Part three adds restrictive workspace policies for the worker role on every table, with the claim and the cross-workspace sweeps allowed through `*`, and moves the worker's direct readers (presence, the audit sealer, evals, imported operations, knowledge bases) into scoped transactions.
 
 ### REQ-717 Tenant ids in logs and spans (v3 Must, T1)
 Part one (D-2010): api log lines.
@@ -5730,7 +5851,7 @@ Part one (D-2010): api log lines.
 
 ### REQ-716 Per-tenant in-memory state (v3 Must, T1)
 Part one (D-2011): the api's caches.
-- Every long-lived api cache is listed with why one tenant can't read another's entry, and a unit test fails when a new one appears unlisted: settings by the workspace read at each call, route permissions by route, session touches by token hash, the node catalog install-wide.
+- Every long-lived api cache is listed with why one tenant can't read another's entry, and a unit test fails when a new one appears unlisted: settings by the workspace read at each call, route permissions by route, session touches by token hash, the node catalog install-wide, the org rate plans (REQ-756) by the workspace read at each call.
 - Rate-limit buckets key on install-unique ids (API key id, workflow id, client address); their limits are read per workspace. Input-schema checks key on workflow id and version, unique across the install.
 - In multi mode a runtime setting written in one workspace, read through the cache, never answers another workspace (integration test).
 - Part two covers SSE subscriptions and outbound change-feed dedupe sets, with REQ-762's side-channel suite.
@@ -5773,3 +5894,17 @@ Part one (D-2012): the api's loops.
 - Migration 0144 fills `org_id` on older rows, validates both constraints, and adds `jobs_ready_org_run_at_idx` on `(org_id, run_at) WHERE state = 'ready'` for the fair claim. It refuses to finish if a prebuilt index under that name is invalid or a different shape.
 - With `org_id` on `jobs`, 0144 adds the restrictive `relay_api` org policy `jobs_api_org` (REQ-703 lint), after the backfill; the worker and purge roles are unchanged (D-2020).
 - The claim statements and their plans don't change: the graded claim text stays byte for byte (`job-claim-sql.test`) and the claim still uses `jobs_ready_run_at_idx` (`claim-depth.int.test`).
+
+### REQ-742 Fair claim (v3 Must, T4, GR)
+Part one (D-2014): the claim statement, not yet used by the worker.
+- `claimFair` reclaims an expired lease first, as `claimNext` does. Otherwise it takes the oldest due ready job of the org with the fewest live leases; among those, the org served longest ago (`org_claim_marks`, migration 0173, one row per org made by a trigger on `organizations`); then by org id.
+- `org_claim_marks` is an org table under REQ-703: RLS on, a permissive policy lets the worker read and stamp every org's row, and the restrictive api org policy holds any later api grant to its org (D-2021).
+- An org with `orgCap` live leases is skipped; null means no cap. The cap is soft: claimers racing in one org each see committed leases only, and a reclaim ignores it. With one org it takes the job `claimNext` would.
+- It keeps `FOR UPDATE SKIP LOCKED`, the eligibility rules (`claimableRun`, the priority credit) and the lease write, locks only the job it takes, and updates its org's mark with `SKIP LOCKED` after the run lock, so claimers in one org never wait on each other.
+- It stays inside the claim budget with one org's deep backlog: orgs are found by a loose index scan of `jobs_ready_org_run_at_idx`.
+
+Part two (D-2015): the worker uses it.
+- With `RELAY_FAIR_CLAIM=true` (refused under graded) the worker claims with `claimFair`, one job per transaction, and `RELAY_FAIR_ORG_CAP` sets the per-org cap (unset: none). Off, the worker sends the graded claim statements unchanged.
+- The worker refuses the flag with `RELAY_CONCURRENCY_KEYS` or with `RELAY_CLAIM_BATCH` above 1, and `RELAY_FAIR_ORG_CAP` without the flag.
+
+Part three: the REQ-740 drill re-run with the flag on, with each tenant in its own org.

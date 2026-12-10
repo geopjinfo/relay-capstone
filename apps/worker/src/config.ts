@@ -97,6 +97,8 @@ export const WORKER_ENV_SCHEMA = z
     WORKER_CONCURRENCY: int().default(1),
     RELAY_WAKE_JITTER_MS: int(0, 50).default(0),
     RELAY_CLAIM_BATCH: int().default(1),
+    // REQ-742: live leases one org may hold under the fair claim; unset means no cap.
+    RELAY_FAIR_ORG_CAP: int(1, 2_147_483_647).optional(),
     WORKER_DRAIN_MS: int().default(30_000),
     // REQ-215: how often a worker tries to seal finished audit rows; one wins the lock per pass.
     AUDIT_SEAL_MS: int(1_000, 3_600_000).default(10_000),
@@ -127,6 +129,8 @@ export const WORKER_ENV_SCHEMA = z
     AI_RECORDINGS_FILE: z.preprocess(blankIsUnset, z.string().min(1).optional()),
     AI_RECORD_TO: z.preprocess(blankIsUnset, z.string().min(1).optional()),
     AI_BASE_URL: url.default('http://localhost:9001/v1'),
+    // REQ-754: multi mode only, the mock model a tenant runs on when its plan has no operator key.
+    AI_TENANT_MOCK_URL: z.preprocess(blankIsUnset, url.optional()),
     AI_MODEL: z.string().min(1),
     AI_API_KEY: z.string().min(1),
     AI_TIMEOUT_MS: int().default(15_000),
@@ -490,6 +494,8 @@ export interface WorkerConfig {
     /** AI_RECORD_TO (REQ-551): a direct worker appends each answer here; null when unset. */
     readonly recordTo: string | null;
     readonly baseUrl: string;
+    /** AI_TENANT_MOCK_URL (REQ-754): multi mode's mock for tenants without the operator key. */
+    readonly tenantMockUrl: string | null;
     readonly model: string;
     readonly apiKey: string;
     readonly timeoutMs: number;
@@ -568,6 +574,8 @@ export interface WorkerConfig {
   readonly concurrencyKeys: boolean;
   /** RELAY_THROTTLE_KEYS: the keyed claim also holds each throttle key to its starts per window (REQ-266). */
   readonly throttleKeys: boolean;
+  /** RELAY_FAIR_CLAIM on: the claim shares workers across orgs (REQ-742); null claims as before. */
+  readonly fairClaim: { readonly orgCap: number | null } | null;
   /** RELAY_NOTIFY_WAKE on: the LISTEN session's connection (REQ-236); null polls only. */
   readonly notifyWake: {
     readonly connectionString: string;
@@ -686,6 +694,25 @@ export function loadWorkerConfig(
     !flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS')
       ? [{ path: 'RELAY_THROTTLE_KEYS', message: 'needs RELAY_CONCURRENCY_KEYS=true' }]
       : []),
+    // The fair claim is its own statement, one job per transaction; it doesn't apply concurrency
+    // keys or take batches (REQ-742, D-2015).
+    ...(parsed.success &&
+    profile.ok &&
+    parsed.data.RELAY_FAIR_ORG_CAP !== undefined &&
+    !flagOn(profile.flags, 'RELAY_FAIR_CLAIM')
+      ? [{ path: 'RELAY_FAIR_ORG_CAP', message: 'needs RELAY_FAIR_CLAIM=true' }]
+      : []),
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_FAIR_CLAIM') &&
+    flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS')
+      ? [{ path: 'RELAY_FAIR_CLAIM', message: 'cannot be combined with RELAY_CONCURRENCY_KEYS' }]
+      : []),
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_FAIR_CLAIM') &&
+    parsed.data.RELAY_CLAIM_BATCH > 1
+      ? [{ path: 'RELAY_FAIR_CLAIM', message: 'cannot be combined with RELAY_CLAIM_BATCH above 1' }]
+      : []),
     // The bot posts approval cards as a delivery (REQ-462 part two).
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS')
       ? [
@@ -698,6 +725,30 @@ export function loadWorkerConfig(
           ...(flagOn(profile.flags, 'RELAY_WEBHOOKS')
             ? []
             : [{ path: 'RELAY_TEAMS_APPROVALS', message: 'needs RELAY_WEBHOOKS=true' }]),
+        ]
+      : []),
+    // REQ-754: a tenant's run on the operator's key must reach the ledger the usage meter counts.
+    ...(multi &&
+    profile.ok &&
+    parsed.success &&
+    (parsed.data.AI_PROVIDER === 'direct' || parsed.data.AI_PROVIDER === 'prism') &&
+    !flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [
+          {
+            path: 'RELAY_COST_LEDGER',
+            message: 'must be on with RELAY_TENANCY=multi and AI_PROVIDER=direct or prism',
+          },
+        ]
+      : []),
+    // Only a multi-mode worker with a real key builds the policy that uses it; elsewhere it'd sit unused.
+    ...(parsed.success &&
+    parsed.data.AI_TENANT_MOCK_URL !== undefined &&
+    !(multi && (parsed.data.AI_PROVIDER === 'direct' || parsed.data.AI_PROVIDER === 'prism'))
+      ? [
+          {
+            path: 'AI_TENANT_MOCK_URL',
+            message: 'needs RELAY_TENANCY=multi and AI_PROVIDER=direct or prism',
+          },
         ]
       : []),
     // REQ-764: tenants share the worker, so multi mode has no allowlisted path either; the guard
@@ -822,6 +873,9 @@ export function loadWorkerConfig(
     retryPolicies: flagOn(profile.flags, 'RELAY_RETRY_POLICIES'),
     concurrencyKeys: flagOn(profile.flags, 'RELAY_CONCURRENCY_KEYS'),
     throttleKeys: flagOn(profile.flags, 'RELAY_THROTTLE_KEYS'),
+    fairClaim: flagOn(profile.flags, 'RELAY_FAIR_CLAIM')
+      ? { orgCap: e.RELAY_FAIR_ORG_CAP ?? null }
+      : null,
     notifyWake: flagOn(profile.flags, 'RELAY_NOTIFY_WAKE')
       ? {
           connectionString: e.DATABASE_LISTEN_URL ?? e.DATABASE_URL,
@@ -873,6 +927,7 @@ export function loadWorkerConfig(
       recordingsFile: e.AI_RECORDINGS_FILE ?? null,
       recordTo: e.AI_RECORD_TO ?? null,
       baseUrl: e.AI_BASE_URL,
+      tenantMockUrl: e.AI_TENANT_MOCK_URL ?? null,
       model: e.AI_MODEL,
       apiKey: e.AI_API_KEY,
       timeoutMs: e.AI_TIMEOUT_MS,
@@ -913,6 +968,7 @@ export function loadWorkerConfig(
         e.MOCK_WORLD_URL,
         e.NOTIFY_EMAIL_URL,
         e.AI_BASE_URL,
+        e.AI_TENANT_MOCK_URL,
         e.RELAY_SMTP_URL,
         e.OTEL_EXPORTER_OTLP_ENDPOINT,
         e.WORKER_LOOPBACK_TARGET === undefined ? undefined : `http://${e.WORKER_LOOPBACK_TARGET}`,

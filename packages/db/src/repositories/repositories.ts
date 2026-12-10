@@ -20,6 +20,7 @@ import {
 } from './eval-schedule-repository.js';
 import { createEvalSuiteRepository, type EvalSuiteRepository } from './eval-suite-repository.js';
 import { createAiRunKeyRepository, type AiRunKeyRepository } from './ai-run-key-repository.js';
+import { createOrgPlanRepository, type OrgPlanRepository } from './org-plan-repository.js';
 import { createCostLedgerRepository, type CostLedgerRepository } from './cost-ledger-repository.js';
 import {
   createSpendAnomalyRepository,
@@ -84,6 +85,8 @@ export interface Repositories {
   readonly evalSchedules: EvalScheduleRepository;
   readonly spendAnomalies: SpendAnomalyRepository;
   readonly aiRunKeys: AiRunKeyRepository;
+  /** The scope's org plan (REQ-750); the api reads it at publish (REQ-765). The worker can't. */
+  readonly orgPlans: OrgPlanRepository;
   readonly approvals: ApprovalRepository;
   /** Approval receipts (REQ-383): the api's decision appends; the worker never calls it. */
   readonly approvalReceipts: ApprovalReceiptRepository;
@@ -151,6 +154,7 @@ export function createRepositories(
     evalSchedules: createEvalScheduleRepository(executor, scope),
     spendAnomalies: createSpendAnomalyRepository(executor, scope),
     aiRunKeys: createAiRunKeyRepository(executor, scope),
+    orgPlans: createOrgPlanRepository(executor, scope),
     approvals: createApprovalRepository(executor, scope),
     approvalReceipts: createApprovalReceiptRepository(executor, scope ?? DEFAULT_SCOPE),
     audit: createAuditRepository(executor, scope),

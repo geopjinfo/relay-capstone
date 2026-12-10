@@ -892,6 +892,41 @@ describe('worker AI budgets config (REQ-417)', () => {
     );
   });
 
+  it('REQ-742: the fair claim is on only with its flag, never under graded, and not with keys or batches', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadWorkerConfig(PROD).fairClaim).toBeNull();
+    expect(loadWorkerConfig({ ...PROD, RELAY_FAIR_CLAIM: 'true' }).fairClaim).toEqual({
+      orgCap: null,
+    });
+    expect(
+      loadWorkerConfig({ ...PROD, RELAY_FAIR_CLAIM: 'true', RELAY_FAIR_ORG_CAP: '4' }).fairClaim,
+    ).toEqual({ orgCap: 4 });
+    expect(errorFor({ ...BASE, RELAY_FAIR_CLAIM: 'true' }).variables).toContain('RELAY_FAIR_CLAIM');
+    expect(
+      errorFor({ ...PROD, RELAY_FAIR_CLAIM: 'true', RELAY_CONCURRENCY_KEYS: 'true' }).variables,
+    ).toEqual(['RELAY_FAIR_CLAIM']);
+    expect(
+      errorFor({
+        ...PROD,
+        RELAY_FAIR_CLAIM: 'true',
+        WORKER_CONCURRENCY: '4',
+        DATABASE_POOL_MAX: '8',
+        RELAY_CLAIM_BATCH: '2',
+      }).variables,
+    ).toEqual(['RELAY_FAIR_CLAIM']);
+    const FAIR = { ...PROD, RELAY_FAIR_CLAIM: 'true' };
+    expect(errorFor({ ...FAIR, RELAY_FAIR_ORG_CAP: '0' }).variables).toEqual([
+      'RELAY_FAIR_ORG_CAP',
+    ]);
+    // Above Postgres's int range every claim would fail at the cast, so refuse it at start.
+    expect(errorFor({ ...FAIR, RELAY_FAIR_ORG_CAP: '2147483648' }).variables).toEqual([
+      'RELAY_FAIR_ORG_CAP',
+    ]);
+    expect(errorFor({ ...PROD, RELAY_FAIR_ORG_CAP: '4' }).variables).toEqual([
+      'RELAY_FAIR_ORG_CAP',
+    ]);
+  });
+
   it('REQ-266: the worker counts throttled starts only with both flags on, and never under graded', () => {
     const PROD = { ...BASE, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_THROTTLE_KEYS: 'true' }).variables).toEqual([
@@ -919,6 +954,71 @@ describe('worker AI budgets config (REQ-417)', () => {
     expect(
       loadWorkerConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' }).aiBudgets,
     ).toBe(true);
+  });
+});
+
+describe('multi-mode AI keys (REQ-754)', () => {
+  const MULTI = {
+    ...BASE,
+    RELAY_PROFILE: 'production',
+    RELAY_TENANCY: 'multi',
+    RELAY_EMAIL_TRANSPORT: 'smtp',
+    RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
+    RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
+  };
+  const PRISM = { AI_PROVIDER: 'prism', RELAY_AI_GATEWAY: 'true' };
+
+  it('REQ-754: a multi-mode worker with a real key needs the cost ledger, so operator-key spend is metered', () => {
+    const err = errorFor({ ...MULTI, ...PRISM });
+    expect(err.variables).toEqual(['RELAY_COST_LEDGER']);
+    expect(err.message).toContain(
+      'RELAY_COST_LEDGER: must be on with RELAY_TENANCY=multi and AI_PROVIDER=direct or prism',
+    );
+    expect(loadWorkerConfig({ ...MULTI, ...PRISM, RELAY_COST_LEDGER: 'true' }).tenancy).toBe(
+      'multi',
+    );
+    // A mock worker spends no key, and single mode is as before.
+    expect(loadWorkerConfig(MULTI).costLedger).toBe(false);
+    expect(loadWorkerConfig({ ...BASE, RELAY_PROFILE: 'production', ...PRISM }).costLedger).toBe(
+      false,
+    );
+  });
+
+  it('REQ-754: AI_TENANT_MOCK_URL is multi mode only and its host is denied to tenant steps', () => {
+    const url = 'http://tenant-mock:9001/v1';
+    expect(errorFor({ ...BASE, AI_TENANT_MOCK_URL: url }).variables).toEqual([
+      'AI_TENANT_MOCK_URL',
+    ]);
+    const c = loadWorkerConfig({
+      ...MULTI,
+      ...PRISM,
+      RELAY_COST_LEDGER: 'true',
+      AI_TENANT_MOCK_URL: url,
+    });
+    expect(c.ai.tenantMockUrl).toBe(url);
+    expect(c.ssrf.deny).toContain('tenant-mock');
+    expect(loadWorkerConfig(BASE).ai.tenantMockUrl).toBeNull();
+  });
+
+  it('REQ-754: AI_TENANT_MOCK_URL is refused unless the multi-mode worker spends a real key (direct or prism)', () => {
+    const mockUrl = { AI_TENANT_MOCK_URL: 'http://tenant-mock:9001/v1' };
+    const refused = [
+      { ...MULTI, ...mockUrl },
+      {
+        ...MULTI,
+        AI_PROVIDER: 'recorded',
+        AI_RECORDINGS_FILE: '/tmp/recordings.jsonl',
+        ...mockUrl,
+      },
+      { ...BASE, RELAY_PROFILE: 'production', ...PRISM, ...mockUrl },
+    ];
+    for (const env of refused) {
+      const err = errorFor(env);
+      expect(err.variables).toEqual(['AI_TENANT_MOCK_URL']);
+      expect(err.message).toContain(
+        'AI_TENANT_MOCK_URL: needs RELAY_TENANCY=multi and AI_PROVIDER=direct or prism',
+      );
+    }
   });
 });
 

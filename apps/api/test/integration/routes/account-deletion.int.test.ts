@@ -32,7 +32,7 @@ async function member(h: ApiHarness, opts: { coOwner?: boolean } = {}) {
   const orgId = `org_${suffix}`;
   const email = `${suffix}@example.com`;
   await h.db.insertInto('organizations').values({ id: orgId, name: suffix }).execute();
-  await h.db.insertInto('users').values({ id, email }).execute();
+  await h.db.insertInto('users').values({ id, email, email_verified_at: new Date() }).execute();
   await h.db
     .insertInto('user_credentials')
     .values({ user_id: id, password_hash: await hasher.hash(PASSWORD), totp_secret: null })

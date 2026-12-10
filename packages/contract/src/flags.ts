@@ -285,6 +285,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_ORG_SSO',
+    description:
+      'Per-org SSO in multi mode: an org brings its own OIDC provider and proves its email domains in DNS (REQ-736)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_BILLING',
     description:
       'Stripe billing: a signed Stripe webhook keeps each org subscription and plan (REQ-771)',
@@ -687,6 +696,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_FAIR_CLAIM',
+    description:
+      'Multi-tenant fair share: the worker claims the oldest due job of the org with the fewest live leases, then the one served longest ago, under RELAY_FAIR_ORG_CAP when set (REQ-742); not with RELAY_CONCURRENCY_KEYS or RELAY_CLAIM_BATCH above 1',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_THROTTLE_KEYS',
     description:
       'A trigger may set throttle: { key, limit, period_seconds }, and at most limit runs of one key start per window while the rest wait in the queue (REQ-266); needs RELAY_CONCURRENCY_KEYS',
@@ -738,6 +756,7 @@ export const FLAG_NAMES = [
   'RELAY_PRIORITY',
   'RELAY_RETENTION',
   'RELAY_USAGE_METERING',
+  'RELAY_ORG_SSO',
   'RELAY_BILLING',
   'RELAY_NOTIFY_WAKE',
   'RELAY_WEBHOOKS',
@@ -783,6 +802,7 @@ export const FLAG_NAMES = [
   'RELAY_WORKSPACE_TEMPLATES',
   'RELAY_AI_INSIGHTS_WORDING',
   'RELAY_CONCURRENCY_KEYS',
+  'RELAY_FAIR_CLAIM',
   'RELAY_THROTTLE_KEYS',
   'RELAY_BYOK',
 ] as const;
