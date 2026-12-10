@@ -10,6 +10,7 @@ export interface Fact {
 /**
  * A row of small labelled facts under a page header, as in the app preview (D-2161). A plain
  * `<dl>`, so each fact reads as a term and its value, and the row wraps on a narrow screen.
+ * Hairline tiles with no shadow: REQ-303 keeps `shadow-card` for step cards and KPI tiles.
  */
 export function FactStrip({ facts }: { facts: readonly Fact[] }): JSX.Element {
   return (
@@ -17,7 +18,7 @@ export function FactStrip({ facts }: { facts: readonly Fact[] }): JSX.Element {
       {facts.map((fact) => (
         <div
           key={fact.term}
-          className="grid content-start gap-1 rounded-control border border-border bg-surface px-3 py-2 shadow-card"
+          className="grid content-start gap-1 rounded-control border border-border bg-surface px-3 py-2"
         >
           <dt className="label-caps text-fg-muted">{fact.term}</dt>
           <dd
