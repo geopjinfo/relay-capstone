@@ -1,4 +1,4 @@
-import type { OperatorOrg } from '@relay/contract';
+import type { OperatorOrgDetail, OperatorOrgListItem } from '@relay/contract';
 import { json } from './fake-api.js';
 
 /** A multi-mode install's flags: the operator link and Support access show only there. */
@@ -29,7 +29,10 @@ const PLAN = {
   queued_jobs: 50,
 };
 
-export const ACME: OperatorOrg = {
+/** Both a list row and a detail, so one fixture answers either route. */
+type OrgFixture = OperatorOrgListItem & OperatorOrgDetail;
+
+export const ACME: OrgFixture = {
   id: 'org_acme',
   name: 'Acme',
   created_at: '2026-11-01T10:00:00.000Z',
@@ -43,9 +46,11 @@ export const ACME: OperatorOrg = {
   workspaces: 2,
   members: 4,
   usage: { since: '2026-12-01', runs: 1250, steps: 9000, ai_spend_micros: 2_500_000 },
+  support_active: false,
+  active_grant: null,
 };
 
-export const BETA: OperatorOrg = {
+export const BETA: OrgFixture = {
   ...ACME,
   id: 'org_beta',
   name: 'Beta',

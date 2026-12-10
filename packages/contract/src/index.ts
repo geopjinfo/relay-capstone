@@ -1028,10 +1028,15 @@ export {
   OperatorOrg,
   OperatorOrgDetail,
   OperatorOrgList,
+  OperatorOrgListItem,
   OperatorOrgListQuery,
   OperatorOrgParams,
   OperatorSuspendRequest,
   SUPPORT_GRANT_SCOPE,
+  SupportGrantHistory,
+  SupportGrantHistoryItem,
+  SupportGrantHistoryQuery,
+  SupportGrantState,
 } from './operator.js';
 export {
   SUPPORT_GRANT_MAX_HOURS,
