@@ -3,7 +3,8 @@ import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OrgDomain, SwitcherOrg } from '@relay/contract';
 import { createSessionRepository } from '@relay/db';
-import { createOidcProvider } from '../../../src/lib/oidc-client.js';
+import { allowKey, createGuardedFetch, createSsrfGuardedAgent } from '@relay/clients';
+import { createOrgProviderFactory } from '../../../src/lib/org-sso-providers.js';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -108,6 +109,19 @@ beforeAll(async () => {
   setTenancyMode('multi');
   idp = await startMockIdp({ redirectUri: REDIRECT });
   owner = await startApi({ env: ENV });
+  const mock = new URL(idp.issuer);
+  const factory = createOrgProviderFactory({
+    redirectUrl: new URL(REDIRECT),
+    timeoutMs: 5_000,
+    allowInsecure: true,
+    fetch: createGuardedFetch({
+      dispatcher: createSsrfGuardedAgent({
+        allow: [allowKey(mock.hostname, mock.port, mock.protocol)],
+      }),
+      timeoutMs: 5_000,
+      maxBytes: 1_000_000,
+    }),
+  });
   const ana = `usr_${randomUUID()}`;
   await owner.db.insertInto('users').values({ id: ana, email: 'ana@founders.test' }).execute();
   ownerHeaders = await sessionFor(ana);
@@ -120,17 +134,9 @@ beforeAll(async () => {
   h = await startApi({
     logger: pino({ level: 'trace' }, { write: (line: string) => logLines.push(line) }),
     orgSsoDns: { txt: (name) => Promise.resolve(published.get(name) ?? []) },
-    // The org stores an https issuer; this test's provider is the loopback mock.
-    orgSsoProviders: (s) =>
-      createOidcProvider({
-        issuer: new URL(idp.issuer),
-        clientId: s.clientId,
-        clientSecret: s.clientSecret,
-        redirectUrl: new URL(REDIRECT),
-        allowInsecure: true,
-        timeoutMs: 5_000,
-        mfa: 'amr',
-      }),
+    // The production factory and guarded fetch, with the guard allowing only the loopback mock;
+    // the org stores an https issuer, so the mock's own stands in for it.
+    orgSsoProviders: (settings) => factory({ ...settings, issuer: idp.issuer }),
     database: owner.tdb,
     purgeLogin: false,
     env: { ...ENV, DATABASE_URL: url.toString() },
@@ -213,7 +219,7 @@ describe('sign-in through an org provider (REQ-736 part two)', () => {
     expect(identity?.user_id).toBe(id);
   });
 
-  it('REQ-736: an unknown domain, an unverified email, one factor, or a password with two-step are refused', async () => {
+  it('REQ-736: an unknown domain, an unverified email, one factor, a local password or a disabled user are refused', async () => {
     const none = await signIn('a@elsewhere.test');
     expect(none.location).toBe('/console/#/sign-in?error=sso_not_configured');
     const unverified = await signIn('b@acme.test', { email_verified: false });
@@ -229,6 +235,14 @@ describe('sign-in through an org provider (REQ-736 part two)', () => {
     const guarded = await signIn('guarded@acme.test');
     expect(guarded.callback?.headers.location).toBe('/console/#/sign-in?error=no_account');
     expect((await membership('guarded@acme.test'))?.org).toBeNull();
+    const off = `usr_${randomUUID()}`;
+    await owner.db
+      .insertInto('users')
+      .values({ id: off, email: 'off@acme.test', disabled_at: new Date() })
+      .execute();
+    const disabled = await signIn('off@acme.test');
+    expect(disabled.callback?.headers.location).toBe('/console/#/sign-in?error=no_account');
+    expect((await membership('off@acme.test'))?.org).toBeNull();
     for (const email of ['b@acme.test', 'c@acme.test']) expect(await membership(email)).toBeNull();
   });
 

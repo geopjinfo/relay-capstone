@@ -34,9 +34,15 @@ import { ssoSecretAad } from './org-sso-service.js';
  *  - `failed`: no flow cookie, a check failed, or the provider refused the code.
  *  - `no_account`: the account proved itself but can't be signed in here (see `detail`).
  *  - `mfa_required`: the ID token shows no second factor.
+ *  - `totp_enrolment_required`: an org owner or admin without Relay TOTP, under the TOTP policy.
  */
 export type OrgSsoFailureReason =
-  'not_configured' | 'unavailable' | 'failed' | 'no_account' | 'mfa_required';
+  | 'not_configured'
+  | 'unavailable'
+  | 'failed'
+  | 'no_account'
+  | 'mfa_required'
+  | 'totp_enrolment_required';
 
 export type OrgSsoOutcome =
   | {
@@ -99,8 +105,8 @@ function describe(err: Error): string {
  * email's domain picks the org; the provider must then vouch for a verified email in a domain
  * that org has verified, and show a second factor. Someone signing in is found by the provider
  * account, else by that email, else created; anyone not yet in the org joins it as a member.
- * A user with a password and Relay two-step is never linked this way, since the provider would
- * then stand in for both.
+ * As with install-wide OIDC (D-289), a user with a local password is never linked by email: the
+ * provider would then stand in for the password and Relay two-step.
  */
 export function createOrgSsoLoginService(deps: {
   readonly multi: () => boolean;
@@ -117,6 +123,8 @@ export function createOrgSsoLoginService(deps: {
     readonly audit: Pick<AuditRepository, 'append'>;
   }>;
   readonly lifetimesFor: () => Promise<SessionLifetimes>;
+  /** The install's TOTP rule for owners and admins (REQ-276), applied to the org's managers. */
+  readonly requireTotpForAdmins?: () => Promise<boolean>;
   readonly newUserId: () => string;
   readonly now?: () => number;
   readonly sampler?: AuthSampler;
@@ -219,6 +227,7 @@ export function createOrgSsoLoginService(deps: {
     if ((await deps.lookup.orgForDomain(domain)) !== orgId) {
       return refuse('no_account', "the email's domain is not verified for this org");
     }
+    const requireTotp = (await deps.requireTotpForAdmins?.()) ?? false;
     try {
       return await deps.uow.transaction(async ({ users, sso, sessions, audit }) => {
         const linkedUser = await users.findByIdentity(account.issuer, account.subject);
@@ -241,10 +250,10 @@ export function createOrgSsoLoginService(deps: {
             user = { id, email, displayName: account.name, disabledAt: null };
             created = true;
           } else {
-            if (candidate.hasLocalLogin && (await users.hasTotp(candidate.id))) {
+            if (candidate.hasLocalLogin) {
               return refuse(
                 'no_account',
-                'user has a password and Relay two-step, so is not linked by email',
+                'user has local login, so is not linked by email',
                 candidate.id,
               );
             }
@@ -252,27 +261,31 @@ export function createOrgSsoLoginService(deps: {
           }
         }
         if (user.disabledAt !== null) return refuse('no_account', 'user is disabled', user.id);
-        // Linked before the join, so a clash refuses with nothing written; for a person just
-        // created, a clash can only be a race, and throwing rolls the creation back.
+        // The join comes first, in the D-2212 lock order (member lock, then the users row);
+        // linking writes user_identities, which locks the users row too. Any refusal after a
+        // write throws, so the unit of work rolls it back.
+        let joined = created;
+        if (!created) {
+          const res = await sso.join(user.id, orgId, domain);
+          if (res === 'not_configured' || res === 'no_workspace') {
+            return refuse('no_account', `org cannot take members (${res})`, user.id);
+          }
+          joined = res === 'joined';
+          if (res === 'manager' && requireTotp && !(await users.hasTotp(user.id))) {
+            return refuse('totp_enrolment_required', 'policy requires Relay TOTP', user.id);
+          }
+        }
         let linked = false;
         if (linkedUser === null) {
           linked = await users.linkIdentity(user.id, account.issuer, account.subject);
           if (!linked) {
             const holder = await users.findByIdentity(account.issuer, account.subject);
             if (holder?.id !== user.id) {
-              const clash = refuse('no_account', 'user is linked to another account here', user.id);
-              if (created) throw new Refused(clash);
-              return clash;
+              throw new Refused(
+                refuse('no_account', 'user is linked to another account here', user.id),
+              );
             }
           }
-        }
-        let joined = created;
-        if (!created) {
-          const res = await sso.join(user.id, orgId, domain);
-          if (res === 'not_configured' || res === 'no_workspace') {
-            throw new Refused(refuse('no_account', `org cannot take members (${res})`, user.id));
-          }
-          joined = res === 'joined';
         }
         const signedIn = await openSession(sessions, user, 'oidc', {
           lifetimes,

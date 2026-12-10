@@ -25,7 +25,8 @@ export function orgSsoLoginRoutes(controller: OrgSsoLoginController): RouteRegis
             response: { 302: NoBody, ...always },
           },
         },
-        async (req, reply) => sendResult(reply, await controller.start(req.query.email, req.log)),
+        async (req, reply) =>
+          sendResult(reply, await controller.start(req.query.email, req.ip, req.log)),
       );
       app.get(
         '/auth/sso/callback',

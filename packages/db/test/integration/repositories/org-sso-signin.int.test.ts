@@ -89,8 +89,8 @@ describe('org SSO sign-in data (REQ-736 part two)', () => {
       last: 'ws_si_main',
     });
     expect(await signIn.join('usr_si_ana', 'org_si', 'acme.test')).toBe('member');
-    // An existing member's roles are never touched.
-    expect(await signIn.join('usr_si_owner', 'org_si', 'acme.test')).toBe('member');
+    // An existing member's roles are never touched; an owner or admin is named as one.
+    expect(await signIn.join('usr_si_owner', 'org_si', 'acme.test')).toBe('manager');
     expect((await rolesOf('usr_si_owner')).org).toEqual([{ org_id: 'org_si', role: 'owner' }]);
   });
 
@@ -125,11 +125,33 @@ describe('org SSO sign-in data (REQ-736 part two)', () => {
     );
   });
 
-  it('REQ-736: a join waits for an owner removing the domain, then adds no one', async () => {
+  it('REQ-736: a join waits for an archive of its workspace, then adds no one', async () => {
+    const other = await db.pool.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query(`UPDATE workspaces SET archived_at = now() WHERE id = 'ws_si_main'`);
+      const joining = signIn.join('usr_si_off', 'org_si', 'acme.test');
+      await new Promise((r) => setTimeout(r, 200));
+      await other.query('COMMIT');
+      expect(await joining).toBe('no_workspace');
+    } finally {
+      other.release();
+    }
+    expect((await rolesOf('usr_si_off')).org).toEqual([]);
+    await db.pool.query(`UPDATE workspaces SET archived_at = NULL WHERE id = 'ws_si_main'`);
+  });
+
+  it('REQ-736: a join and the owner removing the domain queue instead of deadlocking', async () => {
     const owner = await db.pool.connect();
     try {
       await owner.query('BEGIN');
-      await owner.query(`DELETE FROM org_domains WHERE org_id = 'org_si' AND domain = 'acme.test'`);
+      expect(
+        (
+          await owner.query<{ r: string }>(
+            `SELECT relay_remove_org_domain('usr_si_owner', 'org_si', 'acme.test') AS r`,
+          )
+        ).rows[0]?.r,
+      ).toBe('done');
       const joining = signIn.join('usr_si_off', 'org_si', 'acme.test');
       await new Promise((r) => setTimeout(r, 200));
       await owner.query('COMMIT');

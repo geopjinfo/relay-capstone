@@ -21,6 +21,9 @@ function setup(opts: {
   openFails?: boolean;
   identityHolder?: string | null;
   linkResult?: boolean;
+  candidate?: { hasLocalLogin: boolean };
+  join?: 'joined' | 'member' | 'manager';
+  totpPolicy?: boolean;
 }) {
   const writes: string[] = [];
   let committed = true;
@@ -49,7 +52,18 @@ function setup(opts: {
             : { id: holder, email: 'h@acme.test', displayName: null, disabledAt: null },
         );
       },
-      findByEmail: () => Promise.resolve(null),
+      findByEmail: () =>
+        Promise.resolve(
+          opts.candidate === undefined
+            ? null
+            : {
+                id: 'usr_old',
+                email: 'new@acme.test',
+                displayName: null,
+                disabledAt: null,
+                hasLocalLogin: opts.candidate.hasLocalLogin,
+              },
+        ),
       hasTotp: () => Promise.resolve(false),
       linkIdentity: () => {
         writes.push('link');
@@ -57,7 +71,10 @@ function setup(opts: {
       },
     };
   const sso: Pick<OrgSsoSignInRepository, 'join' | 'createUser'> = {
-    join: () => Promise.resolve('joined'),
+    join: () => {
+      writes.push('join');
+      return Promise.resolve(opts.join ?? 'joined');
+    },
     createUser: () => {
       writes.push('create');
       return Promise.resolve('created');
@@ -89,6 +106,7 @@ function setup(opts: {
       },
     },
     lifetimesFor: () => Promise.resolve(LIFETIMES),
+    requireTotpForAdmins: () => Promise.resolve(opts.totpPolicy ?? false),
     newUserId: () => 'usr_new',
   });
   return { service, writes, committed: () => committed };
@@ -127,5 +145,24 @@ describe('org SSO sign-in service (REQ-736 part two)', () => {
     expect(res).toMatchObject({ ok: false, reason: 'no_account' });
     expect(t.writes).toEqual(['create', 'link']);
     expect(t.committed()).toBe(false);
+  });
+
+  const finish = (t: ReturnType<typeof setup>) =>
+    t.service.finish({
+      callbackQuery: 'code=x&state=s',
+      started: { orgId: 'org_acme', flow: FLOW },
+      userAgent: null,
+    });
+
+  it('REQ-736: a user with a local password is never linked by email', async () => {
+    const t = setup({ candidate: { hasLocalLogin: true } });
+    expect(await finish(t)).toMatchObject({ ok: false, reason: 'no_account', userId: 'usr_old' });
+    expect(t.writes).toEqual([]);
+  });
+
+  it('REQ-736: an org owner or admin without Relay TOTP is refused under the TOTP policy', async () => {
+    const t = setup({ candidate: { hasLocalLogin: false }, join: 'manager', totpPolicy: true });
+    expect(await finish(t)).toMatchObject({ ok: false, reason: 'totp_enrolment_required' });
+    expect(t.writes).toEqual(['join']);
   });
 });

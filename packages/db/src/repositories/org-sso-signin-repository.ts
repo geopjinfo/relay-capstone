@@ -9,7 +9,8 @@ export interface SsoProviderRow {
   readonly secret: OrgSsoSecret;
 }
 
-export type SsoJoinOutcome = 'member' | 'joined' | 'not_configured' | 'no_workspace';
+/** `manager`: already an owner or admin of the org. */
+export type SsoJoinOutcome = 'member' | 'manager' | 'joined' | 'not_configured' | 'no_workspace';
 export type SsoCreateOutcome = 'created' | 'email_taken' | 'not_configured' | 'no_workspace';
 
 /**
@@ -32,7 +33,13 @@ export interface OrgSsoSignInRepository {
   }): Promise<SsoCreateOutcome>;
 }
 
-const JOIN: readonly SsoJoinOutcome[] = ['member', 'joined', 'not_configured', 'no_workspace'];
+const JOIN: readonly SsoJoinOutcome[] = [
+  'member',
+  'manager',
+  'joined',
+  'not_configured',
+  'no_workspace',
+];
 const CREATE: readonly SsoCreateOutcome[] = [
   'created',
   'email_taken',

@@ -19,16 +19,20 @@ const ERROR_PARAM: Record<OrgSsoFailureReason, SignInError> = {
   failed: 'sso_failed',
   no_account: 'no_account',
   mfa_required: 'mfa_required',
+  totp_enrolment_required: 'totp_enrolment_required',
 };
 
 const NO_STORE = { 'cache-control': 'no-store' };
+// Starts per address a minute: each may open a secret and reach out to an org's provider.
+const STARTS_PER_MINUTE = 20;
+const TRACKED_ADDRESSES = 10_000;
 
 function redirect(status: number, location: string, cookies: string[]): HttpResult<null> {
   return { status, body: null, headers: { ...NO_STORE, location, 'set-cookie': cookies } };
 }
 
 export interface OrgSsoLoginController {
-  start(email: string, log: Logger): Promise<HttpResult<null>>;
+  start(email: string, ip: string, log: Logger): Promise<HttpResult<null>>;
   callback(
     callbackQuery: string,
     cookieHeader: string | undefined,
@@ -48,10 +52,27 @@ export function createOrgSsoLoginController(
   sessions: Pick<LoginService, 'logout'>,
   now: () => number = Date.now,
 ): OrgSsoLoginController {
+  const starts = new Map<string, { count: number; resetAt: number }>();
+  const startAllowed = (ip: string): boolean => {
+    const t = now();
+    const seen = starts.get(ip);
+    if (seen === undefined || seen.resetAt <= t) {
+      // Forgetting everyone at once is fine here: the window is a minute.
+      if (starts.size >= TRACKED_ADDRESSES) starts.clear();
+      starts.set(ip, { count: 1, resetAt: t + 60_000 });
+      return true;
+    }
+    seen.count += 1;
+    return seen.count <= STARTS_PER_MINUTE;
+  };
   const failed = (reason: OrgSsoFailureReason, status: number): HttpResult<null> =>
     redirect(status, `${SIGN_IN_PATH}?error=${ERROR_PARAM[reason]}`, [clearedSsoFlowCookie()]);
   return {
-    async start(email, log) {
+    async start(email, ip, log) {
+      if (!startAllowed(ip)) {
+        log.warn({ ip }, 'org sso sign-in starts over the limit');
+        return failed('unavailable', SUCCESS_STATUS.orgSsoStart);
+      }
       const res = await service.start(email);
       if (!res.ok) {
         log.info({ reason: res.reason, detail: res.detail }, 'org sso sign-in could not start');

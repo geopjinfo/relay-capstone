@@ -2833,6 +2833,7 @@ export function wireApi(w: Wiring): WiredApi {
                   ),
                   // As login's: the install's default workspace's limits (D-2007).
                   lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor),
+                  requireTotpForAdmins: () => runAsTenant(tenantOrDefault(), requireTotpForAdmins),
                   newUserId: () => `usr_${randomUUID()}`,
                   log: w.logger,
                   inFlight: refusals,

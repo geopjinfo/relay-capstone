@@ -6,7 +6,12 @@
 -- set, so a sign-in racing the owner removing either adds no one.
 --
 -- Lock order, as every org write since D-2212: the workspace member lock, the person's users row,
--- their org_memberships row, then the rows read or written.
+-- their org_memberships row, then the org's rows: org_sso before org_domains, as the owner's
+-- domain removal takes them, and the workspace last.
+--
+-- These trust the api: relay_sso_join adds whoever the api names through any domain the org
+-- verified, and relay_sso_provider returns a sealed secret before any sign-in. The api calls them
+-- only after the org's provider vouched for a verified email in that domain.
 SET lock_timeout = '5s';
 
 DO $$
@@ -48,8 +53,19 @@ BEGIN
     $body$
   $f$, current_schema());
 
+  -- The chosen workspace, locked against an archive and checked again under the lock.
+  EXECUTE format($f$
+    CREATE FUNCTION relay_sso_workspace_locked(p_workspace text) RETURNS boolean
+      LANGUAGE sql VOLATILE SET search_path = pg_catalog, %I, pg_temp
+    AS $body$
+      SELECT EXISTS (
+        SELECT 1 FROM workspaces WHERE id = p_workspace AND archived_at IS NULL FOR SHARE)
+    $body$
+  $f$, current_schema());
+
   -- Still verified for the org, with a provider, read under a share lock so the owner can't
-  -- remove either until this transaction ends. Returns the join role, or NULL.
+  -- remove either until this transaction ends: org_sso first, as relay_remove_org_domain locks
+  -- it before deleting the domain. Returns the join role, or NULL.
   EXECUTE format($f$
     CREATE FUNCTION relay_sso_join_role_locked(p_org_id text, p_domain text) RETURNS text
       LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, %I, pg_temp
@@ -57,27 +73,29 @@ BEGIN
     DECLARE
       v_role text;
     BEGIN
+      SELECT join_role INTO v_role FROM org_sso WHERE org_id = p_org_id FOR SHARE;
+      IF v_role IS NULL THEN
+        RETURN NULL;
+      END IF;
       PERFORM 1 FROM org_domains
        WHERE org_id = p_org_id AND domain = lower(p_domain) AND verified_at IS NOT NULL
          FOR SHARE;
-      IF NOT FOUND THEN
-        RETURN NULL;
-      END IF;
-      SELECT join_role INTO v_role FROM org_sso WHERE org_id = p_org_id FOR SHARE;
-      RETURN v_role;
+      RETURN CASE WHEN FOUND THEN v_role END;
     END
     $body$
   $f$, current_schema());
 
   -- Adds an existing person to the org on an SSO sign-in: a plain org member with the join role
-  -- in the SSO workspace, which becomes their last one. 'member' (already in the org, nothing
-  -- changes), 'joined', 'not_configured' (the domain or provider went) or 'no_workspace'.
+  -- in the SSO workspace, which becomes their last one. 'joined', 'member' or 'manager' (already
+  -- in the org, nothing changes; 'manager' is an owner or admin), 'not_configured' (the domain or
+  -- provider went) or 'no_workspace'.
   EXECUTE format($f$
     CREATE FUNCTION relay_sso_join(p_user text, p_org_id text, p_domain text) RETURNS text
       LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
     DECLARE
       v_ws text := relay_sso_workspace(p_org_id);
+      v_org_role text;
       v_role text;
     BEGIN
       IF v_ws IS NULL THEN
@@ -85,13 +103,17 @@ BEGIN
       END IF;
       PERFORM pg_advisory_xact_lock(hashtextextended('relay.members:' || v_ws, 0));
       PERFORM 1 FROM users WHERE id = p_user FOR NO KEY UPDATE;
-      PERFORM 1 FROM org_memberships WHERE user_id = p_user AND org_id = p_org_id FOR SHARE;
-      IF FOUND THEN
-        RETURN 'member';
-      END IF;
+      SELECT role INTO v_org_role FROM org_memberships
+       WHERE user_id = p_user AND org_id = p_org_id FOR SHARE;
       v_role := relay_sso_join_role_locked(p_org_id, p_domain);
       IF v_role IS NULL THEN
         RETURN 'not_configured';
+      END IF;
+      IF v_org_role IS NOT NULL THEN
+        RETURN CASE WHEN v_org_role IN ('owner', 'admin') THEN 'manager' ELSE 'member' END;
+      END IF;
+      IF NOT relay_sso_workspace_locked(v_ws) THEN
+        RETURN 'no_workspace';
       END IF;
       INSERT INTO org_memberships (user_id, org_id, role) VALUES (p_user, p_org_id, 'member');
       INSERT INTO workspace_memberships (workspace_id, user_id, role)
@@ -126,6 +148,9 @@ BEGIN
       IF v_role IS NULL THEN
         RETURN 'not_configured';
       END IF;
+      IF NOT relay_sso_workspace_locked(v_ws) THEN
+        RETURN 'no_workspace';
+      END IF;
       INSERT INTO users (id, email, display_name, last_workspace_id)
       VALUES (p_user, p_email, p_name, v_ws)
       ON CONFLICT ((lower(email))) DO NOTHING;
@@ -142,6 +167,7 @@ END
 $$;
 REVOKE ALL ON FUNCTION relay_sso_workspace(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION relay_sso_join_role_locked(text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION relay_sso_workspace_locked(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION relay_sso_provider(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION relay_sso_org_for_domain(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION relay_sso_join(text, text, text) FROM PUBLIC;
