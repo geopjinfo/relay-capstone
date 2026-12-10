@@ -334,9 +334,13 @@ describe('overview (signed in, REQ-248)', () => {
     // The tallest column holds 10 runs, so the axis tops out at 10 and that column fills it.
     expect(svg.getAttribute('viewBox')).toBe('0 0 240 100');
     const failed = svg.querySelectorAll('rect[data-series="failed"]');
+    const succeeded = svg.querySelectorAll('rect[data-series="succeeded"]');
     const other = svg.querySelectorAll('rect[data-series="other"]');
     expect(failed).toHaveLength(1);
-    expect(other).toHaveLength(2);
+    // Stacked by status (D-2286): the 8 successes above the failures, the last hour's 4 other runs.
+    expect(succeeded).toHaveLength(1);
+    expect(succeeded[0]).toHaveClass('chart-succeeded');
+    expect(other).toHaveLength(1);
     const [bar] = failed;
     expect(bar?.getAttribute('y')).toBe('80');
     expect(bar?.getAttribute('height')).toBe('20');
@@ -344,13 +348,46 @@ describe('overview (signed in, REQ-248)', () => {
     expect(
       svg.querySelector(`pattern[id="${(bar?.getAttribute('fill') ?? '').slice(5, -1)}"]`),
     ).not.toBeNull();
-    // 79 tall: the 8 other runs above the failed segment, less a 1-unit gap.
-    expect(other[0]?.getAttribute('y')).toBe('0');
-    expect(other[0]?.getAttribute('height')).toBe('79');
+    // 79 tall: the 8 successes above the failed segment, less a 1-unit gap.
+    expect(succeeded[0]?.getAttribute('y')).toBe('0');
+    expect(succeeded[0]?.getAttribute('height')).toBe('79');
     // The last hour: 4 runs, none failed, 40% of the plot.
-    expect(other[1]?.getAttribute('y')).toBe('60');
-    expect(other[1]?.getAttribute('x')).toBe('232');
+    expect(other[0]?.getAttribute('y')).toBe('60');
+    expect(other[0]?.getAttribute('x')).toBe('232');
     expect(screen.getByText('10', { selector: 'figure span' })).toBeDefined();
+  });
+
+  it('REQ-248: a column stacks failed, needs approval, succeeded, then the rest, from the baseline up (D-2286)', async () => {
+    const mixed = {
+      ...zero,
+      failed: 1,
+      waiting_approval: 2,
+      succeeded: 5,
+      running: 1,
+      cancelled: 1,
+    };
+    const { container } = renderSignedIn({
+      hash: '',
+      routes: routes({
+        [`GET ${STATS_24H}`]: () =>
+          json(200, stats({ series: [{ start: '2026-12-01T12:00:00.000Z', by_status: mixed }] })),
+      }),
+    });
+    await screen.findByRole('list', { name: /Runs created/ });
+    const rects = [
+      ...(container.querySelector('figure svg')?.querySelectorAll('rect[data-series]') ?? []),
+    ].filter((r) => r.getAttribute('data-series') !== 'empty');
+    expect(rects.map((r) => r.getAttribute('data-series'))).toEqual([
+      'failed',
+      'waiting',
+      'succeeded',
+      'other',
+    ]);
+    const ys = rects.map((r) => Number(r.getAttribute('y')));
+    expect(ys).toEqual([...ys].sort((a, b) => b - a));
+    expect(rects[1]).toHaveClass('chart-waiting');
+    expect(screen.getByText('Needs approval', { selector: 'figcaption span' })).toBeDefined();
+    expect(screen.getByText('Succeeded', { selector: 'figcaption span' })).toBeDefined();
   });
 
   it('REQ-248: hovering or focusing a column shows its numbers; arrow keys, Home and End move', async () => {

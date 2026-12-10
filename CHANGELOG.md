@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Runs chart in status colours (REQ-248, D-2286): the overview's bars stack failed, needs approval, succeeded and other runs in their own colours, as in the app preview.
 - Overview colour (REQ-248, D-2285): per-metric trend colours, changes against the previous window, a headline sentence, and status-coloured icon squares on the attention and recent lists, as in the app preview.
 - Overview panels and KPI strip (REQ-248, D-2283): the KPI tiles join into one strip with trend lines under Runs and Failed, and the chart, Needs attention and Recent runs sit in titled panels, as in the app preview.
 - The console frame now has a full-height sidebar and a top bar with the page name and a search box for the command palette, as in the app preview (REQ-241, D-2282).
