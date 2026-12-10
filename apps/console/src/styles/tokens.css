@@ -97,6 +97,35 @@
   --dur-exit-factor: 0.75;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-progress: steps(8, end);
+  /*
+   * ADR-0013: a reveal step, and the overlay spring (stiffness 520, damping 34) sampled across
+   * it, so dialogs settle with a small overshoot and no script. src/motion/tokens.ts holds the
+   * spring a test samples it against.
+   */
+  --dur-slow: 420ms;
+  --ease-spring: linear(
+    0,
+    0.09,
+    0.28,
+    0.489,
+    0.674,
+    0.817,
+    0.916,
+    0.978,
+    1.012,
+    1.027,
+    1.03,
+    1.026,
+    1.02,
+    1.014,
+    1.009,
+    1.005,
+    1.002,
+    1,
+    1,
+    0.999,
+    1
+  );
   --loop-max-count: 3;
   --loop-max-time: 5s;
 
