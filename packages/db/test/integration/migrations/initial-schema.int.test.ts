@@ -225,6 +225,7 @@ describe('initial migration', () => {
       '0186_org_queued_jobs',
       '0187_org_sso_saml',
       '0188_support_grant_history',
+      '0189_provider_sign_up',
     ]);
   });
 

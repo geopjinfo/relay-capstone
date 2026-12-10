@@ -349,6 +349,8 @@ export {
   createAccountRepository,
   type DeleteAccountOutcome,
   type NewSignUp,
+  type NewProviderSignUp,
+  type ProviderSignUpOutcome,
   type SignUpOutcome,
   type UnlinkOutcome,
   type SoleOwnedOrg,
