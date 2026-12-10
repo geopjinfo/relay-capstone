@@ -4,7 +4,8 @@ import { FormDialog } from './form-dialog.js';
 
 /**
  * Asked once after signing in, for people in more than one org (REQ-731): which one to open.
- * The last used org is marked and picked already, so Enter keeps going where they left off.
+ * The org the console opened (the last used one, unless its workspace is gone) is marked and
+ * picked already, so Enter keeps going where they left off.
  */
 export function OrgPicker(props: {
   orgs: MyOrgs;
@@ -14,7 +15,6 @@ export function OrgPicker(props: {
 }): JSX.Element {
   const [picked, setPicked] = useState(props.current);
   const name = useId();
-  const lastUsed = props.orgs.last_used?.org_id ?? null;
   return (
     <FormDialog
       open
@@ -50,7 +50,7 @@ export function OrgPicker(props: {
                 {org.name}
                 {org.personal && ' (personal)'}
               </span>
-              {org.id === lastUsed && <span className="text-sm text-fg-muted">Last used</span>}
+              {org.id === props.current && <span className="text-sm text-fg-muted">Last used</span>}
               {!usable && <span className="text-sm text-fg-muted">No workspaces yet</span>}
             </label>
           );

@@ -20,8 +20,10 @@ export function signupErrors(form: SignupForm, terms: boolean): SignupErrors {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
     errors.email = 'Enter a valid email address, like name@company.com.';
   }
-  if (form.password.length < MIN_PASSWORD_LENGTH || form.password.length > MAX_PASSWORD_LENGTH) {
+  if (form.password.length < MIN_PASSWORD_LENGTH) {
     errors.password = `Use a password of at least ${String(MIN_PASSWORD_LENGTH)} characters.`;
+  } else if (form.password.length > MAX_PASSWORD_LENGTH) {
+    errors.password = `Use a password of at most ${String(MAX_PASSWORD_LENGTH)} characters.`;
   }
   if (!terms) errors.terms = 'Accept the terms to create an account.';
   return errors;
@@ -107,6 +109,7 @@ export function SignupPage(props: {
           {options.providers.map((provider) => (
             <li key={provider}>
               <ProviderLink
+                provider={PROVIDER_NAMES[provider]}
                 href={`/auth/${provider}/start?intent=signup`}
                 label={`Continue with ${PROVIDER_NAMES[provider]}`}
               />

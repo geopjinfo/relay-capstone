@@ -4,7 +4,8 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { InvitePreview, SignInOptions } from '@relay/contract';
 import { StrictMode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { clearFreshSignIn } from '../../src/app/fresh-sign-in.js';
 import { RESEND_COOLDOWN_S } from '../../src/routes/access/verify-page.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
@@ -27,6 +28,11 @@ const miniAnimate = vi.hoisted(() =>
   })),
 );
 vi.mock('motion/mini', () => ({ animate: miniAnimate }));
+
+afterEach(() => {
+  miniAnimate.mockClear();
+  clearFreshSignIn();
+});
 
 const TOKEN = 'T'.repeat(43);
 const INVITE = `rly_inv_${'i'.repeat(43)}`;
@@ -163,6 +169,52 @@ describe('v3 sign-up (REQ-720)', () => {
     }
   });
 
+  it('REQ-720: a missed terms box nudges its row, not the tiny box', async () => {
+    const user = userEvent.setup();
+    await open('#/signup', { 'GET /auth/options': () => json(200, OPTIONS) });
+    await user.type(await screen.findByLabelText('Your name'), 'Ada');
+    await user.type(screen.getByLabelText('Work email'), 'ada@example.com');
+    await user.type(screen.getByLabelText('Password'), 'a long enough phrase');
+    document.documentElement.dataset.motion = 'full';
+    try {
+      await user.click(screen.getByRole('button', { name: 'Create account' }));
+      const box = screen.getByRole('checkbox');
+      expect(box).toHaveFocus();
+      expect(miniAnimate).toHaveBeenCalledTimes(1);
+      expect(miniAnimate.mock.calls[0]?.[0]).toBe(box.closest('label'));
+    } finally {
+      delete document.documentElement.dataset.motion;
+    }
+  });
+
+  it('REQ-720, REQ-348: with no in-app setting, the system reduce setting decides', async () => {
+    const user = userEvent.setup();
+    let reduce = false;
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: reduce && query.includes('reduce'),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      await open('#/signup', { 'GET /auth/options': () => json(200, OPTIONS) });
+      const create = await screen.findByRole('button', { name: 'Create account' });
+      await user.click(create);
+      expect(miniAnimate).toHaveBeenCalledTimes(1);
+      miniAnimate.mockClear();
+      reduce = true;
+      await user.click(create);
+      expect(screen.getByLabelText('Your name')).toHaveFocus();
+      expect(miniAnimate).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+
   it('REQ-720: a provider button shows a spinner once pressed and ignores a second press', async () => {
     const user = userEvent.setup();
     await open('#/signup', { 'GET /auth/options': () => json(200, OPTIONS) });
@@ -171,14 +223,36 @@ describe('v3 sign-up (REQ-720)', () => {
     google.addEventListener('click', (event) => {
       if (!event.defaultPrevented) event.preventDefault();
     });
+    const slot = google.querySelector('span');
+    expect(slot?.className).toContain('size-3.5');
     await user.click(google);
-    expect(google).toHaveAttribute('aria-busy', 'true');
     expect(google).toHaveAttribute('aria-disabled', 'true');
-    expect(google.querySelector('svg')).not.toBeNull();
-    // The spinner sits over the padding, so the label and the width don't change.
+    // The spinner fills a slot that was there before, so the width doesn't change.
+    expect(google.querySelector('span')).toBe(slot);
+    expect(slot?.querySelector('svg')).not.toBeNull();
     expect(google).toHaveAccessibleName('Continue with Google');
+    expect(screen.getByText('Opening Google...')).toHaveAttribute('role', 'status');
     expect(window.sessionStorage.getItem('relay.fresh-sign-in')).toBe('1');
-    window.sessionStorage.clear();
+    // Back from the provider through the back-forward cache, the button works again.
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await waitFor(() => {
+      expect(google).not.toHaveAttribute('aria-disabled', 'true');
+    });
+  });
+
+  it('REQ-720: a press that opens a new tab leaves this one as it was', async () => {
+    const user = userEvent.setup();
+    await open('#/signup', { 'GET /auth/options': () => json(200, OPTIONS) });
+    const github = await screen.findByRole('link', { name: 'Continue with GitHub' });
+    github.addEventListener('click', (event) => {
+      event.preventDefault();
+    });
+    await user.keyboard('{Control>}');
+    await user.click(github);
+    await user.keyboard('{/Control}');
+    expect(github).not.toHaveAttribute('aria-disabled', 'true');
+    expect(github.querySelector('svg')).toBeNull();
+    expect(window.sessionStorage.getItem('relay.fresh-sign-in')).toBeNull();
   });
 
   it('REQ-720: with no v3 routes, or sign-up closed, the page says to ask for an invite', async () => {
