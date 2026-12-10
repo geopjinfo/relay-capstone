@@ -172,6 +172,8 @@ describe('initial migration', () => {
       '0131_tenant_lookups',
       '0132_workflow_slugs',
       '0133_workspace_list',
+      '0134_jobs_org_id',
+      '0135_jobs_org_validate',
     ]);
   });
 

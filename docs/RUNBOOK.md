@@ -238,6 +238,15 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 - Migration 0037 lets heartbeats use HOT updates when the heap page has room. If `n_dead_tup` stays above ten times `n_live_tup` on `jobs` after autovacuum has run, record those counts and the HOT update ratio from EXPERIMENTS.md E-015 in a `fix/` task.
 - Right now, `VACUUM (VERBOSE) jobs;` is safe while the system runs. Don't run `VACUUM FULL` on a live stack: it locks the table and blocks every claim and heartbeat.
 
+## Backfills on a large table
+
+**You see.** A deploy about to run a migration that fills a column on every row of `jobs`, such as 0135 (REQ-741, `org_id`). The `UPDATE` holds each row's lock until the migration commits: claims skip ready jobs it has touched and a heartbeat on a leased one waits.
+
+**Act.**
+- Count the rows first: `SELECT count(*) FROM jobs WHERE org_id IS NULL;`. 0135 took about 1.6 s per 100,000 rows in our measurement (D-2013).
+- Under about a million rows, run the deploy as usual; work pauses for seconds.
+- Above that, scale the worker to zero, run the migration, then scale it back. Runs wait in the queue and nothing is lost. Prebuild the migration's index first (Indexes on a large table).
+
 ## Indexes on a large table
 
 **You see.** A deploy about to run a migration that adds an index to a large table. A plain `CREATE INDEX` blocks inserts and updates on the table until the build finishes.
@@ -269,6 +278,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) 
   ALTER INDEX audit_events_run_acknowledged ATTACH PARTITION <partition>_run_acknowledged;
   ```
   Skip a partition that already has the index, which happens when the sealer creates a partition after the parent index exists; the sealer's copy gets an automatic name, so look it up rather than by name: `SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = 'audit_events_run_acknowledged'::regclass;` lists the partitions' indexes already attached. The parent index turns valid once every partition's index is attached. Check `SELECT indisvalid FROM pg_index WHERE indexrelid = 'audit_events_run_acknowledged'::regclass;` before the deploy: the migration skips an existing parent index even when it is still invalid.
+- Migration 0135 (REQ-741) adds `CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_ready_org_run_at_idx ON jobs (org_id, run_at) WHERE state = 'ready';`. Prebuild it after 0134, which adds the column. The migration refuses to finish if the index exists but is invalid or a different shape.
 - Migration 0120 (REQ-264) builds `jobs_concurrency_leased_idx`; prebuild it after 0119, which adds its columns (see Concurrency keys).
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.

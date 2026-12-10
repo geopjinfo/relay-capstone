@@ -197,6 +197,8 @@ export interface JobsTable {
   intake_held_at: Timestamp | null;
   /** When a hold let the job go; the queue TTL restarts from it (REQ-385). */
   intake_released_at: Timestamp | null;
+  /** The workspace's org, filled on insert by a trigger (REQ-741); the fair claim groups by it. */
+  org_id: ColumnType<string, never, never>;
 }
 
 /** Runs admitted per open throttle window (REQ-266); only the keyed claim writes it. */
