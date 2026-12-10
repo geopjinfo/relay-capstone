@@ -1144,6 +1144,7 @@ Depends on REQ-237. Decision D-1140.
 - Once signed in or holding a token, every console page sits in one frame: a skip link, a top bar, the main navigation (`<nav aria-label="Main">`) and one `<main>`.
 - The skip link is the first thing Tab reaches. Activating it moves focus to `<main>` and leaves the route unchanged.
 - The navigation links Workflows, Runs and Approvals, in that order. The section of the current route, detail pages included, carries `aria-current="page"`. A page outside every section marks none.
+- Each navigation link leads with one icon hidden from screen readers, so its name stays the bare label. A signed-in session's links after Approvals sit under mono caps group labels, Build (Templates, Integrations), AI (requests, usage, evals, add-ons) and Admin (Audit log, Settings), shown only where the nav is a column (md and up). Rows are 32 px, muted until current (D-1983).
 - The top bar shows who is signed in, by display name or email, with "Sign out <name>". A token tab shows "API token" with "Forget token". Both buttons are always in view, never behind a menu.
 - For a signed-in session, the top bar shows the api's profile from `GET /ops/flags` as the environment badge, read by screen readers as "Environment: <profile>". The flags call is made once and never retried. If it fails, the badge is left out, with no banner. A token tab never calls it, so its calls are v1's.
 - Each page's title is its only `<h1>`, and the browser tab reads "<page> · Relay", for example "Run run_1 · Relay" or "Page not found · Relay".
