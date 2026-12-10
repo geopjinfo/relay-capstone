@@ -62,6 +62,7 @@
     "drill:scale": "node scripts/scale-drill.mjs",
     "drill:keys": "node scripts/concurrency-keys-drill.mjs",
     "drill:takeover": "node scripts/takeover-drill.mjs",
+    "demo:history": "node scripts/demo-history.mjs",
     "drill:demo-kill": "node scripts/demo-kill-drill.mjs",
     "drill:intake-hold": "node scripts/intake-hold-drill.mjs",
     "drill:noisy-neighbour": "node scripts/noisy-neighbour-drill.mjs",

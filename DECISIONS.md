@@ -7562,3 +7562,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `#/signup?invite=X&error=Y` reads the invite into page state once and drops both from the address (forgetToken). Invite tokens are never kept in the address or in page storage. The Account page likewise clears `?linked=` with an unknown provider from the address without a message, on purpose.
 - **Why:** an earlier review blocker (#939) required it, because the address bar, history and Referer leak tokens left there.
 - **Trade-off:** after a reload the sign-up page has no invite, and the person opens the email link again.
+
+## D-2284 Demo history copies real finished runs back in time
+- **Date:** 2026-12-10
+- **Decision:** `pnpm demo:history` copies finished top-level runs (with their steps) into new ids spread over 30 days by a seeded plan (scripts/demo-history-plan.mjs), in one transaction, as the database owner. It refuses a database that already has runs older than two days.
+- **Why:** the port of the app preview left data density as the visible gap; a month of runs makes the overview, runs list and charts read as a used product. Copying real runs keeps every copy's trace genuine instead of inventing step output, and it stays out of the graded seeds (rule 10).
+- **Trade-off:** copies have no trace ids, run events or approval rows, and dispatch evidence is left null (migration 0044 refuses it on insert). Plain SQL rather than the engine, since the engine can't backdate runs; the script only reads and inserts, never updates.
