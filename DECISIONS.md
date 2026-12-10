@@ -6575,3 +6575,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the design audit measured graph labels at 5 to 8 px and found no depth anywhere next to the mock-ups. The secondary outline stays because REQ-240's test holds it to 3:1 against the page (WCAG 1.4.11), and the audit's hairline suggestion would drop it to 1.2:1.
 - **Trade-off:** dark mode stays flat, relying on its borders, as REQ-303 already does for popovers.
 
+## D-2107 The worker's SSRF policy reads the resolved tenancy mode
+- **Date:** 2026-12-10
+- **Decision:** the worker drops the `RELAY_TENANCY` field REQ-764 added to its own env schema. The allowlist, the deny list and the empty-allowlist check take the mode from `resolveTenancy` (REQ-701), and the guard-on check that both changes carried is kept once, with the REQ-701 checks. Multi still empties the allowlist, refuses `RELAY_SSRF_ALLOWLIST` and adds the service hosts and metadata names to the deny list; single is unchanged.
+- **Why:** two reads of one variable could disagree (the REQ-764 enum accepted multi under graded, where REQ-701 refuses it), and both refused the guard off, so one mistake printed the same line twice.
+- **Trade-off:** graded with `RELAY_TENANCY=multi` now names only `RELAY_TENANCY`, not `RELAY_SSRF_GUARD` as well; an operator fixes the profile first and sees the multi checks on the next start.
