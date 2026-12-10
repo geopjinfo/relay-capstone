@@ -189,9 +189,10 @@ describe('per-org KEKs', () => {
     );
     expect(res.ok).toBe(false);
     const text = JSON.stringify(res);
-    expect(text).toContain('"nope\\" is not an org id');
+    expect(text).toContain('entry 1 is not keyed by an org id');
+    expect(text).not.toContain('nope');
     expect(text).toContain('org_b current');
-    expect(text).toContain('reuses a KEK another org also lists');
+    expect(text).toContain('lists a KEK twice or shares one with another org');
     expect(text).not.toContain(b64(3));
     expect(loadOrgKeks('orgs.json', () => '{').ok).toBe(false);
   });

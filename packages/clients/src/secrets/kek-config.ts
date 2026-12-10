@@ -133,10 +133,11 @@ export function loadOrgKeks(
   const out = new Map<string, LocalKeks>();
   const seen = new Set<string>();
   const entries: [string, unknown][] = Object.entries(parsed);
-  for (const [org, entry] of entries) {
+  for (const [n, [org, entry]] of entries.map((e, i) => [i + 1, e] as const)) {
     const at = `${ORG_FILE} ${org}`;
     if (!ORG_ID.test(org)) {
-      issues.push({ path: ORG_FILE, message: `${JSON.stringify(org)} is not an org id` });
+      // The key is never echoed: an operator who pasted a KEK there would see it in the log.
+      issues.push({ path: ORG_FILE, message: `entry ${String(n)} is not keyed by an org id` });
       continue;
     }
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
@@ -166,7 +167,8 @@ export function loadOrgKeks(
     // One KEK shared by two orgs would let either org's key outlive the other's shred.
     for (const k of [current, ...previous]) {
       const hex = k.toString('hex');
-      if (seen.has(hex)) issues.push({ path: at, message: 'reuses a KEK another org also lists' });
+      if (seen.has(hex))
+        issues.push({ path: at, message: 'lists a KEK twice or shares one with another org' });
       seen.add(hex);
     }
     out.set(org, { current, previous });

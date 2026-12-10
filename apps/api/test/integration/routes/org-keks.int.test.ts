@@ -5,6 +5,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createLocalSecretCipher, kekId } from '@relay/clients';
 import {
   createAuditRepository,
+  createDb,
+  createPool,
   createSecretRepository,
   createUnitOfWork,
   createWorkspaceKeyRepository,
@@ -144,6 +146,50 @@ describe('per-org KEKs', () => {
         ).key.fill(0);
       });
     } finally {
+      await h.close();
+    }
+  });
+
+  it("REQ-763: the api's own login reads its workspace's org to pick the KEK", async () => {
+    const h = await startApi({ env: env() });
+    const login = `relay_api_orgkek_${String(process.pid)}`;
+    await h.tdb.pool.query(`CREATE ROLE ${login} LOGIN PASSWORD 'pw' IN ROLE relay_api`);
+    const url = new URL(h.tdb.url);
+    url.username = login;
+    url.password = 'pw';
+    const pool = createPool(
+      {
+        connectionString: url.toString(),
+        max: 1,
+        applicationName: 'relay-api:org-kek',
+        statementTimeoutMs: 5_000,
+        idleInTransactionTimeoutMs: 15_000,
+      },
+      { onIdleClientError: () => undefined },
+    );
+    try {
+      const withOrg = createLocalSecretCipher(
+        KEK,
+        [],
+        new Map([[DEFAULT_ORG_ID, { current: ORG_KEK, previous: [] }]]),
+      );
+      const uow = createUnitOfWork(
+        createDb(pool),
+        (ex) => ({ secrets: createSecretRepository(ex, { workspaceId: DEFAULT_WORKSPACE_ID }) }),
+        { workspaceId: DEFAULT_WORKSPACE_ID },
+      );
+      await uow.transaction(async ({ secrets }) => {
+        (await workspaceDataKey(secrets, withOrg, DEFAULT_WORKSPACE_ID)).key.fill(0);
+        return { ok: true };
+      });
+      const row = await h.tdb.pool.query<{ kek_id: string }>(
+        'SELECT kek_id FROM workspace_keys WHERE workspace_id = $1',
+        [DEFAULT_WORKSPACE_ID],
+      );
+      expect(row.rows).toEqual([{ kek_id: kekId(ORG_KEK) }]);
+    } finally {
+      await pool.end();
+      await h.tdb.pool.query(`DROP ROLE IF EXISTS ${login}`);
       await h.close();
     }
   });
