@@ -1163,6 +1163,7 @@ Depends on REQ-237. Decision D-1140.
 - `EmptyState` is a region named by its caption, with an optional line and action. `ErrorBanner` can offer "Try again" when given a retry handler.
 - Icons come from one module, `components/icons.ts` (Lucide, 14 px, stroke 1.5, hidden from screen readers).
 - The primitives together have no axe violations.
+- The runs and workflows lists load in the shape of their tables (D-2278): the real column heads over six pulsing rows (still under cut motion), hidden from assistive tech, with one "Loading..." status. A phone shows the first two columns.
 
 ### REQ-243 TanStack Router (v2 Must, G4a)
 - The console routes with TanStack Router over hash history. Every v1 address opens the same page as before, and `hrefFor` addresses still round-trip, reserved characters included. A test holds the router to `parseHash` for each address.

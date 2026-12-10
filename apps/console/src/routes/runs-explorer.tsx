@@ -24,12 +24,12 @@ import { EMPTY_STATES } from '../copy/copy.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FacetGroup } from '../components/facet-group.js';
 import { IdCell } from '../components/id-cell.js';
-import { Loading } from '../components/loading.js';
 import { SavedViews } from '../components/saved-views.js';
 import { LiveStatusChip } from '../components/live-status-chip.js';
 import { Time } from '../components/time.js';
 import { useRunCounts, useRunHistory } from '../hooks/use-runs.js';
 import { useSavedViews } from '../hooks/use-saved-views.js';
+import { TableSkeleton } from '../components/table-skeleton.js';
 import { useRowEntrance } from '../motion/use-row-entrance.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
 import { ContextualHint } from '../components/contextual-hint.js';
@@ -45,6 +45,8 @@ const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 const CELL =
   'max-md:flex max-md:gap-2 max-md:border-0 max-md:py-0.5 max-md:before:w-24 ' +
   'max-md:before:shrink-0 max-md:before:text-fg-muted max-md:before:content-[attr(data-label)]';
+
+const RUN_COLUMNS = ['Run', 'Workflow', 'Status', 'Trigger', 'Created', 'Duration'];
 
 function byDuration(rows: RunSummary[]): RunSummary[] {
   return [...rows].sort((a, b) => (b.duration_ms ?? -1) - (a.duration_ms ?? -1));
@@ -347,7 +349,7 @@ export function RunsExplorer(props: {
               Use letters, digits, _ or - only.
             </p>
           )}
-          {first.isPending && <Loading />}
+          {first.isPending && <TableSkeleton columns={RUN_COLUMNS} />}
           {first.isError && <ErrorBanner error={first.error} />}
           {first.isSuccess &&
             rows.length === 0 &&
