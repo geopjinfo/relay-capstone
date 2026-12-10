@@ -38,6 +38,8 @@ import { retryLabel, retryOf } from '../app/run-retry.js';
 import { useView } from '../app/view.js';
 import { explainRunError } from '../copy/errors.js';
 import { PageHeader } from '../components/page-header.js';
+import { FailureGroups } from '../components/failure-groups.js';
+import { useFailureRoutingOn } from '../hooks/use-failure-groups.js';
 
 const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
@@ -120,6 +122,20 @@ function RunRow(props: {
 }
 
 /**
+ * Failure groups count every failed run in the window for at most one workflow (REQ-238), so
+ * they show only when the list asks for exactly that: failed status and no other filter.
+ */
+function groupable(filter: RunFilter): boolean {
+  return (
+    filter.status.length === 1 &&
+    filter.status[0] === 'failed' &&
+    filter.trigger === null &&
+    (filter.idPrefix ?? '') === '' &&
+    !filter.retrying
+  );
+}
+
+/**
  * The v2 runs list for a signed-in session (REQ-246): status and trigger facets with counts
  * for the time range, an id search, a created-time range, sort, saved views and load more,
  * every filter in the URL. Remounted for each filter set, so the window's start and the
@@ -135,6 +151,7 @@ export function RunsExplorer(props: {
   // Only the production api reads the retrying filter (REQ-369); elsewhere a link's flag is moot.
   const boot = useBootFlagsQuery();
   const production = boot.data?.profile === 'production';
+  const failureRouting = useFailureRoutingOn();
   const filter = production ? props.filter : { ...props.filter, retrying: false };
   // A link asking for retrying runs waits for the profile, so it never shows the whole list first.
   const settled = !(props.filter.retrying && boot.isPending);
@@ -283,6 +300,10 @@ export function RunsExplorer(props: {
           />
         </aside>
         <div className="grid min-w-0 content-start gap-3">
+          {/* Failed runs only: their errors grouped above the list (D-2275). */}
+          {failureRouting && groupable(filter) && from !== null && filter.range !== null && (
+            <FailureGroups from={from} range={filter.range} workflowId={filter.workflowId} />
+          )}
           <form
             role="search"
             aria-label="Find runs"

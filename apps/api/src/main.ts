@@ -429,7 +429,11 @@ const wired = wireApi({
   ...(config.secrets === null
     ? {}
     : {
-        secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        secretCipher: createLocalSecretCipher(
+          config.secrets.current,
+          config.secrets.previous,
+          config.secrets.orgs,
+        ),
         totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
       }),
   catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null, omitNodeTypes),

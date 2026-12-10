@@ -23,6 +23,15 @@ export type ClaimOutcome = {
 };
 
 /**
+ * Which orgs' jobs a claim may take (REQ-780 part two, D-2265). Multi mode passes
+ * `skipSuspendedOrgs`, so a suspended org's due jobs and expired leases stay as they are until
+ * the suspension is lifted; without it the statements are the ones before suspension.
+ */
+export interface ClaimFilter {
+  readonly skipSuspendedOrgs: boolean;
+}
+
+/**
  * The keyed claim found a due job but couldn't take it this time: another transaction holds its
  * key's lock, or the key filled up after the probe looked (REQ-264). Not an empty queue, so the
  * caller polls again at once.
@@ -124,6 +133,7 @@ export interface JobRepository {
     owner: string,
     leaseMs: number,
     features?: readonly string[],
+    filter?: ClaimFilter,
   ): Promise<ClaimOutcome | null>;
   /**
    * claimNext for a worker with RELAY_CONCURRENCY_KEYS (REQ-264, D-1694, D-1695): the same probes,
@@ -139,6 +149,7 @@ export interface JobRepository {
     owner: string,
     leaseMs: number,
     features?: readonly string[],
+    filter?: ClaimFilter,
   ): Promise<ClaimOutcome | ClaimContended | null>;
   /**
    * claimNext for a worker with RELAY_FAIR_CLAIM (REQ-742, D-2014): an expired lease first, as
@@ -146,12 +157,14 @@ export interface JobRepository {
    * among those, was served longest ago, skipping orgs at `orgCap` live leases (null: no cap).
    * The cap is soft: claims racing in one org each count committed leases only.
    * With one org it takes the same job claimNext would. Lock order: jobs, runs, org_claim_marks.
+   * A suspended org is dropped from the org list, so it is never probed (REQ-780, D-2265).
    */
   claimFair(
     owner: string,
     leaseMs: number,
     orgCap: number | null,
     features?: readonly string[],
+    filter?: ClaimFilter,
   ): Promise<ClaimOutcome | null>;
   /** Claims up to limit jobs, with the same eligibility and transaction contract as claimNext. */
   claimBatch(
@@ -159,6 +172,7 @@ export interface JobRepository {
     leaseMs: number,
     limit: number,
     features?: readonly string[],
+    filter?: ClaimFilter,
   ): Promise<ClaimOutcome[]>;
   /** One grouped count over `jobs`, outside any lease, for the metrics scrape. */
   depthByState(): Promise<QueueDepth>;
@@ -256,6 +270,18 @@ const claimableRun = (features: readonly string[]) => sql<boolean>`(
   SELECT r.status NOT IN ('succeeded', 'failed', 'cancelled')
          AND r.required_features <@ ${features}::text[]
     FROM runs r WHERE r.id = j.run_id)`;
+
+/**
+ * Passes over a suspended org's jobs (REQ-780, D-2265): the org ids come from a definer function,
+ * once per statement as an InitPlan, so a walked job costs a scan of a short array. Empty when
+ * the filter is off, and appended with no whitespace of its own, so the statement text is then
+ * byte for byte the one before suspension.
+ */
+const notSuspended = (column: 'j.org_id' | 'o.org_id', filter: ClaimFilter | undefined) =>
+  filter?.skipSuspendedOrgs === true
+    ? sql<boolean>`
+             AND ${column === 'j.org_id' ? sql`j.org_id` : sql`o.org_id`} <> ALL ((SELECT relay_suspended_org_ids())::text[])`
+    : sql``;
 
 /**
  * The keyed claim's prefilter (REQ-264): every key's leased jobs, counted once per claim from
@@ -504,7 +530,7 @@ export function createJobRepository(
         .execute();
     },
 
-    async claimNext(owner, leaseMs, features = []) {
+    async claimNext(owner, leaseMs, features = [], filter) {
       // Only due jobs of runs that aren't terminal; an expired lease is claimable, so recovery
       // is the normal claim. FOR UPDATE OF j locks the job row only (SAD 9b).
       //
@@ -526,7 +552,7 @@ export function createJobRepository(
             FROM jobs j
            WHERE j.state = 'leased' AND j.lease_expires_at < now()
              AND j.run_at <= now()
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
            ORDER BY j.lease_expires_at
            LIMIT 1
              FOR UPDATE OF j SKIP LOCKED
@@ -538,7 +564,7 @@ export function createJobRepository(
            WHERE NOT EXISTS (SELECT 1 FROM expired)
              AND j.state = 'ready' AND j.run_at <= now()
              AND ${dueWithCredit}
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
            ORDER BY j.run_at
            LIMIT 1
              FOR UPDATE OF j SKIP LOCKED
@@ -562,7 +588,7 @@ export function createJobRepository(
       return startRun(row, owner, leaseMs);
     },
 
-    async claimKeyed(owner, leaseMs, features = []) {
+    async claimKeyed(owner, leaseMs, features = [], filter) {
       const feats = [...features];
       // S1: claimNext's two probes without the UPDATE, plus the room prefilter.
       const { rows } = await sql<{
@@ -585,7 +611,7 @@ export function createJobRepository(
             FROM jobs j
            WHERE j.state = 'leased' AND j.lease_expires_at < now()
              AND j.run_at <= now()
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
              AND ${keyHasRoom('leased')}
            ORDER BY j.lease_expires_at
            LIMIT 1
@@ -600,7 +626,7 @@ export function createJobRepository(
            WHERE NOT EXISTS (SELECT 1 FROM expired)
              AND j.state = 'ready' AND j.run_at <= now()
              AND ${dueWithCredit}
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
              AND ${keyHasRoom('ready')}
              AND ${throttleHasRoom}
            ORDER BY j.run_at
@@ -673,7 +699,7 @@ export function createJobRepository(
       );
     },
 
-    async claimFair(owner, leaseMs, orgCap, features = []) {
+    async claimFair(owner, leaseMs, orgCap, features = [], filter) {
       if (orgCap !== null && (!Number.isInteger(orgCap) || orgCap < 1 || orgCap > 2_147_483_647)) {
         throw new RangeError(`orgCap must be a positive integer or null, got ${String(orgCap)}`);
       }
@@ -699,7 +725,7 @@ export function createJobRepository(
             FROM jobs j
            WHERE j.state = 'leased' AND j.lease_expires_at < now()
              AND j.run_at <= now()
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
            ORDER BY j.lease_expires_at
            LIMIT 1
              FOR UPDATE OF j SKIP LOCKED
@@ -720,7 +746,7 @@ export function createJobRepository(
             LEFT JOIN live l ON l.org_id = o.org_id
             LEFT JOIN org_claim_marks m ON m.org_id = o.org_id
            WHERE o.org_id IS NOT NULL
-             AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)
+             AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)${notSuspended('o.org_id', filter)}
              AND (SELECT min(j.run_at) FROM jobs j
                    WHERE j.state = 'ready' AND j.org_id = o.org_id) <= now()
            ORDER BY coalesce(l.n, 0), m.served_at NULLS FIRST, o.org_id
@@ -768,7 +794,7 @@ export function createJobRepository(
       return outcome;
     },
 
-    async claimBatch(owner, leaseMs, limit, features = []) {
+    async claimBatch(owner, leaseMs, limit, features = [], filter) {
       const feats = [...features];
       const { rows } = await sql<{
         run_id: string;
@@ -784,7 +810,7 @@ export function createJobRepository(
             FROM jobs j
            WHERE j.state = 'leased' AND j.lease_expires_at < now()
              AND j.run_at <= now()
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
            ORDER BY j.lease_expires_at
            LIMIT ${limit}
              FOR UPDATE OF j SKIP LOCKED
@@ -795,7 +821,7 @@ export function createJobRepository(
             FROM jobs j
            WHERE j.state = 'ready' AND j.run_at <= now()
              AND ${dueWithCredit}
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
            ORDER BY j.run_at
            LIMIT (${limit} - (SELECT count(*) FROM expired))
              FOR UPDATE OF j SKIP LOCKED

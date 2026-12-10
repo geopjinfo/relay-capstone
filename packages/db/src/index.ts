@@ -203,6 +203,7 @@ export {
 export {
   createJobRepository,
   type ClaimContended,
+  type ClaimFilter,
   type ClaimOutcome,
   type DueByOrg,
   ORG_DUE_BUDGET,
@@ -468,11 +469,13 @@ export {
 export {
   createOrgSsoRepository,
   type OrgDomainRow,
+  type OrgSamlSettings,
   type OrgSsoRepository,
   type OrgSsoRow,
   type OrgSsoSecret,
   type SsoJoinRole,
   type SsoMfa,
+  type SsoProtocol,
   type SsoWrite,
 } from './repositories/org-sso-repository.js';
 export {
@@ -500,7 +503,9 @@ export {
   createOperatorRepository,
   createOrgSuspensionRepository,
   type OperatorActor,
+  type OperatorActiveGrant,
   type OperatorOrg,
+  type OperatorOrgDetail,
   type OperatorRepository,
   type OrgSuspensionRepository,
   type SetLimitsOutcome,
@@ -655,6 +660,8 @@ export {
   type BudgetShortfall,
   type HoldOutcome,
   type HoldRequest,
+  type HoldScope,
+  type PlanShortfall,
 } from './repositories/ai-budget-hold-repository.js';
 export {
   createCostLedgerRepository,
@@ -684,6 +691,7 @@ export {
   type SecretStatus,
   type SecretSummary,
   type SecretVersion,
+  type KekTargets,
   type StaleWorkspaceKey,
   type WorkspaceKey,
   type WorkspaceKeyRepository,

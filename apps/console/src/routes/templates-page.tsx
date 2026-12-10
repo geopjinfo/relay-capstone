@@ -68,7 +68,14 @@ function Gallery(): JSX.Element {
     boot?.flags.some(({ name, value }) => name === 'RELAY_PROVIDER_CONNECTIONS' && value) === true;
   const choices = useRouteChoices(routesOn);
   const needsAi = routesOn && aiProviderMissing(choices.fallback.data, choices.routes.data);
-  const [filter, setFilter] = useState<TemplateFilter>(NO_FILTER);
+  const [filter, setFilterState] = useState<TemplateFilter>(NO_FILTER);
+  // Counts trigger and step filter changes, so the grid cross-fades once per pick (D-2277); typing
+  // in the search box filters in place.
+  const [swaps, setSwaps] = useState(0);
+  const setFilter = (next: TemplateFilter): void => {
+    if (next.trigger !== filter.trigger || next.uses !== filter.uses) setSwaps((n) => n + 1);
+    setFilterState(next);
+  };
   const [open, setOpen] = useState<TemplateSummary | null>(null);
   const searchId = useId();
   if (list.isPending || catalog.isPending) return <Loading />;
@@ -120,17 +127,23 @@ function Gallery(): JSX.Element {
           <p>Nothing matches these filters.</p>
         </EmptyState>
       ) : (
-        groupTemplates(shown).map((group) => (
-          <Category
-            key={group.title}
-            title={group.title}
-            showcase={group.showcase}
-            templates={group.templates}
-            catalog={catalog.isError ? null : catalog.data}
-            needsAi={needsAi}
-            onPreview={setOpen}
-          />
-        ))
+        <div
+          key={swaps}
+          data-template-grid=""
+          className={swaps === 0 ? 'grid gap-3' : 'grid-swap grid gap-3'}
+        >
+          {groupTemplates(shown).map((group) => (
+            <Category
+              key={group.title}
+              title={group.title}
+              showcase={group.showcase}
+              templates={group.templates}
+              catalog={catalog.isError ? null : catalog.data}
+              needsAi={needsAi}
+              onPreview={setOpen}
+            />
+          ))}
+        </div>
       )}
       {open !== null && (
         <Preview
@@ -258,7 +271,7 @@ function Card(props: {
     <li>
       <article
         aria-labelledby={`${id}-name`}
-        className="grid h-full content-start gap-2 rounded-control border border-border bg-surface p-3"
+        className="card-lift grid h-full content-start gap-2 rounded-control border border-border bg-surface p-3"
       >
         {/* The SVG carries its own title; the card's heading names it, so the picture is decorative. */}
         <img
@@ -345,8 +358,8 @@ function Preview(props: { summary: TemplateSummary; onClose: () => void }): JSX.
       }}
     >
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 scrim" />
-        <Dialog.Popup className="fixed top-0 right-0 grid h-full w-[36rem] max-w-full content-start gap-3 overflow-y-auto rounded-dialog border-l border-border-strong bg-surface p-4 text-fg">
+        <Dialog.Backdrop className="scrim-fade fixed inset-0 scrim" />
+        <Dialog.Popup className="sheet-slide fixed top-0 right-0 grid h-full w-[36rem] max-w-full content-start gap-3 overflow-y-auto rounded-dialog border-l border-border-strong bg-surface p-4 text-fg">
           <Dialog.Title className="m-0 text-lg">{summary.name}</Dialog.Title>
           <Dialog.Description className="m-0 text-sm text-fg-muted">
             {summary.description ?? 'A ready-made workflow.'}

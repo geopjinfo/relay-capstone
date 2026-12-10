@@ -14,6 +14,7 @@ import type {
   OrgSsoSecret,
   SsoWrite,
 } from '@relay/db';
+import { samlCerts, type OrgSamlSp } from '../lib/saml-client.js';
 import type { OrgUser } from './org-service.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -68,7 +69,10 @@ function refused<T>(res: Exclude<SsoWrite, 'done'>): Result<T> {
     case 'denied':
       return fail('forbidden', OWNER_ONLY);
     case 'secret_required':
-      return fail('invalid_request', 'Send client_secret the first time you set up SSO');
+      return fail(
+        'invalid_request',
+        'Send client_secret the first time you set up an OIDC provider, or when moving from SAML',
+      );
     case 'not_configured':
       return fail('invalid_request', 'Set up an SSO provider first');
     case 'no_verified_domain':
@@ -84,9 +88,14 @@ function refused<T>(res: Exclude<SsoWrite, 'done'>): Result<T> {
   }
 }
 
-/** Per-org SSO settings and domain proof (REQ-736 part one, D-2213); multi mode only. */
+/**
+ * Per-org SSO settings and domain proof (REQ-736 part one, D-2213); multi mode only. The provider
+ * is an OIDC one or a SAML IdP (REQ-737 part two, D-2219).
+ */
 export function createOrgSsoService(deps: {
   readonly orgs: Pick<OrgRepository, 'orgBySlug'>;
+  /** Relay's SAML entity ID and ACS URL for this org; null without a public URL. */
+  readonly samlSp: (orgId: string) => OrgSamlSp | null;
   readonly multi: () => boolean;
   readonly sso: OrgSsoRepository;
   readonly sealer: SsoSecretSealer;
@@ -111,11 +120,18 @@ export function createOrgSsoService(deps: {
       deps.sso.sso(user.id, orgId),
       deps.sso.domains(user.id, orgId),
     ]);
+    const sp = deps.samlSp(orgId);
+    const saml = sso?.saml ?? null;
     return ok({
-      provider: sso === null ? 'none' : 'oidc',
+      provider: sso?.protocol ?? 'none',
       issuer: sso?.issuer ?? null,
       client_id: sso?.clientId ?? null,
-      secret_set: sso !== null,
+      secret_set: sso?.protocol === 'oidc',
+      saml:
+        saml === null
+          ? null
+          : { entry_point: saml.entryPoint, idp_issuer: saml.idpIssuer, idp_certs: saml.idpCerts },
+      saml_sp: sp === null ? null : { entity_id: sp.entityId, acs_url: sp.acsUrl.href },
       join_role: sso?.joinRole ?? 'viewer',
       mfa: sso?.mfa ?? 'amr',
       enforced: sso?.enforced ?? false,
@@ -149,6 +165,27 @@ export function createOrgSsoService(deps: {
     async put(user, orgSlug, body) {
       const orgId = await ownerOf(user, orgSlug);
       if (!orgId.ok) return orgId;
+      if (body.protocol === 'saml') {
+        if (deps.samlSp(orgId.value) === null) {
+          return fail('invalid_request', 'SAML sign-in needs RELAY_PUBLIC_URL set on the install');
+        }
+        const certs = samlCerts(body.idp_certs);
+        if (certs.length === 0 || certs.length > 4) {
+          return fail(
+            'invalid_request',
+            'idp_certs must hold one to four PEM certificates or public keys that parse',
+          );
+        }
+        const res = await deps.sso.putSaml(user.id, orgId.value, {
+          entryPoint: body.entry_point,
+          idpIssuer: body.idp_issuer,
+          idpCerts: certs.join('\n'),
+          joinRole: body.join_role,
+          mfa: body.mfa,
+        });
+        if (res !== 'done') return refused(res);
+        return view(user, orgId.value);
+      }
       const secret =
         body.client_secret === undefined
           ? null

@@ -16,13 +16,17 @@ export type KeyChange =
  * the key when done. Secrets and webhook signing secrets (REQ-237) share it.
  */
 export async function workspaceDataKey(
-  secrets: Pick<SecretRepository, 'lockKey' | 'createKey' | 'rewrapKey'>,
+  secrets: Pick<SecretRepository, 'lockKey' | 'createKey' | 'rewrapKey' | 'orgId'>,
   cipher: SecretCipher,
   ws: string,
 ): Promise<{ readonly key: Buffer; readonly keyChange: KeyChange | null }> {
   const stored = await secrets.lockKey();
+  // Only a cipher with per-org KEKs needs the org (REQ-763); the rest skip the read.
+  const orgId = cipher.kekIdFor === undefined ? undefined : await secrets.orgId();
+  const target =
+    orgId === undefined ? cipher.currentKekId : (cipher.kekIdFor?.(orgId) ?? cipher.currentKekId);
   if (stored === null) {
-    const made = await cipher.newKey(ws);
+    const made = await cipher.newKey(ws, orgId);
     let kept: WorkspaceKey;
     try {
       kept = await secrets.createKey(made.wrapped);
@@ -40,10 +44,10 @@ export async function workspaceDataKey(
     return { key: await cipher.unwrap(ws, kept), keyChange: null };
   }
   const key = await cipher.unwrap(ws, stored);
-  // A write after a KEK rotation moves this workspace to the current KEK (RUNBOOK).
-  if (stored.kekId !== cipher.currentKekId) {
+  // A write after a KEK rotation moves this workspace to its current KEK (RUNBOOK).
+  if (stored.kekId !== target) {
     try {
-      await secrets.rewrapKey(await cipher.rewrap(ws, key));
+      await secrets.rewrapKey(await cipher.rewrap(ws, key, orgId));
     } catch (err) {
       key.fill(0);
       throw err;
@@ -53,7 +57,7 @@ export async function workspaceDataKey(
       keyChange: {
         change: 'rewrapped',
         before: { kek_id: stored.kekId },
-        after: { kek_id: cipher.currentKekId },
+        after: { kek_id: target },
       },
     };
   }

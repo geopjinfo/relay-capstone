@@ -14,6 +14,9 @@ export const queryKeys = {
   testCases: (workflowId: string) => ['test-cases', workflowId] as const,
   /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
   testData: (workflowId: string) => ['test-data', workflowId] as const,
+  /** Failed runs grouped by error (REQ-238, D-2275), per window and workflow. */
+  failureGroups: (from: string, workflowId: string) =>
+    ['failure-groups', from, workflowId] as const,
   /** Under testData, so saving a sample or pin in the Test panel refreshes the picker's too. */
   pickerSamples: (workflowId: string) => ['test-data', workflowId, 'picker'] as const,
   /** Run now's trigger samples (D-2168); under testData, so a saved sample shows there too. */

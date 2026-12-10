@@ -388,3 +388,18 @@ it('REQ-252: a failed API key refresh and revoke leave the key visible with sepa
   expect(revoke).toBeEnabled();
   expect(screen.queryByText('Revoked', { exact: true })).not.toBeInTheDocument();
 });
+
+it('REQ-252: an Appearance choice says Saved beside its own field and announces it', async () => {
+  const user = userEvent.setup();
+  renderSignedIn({ hash: '#/settings/appearance' });
+  const theme = await screen.findByLabelText('Theme');
+  expect(screen.queryByText('Saved')).toBeNull();
+  await user.selectOptions(theme, 'dark');
+  const status = screen.getByText('Saved').closest('[role="status"]');
+  expect(status).not.toBeNull();
+  expect(theme.closest('div')).toContainElement(status instanceof HTMLElement ? status : null);
+  expect(document.querySelectorAll('[data-saved-mark] svg')).toHaveLength(1);
+  await user.selectOptions(screen.getByLabelText('Motion'), 'reduced');
+  expect(screen.getAllByText('Saved')).toHaveLength(2);
+  expect(await axeViolations(document.body)).toEqual([]);
+});

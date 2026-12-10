@@ -315,7 +315,11 @@ export async function startApi(
     ...(config.secrets === null
       ? {}
       : {
-          secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          secretCipher: createLocalSecretCipher(
+            config.secrets.current,
+            config.secrets.previous,
+            config.secrets.orgs,
+          ),
           totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
         }),
   });

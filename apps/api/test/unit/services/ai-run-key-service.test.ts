@@ -86,7 +86,8 @@ function harness(
       return Promise.resolve(stored);
     },
     rewrapKey: () => Promise.resolve(),
-  } satisfies Pick<SecretRepository, 'lockKey' | 'createKey' | 'rewrapKey'>;
+    orgId: () => Promise.resolve('org_default'),
+  } satisfies Pick<SecretRepository, 'lockKey' | 'createKey' | 'rewrapKey' | 'orgId'>;
   const rows: NewAuditEvent[] = [];
   const audit: AuditRepository = {
     append(e) {

@@ -27,23 +27,41 @@ function setup(opts: {
   mfa?: 'amr' | 'idp';
   enforced?: boolean;
   accountMfa?: boolean;
+  /** The org's provider is a SAML IdP; `unwired`: the api has no SAML factory. */
+  saml?: true | 'unwired';
 }) {
   const writes: string[] = [];
   let committed = true;
   const provider: OidcProvider = {
     begin: () => Promise.resolve({ url: new URL('https://idp.acme.test/auth'), flow: FLOW }),
-    finish: () => Promise.resolve({ ...ACCOUNT, mfa: opts.accountMfa ?? true }),
+    finish: () => {
+      finishes += 1;
+      return Promise.resolve({ ...ACCOUNT, mfa: opts.accountMfa ?? true });
+    },
   };
+  let finishes = 0;
+  const samlMade: unknown[] = [];
+  const samlRow = {
+    protocol: 'saml',
+    saml: { entryPoint: 'https://idp.acme.test/sso', idpIssuer: 'urn:acme', idpCerts: 'PEM' },
+    mfa: opts.mfa ?? 'amr',
+    enforced: opts.enforced ?? false,
+  } as const;
   const lookup: Pick<OrgSsoSignInRepository, 'orgForDomain' | 'provider'> = {
     orgForDomain: (d) => Promise.resolve(d === 'acme.test' ? 'org_acme' : null),
     provider: () =>
-      Promise.resolve({
-        issuer: 'https://idp.acme.test',
-        clientId: 'relay',
-        secret: { sealed: Buffer.from('x'), kekId: 'k' },
-        mfa: opts.mfa ?? 'amr',
-        enforced: opts.enforced ?? false,
-      }),
+      Promise.resolve(
+        opts.saml === undefined
+          ? {
+              protocol: 'oidc',
+              issuer: 'https://idp.acme.test',
+              clientId: 'relay',
+              secret: { sealed: Buffer.from('x'), kekId: 'k' },
+              mfa: opts.mfa ?? 'amr',
+              enforced: opts.enforced ?? false,
+            }
+          : samlRow,
+      ),
   };
   let identityLookups = 0;
   const users: Pick<UserRepository, 'findByIdentity' | 'findByEmail' | 'hasTotp' | 'linkIdentity'> =
@@ -95,6 +113,14 @@ function setup(opts: {
       },
     },
     providers: () => provider,
+    ...(opts.saml === true
+      ? {
+          samlProviders: (orgId: string, settings: unknown) => {
+            samlMade.push([orgId, settings]);
+            return provider;
+          },
+        }
+      : {}),
     uow: {
       transaction: async (fn) => {
         try {
@@ -127,7 +153,13 @@ function setup(opts: {
     requireTotpForAdmins: () => Promise.resolve(opts.totpPolicy ?? false),
     newUserId: () => 'usr_new',
   });
-  return { service, writes, committed: () => committed };
+  return {
+    service,
+    writes,
+    committed: () => committed,
+    samlMade,
+    finishes: () => finishes,
+  };
 }
 
 describe('org SSO sign-in service (REQ-736 part two)', () => {
@@ -156,6 +188,7 @@ describe('org SSO sign-in service (REQ-736 part two)', () => {
   it('REQ-736: a link clash right after creating a person rolls the creation back', async () => {
     const t = setup({ linkResult: false, identityHolder: 'usr_other' });
     const res = await t.service.finish({
+      protocol: 'oidc',
       callbackQuery: 'code=x&state=s',
       started: { orgId: 'org_acme', flow: FLOW },
       userAgent: null,
@@ -167,6 +200,7 @@ describe('org SSO sign-in service (REQ-736 part two)', () => {
 
   const finish = (t: ReturnType<typeof setup>) =>
     t.service.finish({
+      protocol: 'oidc',
       callbackQuery: 'code=x&state=s',
       started: { orgId: 'org_acme', flow: FLOW },
       userAgent: null,
@@ -188,6 +222,7 @@ describe('org SSO sign-in service (REQ-736 part two)', () => {
 describe('org SSO enforcement (REQ-736 part three)', () => {
   const finish = (t: ReturnType<typeof setup>) =>
     t.service.finish({
+      protocol: 'oidc',
       callbackQuery: 'code=x&state=s',
       started: { orgId: 'org_acme', flow: FLOW },
       userAgent: null,
@@ -206,5 +241,64 @@ describe('org SSO enforcement (REQ-736 part three)', () => {
     const t = setup({ candidate: { hasLocalLogin: true }, enforced: true });
     expect(await finish(t)).toMatchObject({ ok: true });
     expect(t.writes).toEqual(['join', 'link', 'session']);
+  });
+});
+
+describe('org SAML sign-in (REQ-737 part two)', () => {
+  const finish = (t: ReturnType<typeof setup>, protocol: 'oidc' | 'saml') =>
+    t.service.finish({
+      protocol,
+      callbackQuery: 'SAMLResponse=x&RelayState=s',
+      started: { orgId: 'org_acme', flow: FLOW },
+      userAgent: null,
+    });
+
+  it('REQ-737: a SAML org starts through its IdP with its settings, and says so for the flow cookie', async () => {
+    const t = setup({ saml: true, mfa: 'idp' });
+    expect(await t.service.start('a@acme.test')).toMatchObject({
+      ok: true,
+      orgId: 'org_acme',
+      protocol: 'saml',
+    });
+    expect(t.samlMade).toEqual([
+      [
+        'org_acme',
+        {
+          entryPoint: 'https://idp.acme.test/sso',
+          idpIssuer: 'urn:acme',
+          idpCerts: 'PEM',
+          mfa: 'idp',
+        },
+      ],
+    ]);
+    expect(await finish(t, 'saml')).toMatchObject({ ok: true, created: true });
+  });
+
+  it('REQ-737: a response at the callback of the other protocol is refused before the provider reads it', async () => {
+    const saml = setup({ saml: true });
+    expect(await finish(saml, 'oidc')).toMatchObject({ ok: false, reason: 'failed' });
+    expect(saml.finishes()).toBe(0);
+    const oidc = setup({});
+    expect(await finish(oidc, 'saml')).toMatchObject({ ok: false, reason: 'failed' });
+    expect(oidc.finishes()).toBe(0);
+    expect([...saml.writes, ...oidc.writes]).toEqual([]);
+  });
+
+  it('REQ-737: an api without SAML wired treats a SAML org as not set up', async () => {
+    const t = setup({ saml: 'unwired' });
+    expect(await t.service.start('a@acme.test')).toMatchObject({
+      ok: false,
+      reason: 'not_configured',
+    });
+    expect(await finish(t, 'saml')).toMatchObject({ ok: false, reason: 'failed' });
+  });
+
+  it('REQ-737: an assertion without a second factor names the authentication context', async () => {
+    const t = setup({ saml: true, accountMfa: false });
+    expect(await finish(t, 'saml')).toMatchObject({
+      ok: false,
+      reason: 'mfa_required',
+      detail: 'the assertion shows no second factor (authentication context)',
+    });
   });
 });

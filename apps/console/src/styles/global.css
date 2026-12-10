@@ -628,6 +628,68 @@
 }
 
 /*
+ * Template cards (D-2277): a card lifts 2 px and its edge darkens under a pointer that can hover,
+ * so the grid reads as pickable; touch and cut motion keep the edge change only. A side sheet
+ * slides in from its edge on the spring and fades out in place; cut motion only fades.
+ */
+.card-lift {
+  transition:
+    transform var(--dur-base) var(--ease),
+    border-color var(--dur-base) var(--ease);
+
+  @media (hover: hover) {
+    &:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+    }
+  }
+
+  @variant motion-cut {
+    transition: border-color var(--dur-base) var(--ease);
+
+    &:hover {
+      transform: none;
+    }
+  }
+}
+
+.sheet-slide {
+  transition:
+    opacity var(--dur-base) var(--ease),
+    transform var(--dur-slow) var(--ease-spring);
+
+  @variant motion-cut {
+    transition: opacity var(--dur-fast) var(--ease);
+    transform: none;
+  }
+}
+
+.sheet-slide[data-starting-style] {
+  opacity: 0;
+  transform: translateX(2rem);
+}
+
+.sheet-slide[data-ending-style] {
+  opacity: 0;
+  transition: opacity calc(var(--dur-base) * var(--dur-exit-factor)) var(--ease);
+}
+
+/* A new trigger or step filter cross-fades the template grid in, once per change. */
+.grid-swap {
+  animation: grid-swap var(--dur-base) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes grid-swap {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
  * A list's first load staggers its first 16 rows in (ADR-0013, D-2156): each fades up 4 px at
  * the watched step, 20 ms after the one above. useRowEntrance decides which rows get the class,
  * so a poll, filter or sort never replays it. Cut motion shows them at once.
@@ -719,6 +781,78 @@
 }
 
 /*
+ * The AI usage month meter (D-2271): spent so far grows in from the left, the projection and its
+ * range fade in once it has, and a budget the projection crosses pulses once. Once per mount;
+ * cut motion shows the end state.
+ */
+.meter-grow {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: meter-grow var(--dur-slow) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+.meter-later {
+  animation: meter-later var(--dur-base) var(--ease) var(--dur-slow) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+.meter-pulse {
+  animation: meter-pulse calc(var(--dur-slow) * 2) var(--ease)
+    calc(var(--dur-slow) + var(--dur-base)) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes meter-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes meter-later {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes meter-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+/*
+ * A failure group's body fades up 4 px as it opens (D-2275), the row entrance's motion; height
+ * isn't animated (ADR-0005 rule 3). Cut motion opens it at once.
+ */
+.failure-group[open] > :not(summary) {
+  animation: row-enter var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+/*
  * An empty state's drawing plots itself once when it mounts (ADR-0013, D-2157): every shape in
  * the files has pathLength 1, so a dash of 1 runs out each line. Ink first, then the accent, in
  * the pen steps of the Trace. Both properties inherit through `<use>` into the file's shapes.
@@ -745,6 +879,17 @@
   }
   to {
     stroke-dashoffset: 0;
+  }
+}
+
+/* The check beside a saved setting (D-2272) draws once, the same pen stroke as the illustrations. */
+.saved-check path {
+  stroke-dasharray: 1;
+  animation: illustration-draw var(--dur-slow) var(--ease-progress) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+    stroke-dasharray: none;
   }
 }
 

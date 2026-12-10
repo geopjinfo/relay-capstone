@@ -7,6 +7,7 @@ import {
   type SecretCipher,
 } from '@relay/engine';
 import type {
+  PlanUsageRepository,
   ApiKeyRepository,
   AuditRepository,
   BillingHoldRepository,
@@ -47,7 +48,12 @@ import { startRunTrace, type RunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
 import { undoContext } from './undo-context.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
-import { planAdmits, type PlanRepositories, type PlanWarning } from './plan-gate.js';
+import {
+  orgQueueAdmits,
+  planAdmits,
+  type PlanRepositories,
+  type PlanWarning,
+} from './plan-gate.js';
 import { jobQueueRules } from './concurrency-key.js';
 import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
@@ -295,6 +301,9 @@ export interface TriggerRepositories extends PlanRepositories {
   readonly billingHolds?: Pick<BillingHoldRepository, 'readOnlySince'>;
   /** Needed only in multi mode (REQ-780). */
   readonly orgSuspensions?: Pick<OrgSuspensionRepository, 'suspendedSince'>;
+  /** The month's runs (REQ-752) and, with `orgQueue` on, the org's waiting runs (REQ-743). */
+  readonly planUsage?: Pick<PlanUsageRepository, 'used'> &
+    Partial<Pick<PlanUsageRepository, 'queuedUpTo'>>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
 
@@ -397,6 +406,12 @@ export function createTriggerService(deps: {
    * through `plans` and `planUsage`. Absent: never read, as single mode's unlimited plan needs.
    */
   readonly planLimits?: true;
+  /**
+   * Multi mode (REQ-743, D-2023): a run that a caller can retry is refused with 429
+   * org_queue_full and this Retry-After while the org plan's `queued_jobs` runs already wait.
+   * Absent: never read.
+   */
+  readonly orgQueue?: { readonly retryAfterSeconds: number };
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -830,6 +845,14 @@ export function createTriggerService(deps: {
         ? await planAdmits(repos, 'runs', log)
         : ok(null);
     if (!planned.ok) return planned;
+    // Only a caller can retry, so only a manual run or a webhook is refused here; a schedule
+    // occurrence, a handler or a child is the org's own follow-on work.
+    const orgFull =
+      deps.orgQueue !== undefined &&
+      (admissionTrigger === 'manual' || admissionTrigger === 'webhook')
+        ? await orgQueueAdmits(repos, log, deps.orgQueue.retryAfterSeconds)
+        : null;
+    if (orgFull !== null) return { ok: false, error: orgFull };
     const full = await queueFull(repos, wf.id, admissionTrigger, log);
     if (full !== null) return { ok: false, error: full };
     const held = await intakeGate(repos, wf.id, admissionTrigger, log);
