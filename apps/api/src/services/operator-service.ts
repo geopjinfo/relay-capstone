@@ -2,12 +2,13 @@ import { planLimitsSchema, REQUEST_LIMIT_KEYS } from '@relay/engine';
 import type {
   OperatorActiveGrant,
   OperatorActor,
+  OperatorGrantHistoryItem,
   OperatorOrg,
   OperatorRepository,
 } from '@relay/db';
 
 export type { OperatorActor };
-import type { OperatorOverride } from '@relay/contract';
+import type { OperatorOverride, SupportGrantState } from '@relay/contract';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -29,14 +30,26 @@ export interface OperatorOrgDetailView extends OperatorOrgView {
   readonly activeGrant: OperatorActiveGrant | null;
 }
 
+/** A list row: the org and whether it has a support grant active now (REQ-781). */
+export interface OperatorOrgListView extends OperatorOrgView {
+  readonly supportActive: boolean;
+}
+
 export interface OperatorPage {
-  readonly orgs: readonly OperatorOrgView[];
+  readonly orgs: readonly OperatorOrgListView[];
   readonly nextCursor: string | null;
+}
+
+/** One of the org's support grants with its state at the time of the read (REQ-781). */
+export interface SupportGrantHistoryView extends OperatorGrantHistoryItem {
+  readonly state: SupportGrantState;
 }
 
 export interface OperatorService {
   list(after: string | null, limit: number): Promise<Result<OperatorPage>>;
   get(orgId: string): Promise<Result<OperatorOrgDetailView>>;
+  /** The org's support grants newest first, at most `limit` (1 to 100). */
+  grantHistory(orgId: string, limit: number): Promise<Result<readonly SupportGrantHistoryView[]>>;
   setLimits(
     orgId: string,
     override: OperatorOverride | null,
@@ -85,6 +98,12 @@ const monthStart = (now: Date): string =>
 
 const NOT_FOUND = 'No such organization';
 
+/** Revoked first, then expiry as the database reads it: a grant ending at `now` has ended. */
+function grantState(g: OperatorGrantHistoryItem, now: Date): SupportGrantState {
+  if (g.revokedAt !== null) return 'revoked';
+  return g.expiresAt.getTime() > now.getTime() ? 'active' : 'expired';
+}
+
 /**
  * The platform operator's org admin (REQ-780, D-2180). Reads and changes go through the
  * operator repository's definer functions; nothing here reads inside a workspace.
@@ -125,11 +144,17 @@ export function createOperatorService(deps: {
       const page = rows.slice(0, limit);
       const more = rows.length > limit;
       return ok({
-        orgs: page.map((o) => view(o, since)),
+        orgs: page.map(({ supportActive, ...o }) => ({ ...view(o, since), supportActive })),
         nextCursor: more ? (page.at(-1)?.orgId ?? null) : null,
       });
     },
     get: read,
+    async grantHistory(orgId, limit) {
+      const grants = await deps.repo.grantHistory(orgId, limit);
+      if (grants === null) return fail('not_found', NOT_FOUND);
+      const at = now();
+      return ok(grants.map((g) => ({ ...g, state: grantState(g, at) })));
+    },
     async setLimits(orgId, override, actor, log) {
       const bad = override === null ? null : badRequestLimit(override);
       if (bad !== null) {
