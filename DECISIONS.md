@@ -7881,3 +7881,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** The Integrations page separates ready entries from the rest, preserving catalog order within each group. Ready integrations render under Connected with the group count, and non-ready integrations render under Catalog only when any remain.
 - **Why:** Operators scan this page to find what already works first, while the catalog still keeps every unavailable integration discoverable with its existing setup text.
 
+## D-2386 Setup wizard step strip and forward slide
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit asks the first-run wizard to keep typed values when going back, check the slug live, slide steps in the direction of travel and fill a progress bar.
+- **Decision:** add a four-step strip (an ordered list, current step marked, done steps filled, the current bar filling once) and slide each step 16 px in from the right. The wizard has no Back: the api owns the step (`PUT /workspace/setup` moves it forward only), so travel is always forward, and the name field already keeps the saved name. There is no slug on this wizard (the workspace name is free text), so there is nothing to check live.
+- **Trade-off:** the slide also plays when the wizard first opens, since each step remounts the wizard; it is one 240 ms entrance.

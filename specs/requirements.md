@@ -3318,6 +3318,7 @@ Depends on REQ-430 and REQ-435. Decision D-930.
 - When OIDC is configured, the owner can invite teammates through REQ-435. The owner can continue without inviting anyone with either sign-in method.
 - The owner can pick a showcase or blank workflow to finish setup.
 - The owner can skip setup and resume from the last saved step. Completion suppresses the first-run prompt for the workspace.
+- The wizard shows a four-step strip (Workspace name, Check sign-in, Invite teammates, Choose a workflow) as an ordered list with the current step marked; done steps are filled and the current one fills as it opens. Each step slides 16 px in from the right. Reduced motion shows both at once.
 
 ### REQ-432 Admin shell and navigation (v2 Must, G9, size M)
 
