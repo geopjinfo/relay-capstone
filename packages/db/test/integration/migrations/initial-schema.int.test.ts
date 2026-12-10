@@ -173,6 +173,7 @@ describe('initial migration', () => {
       '0132_org_plans',
       '0133_org_usage_daily',
       '0134_org_billing',
+      '0135_stripe_meter_reports',
     ]);
   });
 

@@ -5368,6 +5368,13 @@ Part three (D-2077) lets an org owner start and manage the subscription.
 - `POST /billing/portal` answers a Customer Portal URL for the org's customer, or 404 before there is one. Both pages send the browser back to `<RELAY_PUBLIC_URL>/#/billing`.
 - Each started Checkout and opened Portal is an audit row (`platform`, `checkout_started` or `portal_opened`). Stripe is called between short transactions, never inside one; a Stripe failure is logged with Stripe's status and code and answered 500.
 
+### REQ-772 Metered usage to Stripe (v3 Could, T7)
+With `RELAY_USAGE_METERING` and `RELAY_BILLING` on, `STRIPE_SECRET_KEY` set and `STRIPE_METER_EVENTS` naming a Stripe meter event per Relay meter (D-2078), each closed daily counter (REQ-751) of an org that is a Stripe customer is sent to Stripe once.
+- `STRIPE_METER_EVENTS` is `meter=event_name` pairs for `runs`, `steps` and `ai_spend_micros`; a meter left out isn't sent. It is refused without usage metering, billing or the key.
+- After each rollup pass, the api sends every closed, non-zero, unreported counter from the last 30 days as a meter event: the counter's value, the day's last second as its timestamp, and `relay-<org>-<day>-<meter>` as its identifier, so Stripe drops a repeat from a crash or a second replica.
+- Migration 0135 adds `stripe_meter_reports`; a counter is recorded there only after Stripe took it, and is never sent again. The api reaches it only through `relay_meter_pending` and `relay_meter_reported`; the worker can call neither.
+- A failed send is logged with the org, day and meter, is not recorded, doesn't stop the others, and is retried on the next pass. Sends happen outside any transaction.
+
 ### REQ-773 Dunning: read-only after a payment grace (v3 Could, T7)
 With `RELAY_BILLING` on (D-2076), an org whose subscription has been `past_due` for 7 days (from the first failing event, REQ-771) gets no new runs until Stripe reports it paid.
 - A manual trigger, a webhook, a scheduled fire, a re-run (a failure handler's included) and a recovery confirm are refused with 403 `forbidden`, a message naming when the payment became overdue, and no run, job or audit row. A refused scheduled fire is recorded as `failed` and the schedule moves on. A recovery preview lists the run as ineligible with `payment_overdue`.

@@ -185,6 +185,15 @@ export const API_ENV_SCHEMA = z
     STRIPE_WEBHOOK_SECRET: z.string().min(16).max(1_024).optional(),
     // Checkout and the Customer Portal (REQ-771 part three); optional, both or neither.
     STRIPE_SECRET_KEY: z.string().min(20).max(256).optional(),
+    // Metered usage (REQ-772): `meter=stripe_event_name` pairs, comma-separated, e.g.
+    // `runs=relay_runs,ai_spend_micros=relay_ai_spend`. Needs RELAY_USAGE_METERING and the key.
+    STRIPE_METER_EVENTS: z
+      .string()
+      .regex(
+        /^(runs|steps|ai_spend_micros)=[A-Za-z0-9_]{1,100}(,(runs|steps|ai_spend_micros)=[A-Za-z0-9_]{1,100})*$/,
+        'must be meter=event_name pairs for runs, steps or ai_spend_micros',
+      )
+      .optional(),
     STRIPE_TEAM_PRICE_ID: z
       .string()
       .regex(/^price_[A-Za-z0-9]{1,64}$/, 'must be a Stripe price id')
@@ -517,7 +526,14 @@ export interface ApiConfig {
     readonly purgeDatabase: DatabasePoolConfig | null;
   } | null;
   /** The daily usage rollup (REQ-751); null unless RELAY_USAGE_METERING is on. */
-  readonly usageMetering: { readonly everyMs: number } | null;
+  readonly usageMetering: {
+    readonly everyMs: number;
+    /** Set only with RELAY_BILLING, STRIPE_SECRET_KEY and STRIPE_METER_EVENTS (REQ-772). */
+    readonly meters: {
+      readonly secretKey: string;
+      readonly events: Readonly<Partial<Record<'runs' | 'steps' | 'ai_spend_micros', string>>>;
+    } | null;
+  } | null;
   /** Bulk cancel and re-run (REQ-232); null under graded, which has no bulk routes. */
   readonly bulk: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
   readonly otel: {
@@ -814,6 +830,19 @@ export function loadApiConfig(
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_BILLING')
       ? checkoutIssues(parsed.data)
       : []),
+    ...(parsed.success &&
+    profile.ok &&
+    parsed.data.STRIPE_METER_EVENTS !== undefined &&
+    (!flagOn(profile.flags, 'RELAY_BILLING') ||
+      !flagOn(profile.flags, 'RELAY_USAGE_METERING') ||
+      parsed.data.STRIPE_SECRET_KEY === undefined)
+      ? [
+          {
+            path: 'STRIPE_METER_EVENTS',
+            message: 'needs RELAY_BILLING=true, RELAY_USAGE_METERING=true and STRIPE_SECRET_KEY',
+          },
+        ]
+      : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS')
       ? emailApprovalIssues(parsed.data, profile.flags)
       : []),
@@ -1069,7 +1098,15 @@ export function loadApiConfig(
         }
       : null,
     usageMetering: flagOn(profile.flags, 'RELAY_USAGE_METERING')
-      ? { everyMs: e.RELAY_USAGE_ROLLUP_EVERY_SECONDS * 1_000 }
+      ? {
+          everyMs: e.RELAY_USAGE_ROLLUP_EVERY_SECONDS * 1_000,
+          meters:
+            flagOn(profile.flags, 'RELAY_BILLING') &&
+            e.STRIPE_SECRET_KEY !== undefined &&
+            e.STRIPE_METER_EVENTS !== undefined
+              ? { secretKey: e.STRIPE_SECRET_KEY, events: meterEventsOf(e.STRIPE_METER_EVENTS) }
+              : null,
+        }
       : null,
     bulk:
       profile.profile === 'production'
@@ -1145,6 +1182,17 @@ function publicUrlOf(raw: string | undefined): string | null {
   const url = raw === undefined ? null : URL.parse(raw);
   if (url === null || !secureOrLoopback(url) || url.search !== '' || url.hash !== '') return null;
   return url.href.replace(/\/+$/, '');
+}
+
+/** `runs=relay_runs,steps=relay_steps` to a map; the schema's regex already checked the shape. */
+function meterEventsOf(raw: string): Partial<Record<'runs' | 'steps' | 'ai_spend_micros', string>> {
+  const out: Partial<Record<'runs' | 'steps' | 'ai_spend_micros', string>> = {};
+  for (const pair of raw.split(',')) {
+    const [meter, name] = pair.split('=');
+    if (name === undefined) continue;
+    if (meter === 'runs' || meter === 'steps' || meter === 'ai_spend_micros') out[meter] = name;
+  }
+  return out;
 }
 
 function checkoutOf(e: {
