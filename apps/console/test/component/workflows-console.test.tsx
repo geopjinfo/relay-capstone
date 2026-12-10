@@ -104,10 +104,7 @@ describe('v2 workflows list (signed in)', () => {
     expect(quiet).toHaveTextContent('none in 24 h');
     expect(within(quiet).queryByRole('link', { name: /failed/ })).toBeNull();
 
-    // The shell's own reads (session, flags, the org switcher's list) aren't the page's.
-    const sent = paths(calls).filter(
-      (p) => !p.includes('/auth/') && !p.includes('/ops/') && p !== 'GET /me/orgs',
-    );
+    const sent = paths(calls).filter((p) => !p.includes('/auth/') && !p.includes('/ops/'));
     expect(sent.filter((p) => p === 'GET /events')).toEqual(['GET /events']);
     expect(sent.filter((p) => p !== 'GET /events')).toEqual([`GET ${LIST}`, `GET ${ALL_STATS}`]);
   });

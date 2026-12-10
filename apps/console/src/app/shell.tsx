@@ -22,6 +22,8 @@ import {
   useAiRequestsNav,
   useAiEvalsNav,
   useAiUsageNav,
+  useBootFlags,
+  multiTenancyEnabled,
   useProfile,
   useTemplatesNav,
 } from '../hooks/use-profile.js';
@@ -62,6 +64,18 @@ const HelpMenu = lazy(async () => {
   const m = await import('../components/help-menu.js');
   return { default: m.HelpMenu };
 });
+
+/** The org and workspace menu, on multi-tenant installs only (REQ-731). */
+function SwitcherSlot(): JSX.Element | null {
+  if (!multiTenancyEnabled(useBootFlags())) return null;
+  return (
+    <SectionBoundary fallback="The workspace menu couldn’t load. Reload the page to use it.">
+      <Suspense fallback={null}>
+        <OrgSwitcher />
+      </Suspense>
+    </SectionBoundary>
+  );
+}
 
 /** The session store the shell gates on, provided by `App`. */
 export const SessionsContext = createContext<SessionStore | null>(null);
@@ -214,11 +228,7 @@ export function Shell(): JSX.Element {
       </>
     ) : session.status === 'signed_in' ? (
       <>
-        <SectionBoundary fallback="The workspace menu couldn’t load. Reload the page to use it.">
-          <Suspense fallback={null}>
-            <OrgSwitcher />
-          </Suspense>
-        </SectionBoundary>
+        <SwitcherSlot />
         {/* A Help chunk that won't load (an old tab after a deploy) costs the button only. */}
         <SectionBoundary fallback="Help couldn’t load. Reload the page to use it.">
           <Suspense fallback={<span className={buttonClass('secondary')}>Help</span>}>
