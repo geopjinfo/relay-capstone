@@ -1765,3 +1765,52 @@ describe('secret-put value (REQ-509)', () => {
     }
   });
 });
+
+describe('Google and GitHub sign-in config (REQ-722)', () => {
+  const without = (env: Record<string, string>, ...names: string[]) =>
+    Object.fromEntries(Object.entries(env).filter(([k]) => !names.includes(k)));
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_PUBLIC_URL: 'https://relay.example.com/',
+    RELAY_GOOGLE_CLIENT_ID: 'google-client.apps.googleusercontent.com',
+    RELAY_GOOGLE_CLIENT_SECRET: 'google-secret',
+    RELAY_GITHUB_CLIENT_ID: 'Ov23liexample',
+    RELAY_GITHUB_CLIENT_SECRET: 'github-secret',
+  };
+
+  it('REQ-722: each provider with its pair set gets its callback under the public URL', () => {
+    const c = loadApiConfig(READY);
+    expect(c.signInProviders.google).toEqual({
+      clientId: 'google-client.apps.googleusercontent.com',
+      clientSecret: 'google-secret',
+      redirectUrl: 'https://relay.example.com/auth/google/callback',
+      timeoutMs: 10_000,
+    });
+    expect(c.signInProviders.github?.redirectUrl).toBe(
+      'https://relay.example.com/auth/github/callback',
+    );
+    const googleOnly = without(READY, 'RELAY_GITHUB_CLIENT_ID', 'RELAY_GITHUB_CLIENT_SECRET');
+    expect(loadApiConfig(googleOnly).signInProviders.github).toBeNull();
+  });
+
+  it('REQ-722: half a pair, or no public URL, fails at startup; graded ignores them', () => {
+    expect(errorFor(without(READY, 'RELAY_GOOGLE_CLIENT_SECRET')).variables).toEqual([
+      'RELAY_GOOGLE_CLIENT_SECRET',
+    ]);
+    expect(errorFor(without(READY, 'RELAY_PUBLIC_URL')).variables).toEqual(['RELAY_PUBLIC_URL']);
+    expect(
+      errorFor({
+        ...READY,
+        RELAY_OIDC_LOGIN: 'true',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_CLIENT_ID: 'sso',
+        RELAY_OIDC_CLIENT_SECRET: 'sso-secret',
+        RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+      }).variables,
+    ).toContain('RELAY_GOOGLE_CLIENT_ID');
+    const graded = loadApiConfig({ ...READY, RELAY_PROFILE: 'graded' });
+    expect(graded.signInProviders).toEqual({ google: null, github: null });
+  });
+});

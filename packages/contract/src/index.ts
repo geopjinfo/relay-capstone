@@ -67,6 +67,7 @@ export {
 } from './secrets.js';
 export {
   InviteAccept,
+  InviteToken,
   InviteCreated,
   InviteWrite,
   MemberParams,

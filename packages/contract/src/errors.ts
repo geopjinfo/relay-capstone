@@ -139,6 +139,8 @@ export const API_ERROR_CODES = [
   'password_incorrect',
   // A multi-mode account without TOTP whose org is shared: it turns TOTP on at #/account.
   'totp_enrolment_required',
+  // Unlinking a provider that is the account's only way to sign in (REQ-722).
+  'last_sign_in_method',
 ] as const;
 
 /**
@@ -229,6 +231,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'password_required',
   'password_incorrect',
   'totp_enrolment_required',
+  'last_sign_in_method',
   // The add-ons on the caller's own key are production-only (REQ-653).
   'provider_key_required',
   'model_upstream_failed',

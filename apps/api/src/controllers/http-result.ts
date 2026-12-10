@@ -253,6 +253,7 @@ export const SUCCESS_STATUS = {
   getSession: 200,
   logout: 204,
   authMethods: 200,
+  unlinkIdentity: 204,
   getAccount: 200,
   updateAccount: 200,
   changePassword: 204,

@@ -317,8 +317,12 @@ describe('database roles', () => {
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
   });
 
-  it('REQ-726: only the api role may run the account functions, definer functions with a pinned path', async () => {
-    for (const fn of ['relay_set_password(text, text, text)', 'relay_user_sole_owner_orgs(text)']) {
+  it('REQ-726, REQ-722: only the api role may run the account functions, definer functions with a pinned path', async () => {
+    for (const fn of [
+      'relay_set_password(text, text, text)',
+      'relay_user_sole_owner_orgs(text)',
+      'relay_unlink_identity(text, text)',
+    ]) {
       const res = await db.pool.query<{ role: string; ok: boolean }>(
         `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok
          FROM unnest($1::text[]) r ORDER BY 1`,

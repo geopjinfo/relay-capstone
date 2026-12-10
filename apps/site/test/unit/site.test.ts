@@ -253,11 +253,11 @@ describe('legal pages (REQ-784)', () => {
       ),
     );
     const listed = new Set([...prose('privacy.html').matchAll(/__Host-\w+/g)].map((m) => m[0]));
-    expect(set.size).toBe(3);
+    expect(set.size).toBe(4);
     expect(listed).toEqual(set);
   });
 
-  it('REQ-784: the sign-in providers named are the OIDC presets, and nothing else', () => {
+  it('REQ-784, REQ-722: the sign-in providers named are the OIDC presets and personal Google and GitHub', () => {
     const names: Record<(typeof OIDC_PRESETS)[number], string> = {
       google: 'Google',
       entra: 'Microsoft Entra ID',
@@ -265,7 +265,11 @@ describe('legal pages (REQ-784)', () => {
     };
     const privacy = prose('privacy.html');
     for (const preset of OIDC_PRESETS) expect(privacy).toContain(names[preset]);
-    expect(privacy).not.toMatch(/GitHub account|GitHub login|sign in with GitHub/i);
+    // Personal Google and GitHub sign-in (REQ-722) keeps the account id and verified email.
+    expect(privacy).toMatch(
+      /Google or\s+GitHub account, it keeps that account’s id and its verified email/,
+    );
+    expect(privacy).not.toMatch(/GitHub login/i);
   });
 
   it('REQ-784: the request log statement matches what the api logs', () => {

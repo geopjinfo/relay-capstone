@@ -4,10 +4,12 @@ import {
   ErrorBody,
   NoBody,
   PasswordChange,
+  SignInProvider,
   TotpBegin,
   TotpCodeBody,
   TotpEnrolment,
 } from '@relay/contract';
+import { z } from 'zod';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
 import type { AccountController } from '../controllers/account-controller.js';
 import { errorBody } from '../controllers/http-result.js';
@@ -109,6 +111,26 @@ export function accountRoutes(
                 currentPassword: req.body.current_password,
                 newPassword: req.body.new_password,
               },
+              authTrailFor(req),
+            ),
+          ),
+      );
+      app.delete(
+        '/account/identities/:provider',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['account'],
+            params: z.strictObject({ provider: SignInProvider }),
+            response: { 204: NoBody, 404: ErrorBody, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.unlinkIdentity(
+              sessionTokenFrom(req.headers.cookie),
+              req.params.provider,
               authTrailFor(req),
             ),
           ),
