@@ -206,6 +206,24 @@ describe('v3 sign-up (REQ-720)', () => {
   });
 });
 
+describe('v3 provider sign-up (REQ-722)', () => {
+  it('REQ-722: a provider sign-up carries the invite, and a refusal coming back is said in words', async () => {
+    await open(`#/signup?invite=${INVITE}&error=identity_taken`, {
+      'GET /auth/options': () => json(200, OPTIONS),
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /belongs to a different Relay account/,
+    );
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      `/auth/google/start?intent=signup&invite=${INVITE}`,
+    );
+    // Both are read once; the address keeps neither.
+    expect(window.location.href).not.toContain(INVITE);
+    expect(window.location.href).not.toContain('identity_taken');
+  });
+});
+
 describe('v3 email verification (REQ-721)', () => {
   it('REQ-721: the emailed link spends its token once and drops it from the address bar', async () => {
     const view = await open(`#/verify?token=${TOKEN}`, {

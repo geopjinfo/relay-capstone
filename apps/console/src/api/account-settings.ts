@@ -42,3 +42,10 @@ export async function confirmTotp(client: ApiClient, code: string): Promise<void
 export async function disableTotp(client: ApiClient, code: string): Promise<void> {
   await client.request('/account/totp', { method: 'DELETE', body: { code } });
 }
+
+/** `DELETE /account/identities/{provider}` (REQ-722): unlinks and ends the account's other sessions. */
+export async function unlinkIdentity(client: ApiClient, provider: string): Promise<void> {
+  await client.request(`/account/identities/${encodeURIComponent(provider)}`, {
+    method: 'DELETE',
+  });
+}

@@ -27,6 +27,13 @@ export function signupErrors(form: SignupForm, terms: boolean): SignupErrors {
   return errors;
 }
 
+/** The provider's start route; an invite rides along so the callback can land on it (REQ-722). */
+function providerStart(provider: string, invite: string | null): string {
+  const query = new URLSearchParams({ intent: 'signup' });
+  if (invite !== null) query.set('invite', invite);
+  return `/auth/${provider}/start?${query.toString()}`;
+}
+
 const FIELD_ORDER = ['name', 'email', 'password', 'terms'] as const;
 
 /**
@@ -38,6 +45,8 @@ const FIELD_ORDER = ['name', 'email', 'password', 'terms'] as const;
 export function SignupPage(props: {
   options: SignInOptions;
   inviteToken: string | null;
+  /** Why a provider sign-up sent the browser back, if it did. */
+  providerFailure?: string | null;
   onSent: (email: string) => void;
 }): JSX.Element {
   const actions = useAccessActions();
@@ -102,12 +111,13 @@ export function SignupPage(props: {
       {props.inviteToken !== null && (
         <p>You&apos;re joining from an invite, so no new organization is made for you.</p>
       )}
+      {props.providerFailure != null && <p role="alert">{props.providerFailure}</p>}
       {options.providers.length > 0 && (
         <ul className="grid gap-2" aria-label="Sign up with a provider">
           {options.providers.map((provider) => (
             <li key={provider}>
               <ProviderLink
-                href={`/auth/${provider}/start?intent=signup`}
+                href={providerStart(provider, props.inviteToken)}
                 label={`Continue with ${PROVIDER_NAMES[provider]}`}
               />
             </li>

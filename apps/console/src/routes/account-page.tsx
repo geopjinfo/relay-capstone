@@ -1,11 +1,12 @@
 import type { Account } from '@relay/contract';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '@relay/contract/tenancy-rules';
-import { Link } from '@tanstack/react-router';
-import { useId, useState, type JSX } from 'react';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useEffect, useId, useState, type JSX } from 'react';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useAccount, useAccountChange, useDeleteAccount } from '../hooks/use-account.js';
+import { SignInCard, type LinkReturn } from './account-identities.js';
 import { TwoStepCard } from './account-two-step.js';
 import {
   SETTINGS_CARD,
@@ -13,11 +14,6 @@ import {
   SETTINGS_LABEL,
   SettingsReadState,
 } from './settings-controls.js';
-
-const PROVIDERS: Record<Account['identities'][number]['provider'], string> = {
-  google: 'Google',
-  github: 'GitHub',
-};
 
 function ProfileCard({ account }: { account: Account }): JSX.Element {
   const id = useId();
@@ -176,26 +172,6 @@ function PasswordCard({ account }: { account: Account }): JSX.Element {
   );
 }
 
-function SignInCard({ account }: { account: Account }): JSX.Element {
-  const id = useId();
-  return (
-    <section aria-labelledby={`${id}-h`} className={SETTINGS_CARD}>
-      <h2 id={`${id}-h`} className="m-0 text-base">
-        Sign-in methods
-      </h2>
-      <ul className="m-0 grid gap-1 pl-4">
-        <li>Email and password: {account.has_password ? 'on' : 'off'}</li>
-        {account.identities.map((identity) => (
-          <li key={identity.provider}>
-            {PROVIDERS[identity.provider]}: {identity.email}
-          </li>
-        ))}
-        <li>Authenticator (two-step): {account.totp_enabled ? 'on' : 'off'}</li>
-      </ul>
-    </section>
-  );
-}
-
 function DeleteCard({ account }: { account: Account }): JSX.Element {
   const id = useId();
   const remove = useDeleteAccount();
@@ -302,9 +278,19 @@ function DeleteCard({ account }: { account: Account }): JSX.Element {
   );
 }
 
-/** `#/settings/account` (REQ-726): your profile, password, sign-in methods and deletion. */
-export function AccountPage(): JSX.Element {
+/**
+ * `#/settings/account` (REQ-726): your profile, password, sign-in methods and deletion. A
+ * provider link comes back here with `?linked=` or `?error=`, said once and then dropped from
+ * the address so a reload doesn't repeat it (REQ-722).
+ */
+export function AccountPage(props: { returned?: LinkReturn }): JSX.Element {
   const account = useAccount();
+  const navigate = useNavigate();
+  const [returned] = useState<LinkReturn>(() => props.returned ?? {});
+  const came = props.returned?.linked !== undefined || props.returned?.error !== undefined;
+  useEffect(() => {
+    if (came) void navigate({ to: '/settings/$page', params: { page: 'account' }, replace: true });
+  }, [came, navigate]);
   return (
     <section aria-labelledby="settings-title" className="grid min-w-0 max-w-3xl gap-3">
       <h1 id="settings-title" className="m-0">
@@ -314,7 +300,7 @@ export function AccountPage(): JSX.Element {
         <>
           <ProfileCard account={account.data} />
           <PasswordCard account={account.data} />
-          <SignInCard account={account.data} />
+          <SignInCard account={account.data} returned={returned} />
           <TwoStepCard account={account.data} />
           <DeleteCard account={account.data} />
         </>

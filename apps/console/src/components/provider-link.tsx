@@ -12,6 +12,8 @@ export function ProviderLink(props: {
   href: string;
   label: string;
   className?: string;
+  /** False for a link from the account page, which is no new sign-in. */
+  signsIn?: boolean;
 }): JSX.Element {
   const [leaving, setLeaving] = useState(false);
   useEffect(() => {
@@ -34,7 +36,7 @@ export function ProviderLink(props: {
           event.preventDefault();
           return;
         }
-        markFreshSignIn(true);
+        if (props.signsIn !== false) markFreshSignIn(true);
         setLeaving(true);
       }}
     >
