@@ -11,6 +11,8 @@ describe('sign-up checks (REQ-720)', () => {
     expect(passwordStrength('sixteen chars ok').label).toBe('Fair');
     expect(passwordStrength('twenty characters ok').label).toBe('Good');
     expect(passwordStrength('Twenty characters, 1').label).toBe('Strong');
+    // Over the api's limit it can't be Strong: it would be refused.
+    expect(passwordStrength(`Aa1!${'x'.repeat(253)}`).label).toBe('Too long');
   });
 
   it('REQ-720: names every field that would be refused, not only the first', () => {
@@ -23,5 +25,8 @@ describe('sign-up checks (REQ-720)', () => {
     expect(
       signupErrors({ name: 'Ada', email: 'ada@example.com', password: 'a long phrase' }, true),
     ).toEqual({});
+    expect(
+      signupErrors({ name: 'Ada', email: 'ada@example.com', password: 'x'.repeat(257) }, true),
+    ).toEqual({ password: 'Use a password of at most 256 characters.' });
   });
 });

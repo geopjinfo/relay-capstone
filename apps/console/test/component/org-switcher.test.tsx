@@ -3,12 +3,16 @@ import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { MyOrgs } from '@relay/contract';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderSignedIn } from '../support/render.js';
 import { currentSpace } from '../../src/hooks/use-org-settings.js';
-import { markFreshSignIn } from '../../src/app/fresh-sign-in.js';
+import { clearFreshSignIn, markFreshSignIn } from '../../src/app/fresh-sign-in.js';
+
+afterEach(() => {
+  clearFreshSignIn();
+});
 
 const MY_ORGS: MyOrgs = {
   orgs: [
@@ -113,7 +117,10 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     expect(window.sessionStorage.getItem('relay.fresh-sign-in')).toBeNull();
     await user.click(within(dialog).getByRole('radio', { name: /Ada \(personal\)/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Open' }));
-    expect(await switcher(/Ada \/ Main/)).toBeInTheDocument();
+    const moved = await switcher(/Ada \/ Main/);
+    await waitFor(() => {
+      expect(moved).toHaveFocus();
+    });
     await waitFor(() => {
       expect(workspaceOf(view.calls, '/runs')).toBe('ws_9');
     });
@@ -127,7 +134,11 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Choose an organization' });
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(await switcher(/Acme \/ Production/)).toBeInTheDocument();
+    // The picker had no button behind it, so focus lands on the menu that does its job later.
+    const trigger = await switcher(/Acme \/ Production/);
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
     expect(workspaceOf(view.calls, '/runs')).toBeNull();
   });
 
@@ -137,6 +148,28 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     await pageHeading(/./);
     expect(await switcher(/Acme \/ Production/)).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('REQ-731: someone in two orgs who did not just sign in is not asked', async () => {
+    open();
+    await pageHeading(/./);
+    expect(await switcher(/Acme \/ Production/)).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('REQ-731: Open on the org already shown keeps it and still places focus', async () => {
+    const user = userEvent.setup();
+    markFreshSignIn();
+    const view = open();
+    const dialog = await screen.findByRole('alertdialog', { name: 'Choose an organization' });
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    const trigger = await switcher(/Acme \/ Production/);
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+    expect(dialog).not.toBeInTheDocument();
+    expect(workspaceOf(view.calls, '/runs')).toBeNull();
   });
 
   it('REQ-731: creates a workspace from the menu and moves into it', async () => {

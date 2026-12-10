@@ -114,6 +114,7 @@ export function SignInPage(props: {
           {extra.providers.map((provider) => (
             <li key={provider}>
               <ProviderLink
+                provider={provider === 'google' ? 'Google' : 'GitHub'}
                 href={`/auth/${provider}/start`}
                 label={`Continue with ${provider === 'google' ? 'Google' : 'GitHub'}`}
               />

@@ -94,6 +94,7 @@ export function SignInCard(props: { account: Account; returned: LinkReturn }): J
                 <span>{name}: not linked</span>
                 <span className="w-44">
                   <ProviderLink
+                    provider={name}
                     href={`/auth/${provider}/start?intent=link`}
                     label={`Link ${name}`}
                     signsIn={false}

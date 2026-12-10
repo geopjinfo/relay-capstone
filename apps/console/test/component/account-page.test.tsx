@@ -359,7 +359,7 @@ describe('v3 linked sign-in providers on Account (REQ-722)', () => {
       event.preventDefault();
     });
     await user.click(link);
-    expect(link).toHaveAttribute('aria-busy', 'true');
+    expect(link).toHaveAttribute('aria-disabled', 'true');
     expect(window.sessionStorage.getItem('relay.fresh-sign-in')).toBeNull();
   });
 
@@ -373,9 +373,7 @@ describe('v3 linked sign-in providers on Account (REQ-722)', () => {
         return new Response(null, { status: 204 });
       },
     });
-    await user.click(
-      await within(await methods()).findByRole('button', { name: 'Unlink GitHub' }),
-    );
+    await user.click(await within(await methods()).findByRole('button', { name: 'Unlink GitHub' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Unlink GitHub?' });
     expect(dialog).toHaveTextContent(/Every other session of this account is signed out/);
     await user.click(within(dialog).getByRole('button', { name: 'Unlink GitHub' }));
@@ -405,9 +403,7 @@ describe('v3 linked sign-in providers on Account (REQ-722)', () => {
       'DELETE /account/identities/github': () =>
         apiError(403, 'forbidden', 'Sign in again, then unlink within 10 minutes'),
     });
-    await user.click(
-      await within(await methods()).findByRole('button', { name: 'Unlink GitHub' }),
-    );
+    await user.click(await within(await methods()).findByRole('button', { name: 'Unlink GitHub' }));
     await user.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Unlink GitHub' }),
     );
