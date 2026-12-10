@@ -202,6 +202,8 @@ function ProviderForm({
             checked={protocol === 'oidc'}
             onChange={() => {
               setProtocol('oidc');
+              // A typed secret belongs to one provider; don't carry it into the other protocol.
+              setSecret('');
               setStatus('');
             }}
           />
@@ -214,6 +216,8 @@ function ProviderForm({
             checked={protocol === 'saml'}
             onChange={() => {
               setProtocol('saml');
+              // A typed secret belongs to one provider; don't carry it into the other protocol.
+              setSecret('');
               setStatus('');
             }}
           />
@@ -252,6 +256,7 @@ function ProviderForm({
           <input
             id={ids.secret}
             type="password"
+            autoComplete="new-password"
             className={SETTINGS_INPUT}
             value={secret}
             aria-describedby={sso.secret_set ? ids.secretHint : undefined}
