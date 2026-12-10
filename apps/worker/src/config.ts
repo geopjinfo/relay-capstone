@@ -1170,7 +1170,8 @@ const DEFAULT_PORTS: Readonly<Record<string, string>> = {
   'postgresql:': '5432',
   'http:': '80',
   'https:': '443',
-  'smtp:': '25',
+  // nodemailer's default for smtp:// without a port.
+  'smtp:': '587',
   'smtps:': '465',
   'grpc:': '4317',
 };
@@ -1178,25 +1179,39 @@ const DEFAULT_PORTS: Readonly<Record<string, string>> = {
 /** The protected services as `host:port`, for the exception to refuse by address (REQ-719). */
 function serviceKeys(e: WorkerEnv): readonly string[] {
   const keys = new Set<string>();
+  const add = (host: string, port: string | undefined) => {
+    const h = host
+      .replace(/^\[|\]$/g, '')
+      .replace(/\.$/, '')
+      .toLowerCase();
+    // A wildcard bind isn't an address anything connects to.
+    if (port !== undefined && h !== '' && h !== '0.0.0.0' && h !== '::') keys.add(`${h}:${port}`);
+  };
   for (const raw of protectedServiceUrls(e)) {
     if (raw === undefined) continue;
-    let u: URL;
-    try {
-      u = new URL(raw);
-    } catch {
-      // The schema checked these URLs; a value it let through unparsed has no address to guard.
-      continue;
+    const scheme = /^([a-z][a-z0-9+.-]*:)\/\//i.exec(raw)?.[1]?.toLowerCase();
+    if (scheme === undefined) continue;
+    const fallback = DEFAULT_PORTS[scheme];
+    // libpq lets one URL name several hosts (`db1:5433,db2`), which URL can't parse: split the
+    // authority by hand so each host keeps its own port.
+    const authority = raw.slice(scheme.length + 2).split(/[/?#]/)[0] ?? '';
+    const hosts = authority.slice(authority.lastIndexOf('@') + 1);
+    for (const part of hosts.split(',')) {
+      const v6 = /^(\[[^\]]+\])(?::(\d+))?$/.exec(part);
+      if (v6 !== null) add(v6[1] ?? '', v6[2] ?? fallback);
+      else {
+        const at = part.lastIndexOf(':');
+        add(at < 0 ? part : part.slice(0, at), at < 0 ? fallback : part.slice(at + 1));
+      }
     }
-    const port = u.port === '' ? DEFAULT_PORTS[u.protocol] : u.port;
-    const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-    // A wildcard bind isn't an address anything connects to.
-    if (port !== undefined && host !== '' && host !== '0.0.0.0' && host !== '::')
-      keys.add(`${host}:${port}`);
   }
-  // The worker's own metrics listener, on its real port (the URL above carries none).
+  // The worker's own metrics listener on its real port; a wildcard bind answers on this
+  // container's own name and on loopback.
+  const metricsPort = String(e.WORKER_METRICS_PORT);
   const metrics = e.METRICS_HOST.toLowerCase();
-  if (metrics !== '0.0.0.0' && metrics !== '::')
-    keys.add(`${metrics}:${String(e.WORKER_METRICS_PORT)}`);
+  if (metrics === '0.0.0.0' || metrics === '::')
+    for (const h of [hostname(), 'localhost', '127.0.0.1', '::1']) add(h, metricsPort);
+  else add(metrics, metricsPort);
   return [...keys].sort();
 }
 

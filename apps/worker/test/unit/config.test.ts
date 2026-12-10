@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
@@ -1464,6 +1465,27 @@ describe('org egress exception (REQ-719 part two)', () => {
       deny: [],
     });
     expect(c.orgEgress).toBeNull();
+  });
+
+  it('REQ-719: the services kept out by address split libpq host lists and cover a wildcard metrics bind', () => {
+    const c = loadWorkerConfig({
+      ...MULTI,
+      DATABASE_URL: 'postgres://relay:relay@db1,db2/relay',
+      RELAY_SMTP_URL: 'smtp://relay-mail',
+      METRICS_HOST: '0.0.0.0',
+      [VAR]: 'org_trial=mock-world:9210',
+    });
+    expect(c.orgEgress?.services).toEqual(
+      expect.arrayContaining([
+        'db1:5432',
+        'db2:5432',
+        'relay-mail:587',
+        'localhost:9464',
+        '127.0.0.1:9464',
+        `${hostname().toLowerCase()}:9464`,
+      ]),
+    );
+    expect(c.orgEgress?.services).not.toContain('0.0.0.0:9464');
   });
 
   it('REQ-719: a host REQ-764 protects is refused at start; the mock world and email relay are not', () => {

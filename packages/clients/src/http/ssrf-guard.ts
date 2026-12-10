@@ -275,7 +275,7 @@ export function createSsrfGuardedAgent(opts: SsrfGuardOptions): Agent {
         const addresses: readonly LookupAddress[] =
           isIP(host) !== 0
             ? [{ address: host, family: isIP(host) }]
-            : // A service name that doesn't resolve here has no address to protect.
+            : // A service name that doesn't resolve now has no address to protect yet.
               await resolve(host, 0).catch((): readonly LookupAddress[] => []);
         return { port, addresses };
       }),
@@ -290,6 +290,8 @@ export function createSsrfGuardedAgent(opts: SsrfGuardOptions): Agent {
           else if (isIP(a.address) === 6) list.addAddress(a.address, 'ipv6');
         }
       }
+      // A service with no answer is read again on the next call rather than kept for 30 s.
+      if (answers.some((a) => a.addresses.length === 0)) services = undefined;
       return found;
     });
     services = { at: now, byPort };
