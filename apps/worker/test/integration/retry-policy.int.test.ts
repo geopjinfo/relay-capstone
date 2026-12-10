@@ -172,22 +172,39 @@ async function claim(runId: string): Promise<Lease> {
 }
 
 /** Runs attempts until the run leaves `running`, making each retry due at once. */
+/**
+ * The stored delay bracketed by the clock just before the attempt and just after its commit:
+ * the write's now() falls between the two, so `min <= delay <= max` holds however long the
+ * runner stalls between the commit and this read.
+ */
+interface DelayWindow {
+  readonly min: number;
+  readonly max: number;
+}
+
 async function drive(runId: string, client: SideEffectClient, retryPolicies = true) {
-  const delays: number[] = [];
+  const delays: DelayWindow[] = [];
   for (let i = 0; i < 12; i += 1) {
+    const before = await db.pool.query<{ t: string }>('SELECT clock_timestamp()::text AS t');
     await service(client, retryPolicies).runHandler(await claim(runId), ctx());
-    const state = await db.pool.query<{ status: string; ms: number | null }>(
+    const state = await db.pool.query<{ status: string; min: number | null; max: number | null }>(
       `SELECT r.status,
-              (extract(epoch FROM s.next_attempt_at - now()) * 1000)::float8 AS ms
+              (extract(epoch FROM s.next_attempt_at - clock_timestamp()) * 1000)::float8 AS min,
+              (extract(epoch FROM s.next_attempt_at - $2::timestamptz) * 1000)::float8 AS max
          FROM runs r JOIN steps s ON s.run_id = r.id WHERE r.id = $1`,
-      [runId],
+      [runId, before.rows[0]?.t],
     );
     const row = state.rows[0];
     if (row?.status !== 'running') return { status: row?.status, delays };
-    delays.push(row.ms ?? Number.NaN);
+    delays.push({ min: row.min ?? Number.NaN, max: row.max ?? Number.NaN });
     await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
   }
   throw new Error('run never ended');
+}
+
+function expectDelay(window: DelayWindow | undefined, ms: number): void {
+  expect(window?.min).toBeLessThanOrEqual(ms);
+  expect(window?.max).toBeGreaterThanOrEqual(ms);
 }
 
 async function stepOf(runId: string) {
@@ -214,12 +231,10 @@ describe('node retry policies in the worker (REQ-584)', () => {
     const ended = await drive(runId, client);
     expect(ended.status).toBe('failed');
     expect(client.sent).toHaveLength(3);
-    // 400 ms, then 800 ms capped at 500, each as the row and job stored them.
+    // 400 ms, then 800 ms capped at 500, at the top of the jitter range: 399 and 499.
     expect(ended.delays).toHaveLength(2);
-    expect(ended.delays[0]).toBeGreaterThan(200);
-    expect(ended.delays[0]).toBeLessThanOrEqual(400);
-    expect(ended.delays[1]).toBeGreaterThan(300);
-    expect(ended.delays[1]).toBeLessThanOrEqual(500);
+    expectDelay(ended.delays[0], 399);
+    expectDelay(ended.delays[1], 499);
     expect(await stepOf(runId)).toMatchObject({ status: 'failed', attempt: 3 });
     // Each attempt kept the step's one key.
     expect(new Set(client.sent.map((r) => r.idempotencyKey))).toEqual(new Set([`${runId}:1`]));
@@ -277,8 +292,8 @@ describe('node retry policies in the worker (REQ-584)', () => {
     const a = await drive(noPolicy, first);
     expect(a.status).toBe('succeeded');
     expect(first.sent).toHaveLength(3);
-    // v1's 2 s base delay, not a policy's.
-    expect(a.delays[0]).toBeGreaterThan(1_500);
+    // v1's 2 s base delay at the top of the jitter range, not a policy's.
+    expectDelay(a.delays[0], 1_999);
 
     await setPolicy(def.id, 0, { maxAttempts: 1, baseMs: 100, capMs: 100, retryOn: [] });
     const flagOff = await trigger(def);

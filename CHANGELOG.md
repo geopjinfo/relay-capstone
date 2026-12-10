@@ -865,6 +865,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Retry policy test timing (REQ-584, D-2370): `retry-policy.int.test.ts` checks each stored retry delay against the clock read before the attempt and after its commit, so a stalled CI runner no longer fails it.
 - A suspended org's eval runs and backlog no longer run or count in multi mode (REQ-780, D-2268, D-2269): the eval claim passes over its queued runs and expired leases, which wait untouched until the suspension is lifted, and `/ops/health`'s leases check, `relay_queue_depth`, `relay_jobs_due_or_leased` (the Prometheus KEDA trigger) and `relay_org_jobs_due` leave out its work except a lease a worker still holds. Migrations 0190 and 0191; single mode is unchanged.
 - Direct calls to OpenAI's reasoning models work again (REQ-288, D-2310): with `AI_REASONING_EFFORT` set, the provider sends the token limit as `max_completion_tokens` instead of `max_tokens`, which OpenAI refuses with a 400 on models such as the pinned `gpt-6-luna`. OpenRouter accepts either field, which is why its runs never showed it. Without a reasoning effort the body is unchanged.
 - Unlinking a provider on the Account page shows the api's reason for a 403 other than a stale sign-in (REQ-722, D-2292).
