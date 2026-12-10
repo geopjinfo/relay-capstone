@@ -8,6 +8,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Fixed
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
+### Changed
+- Needs attention rows now say their next step and carry one action button: Review approvals, Acknowledge production failures or cancellations, and Open run elsewhere (REQ-248, D-2384).
+
 ### Added
 - Member removal impact and undo, REQ-733 part two (D-2404): `GET /orgs/{slug}/members/{userId}/removal` says which waiting approvals name the member, which would stall without them and which they voted on, plus their API keys in the org; `POST /orgs/{slug}/members/{userId}/restore` puts a member removed in the last 15 minutes back with the same roles and keys. Migration 0199 adds `org_member_removals`.
 - Org invites, part two (REQ-732, D-2207): `GET /invites/{token}` previews an invite without a session, `POST /invites/{token}/accept` joins the org and its named workspaces as the verified invited address, inside the plan's members limit (a full org can't send invites either), and sign-up by email or Google/GitHub from an invite link checks the invite and makes no personal org. `RELAY_SIGNUP=invite_only` now takes sign-ups from a live invite. Migration 0196 adds the preview and accept functions.

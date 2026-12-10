@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import type { ApprovalPage, RunList, Stats } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { acknowledgeRun, getStats, listApprovalPage, listRuns } from '../api/endpoints.js';
@@ -20,6 +26,8 @@ import { ATTENTION_RUN_STATUSES, queryKeys } from './query-keys.js';
 
 export interface OverviewStats {
   stats: Stats;
+  /** The range that produced these stats, so placeholder data keeps its own chart frame. */
+  range: OverviewRange;
   /** When the window was computed, so the chart's last column is the bucket holding it. */
   now: number;
 }
@@ -42,8 +50,9 @@ export function useOverviewStats(range: OverviewRange): UseQueryResult<OverviewS
         signal,
         OVERVIEW_RANGES[range].bucket,
       );
-      return { stats, now };
+      return { stats, range, now };
     },
+    placeholderData: keepPreviousData,
     refetchInterval: (query) => pollInterval(COUNTS_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),

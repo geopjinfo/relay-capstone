@@ -7830,3 +7830,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** E-039 measured the gap between the two claims' best times at 200 orgs as -1.75 to 3.07 ms quiet and 0.36 to 1.13 ms under load. GitHub CI failed it at 2.74 ms. The bound measured runner noise, not the claim. What it stood for was D-2024's choice to read the caps once per claim rather than once per candidate org, and the plan shows that directly. A cap read as a correlated subquery per org fails the new check.
 - **Trade-off:** a change that keeps one call but makes that call slow (say, a scan of a large table) isn't caught by the call count. Only the 10 ms budget catches it, at a coarser grain than the old gap.
 
+## D-2384 Needs attention rows name their next action
+- **Date:** 2026-12-10
+- **Decision:** The overview's Needs attention rows keep their title links and add one row action: Review for a waiting approval, Acknowledge for a failed or cancelled production run, and Open run for failed or cancelled runs elsewhere. Approval rows also say approving or rejecting lets the run continue, and the stats query keeps the previous chart data visible while the next range loads.
+- **Why:** The audit found that rows named the object but not what to do next, and range switches could replace the chart with a loading skeleton.
+- **Trade-off:** During a range switch, the previous chart stays visible under the new range control until the new stats arrive, so the chart label follows the data rather than the selected control for that short interval.
+
