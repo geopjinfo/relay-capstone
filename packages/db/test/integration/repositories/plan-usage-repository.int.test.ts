@@ -13,6 +13,8 @@ const DAY_MS = 86_400_000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 let db: TestDatabase;
 let countedDays = 0;
+// Whether the run a second before the live window is still this month (not on the 1st).
+let earlierThisMonth = 0;
 
 async function run(workspaceId: string, at: Date): Promise<void> {
   const wf = await insertWorkflow(db.pool, { workspaceId });
@@ -24,10 +26,12 @@ async function run(workspaceId: string, at: Date): Promise<void> {
   );
 }
 
-const usedIn = (workspaceId: string, metric: PlanUsageMetric) =>
-  createUnitOfWork(createDb(db.pool), (ex) => createPlanUsageRepository(ex), {
+const usedIn = (workspaceId: string, metric: PlanUsageMetric, counters = true) =>
+  createUnitOfWork(createDb(db.pool), (ex) => createPlanUsageRepository(ex, { counters }), {
     workspaceId,
-  }).transaction((plan) => plan.used(metric));
+  })
+    .transaction(async (plan) => ({ ok: true, used: await plan.used(metric) }))
+    .then((res) => res.used);
 
 beforeAll(async () => {
   db = await createTestDatabase();
@@ -40,7 +44,9 @@ beforeAll(async () => {
       ('usr_p2', 'org_p', 'member'), ('usr_q1', 'org_q', 'owner')`);
   // A counter of 10 runs on every day from the last of the previous month to today: only days
   // of this month before yesterday count, the rest is the live count's or another month's.
-  const now = Date.now();
+  // Today is the database's, as the function reads it, so a run near midnight can't disagree.
+  const clock = await db.pool.query<{ now: Date }>('SELECT now() AS now');
+  const now = (clock.rows[0] ?? { now: new Date() }).now.getTime();
   const today = Date.parse(isoDay(now));
   const monthStart = Date.parse(`${isoDay(now).slice(0, 8)}01`);
   const live = Math.max(monthStart, today - DAY_MS);
@@ -52,11 +58,12 @@ beforeAll(async () => {
     );
     if (d >= monthStart && d < live) countedDays += 1;
   }
-  await run('ws_p1', new Date());
+  if (live > monthStart) earlierThisMonth = 1;
+  await run('ws_p1', new Date(now));
   await run('ws_p2', new Date(live));
   // Before the live window: the counters hold it, so it isn't counted twice.
   await run('ws_p1', new Date(live - 1000));
-  await run('ws_q1', new Date());
+  await run('ws_q1', new Date(now));
 });
 afterAll(async () => db.drop());
 
@@ -64,6 +71,11 @@ describe('plan usage (REQ-752)', () => {
   it("REQ-752: runs this month are the counters before yesterday plus a live count of the org's runs since", async () => {
     expect(await usedIn('ws_p1', 'runs')).toBe(countedDays * 10 + 2);
     expect(await usedIn('ws_p2', 'runs')).toBe(countedDays * 10 + 2);
+  });
+
+  it("REQ-752: with metering off, runs this month are a live count of the org's whole month and no counter", async () => {
+    expect(await usedIn('ws_p1', 'runs', false)).toBe(2 + earlierThisMonth);
+    expect(await usedIn('ws_q1', 'runs', false)).toBe(1);
   });
 
   it("REQ-752: workflows, members and workspaces count across the org's workspaces only", async () => {

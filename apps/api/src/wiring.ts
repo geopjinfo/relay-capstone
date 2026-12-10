@@ -1263,9 +1263,11 @@ export function wireApi(w: Wiring): WiredApi {
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   // Plan limits hold in multi mode only; single mode's one org has the unlimited plan (REQ-752).
   const plansOn = tenancyMode() === 'multi';
+  // Without the rollup the month's runs are counted live, never from stale counters (D-2183).
+  const planCounters = flagOn(flags.flags, 'RELAY_USAGE_METERING');
   const planReposFor = (ex: Kysely<Database>) => ({
     plans: createOrgPlanRepository(ex, currentScope()),
-    planUsage: createPlanUsageRepository(ex),
+    planUsage: createPlanUsageRepository(ex, { counters: planCounters }),
   });
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const concurrencyKeysOn = flagOn(flags.flags, 'RELAY_CONCURRENCY_KEYS');
@@ -2145,6 +2147,7 @@ export function wireApi(w: Wiring): WiredApi {
         (ex) => ({
           ...createRepositories(ex, currentScope()),
           recovery: createRecoveryRepository(ex, currentScope()),
+          ...(plansOn ? planReposFor(ex) : {}),
         }),
         hooks,
       )
@@ -2671,6 +2674,7 @@ export function wireApi(w: Wiring): WiredApi {
               }
             : {}),
           ...(intakeHoldOn ? { intakeHold: { maxHeldRuns } } : {}),
+          ...(plansOn ? { planLimits: { log: w.logger } } : {}),
           ...(billingOn
             ? {
                 overdueSince: async () => {
@@ -2768,9 +2772,11 @@ export function wireApi(w: Wiring): WiredApi {
                       audit: createAuditRepository(ex, currentScope()),
                       workflows: createWorkflowRepository(ex, currentScope()),
                       settings: createSettingsRepository(ex, currentScope()),
+                      ...(plansOn ? planReposFor(ex) : {}),
                     }),
                     hooks,
                   ),
+                  plansOn ? { planLimits: true } : {},
                 ),
               ),
             ),

@@ -1216,8 +1216,8 @@ describe('billing dunning (REQ-773)', () => {
 });
 
 describe('plan run limits (REQ-752)', () => {
-  function planned(used: number, max: number | null) {
-    const f = fakeUow([]);
+  function planned(used: number, max: number | null, serving = workflow) {
+    const f = fakeUow([], serving);
     const counted: string[] = [];
     const repos: TriggerRepositories = {
       ...f.repos,
@@ -1255,6 +1255,58 @@ describe('plan run limits (REQ-752)', () => {
     expect(p.counted).toEqual(['runs', 'runs']);
     expect(p.f.created).toHaveLength(0);
     expect(p.f.audited).toHaveLength(0);
+  });
+
+  it('REQ-752: at the month limit a webhook is 409 plan_limit_reached and starts nothing', async () => {
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const p = planned(3, 3, hooked);
+    const res = await p.svc.webhook('wf_a', 'whsec_right', {}, log);
+    expect(res.ok ? null : res.error.code).toBe('plan_limit_reached');
+    expect(p.counted).toEqual(['runs']);
+    expect(p.f.created).toHaveLength(0);
+    expect(p.f.committed).toHaveLength(0);
+  });
+
+  it('REQ-752: at the month limit a schedule fire is refused in the fire transaction and starts nothing', async () => {
+    const scheduled: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'schedule', cron: '* * * * *' } },
+    };
+    const p = planned(3, 3, scheduled);
+    const res = await p.svc.scheduledIn(p.repos, 'wf_a', new Date(0), log);
+    expect(res.ok ? null : res.error.code).toBe('plan_limit_reached');
+    expect(p.f.created).toHaveLength(0);
+  });
+
+  it("REQ-752: a failed run's handler still starts at the limit, since it belongs to a run already going", async () => {
+    const handler: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'on_failure' } },
+    };
+    const p = planned(5, 5, handler);
+    const res = await p.svc.failureIn(
+      {
+        ...p.repos,
+        runs: { ...p.repos.runs, findFailureHandlerRunId: () => Promise.resolve(null) },
+      },
+      {
+        runId: 'run_failed',
+        workflowId: 'wf_source',
+        handlerId: 'wf_a',
+        errorCode: 'timeout',
+        nodeId: null,
+        failedAt: new Date(0),
+        input: {},
+        succeeded: [],
+      },
+      log,
+    );
+    expect(res.ok).toBe(true);
+    expect(p.counted).toEqual([]);
+    expect(p.f.created).toHaveLength(1);
   });
 
   it('REQ-752: a run that leaves the org at 80% carries the warning, one below it does not', async () => {

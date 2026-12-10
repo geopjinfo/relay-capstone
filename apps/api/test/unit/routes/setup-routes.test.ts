@@ -1,7 +1,9 @@
 import { pino } from 'pino';
 import { expect, it, vi } from 'vitest';
+import { ErrorBody } from '@relay/contract';
 import type { UnitOfWork } from '@relay/db';
 import {
+  UNLIMITED_PLAN,
   loadCatalog,
   parseDefinition,
   validateDefinition,
@@ -33,7 +35,11 @@ function draftRecord(definition: WorkflowDefinition) {
   };
 }
 
-function harness(role: 'owner' | 'admin' = 'owner', existing = false) {
+function harness(
+  role: 'owner' | 'admin' = 'owner',
+  existing = false,
+  plan?: { readonly workflows: number; readonly used: number },
+) {
   let row: Awaited<ReturnType<SetupRepos['settings']['get']>>;
   const get = vi.fn<SetupRepos['settings']['get']>(() => Promise.resolve(row));
   const put = vi.fn<SetupRepos['settings']['put']>((key, version, value, actor) => {
@@ -62,10 +68,23 @@ function harness(role: 'owner' | 'admin' = 'owner', existing = false) {
     .mockImplementation((definition) =>
       Promise.resolve({ kind: 'created', workflow: draftRecord(definition) }),
     );
+  const append = vi.fn<SetupRepos['audit']['append']>(() => Promise.resolve());
   const repos: SetupRepos = {
     settings: { get, put },
     workflows: { listPage, create },
-    audit: { append: vi.fn<SetupRepos['audit']['append']>(() => Promise.resolve()) },
+    audit: { append },
+    ...(plan === undefined
+      ? {}
+      : {
+          plans: {
+            current: () =>
+              Promise.resolve({
+                planKey: 'free',
+                limits: { ...UNLIMITED_PLAN.limits, workflows: plan.workflows },
+              }),
+          },
+          planUsage: { used: () => Promise.resolve(plan.used) },
+        }),
   };
   const uow: UnitOfWork<SetupRepos> = { transaction: (run) => run(repos) };
   const app = buildApi(
@@ -80,7 +99,13 @@ function harness(role: 'owner' | 'admin' = 'owner', existing = false) {
     {
       logger: pino({ level: 'silent' }),
       publicRoutes: [],
-      platformRoutes: [setupRoutes(createSetupController(createSetupService(uow)))],
+      platformRoutes: [
+        setupRoutes(
+          createSetupController(
+            createSetupService(uow, plan === undefined ? {} : { planLimits: true }),
+          ),
+        ),
+      ],
       sessions: {
         find: () => Promise.resolve({ userId: 'owner', sessionId: 'session' }),
         touch: () => undefined,
@@ -95,7 +120,7 @@ function harness(role: 'owner' | 'admin' = 'owner', existing = false) {
   const read = () => app.inject({ url: path, headers });
   const write = (payload: object, requestHeaders = headers) =>
     app.inject({ method: 'PUT', url: path, headers: requestHeaders, payload });
-  return { app, read, write, get, create };
+  return { app, read, write, get, put, create, append };
 }
 
 it('REQ-431: only a fresh workspace owner is offered setup', async () => {
@@ -157,3 +182,26 @@ it.each(['blank', 'showcase'])(
     }
   },
 );
+
+it("REQ-752: in multi mode the starter workflow past the plan's workflows is 409 and setup stays on its step", async () => {
+  const h = harness('owner', false, { workflows: 1, used: 1 });
+  try {
+    expect((await h.write({ action: 'name', name: 'Ops', version: 0 })).statusCode).toBe(200);
+    expect((await h.write({ action: 'check_sign_in', version: 1 })).statusCode).toBe(200);
+    expect((await h.write({ action: 'continue', version: 2 })).statusCode).toBe(200);
+    const writes = h.put.mock.calls.length;
+    const audits = h.append.mock.calls.length;
+    const refused = await h.write({ action: 'finish', choice: 'blank', version: 3 });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(ErrorBody.parse(refused.json()).error).toMatchObject({
+      code: 'plan_limit_reached',
+      details: [{ path: 'plan.limits.workflows', message: '1 of 1 used' }],
+    });
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.put.mock.calls.length).toBe(writes);
+    expect(h.append.mock.calls.length).toBe(audits);
+    expect((await h.read()).json()).toMatchObject({ progress: { step: 'workflow', version: 3 } });
+  } finally {
+    await h.app.close();
+  }
+});

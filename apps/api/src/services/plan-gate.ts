@@ -62,10 +62,11 @@ export async function planAdmits(
   if (usageLevel(used, max) === 'over') {
     log.warn({ plan_limit: key, used, limit: max }, 'refused: plan limit reached');
     const unit = NOUN[metric];
+    // Nothing can be deleted to get under a workflows limit (no delete route), so only a plan helps.
     const after =
       metric === 'runs'
-        ? 'new runs start again next UTC month or on a larger plan'
-        : 'remove one or move to a larger plan';
+        ? 'new runs start again next UTC month, or sooner on a larger plan'
+        : 'move to a larger plan to add more';
     return fail(
       'plan_limit_reached',
       `This organization's plan allows ${String(max)} ${unit} and ${String(used)} are used; ${after}`,

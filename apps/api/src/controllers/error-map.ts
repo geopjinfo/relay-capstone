@@ -353,5 +353,5 @@ export const PRODUCTION_ERROR_DESCRIPTIONS: Readonly<Partial<Record<ApiErrorCode
   database_busy:
     'A run row lock wait timed out, a run to erase is in use, or a request held its database connection past DATABASE_HOLD_CAP_MS (REQ-746); retry after Retry-After',
   plan_limit_reached:
-    "Multi mode: the organization's plan limit is used up, so a trigger, webhook, schedule or re-run past the month's runs, or a new workflow past the plan's workflows, is refused; details name the limit key with what is used and what the plan allows. Retrying doesn't help until the next UTC month or a larger plan; from 80% a successful answer carries Relay-Plan-Warning (REQ-752, production profile)",
+    "Multi mode: the organization's plan limit is used up, so a trigger, webhook, schedule, re-run or recovery past the month's runs, or a new workflow past the plan's workflows, is refused; details name the limit key with what is used and what the plan allows. Retrying doesn't help: runs start again next UTC month, and a larger plan lifts either limit; from 80% a successful answer carries Relay-Plan-Warning (REQ-752, production profile)",
 };

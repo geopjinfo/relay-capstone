@@ -41,7 +41,7 @@ describe('plan gate (REQ-752)', () => {
       error: {
         code: 'plan_limit_reached',
         message:
-          "This organization's plan allows 10 workflows and 10 are used; remove one or move to a larger plan",
+          "This organization's plan allows 10 workflows and 10 are used; move to a larger plan to add more",
         details: [
           { code: 'plan_limit_reached', path: 'plan.limits.workflows', message: '10 of 10 used' },
         ],

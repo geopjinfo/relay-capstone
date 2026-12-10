@@ -14,12 +14,16 @@ import { recordAudit } from './audit.js';
 import { deriveRecoveryImpact } from './recovery-impact.js';
 import { PAYMENT_OVERDUE, planRecovery, recoveryRefusal } from './recovery-plan.js';
 import { jobQueueRules } from './concurrency-key.js';
+import { planAdmits, type PlanRepositories } from './plan-gate.js';
+import type { ServiceFailure } from './result.js';
+import type { Logger } from '../observability/logger.js';
 type RecoveryRepositories = Pick<
   Repositories,
   'runs' | 'steps' | 'jobs' | 'approvals' | 'audit' | 'intakeHolds'
-> & {
-  readonly recovery: RecoveryRepository;
-};
+> &
+  PlanRepositories & {
+    readonly recovery: RecoveryRepository;
+  };
 type Plan = z.infer<typeof RecoveryPreview>;
 type RecoveryResult =
   | { ok: false }
@@ -30,6 +34,8 @@ type RecoveryResult =
         created?: z.infer<typeof RecoveryCreated>;
         /** Set when the refusal is a held workflow's cap (REQ-385), not queue admission. */
         heldCap?: number;
+        /** Set when the org's plan has no runs left this month (REQ-752). */
+        planRefusal?: ServiceFailure;
       };
     };
 type Confirmation = { kind: 'confirm'; actor: AuditSource };
@@ -57,6 +63,8 @@ interface RecoveryDeps {
    * null otherwise. Read in its own transaction before the recovery one, like the caller's tenant.
    */
   readonly overdueSince?: () => Promise<Date | null>;
+  /** Multi mode (REQ-752, D-2183): the child counts against the org plan's runs per month. */
+  readonly planLimits?: { readonly log: Logger };
   /** RELAY_CONNECTIONS: each connection's declared support, for the preview's badges (REQ-582). */
   readonly declarations?: () => Promise<ReadonlyMap<string, IdempotencySupport>>;
   /**
@@ -175,6 +183,13 @@ export function createRecoveryService(deps: RecoveryDeps) {
       }
       // A recovered run is a new run, so dunning refuses it as it refuses a re-run (REQ-773).
       if (overdue !== null) return ok({ plan: recoveryRefusal(PAYMENT_OVERDUE) });
+      // And the plan's month counts it as it counts a re-run (REQ-752).
+      if (deps.planLimits !== undefined) {
+        const planned = await planAdmits(repos, 'runs', deps.planLimits.log);
+        if (!planned.ok) {
+          return ok({ plan: recoveryRefusal(planned.error.code), planRefusal: planned.error });
+        }
+      }
       if (
         deps.admission !== undefined &&
         (await repos.jobs.dueReadyUpTo(deps.admission.maxReadyJobs)) >= deps.admission.maxReadyJobs

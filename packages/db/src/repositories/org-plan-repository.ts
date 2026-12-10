@@ -45,11 +45,20 @@ export interface PlanUsageRepository {
   used(metric: PlanUsageMetric): Promise<number>;
 }
 
-/** Reads through an owner's function, since the api role sees only its own workspace's rows. */
-export function createPlanUsageRepository(db: Kysely<Database>): PlanUsageRepository {
+/**
+ * Reads through an owner's function, since the api role sees only its own workspace's rows.
+ * `counters`: the REQ-751 rollup is on, so days before yesterday come from its counters; off,
+ * runs are counted live over the whole month, so a missing rollup never under-counts.
+ */
+export function createPlanUsageRepository(
+  db: Kysely<Database>,
+  opts: { readonly counters: boolean },
+): PlanUsageRepository {
   return {
     async used(metric) {
-      const res = await sql`SELECT relay_plan_usage(${metric}) AS used`.execute(db);
+      const res = await sql`SELECT relay_plan_usage(${metric}, ${opts.counters}) AS used`.execute(
+        db,
+      );
       // bigint comes back as text from pg; a count never passes 2^53.
       return z.object({ used: z.coerce.number().int().nonnegative() }).parse(res.rows[0]).used;
     },

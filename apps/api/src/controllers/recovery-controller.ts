@@ -58,6 +58,11 @@ export function toConfirmResponse(
       retryAfterSeconds: HELD_RETRY_AFTER_SECONDS,
     });
   }
+  if (value.planRefusal !== undefined) {
+    // The recover 409 has no details in its schema; the message carries the use and the limit.
+    const { code, message } = value.planRefusal;
+    return toErrorResult({ code, message });
+  }
   if (plan.reason === PAYMENT_OVERDUE) {
     return toErrorResult({
       code: 'forbidden',

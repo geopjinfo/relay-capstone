@@ -6,16 +6,22 @@ import { createApiKeyRepository, DEFAULT_WORKSPACE_ID } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
+import { failedRecoverySource, startRecoveryApi } from '../../support/recovery-fixture.js';
 
 // REQ-752: plan limits refuse at their enforcement points in multi mode, on a relay_api login so
 // the org count goes through the owner's function; single mode's install is never held.
 const B = 'ws_plan_b';
+// C has one run a month and a failed run to recover; D has no workflows to spare.
+const C = 'ws_plan_c';
+const D = 'ws_plan_d';
 const JSON_TYPE = { 'content-type': 'application/json' };
 const MULTI = {
   RELAY_PROFILE: 'production',
   RELAY_TENANCY: 'multi',
   RELAY_DEMO_TOKEN: '',
   RELAY_DEMO_TOKEN_DISABLED: 'true',
+  RELAY_RECOVERY: 'true',
+  RELAY_TEMPLATES: 'true',
 };
 let seq = 0;
 
@@ -70,11 +76,15 @@ describe('plan limits in multi mode (REQ-752)', () => {
   let h: ApiHarness;
   beforeAll(async () => {
     setTenancyMode('multi');
-    owner = await startApi({ env: MULTI });
-    await owner.tdb.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_plan_b', 'B');
-      INSERT INTO workspaces (id, org_id, name) VALUES ('${B}', 'org_plan_b', 'B');
+    owner = await startRecoveryApi({ env: MULTI });
+    await owner.tdb.pool.query(`INSERT INTO organizations (id, name)
+        VALUES ('org_plan_b', 'B'), ('org_plan_c', 'C'), ('org_plan_d', 'D');
+      INSERT INTO workspaces (id, org_id, name)
+        VALUES ('${B}', 'org_plan_b', 'B'), ('${C}', 'org_plan_c', 'C'), ('${D}', 'org_plan_d', 'D');
       INSERT INTO org_plans (org_id, plan_key, limits)
-        VALUES ('org_plan_b', 'free', '{"runs_per_month": 2, "workflows": 1}')`);
+        VALUES ('org_plan_b', 'free', '{"runs_per_month": 2, "workflows": 1}'),
+          ('org_plan_c', 'free', '{"runs_per_month": 1}'),
+          ('org_plan_d', 'free', '{"workflows": 0}')`);
     const login = `relay_plan_${randomBytes(5).toString('hex')}`;
     const password = randomBytes(16).toString('hex');
     await owner.tdb.pool.query(
@@ -124,6 +134,69 @@ describe('plan limits in multi mode (REQ-752)', () => {
         message: '2 of 2 used',
       },
     ]);
+  });
+
+  it('REQ-752: a refused workflow create or template instantiate writes nothing', async () => {
+    const d = await key(owner, D);
+    const rows = async () =>
+      (
+        await owner.tdb.pool.query<{ workflows: string; versions: string; audit: string }>(
+          `SELECT (SELECT count(*) FROM workflows WHERE workspace_id = $1) AS workflows,
+             (SELECT count(*) FROM workflow_versions WHERE workspace_id = $1) AS versions,
+             (SELECT count(*) FROM audit_events WHERE workspace_id = $1) AS audit`,
+          [D],
+        )
+      ).rows[0];
+    const before = await rows();
+    const refused = await create(h, d, 'plan_none');
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(ErrorBody.parse(JSON.parse(refused.body)).error.message).toContain(
+      'move to a larger plan',
+    );
+    const fromTemplate = await h.app.inject({
+      method: 'POST',
+      url: '/templates/wf_runaway/instantiate',
+      headers: { ...d, ...JSON_TYPE },
+      payload: '{}',
+    });
+    expect(fromTemplate.statusCode, fromTemplate.body).toBe(409);
+    expect(ErrorBody.parse(JSON.parse(fromTemplate.body)).error.code).toBe('plan_limit_reached');
+    expect(await rows()).toEqual(before);
+    expect(before).toEqual({ workflows: '0', versions: '0', audit: '0' });
+  });
+
+  it('REQ-752: a recovery past the month is 409 plan_limit_reached and starts nothing, as a re-run', async () => {
+    const c = await key(owner, C);
+    const { source, workflow } = await failedRecoverySource(owner.tdb.pool, { workspaceId: C });
+    const runs = async () =>
+      (
+        await owner.tdb.pool.query<{ n: string }>(
+          'SELECT count(*) AS n FROM runs WHERE workflow_id = $1',
+          [workflow],
+        )
+      ).rows[0]?.n;
+    const recover = () =>
+      h.app.inject({
+        method: 'POST',
+        url: `/runs/${source}/recover`,
+        headers: { ...c, ...JSON_TYPE },
+        payload: JSON.stringify({ confirm: true }),
+      });
+    // The failed source is this month's one run.
+    const refused = await recover();
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(ErrorBody.parse(JSON.parse(refused.body)).error).toEqual({
+      code: 'plan_limit_reached',
+      message:
+        "This organization's plan allows 1 runs per month and 1 are used; new runs start again next UTC month, or sooner on a larger plan",
+    });
+    expect(await runs()).toBe('1');
+    await owner.tdb.pool.query(
+      `UPDATE org_plans SET limits = '{"runs_per_month": 2}' WHERE org_id = 'org_plan_c'`,
+    );
+    const recovered = await recover();
+    expect(recovered.statusCode, recovered.body).toBe(202);
+    expect(await runs()).toBe('2');
   });
 
   it("REQ-752: another org's plan never holds this org's creates and triggers", async () => {

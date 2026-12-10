@@ -2,21 +2,25 @@
 -- REQ-752, D-2183. The plan checks count across every workspace of an org, while the api role
 -- sees only the workspace its transaction names. This owner's function returns one number for
 -- the org of relay.workspace_id and nothing else, so no row of another workspace leaves it.
--- Runs this month: the REQ-751 counters for days before yesterday, then a live count from
--- yesterday on, which the rollup may not have reached yet. Runs are found by workflow, so the
--- count reads runs_workflow_created_idx per workflow of the org rather than every org's runs.
+-- Runs this month: with p_counters (the REQ-751 rollup is on), the counters for days before
+-- yesterday, then a live count from yesterday on, which the rollup may not have reached yet;
+-- without it, a live count of the whole month, so an install without metering never under-counts.
+-- Runs are found by workflow, so the count reads runs_workflow_created_idx per workflow of the
+-- org rather than every org's runs.
 SET lock_timeout = '5s';
 
 DO $$
 BEGIN
   EXECUTE format($f$
-    CREATE FUNCTION relay_plan_usage(p_metric text) RETURNS bigint
+    CREATE FUNCTION relay_plan_usage(p_metric text, p_counters boolean DEFAULT false) RETURNS bigint
       LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
     DECLARE
       v_org text;
       v_month date := date_trunc('month', now() AT TIME ZONE 'UTC')::date;
-      v_live date := greatest(v_month, (now() AT TIME ZONE 'UTC')::date - 1);
+      v_live date := CASE WHEN p_counters
+                       THEN greatest(v_month, (now() AT TIME ZONE 'UTC')::date - 1)
+                       ELSE v_month END;
     BEGIN
       SELECT org_id INTO v_org FROM workspaces
        WHERE id = current_setting('relay.workspace_id', true);
@@ -46,5 +50,5 @@ BEGIN
   $f$, current_schema());
 END
 $$;
-REVOKE ALL ON FUNCTION relay_plan_usage(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION relay_plan_usage(text) TO relay_api;
+REVOKE ALL ON FUNCTION relay_plan_usage(text, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION relay_plan_usage(text, boolean) TO relay_api;
