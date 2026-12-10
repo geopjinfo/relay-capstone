@@ -474,8 +474,11 @@ describe('support access (REQ-781)', () => {
     await owner.tdb.pool.query(
       `INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at) VALUES
          ('sgr_hist-expired', $1, 'usr_a', now() - interval '3 days', now() - interval '2 days'),
-         ('sgr_hist-active', $1, 'usr_c', now() - interval '1 hour', now() + interval '2 hours');
-       INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at, revoked_at, revoked_by)
+         ('sgr_hist-active', $1, 'usr_c', now() - interval '1 hour', now() + interval '2 hours')`,
+      [HIST],
+    );
+    await owner.tdb.pool.query(
+      `INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at, revoked_at, revoked_by)
        VALUES ('sgr_hist-revoked', $1, 'usr_b', now() - interval '2 days', now() + interval '1 day',
                now() - interval '1 day', 'usr_revoker')`,
       [HIST],
