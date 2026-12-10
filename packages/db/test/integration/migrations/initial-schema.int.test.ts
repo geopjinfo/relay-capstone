@@ -198,6 +198,7 @@ describe('initial migration', () => {
       '0157_org_member_lock_order',
       '0162_plan_usage',
       '0180_plan_member_count',
+      '0182_plan_ai_spend',
     ]);
   });
 

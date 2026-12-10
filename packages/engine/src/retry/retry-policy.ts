@@ -95,6 +95,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   knowledge_base_unavailable: 'permanent',
   // REQ-765: the org's plan leaves the step's type out; only a plan change helps.
   not_in_plan: 'permanent',
+  // REQ-752: the org's AI spend is at its plan's limit until the month turns or the plan grows.
+  plan_limit_reached: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',

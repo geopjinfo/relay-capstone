@@ -239,6 +239,12 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Ask an org owner to change the plan, or take the step out of the workflow, then re-run.',
     action: 'workflow',
   },
+  plan_limit_reached: {
+    title: "Your organization's AI spend reached its plan's monthly limit.",
+    safe: 'The step stopped before calling the model, so nothing was spent.',
+    next: 'Wait for the next month, or ask an org owner to move to a larger plan, then re-run.',
+    action: 'none',
+  },
   output_mismatch: {
     title: 'An imported operation answered, but not in the shape its spec describes.',
     safe: SENT_SAFE,

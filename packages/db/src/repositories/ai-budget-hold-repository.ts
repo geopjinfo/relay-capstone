@@ -27,26 +27,44 @@ export interface BudgetShortfall {
   readonly holdMicros: string;
 }
 
+/** The org plan's AI spend limit that has no room (REQ-752). Amounts are digits. */
+export interface PlanShortfall {
+  readonly limitMicros: string;
+  readonly spentMicros: string;
+  readonly heldMicros: string;
+  readonly holdMicros: string;
+}
+
 export type HoldOutcome =
   | { readonly kind: 'held'; readonly holdMicros: string }
-  | ({ readonly kind: 'exceeded' } & BudgetShortfall);
+  | ({ readonly kind: 'exceeded' } & BudgetShortfall)
+  | ({ readonly kind: 'plan_exceeded' } & PlanShortfall);
+
+/** What a hold is checked against: the workspace's budgets, the org plan's limit, or both. */
+export interface HoldScope {
+  readonly budgets: boolean;
+  readonly plan: boolean;
+}
 
 export interface AiBudgetHoldRepository {
   /**
    * Inside a fenced transaction: holds the attempt's most expensive outcome against every budget
    * it spends inside, or refuses naming the first that has no room. Holds in one workspace are
-   * taken one at a time, so two workers can't both fit into the last of a budget.
+   * taken one at a time, so two workers can't both fit into the last of a budget. With `plan`,
+   * the org plan's AI spend limit is checked first, across the org and under the org's lock.
    */
-  hold(lease: Lease, req: HoldRequest): Promise<HoldOutcome>;
+  hold(lease: Lease, req: HoldRequest, scope?: HoldScope): Promise<HoldOutcome>;
   /** Drops the attempt's hold, in the checkpoint that books what it really cost. */
   release(lease: Lease, stepSeq: number, attempt: number): Promise<void>;
 }
+
+const BUDGETS_ONLY: HoldScope = { budgets: true, plan: false };
 
 const SCOPE_ORDER: Readonly<Record<AiBudgetScope, number>> = { workspace: 0, workflow: 1, run: 2 };
 
 export function createAiBudgetHoldRepository(db: Kysely<Database>): AiBudgetHoldRepository {
   return {
-    async hold(lease, req) {
+    async hold(lease, req, scope = BUDGETS_ONLY) {
       const run = await sql<{ workspace_id: string; workflow_id: string }>`
         SELECT workspace_id, workflow_id FROM runs
         WHERE id = ${lease.runId} AND ${leaseHeld(lease)}`.execute(db);
@@ -57,14 +75,26 @@ export function createAiBudgetHoldRepository(db: Kysely<Database>): AiBudgetHold
       }
       const ws = row.workspace_id;
       const wf = row.workflow_id;
+      // The org lock is taken before the workspace's, on every path that takes both.
+      const plan = scope.plan ? await planRoom(db, lease, req, ws) : null;
+      if (plan?.kind === 'plan_exceeded') return plan;
       // A workspace with no budget holds nothing and waits for no one.
-      const any = await db
-        .selectFrom('ai_budgets')
-        .select('scope')
-        .where('workspace_id', '=', ws)
-        .limit(1)
-        .executeTakeFirst();
-      if (any === undefined) return { kind: 'held', holdMicros: '0' };
+      const any = scope.budgets
+        ? await db
+            .selectFrom('ai_budgets')
+            .select('scope')
+            .where('workspace_id', '=', ws)
+            .limit(1)
+            .executeTakeFirst()
+        : undefined;
+      if (any === undefined) {
+        if (plan === null) return { kind: 'held', holdMicros: '0' };
+        // The budget path clears this workspace's expired holds; with no budget, this one does.
+        await sql`
+          DELETE FROM ai_budget_holds
+          WHERE workspace_id = ${ws} AND expires_at <= now() AND ${leaseHeld(lease)}`.execute(db);
+        return putHold(db, lease, req, row, plan.hold);
+      }
       // Its own key, never the api's budget-change lock: this transaction already holds the job
       // row, and the api's change transaction must stay free of any run lock (D-1352).
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`relay.ai_budget_holds:${ws}`}, 0))`.execute(
@@ -126,8 +156,12 @@ export function createAiBudgetHoldRepository(db: Kysely<Database>): AiBudgetHold
                OR (b.scope = 'workflow' AND b.workflow_id = ${wf})
                OR (b.scope = 'run' AND b.workflow_id IN ('', ${wf})))`.execute(db);
       const first = res.rows[0];
-      // None of the workspace's budgets covers this run, so there is nothing to hold against.
-      if (first === undefined) return { kind: 'held', holdMicros: '0' };
+      // None of the workspace's budgets covers this run, so only the plan, if any, holds it.
+      if (first === undefined) {
+        return plan === null
+          ? { kind: 'held', holdMicros: '0' }
+          : putHold(db, lease, req, row, plan.hold);
+      }
       const hold = first.hold;
       const short = res.rows
         .filter((b) => {
@@ -151,16 +185,7 @@ export function createAiBudgetHoldRepository(db: Kysely<Database>): AiBudgetHold
           holdMicros: hold,
         };
       }
-      const put = await sql`
-        INSERT INTO ai_budget_holds (run_id, step_seq, attempt, workspace_id, workflow_id,
-          hold_micros, expires_at)
-        SELECT ${lease.runId}, ${req.stepSeq}, ${req.attempt}, ${ws}, ${wf}, ${hold}::bigint,
-          now() + make_interval(secs => ${req.ttlMs}::double precision / 1000)
-        WHERE ${leaseHeld(lease)}
-        ON CONFLICT (run_id, step_seq, attempt) DO UPDATE
-        SET hold_micros = EXCLUDED.hold_micros, expires_at = EXCLUDED.expires_at`.execute(db);
-      if (Number(put.numAffectedRows ?? 0n) === 0) await requireLease(db, lease);
-      return { kind: 'held', holdMicros: hold };
+      return putHold(db, lease, req, row, hold);
     },
 
     async release(lease, stepSeq, attempt) {
@@ -170,4 +195,69 @@ export function createAiBudgetHoldRepository(db: Kysely<Database>): AiBudgetHold
           AND ${leaseHeld(lease)}`.execute(db);
     },
   };
+}
+
+/** The attempt's price at its model in force; a model with no price holds nothing. */
+async function priceOf(db: Kysely<Database>, req: HoldRequest): Promise<string> {
+  const res = await sql<{ micros: string }>`
+    SELECT ceil((${req.promptTokens}::numeric * input_per_million_micros
+                 + ${req.completionTokens}::numeric * output_per_million_micros) / 1000000
+           )::bigint::text AS micros
+    FROM ai_prices
+    WHERE model = ${req.model} AND effective_from <= now()
+    ORDER BY effective_from DESC
+    LIMIT 1`.execute(db);
+  return res.rows[0]?.micros ?? '0';
+}
+
+/**
+ * The org plan's AI spend limit against this UTC month's spend and every other attempt's live
+ * hold across the org, read by the owner's function that takes the org's hold lock (REQ-752).
+ * Null when the plan sets no limit.
+ */
+async function planRoom(
+  db: Kysely<Database>,
+  lease: Lease,
+  req: HoldRequest,
+  ws: string,
+): Promise<({ kind: 'plan_exceeded' } & PlanShortfall) | { kind: 'fits'; hold: string } | null> {
+  const res = await sql<{ plan_limit: string; spent: string; held: string }>`
+    SELECT plan_limit::text, spent::text, held::text
+    FROM relay_plan_ai_spend(${ws}, ${lease.runId}, ${req.stepSeq}::int, ${req.attempt}::int)`.execute(
+    db,
+  );
+  const room = res.rows[0];
+  if (room === undefined) return null;
+  const hold = await priceOf(db, req);
+  // A spent limit stops even a call with no price: it can't be shown to fit.
+  const need = BigInt(hold) > 0n ? BigInt(hold) : 1n;
+  if (BigInt(room.spent) + BigInt(room.held) + need <= BigInt(room.plan_limit)) {
+    return { kind: 'fits', hold };
+  }
+  return {
+    kind: 'plan_exceeded',
+    limitMicros: room.plan_limit,
+    spentMicros: room.spent,
+    heldMicros: room.held,
+    holdMicros: hold,
+  };
+}
+
+async function putHold(
+  db: Kysely<Database>,
+  lease: Lease,
+  req: HoldRequest,
+  run: { readonly workspace_id: string; readonly workflow_id: string },
+  hold: string,
+): Promise<HoldOutcome> {
+  const put = await sql`
+    INSERT INTO ai_budget_holds (run_id, step_seq, attempt, workspace_id, workflow_id,
+      hold_micros, expires_at)
+    SELECT ${lease.runId}, ${req.stepSeq}, ${req.attempt}, ${run.workspace_id}, ${run.workflow_id},
+      ${hold}::bigint, now() + make_interval(secs => ${req.ttlMs}::double precision / 1000)
+    WHERE ${leaseHeld(lease)}
+    ON CONFLICT (run_id, step_seq, attempt) DO UPDATE
+    SET hold_micros = EXCLUDED.hold_micros, expires_at = EXCLUDED.expires_at`.execute(db);
+  if (Number(put.numAffectedRows ?? 0n) === 0) await requireLease(db, lease);
+  return { kind: 'held', holdMicros: hold };
 }

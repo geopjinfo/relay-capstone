@@ -5628,7 +5628,7 @@ Decision D-2072.
 - Through the table the api reads only its own org's counters and writes them only through the rollup. The rollup and recount functions are the rollup job's system calls and see every org; the worker can't call either.
 
 ### REQ-752 Enforcement points (v3 Must, T5)
-Part one (D-2183, D-2184) holds runs and workflows to the org's plan; part two (D-2185, D-2234) holds members and workspaces. AI spend and storage are still to come.
+Part one (D-2183, D-2184) holds runs and workflows to the org's plan; part two (D-2185, D-2234) holds members and workspaces; part three (D-2239, D-2240, D-2241) holds AI spend in the worker. Storage is still to come.
 - In multi mode a manual trigger, hook, schedule fire, re-run (single or bulk) or recovery counts against the plan's `runs_per_month` (REQ-750) before the run is inserted, in the api's own transaction and never in a worker checkpoint. A refused schedule fire is recorded as a failed occurrence and the schedule moves on; a refused bulk re-run item is marked failed with the code. A failed run's handler and a call_workflow child still start, as they belong to a run already going.
 - A new workflow (create, compile, template, promotion import, the setup wizard's starter) counts against the plan's `workflows`.
 - A new workspace (`POST /orgs/{slug}/workspaces`) counts against the plan's `workspaces`, in the transaction that writes it. Archived workspaces still count. A new org's first workspace is not held, as it starts on the free plan.
@@ -5637,6 +5637,14 @@ Part one (D-2183, D-2184) holds runs and workflows to the org's plan; part two (
 - At 100% of a limit the call is refused with 409 `plan_limit_reached`, a message saying what the plan allows, what is used and how to get past it (runs: the next UTC month or a larger plan; workflows and workspaces: a larger plan, as no route deletes one; members: remove one or a larger plan), and one detail with the path `plan.limits.<key>` and "used of limit used" (the recover route's 409 has no details, so its message alone carries them). Nothing is written.
 - From 80% (REQ-755's `usageLevel`, counting the one just admitted) a successful trigger, hook, workflow create, workspace create or invite accept answers with `Relay-Plan-Warning: <key>; used=<n>; limit=<n>`.
 - No limit on the key, or no plan row for the org, reads no usage and refuses nothing. Single mode never reads the plan, so a single-mode install behaves as before whatever its plan row says.
+Part three, AI spend in the worker:
+- In multi mode, on a worker whose model key is real (`AI_PROVIDER` direct or prism), an `ai` or `agent` step that isn't routed through the workspace's own key (`ai_routes`, REQ-416) holds its most expensive outcome (REQ-417's sizing, at the model it will ask for) against the plan's `ai_spend_micros_per_month` before it calls the model, after its cancel check, in a fenced transaction of its own and with or without `RELAY_AI_BUDGETS`.
+- The hold fits when the org's AI spend booked in `ai_cost_ledger` this UTC month across all its workspaces, plus the live holds of every other attempt in the org, plus this hold, is at most the limit. A spent limit stops even a model with no price. Holds in one org are taken one at a time, under the org's lock and then the workspace's.
+- If it doesn't fit, the step fails permanent `plan_limit_reached`, is not retried, calls no model and books nothing, and the run ends `failed`. The message names `plan.limits.ai_spend_micros_per_month`, its limit, what is spent and held, what the step could cost, and that the limit resets with the next UTC month or a larger plan. The plan is checked before the workspace's budgets.
+- The attempt's result checkpoint drops the hold as it books the real cost, on every outcome, as REQ-417's do; a crashed attempt's hold expires the same way.
+- The worker still can't read plans: it asks `relay_plan_ai_spend` (migration 0182), an owner's function only `relay_worker` may run, which answers nothing when the plan sets no limit and fails the read when the stored limit isn't a whole number.
+- Single mode, and a mock or recorded worker, build no plan check. Routed steps aren't held to the plan.
+- Part four (not built): storage (`storage_bytes`) at write, once the usage page (REQ-755) defines what storage counts.
 
 ## v3 T7 plans and billing
 

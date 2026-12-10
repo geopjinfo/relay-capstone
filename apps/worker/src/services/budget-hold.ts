@@ -1,5 +1,5 @@
 import type { StepResult } from '@relay/engine';
-import type { BudgetShortfall, HoldRequest } from '@relay/db';
+import type { BudgetShortfall, HoldRequest, PlanShortfall } from '@relay/db';
 
 /** The worker's AI settings a hold is priced from (REQ-417). */
 export interface AiBudgetHolds {
@@ -78,6 +78,26 @@ export function budgetExceeded(s: BudgetShortfall): StepResult {
       )} held by steps running now leave ${usd((left > 0n ? left : 0n).toString())}, and this step can cost up to ${usd(
         s.holdMicros,
       )}`,
+    },
+  };
+}
+
+/**
+ * The step's result when the org plan's AI spend limit has no room (REQ-752): permanent, so it
+ * is never retried, and before any model call.
+ */
+export function planLimitReached(s: PlanShortfall): StepResult {
+  const left = BigInt(s.limitMicros) - BigInt(s.spentMicros) - BigInt(s.heldMicros);
+  return {
+    kind: 'failed',
+    class: 'permanent',
+    error: {
+      code: 'plan_limit_reached',
+      message: `the org's plan allows ${usd(s.limitMicros)} of AI spend a month (plan.limits.ai_spend_micros_per_month): ${usd(
+        s.spentMicros,
+      )} spent and ${usd(s.heldMicros)} held by steps running now leave ${usd(
+        (left > 0n ? left : 0n).toString(),
+      )}, and this step can cost up to ${usd(s.holdMicros)}; the limit resets with the next UTC month, or move to a larger plan`,
     },
   };
 }

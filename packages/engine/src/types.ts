@@ -48,7 +48,8 @@ export type StepErrorCode =
   | 'invalid_params'
   | 'output_mismatch'
   | 'knowledge_base_unavailable'
-  | 'not_in_plan';
+  | 'not_in_plan'
+  | 'plan_limit_reached';
 
 export interface StepError {
   readonly code: StepErrorCode;
