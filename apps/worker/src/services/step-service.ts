@@ -57,6 +57,7 @@ import { ledgerCalls } from './cost-calls.js';
 import { attemptHold, budgetExceeded, type AiBudgetHolds } from './budget-hold.js';
 import type { ConnectionResolver } from './connection-resolver.js';
 import type { SentToken } from './oauth2-tokens.js';
+import type { AiKeyChoice, AiKeyPolicy } from './ai-key-policy.js';
 import type { RunKeyResolver } from './run-key-resolver.js';
 import type { SecretResolver } from './secret-resolver.js';
 
@@ -96,6 +97,11 @@ export interface StepServiceDeps {
    * present only when this worker can open the secrets store.
    */
   readonly runKeys?: RunKeyResolver;
+  /**
+   * Multi mode on a worker with a real key: which key an unrouted model step may use (REQ-754).
+   * Absent in single mode, where every step runs on the install's key as before.
+   */
+  readonly aiKeys?: AiKeyPolicy;
   /**
    * RELAY_AI_NODE_MODELS: per-node models and their allowlist (REQ-289). A run pins its
    * workflow's choices at its first claim and keeps them (D-1506).
@@ -658,6 +664,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     /** Null when no executor ran: a resumed wait, or a result the planner decided. */
     elapsedMs: number | null,
     dispatchProvedNoEffect = false,
+    /** The attempt's calls ran on the operator's key in multi mode (REQ-754). */
+    operatorKey = false,
   ): Promise<Checkpointed> {
     // Only the open row of this step_seq carries earlier attempts; a fresh step starts empty.
     const prior = p.openPrior.stepSeq === planned.stepSeq ? p.openPrior : NO_PRIOR;
@@ -714,7 +722,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
 
     const calls =
       deps.costLedger === true
-        ? ledgerCalls({ stepSeq: planned.stepSeq, nodeId: planned.node.id }, attempt, result)
+        ? ledgerCalls(
+            { stepSeq: planned.stepSeq, nodeId: planned.node.id },
+            attempt,
+            result,
+            operatorKey,
+          )
         : [];
 
     const holds = deps.aiBudgets !== undefined && isModelStep(planned);
@@ -799,7 +812,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     planned: PlannedStep,
     attempt: number,
     ctx: RunHandlerContext,
-  ): Promise<{ result: StepResult; elapsedMs: number | null; blockedBeforeExecutor?: true }> {
+  ): Promise<{
+    result: StepResult;
+    elapsedMs: number | null;
+    blockedBeforeExecutor?: true;
+    operatorKey?: true;
+  }> {
     if (planned.result !== undefined) return { result: planned.result, elapsedMs: null };
     const executor = executors[planned.nodeType];
     if (executor === undefined) {
@@ -905,6 +923,18 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         ...(pinned === undefined ? {} : { version: pinned }),
       };
     }
+    // Multi mode: an unrouted model step runs on the operator's key only if the plan grants it.
+    let keyChoice: AiKeyChoice | undefined;
+    if (aiRoute === undefined && deps.aiKeys !== undefined && isModelStep(planned)) {
+      keyChoice = await deps.aiKeys.choose(p.run.workspaceId);
+      if (keyChoice.kind === 'refused') {
+        return {
+          result: keyChoice.result,
+          elapsedMs: Math.max(0, now() - started),
+          blockedBeforeExecutor: true,
+        };
+      }
+    }
     // Anything other than a StepResult (a thrown non-upstream error) is a runner bug (D-059).
     const cap = p.run.snapshot.limits.max_ai_tokens;
     const budget =
@@ -920,6 +950,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
       ...(aiRoute === undefined ? {} : { aiRoute }),
+      ...(keyChoice?.kind === 'mock' ? { aiProvider: keyChoice.provider } : {}),
       ...(p.run.snapshot.ai_cache === true ? { aiCache: true } : {}),
       ...(deps.nodeModels === undefined ? {} : { nodeModels: pinnedModels(p) }),
       workspaceId: p.run.workspaceId,
@@ -934,8 +965,13 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     // target that refused the credential did nothing. A second 401 stands. A stopped attempt
     // sends nothing more; its dispatching row is re-sent by whoever takes the job.
     const connections = deps.connections;
+    // A model step sends no connection token, so it always returns here.
     if (connections === undefined || sent.length === 0 || !unauthorized(first) || isAborted(ctx))
-      return { result: first, elapsedMs: elapsed() };
+      return {
+        result: first,
+        elapsedMs: elapsed(),
+        ...(keyChoice?.kind === 'operator' ? { operatorKey: true as const } : {}),
+      };
     ctx.log.info('step target refused its OAuth2 token; refreshing it and sending once more');
     try {
       await connections.rejected(p.run, sent);
@@ -1186,7 +1222,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       if (refused !== null) return commitResult(lease, ctx, p, planned, refused, attempt, null);
     }
     if (isAborted(ctx)) return { done: true, aborted: true };
-    const { result, elapsedMs, blockedBeforeExecutor } = await execute(p, planned, attempt, ctx);
+    const { result, elapsedMs, blockedBeforeExecutor, operatorKey } = await execute(
+      p,
+      planned,
+      attempt,
+      ctx,
+    );
     // An aborted attempt commits nothing: its dispatching row stays open for a re-send.
     if (isAborted(ctx)) return { done: true, aborted: true };
     // A reclaimed dispatching row can already have been sent by its previous lease holder.
@@ -1202,7 +1243,17 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       planned.isSideEffect &&
       open?.status !== 'dispatching' &&
       (blockedBeforeExecutor === true || refusedBeforeSend);
-    return commitResult(lease, ctx, p, planned, result, attempt, elapsedMs, proved);
+    return commitResult(
+      lease,
+      ctx,
+      p,
+      planned,
+      result,
+      attempt,
+      elapsedMs,
+      proved,
+      operatorKey === true,
+    );
   }
 
   /**

@@ -5541,6 +5541,15 @@ Decision D-2072.
 - With `RELAY_USAGE_METERING` on (off by default, refused under graded) the api rolls up today and the 7 days before it every `RELAY_USAGE_ROLLUP_EVERY_SECONDS` (900), so a day is still counted and closed after an outage of up to a week, then recounts the latest closed day and logs an error when usage was missed. A pass that fails is logged as an error.
 - Through the table the api reads only its own org's counters and writes them only through the rollup. The rollup and recount functions are the rollup job's system calls and see every org; the worker can't call either.
 
+### REQ-754 AI keys in multi mode (v3 Must, T5)
+Decisions D-2186 to D-2188. Part one is run steps in the worker; part two (eval runs, embeddings, the api's NL compiler) is listed below.
+- In multi mode, on a worker whose model key is real (`AI_PROVIDER` direct or prism), an `ai` or `agent` step picks its key in order: the workspace's own key, when the step is routed (`ai_routes`, REQ-416); else the operator's key, only if the org's plan sets `operator_ai_key: true`; else the tenant mock at `AI_TENANT_MOCK_URL`, when the worker has one; else the step fails permanent `ai_key_required` before any call, with a message naming the two fixes.
+- `operator_ai_key` is an optional boolean in the REQ-750 limits object; missing means no. It is a flag, not a counted limit. The worker still can't read plans: it asks `relay_org_operator_ai_key(workspace)` (migration 0163), an owner's function that answers true only for a JSON `true` in the org's plan and false for anything else, no plan or an unknown workspace. A failed read throws, so the attempt is retried rather than guessed.
+- Every call on the operator's key is booked in `ai_cost_ledger` with `operator_key` true. The REQ-751 rollup counts that spend per org and day as its own meter, `ai_operator_spend_micros`, a part of `ai_spend_micros`; an org with none gets no row for it.
+- A multi-mode worker with a real key refuses to start without `RELAY_COST_LEDGER`, so operator-key spend is always booked. `AI_TENANT_MOCK_URL` is refused outside multi mode, and its host joins the SSRF deny list. A mock or recorded worker spends no key and is unchanged.
+- Single mode builds none of this: every step runs on the install's key exactly as before, and ledger rows read `operator_key` false.
+- Part two (not built): eval runs, knowledge-base embeddings and the api's NL compiler (`AI_API_KEY`) go through the same grant.
+
 ## v3 T7 plans and billing
 
 ### REQ-770 Plan catalog (v3 Could, T7)

@@ -40,7 +40,7 @@ export function createMeterReporter(opts: {
 }): MeterReporter {
   const now = opts.now ?? (() => new Date());
   const meters = (['runs', 'steps', 'ai_spend_micros'] as const).filter(
-    (m): m is UsageMeter => opts.events[m] !== undefined,
+    (m) => opts.events[m] !== undefined,
   );
 
   async function send(r: PendingMeterReport, eventName: string): Promise<boolean> {

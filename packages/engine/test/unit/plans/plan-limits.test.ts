@@ -35,4 +35,14 @@ describe('plan limits (REQ-750)', () => {
     expect(parsePlanLimits({ queued_jobs: 0 }).queued_jobs).toBe(0);
     expect(parsePlanLimits({ queued_jobs: null }).queued_jobs).toBeNull();
   });
+
+  it("REQ-754: the operator's AI key is off unless a plan grants it, and only a boolean grants it", () => {
+    expect(UNLIMITED_PLAN.limits.operator_ai_key).toBeUndefined();
+    expect(parsePlanLimits({ operator_ai_key: true }).operator_ai_key).toBe(true);
+    expect(parsePlanLimits({ operator_ai_key: false }).operator_ai_key).toBe(false);
+    expect(planLimitsSchema.safeParse({ operator_ai_key: 'yes' }).success).toBe(false);
+    expect(planLimitsSchema.safeParse({ operator_ai_key: 1 }).success).toBe(false);
+    // A flag, not a counted limit: enforcement points never read it as one.
+    expect(PLAN_LIMIT_KEYS).not.toContain('operator_ai_key');
+  });
 });

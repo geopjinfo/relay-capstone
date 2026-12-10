@@ -422,7 +422,9 @@ export {
   type PendingMeterReport,
 } from './repositories/usage-repository.js';
 export {
+  createOperatorAiKeyGrants,
   createOrgPlanRepository,
+  type OperatorAiKeyGrants,
   type OrgPlanRepository,
 } from './repositories/org-plan-repository.js';
 export {

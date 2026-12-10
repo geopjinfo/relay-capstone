@@ -1,5 +1,5 @@
 import { parsePlanLimits, type OrgPlan } from '@relay/engine';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
@@ -30,6 +30,24 @@ export function createOrgPlanRepository(
           cause: err,
         });
       }
+    },
+  };
+}
+
+/**
+ * Whether the org that owns a workspace may run tenant AI steps on the operator's key (REQ-754).
+ * The worker can't read plans, so it asks an owner's function for this one answer.
+ */
+export interface OperatorAiKeyGrants {
+  granted(workspaceId: string): Promise<boolean>;
+}
+
+export function createOperatorAiKeyGrants(db: Kysely<Database>): OperatorAiKeyGrants {
+  return {
+    async granted(workspaceId) {
+      const res = await sql<{ granted: boolean }>`
+        SELECT relay_org_operator_ai_key(${workspaceId}) AS granted`.execute(db);
+      return res.rows[0]?.granted === true;
     },
   };
 }

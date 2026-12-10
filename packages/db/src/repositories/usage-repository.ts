@@ -2,7 +2,13 @@ import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
 import type { Database } from '../schema/tables.js';
 
-export const USAGE_METERS = ['runs', 'steps', 'ai_spend_micros'] as const;
+export const USAGE_METERS = [
+  'runs',
+  'steps',
+  'ai_spend_micros',
+  // The part of ai_spend_micros a tenant ran on the operator's model key (REQ-754).
+  'ai_operator_spend_micros',
+] as const;
 export type UsageMeter = (typeof USAGE_METERS)[number];
 
 /** A UTC calendar day, `YYYY-MM-DD`. */
