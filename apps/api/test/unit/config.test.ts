@@ -52,6 +52,23 @@ describe('api config', () => {
     ).toContain('RELAY_HOSTED_DEMO: must be off with RELAY_TENANCY=multi');
   });
 
+  it('REQ-780: RELAY_OPERATOR_USER_IDS lists the platform operators in multi mode only', () => {
+    const multi = { ...BASE, RELAY_PROFILE: 'production', RELAY_TENANCY: 'multi' };
+    expect(loadApiConfig(multi).operatorUserIds).toEqual([]);
+    expect(
+      loadApiConfig({ ...multi, RELAY_OPERATOR_USER_IDS: 'usr_op1,usr_op2,usr_op1' })
+        .operatorUserIds,
+    ).toEqual(['usr_op1', 'usr_op2']);
+    expect(errorFor({ ...multi, RELAY_OPERATOR_USER_IDS: 'op@example.com' }).variables).toEqual([
+      'RELAY_OPERATOR_USER_IDS',
+    ]);
+    expect(
+      errorFor({ ...BASE, RELAY_PROFILE: 'production', RELAY_OPERATOR_USER_IDS: 'usr_op1' })
+        .message,
+    ).toContain('RELAY_OPERATOR_USER_IDS: needs RELAY_TENANCY=multi');
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).operatorUserIds).toEqual([]);
+  });
+
   it('REQ-590: RELAY_ENVIRONMENT names the deployment under production, is ignored under graded, and must be a known name', () => {
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
     expect(loadApiConfig({ ...prod, RELAY_ENVIRONMENT: 'staging' }).environment).toBe('staging');
@@ -269,12 +286,37 @@ describe('api config', () => {
     expect(loadApiConfig(prod).settingsEnv.overrides).toEqual({});
   });
 
+  it('REQ-787: RELAY_RATE_SESSION sets the signed-in request limit, 1200 by default, and is no runtime setting', () => {
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).rateLimits?.limits.session).toBe(1_200);
+    const set = loadApiConfig({ ...prod, RELAY_RATE_SESSION: '30' });
+    expect(set.rateLimits?.limits.session).toBe(30);
+    // An operator value; it never shows up as a runtime setting a workspace could override.
+    expect(set.settingsEnv.overrides).toEqual({});
+    for (const bad of ['0', '1000001', 'many']) {
+      expect(errorFor({ ...prod, RELAY_RATE_SESSION: bad }).variables).toEqual([
+        'RELAY_RATE_SESSION',
+      ]);
+    }
+  });
+
+  it("REQ-756: RELAY_RATE_ORG sets an org's request limit where its plan sets none, 6000 by default", () => {
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).rateLimits?.limits.org).toBe(6_000);
+    const set = loadApiConfig({ ...prod, RELAY_RATE_ORG: '40' });
+    expect(set.rateLimits?.limits.org).toBe(40);
+    expect(set.settingsEnv.overrides).toEqual({});
+    for (const bad of ['0', '1000001', 'lots']) {
+      expect(errorFor({ ...prod, RELAY_RATE_ORG: bad }).variables).toEqual(['RELAY_RATE_ORG']);
+    }
+  });
+
   it('REQ-260: rate limits exist only with RELAY_RATE_LIMITS, on by default under production', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).rateLimits).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
     expect(loadApiConfig(prod).rateLimits).toEqual({
       windowSeconds: 60,
-      limits: { hook_ip: 300, hook_workflow: 600, api_key: 600 },
+      limits: { hook_ip: 300, hook_workflow: 600, api_key: 600, session: 1_200, org: 6_000 },
     });
     expect(
       loadApiConfig({
@@ -284,7 +326,10 @@ describe('api config', () => {
         RELAY_RATE_HOOK_WORKFLOW: '50',
         RELAY_RATE_API_KEY: '20',
       }).rateLimits,
-    ).toEqual({ windowSeconds: 10, limits: { hook_ip: 5, hook_workflow: 50, api_key: 20 } });
+    ).toEqual({
+      windowSeconds: 10,
+      limits: { hook_ip: 5, hook_workflow: 50, api_key: 20, session: 1_200, org: 6_000 },
+    });
     expect(loadApiConfig({ ...prod, RELAY_RATE_LIMITS: 'false' }).rateLimits).toBeNull();
     expect(
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_RATE_LIMITS: 'true' }).variables,
@@ -1763,5 +1808,85 @@ describe('secret-put value (REQ-509)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Google and GitHub sign-in config (REQ-722)', () => {
+  const without = (env: Record<string, string>, ...names: string[]) =>
+    Object.fromEntries(Object.entries(env).filter(([k]) => !names.includes(k)));
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_PUBLIC_URL: 'https://relay.example.com/',
+    RELAY_GOOGLE_CLIENT_ID: 'google-client.apps.googleusercontent.com',
+    RELAY_GOOGLE_CLIENT_SECRET: 'google-secret',
+    RELAY_GITHUB_CLIENT_ID: 'Ov23liexample',
+    RELAY_GITHUB_CLIENT_SECRET: 'github-secret',
+  };
+
+  it('REQ-722: each provider with its pair set gets its callback under the public URL', () => {
+    const c = loadApiConfig(READY);
+    expect(c.signInProviders.google).toEqual({
+      clientId: 'google-client.apps.googleusercontent.com',
+      clientSecret: 'google-secret',
+      redirectUrl: 'https://relay.example.com/auth/google/callback',
+      timeoutMs: 10_000,
+    });
+    expect(c.signInProviders.github?.redirectUrl).toBe(
+      'https://relay.example.com/auth/github/callback',
+    );
+    const googleOnly = without(READY, 'RELAY_GITHUB_CLIENT_ID', 'RELAY_GITHUB_CLIENT_SECRET');
+    expect(loadApiConfig(googleOnly).signInProviders.github).toBeNull();
+  });
+
+  it('REQ-722: half a pair, or no public URL, fails at startup; graded ignores them', () => {
+    expect(errorFor(without(READY, 'RELAY_GOOGLE_CLIENT_SECRET')).variables).toEqual([
+      'RELAY_GOOGLE_CLIENT_SECRET',
+    ]);
+    expect(errorFor(without(READY, 'RELAY_PUBLIC_URL')).variables).toEqual(['RELAY_PUBLIC_URL']);
+    expect(
+      errorFor({
+        ...READY,
+        RELAY_OIDC_LOGIN: 'true',
+        RELAY_OIDC_PRESET: 'google',
+        RELAY_OIDC_CLIENT_ID: 'sso',
+        RELAY_OIDC_CLIENT_SECRET: 'sso-secret',
+        RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+      }).variables,
+    ).toContain('RELAY_GOOGLE_CLIENT_ID');
+    const graded = loadApiConfig({ ...READY, RELAY_PROFILE: 'graded' });
+    expect(graded.signInProviders).toEqual({ google: null, github: null });
+  });
+});
+
+describe('terms version config (REQ-727)', () => {
+  it('REQ-727: RELAY_TERMS_VERSION defaults, is taken as set, and a malformed one fails at startup', () => {
+    const env = { ...BASE, RELAY_DEMO_TOKEN: STRONG };
+    expect(loadApiConfig(env).termsVersion).toBe('2026-12-01');
+    expect(loadApiConfig({ ...env, RELAY_TERMS_VERSION: 'v2.1' }).termsVersion).toBe('v2.1');
+    expect(errorFor({ ...env, RELAY_TERMS_VERSION: 'v 2' }).variables).toEqual([
+      'RELAY_TERMS_VERSION',
+    ]);
+  });
+});
+
+describe('sign-up config (REQ-720, REQ-724)', () => {
+  it('REQ-724: sign-up is open by default; the Turnstile pair goes together', () => {
+    const env = { ...BASE, RELAY_DEMO_TOKEN: STRONG };
+    expect(loadApiConfig(env).signup).toEqual({ mode: 'open', turnstile: null });
+    const both = loadApiConfig({
+      ...env,
+      RELAY_SIGNUP: 'invite_only',
+      RELAY_TURNSTILE_SITE_KEY: '0x4AAAAexample',
+      RELAY_TURNSTILE_SECRET: 'turnstile-secret',
+    });
+    expect(both.signup).toEqual({
+      mode: 'invite_only',
+      turnstile: { siteKey: '0x4AAAAexample', secret: 'turnstile-secret', failOpen: false },
+    });
+    expect(errorFor({ ...env, RELAY_TURNSTILE_SITE_KEY: '0x4AAAAexample' }).variables).toEqual([
+      'RELAY_TURNSTILE_SECRET',
+    ]);
   });
 });

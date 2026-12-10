@@ -1,3 +1,4 @@
+import { WorkspaceKeyShreddedError } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
 import type { Database, SecretStatusColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
@@ -77,6 +78,17 @@ const toVersion = (r: VersionRow): SecretVersion => ({
   revokedAt: r.revoked_at,
 });
 
+// kek_id has to match its hex check; a shredded row never names a real KEK.
+const SHREDDED_KEK_ID = '0000000000000000';
+
+type KeyRow = { kek_id: string; wrapped_key: Buffer; shredded_at: Date | null };
+
+function liveKey(workspaceId: string, row: KeyRow | undefined): WorkspaceKey | null {
+  if (row === undefined) return null;
+  if (row.shredded_at !== null) throw new WorkspaceKeyShreddedError(workspaceId);
+  return { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+}
+
 export function createSecretRepository(
   db: Kysely<Database>,
   scope: WorkspaceScope,
@@ -86,11 +98,11 @@ export function createSecretRepository(
   async function lockKey(): Promise<WorkspaceKey | null> {
     const row = await db
       .selectFrom('workspace_keys')
-      .select(['kek_id', 'wrapped_key'])
+      .select(['kek_id', 'wrapped_key', 'shredded_at'])
       .where('workspace_id', '=', ws)
       .forUpdate()
       .executeTakeFirst();
-    return row === undefined ? null : { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+    return liveKey(ws, row);
   }
 
   return {
@@ -203,10 +215,10 @@ export function createSecretRepository(
     async readKey() {
       const row = await db
         .selectFrom('workspace_keys')
-        .select(['kek_id', 'wrapped_key'])
+        .select(['kek_id', 'wrapped_key', 'shredded_at'])
         .where('workspace_id', '=', ws)
         .executeTakeFirst();
-      return row === undefined ? null : { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+      return liveKey(ws, row);
     },
 
     activeVersions: (name, limit) =>
@@ -243,10 +255,10 @@ export function createSecretReader(db: Kysely<Database>): SecretReader {
     async key(workspaceId) {
       const row = await db
         .selectFrom('workspace_keys')
-        .select(['kek_id', 'wrapped_key'])
+        .select(['kek_id', 'wrapped_key', 'shredded_at'])
         .where('workspace_id', '=', workspaceId)
         .executeTakeFirst();
-      return row === undefined ? null : { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+      return liveKey(workspaceId, row);
     },
     async version(workspaceId, name, version) {
       const row = await db
@@ -286,6 +298,14 @@ export interface WorkspaceKeyRepository {
    * find nothing and report success.
    */
   seesEveryWorkspace(): Promise<boolean>;
+  /**
+   * Destroys the data key of every workspace in the org that still has a live one (REQ-763) and
+   * returns those workspace ids; a second call finds none. Owner only: the api can't set
+   * shredded_at.
+   */
+  shredOrg(orgId: string): Promise<readonly string[]>;
+  /** A typo in the operator's org id must fail, not shred nothing and report success. */
+  orgExists(orgId: string): Promise<boolean>;
 }
 
 export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKeyRepository {
@@ -295,6 +315,7 @@ export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKey
         .selectFrom('workspace_keys')
         .select(['workspace_id', 'kek_id', 'wrapped_key'])
         .where('kek_id', '<>', kekId)
+        .where('shredded_at', 'is', null)
         .where('workspace_id', '>', after)
         .orderBy('workspace_id')
         .limit(limit)
@@ -323,8 +344,60 @@ export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKey
         .selectFrom('workspace_keys')
         .select((eb) => eb.fn.countAll<string>().as('n'))
         .where('kek_id', '<>', kekId)
+        .where('shredded_at', 'is', null)
         .executeTakeFirstOrThrow();
       return Number(row.n);
+    },
+
+    async shredOrg(orgId) {
+      // A workspace that never sealed anything gets a shredded row too, so its first write later
+      // can't mint a fresh live key (createKey's insert does nothing on conflict).
+      const tombstones = await db
+        .insertInto('workspace_keys')
+        .columns(['workspace_id', 'kek_id', 'wrapped_key', 'shredded_at'])
+        .expression((eb) =>
+          eb
+            .selectFrom('workspaces')
+            .select([
+              'id',
+              sql<string>`${SHREDDED_KEK_ID}`.as('kek_id'),
+              sql<Buffer>`''::bytea`.as('wrapped_key'),
+              sql<Date>`now()`.as('shredded_at'),
+            ])
+            .where('org_id', '=', orgId)
+            .where((w2) =>
+              w2.not(
+                w2.exists(
+                  w2
+                    .selectFrom('workspace_keys as k')
+                    .select('k.workspace_id')
+                    .whereRef('k.workspace_id', '=', 'workspaces.id'),
+                ),
+              ),
+            ),
+        )
+        .onConflict((oc) => oc.column('workspace_id').doNothing())
+        .returning('workspace_id')
+        .execute();
+      const rows = await db
+        .updateTable('workspace_keys')
+        .set({ wrapped_key: Buffer.alloc(0), shredded_at: sql<Date>`now()` })
+        .where('shredded_at', 'is', null)
+        .where('workspace_id', 'in', (eb) =>
+          eb.selectFrom('workspaces').select('id').where('org_id', '=', orgId),
+        )
+        .returning('workspace_id')
+        .execute();
+      return [...tombstones, ...rows].map((r) => r.workspace_id).sort();
+    },
+
+    async orgExists(orgId) {
+      const row = await db
+        .selectFrom('organizations')
+        .select('id')
+        .where('id', '=', orgId)
+        .executeTakeFirst();
+      return row !== undefined;
     },
 
     async seesEveryWorkspace() {

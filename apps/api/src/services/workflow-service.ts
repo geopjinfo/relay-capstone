@@ -29,6 +29,7 @@ import {
   lintDefinition,
   resolvePromptRefs,
   MAX_CODE_SOURCE_BYTES,
+  typesOutsidePlan,
   validateDefinition,
   type Catalog,
   type CodeSourceProblem,
@@ -53,6 +54,7 @@ import type { Logger } from '../observability/logger.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
+import { planAdmits, type PlanRepositories, type PlanWarning } from './plan-gate.js';
 import { scheduleSpec } from './schedule-spec.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 import { workflowFacts, type WorkflowFacts } from '../lib/workflow-facts.js';
@@ -141,7 +143,7 @@ export interface WorkflowService {
     log: Logger,
     source: AuditSource,
     afterCreate?: AfterCreate,
-  ): Promise<Result<WorkflowRecord>>;
+  ): Promise<Result<CreatedWorkflow>>;
   /**
    * Replaces the definition. A published workflow moves back to draft (D-024), or with live edit
    * on keeps serving its published version while the draft changes (REQ-220).
@@ -355,8 +357,43 @@ export function unprotectedSends(
 /** Work done in a new draft's own transaction (REQ-346 tags an example there). */
 export type AfterCreate = (repos: Repositories, workflow: WorkflowRecord) => Promise<Result<void>>;
 
+/** A new workflow, with the plan warning when it leaves the org at 80% or more (REQ-752). */
+export type CreatedWorkflow = WorkflowRecord & { readonly planWarning?: PlanWarning };
+
+/** The first node whose extension type the org's plan leaves out, as a publish refusal. */
+async function typesOutsideOrgPlanOf(
+  repos: Pick<Repositories, 'orgPlans'>,
+  definition: WorkflowDefinition,
+  extension: ExtensionCatalog | null | undefined,
+): Promise<Result<never> | undefined> {
+  if (extension === null || extension === undefined) return undefined;
+  const types = definition.nodes.map((n) => n.type);
+  const extensionTypes = new Set(extension.nodeTypes);
+  // Only a definition with an extension step reads the plan at all.
+  if (!types.some((t) => extensionTypes.has(t))) return undefined;
+  const allowed = await repos.orgPlans.extensionNodes();
+  const [first] = typesOutsidePlan(types, extensionTypes, allowed);
+  if (first === undefined) return undefined;
+  const index = definition.nodes.findIndex((n) => n.type === first);
+  const nodeId = definition.nodes[index]?.id ?? first;
+  return fail(
+    'invalid_node_type',
+    `Node ${nodeId} is a ${first} step, which is not part of this organization's plan`,
+    [
+      {
+        code: 'invalid_node_type',
+        path: `nodes.${String(index)}.type`,
+        message: `${first} steps are not part of this organization's plan`,
+      },
+    ],
+  );
+}
+
 export function createWorkflowService(deps: {
-  readonly uow: UnitOfWork<Repositories>;
+  /** `plans` and `planUsage` are read only with `planLimits` set. */
+  readonly uow: UnitOfWork<Repositories & PlanRepositories>;
+  /** Multi mode (REQ-752, D-2183): a new workflow counts against the org plan's workflows. */
+  readonly planLimits?: true;
   readonly workspaceId: WorkspaceRef;
   readonly catalog: Catalog;
   readonly events?: SecurityEventSink;
@@ -769,6 +806,9 @@ export function createWorkflowService(deps: {
       const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
       return fail(first.code, first.message, details);
     }
+    // The org's plan may leave extension types out (REQ-765); refuse here, not at the step.
+    const outside = await typesOutsideOrgPlanOf(repos, frozen.value, deps.extension);
+    if (outside !== undefined) return outside;
     // Git deploys ask too: Relay-Git-Commit is an unverified drift guard, not proof of a review.
     if (
       reviewNeeded &&
@@ -911,6 +951,9 @@ export function createWorkflowService(deps: {
         }
         const restored = restoreRedacted(definition, null);
         if (!restored.ok) return placeholder(restored.path, restored.reason);
+        const planned =
+          deps.planLimits === true ? await planAdmits(repos, 'workflows', log) : ok(null);
+        if (!planned.ok) return planned;
         const named =
           deps.newWorkflowId === undefined
             ? restored.definition
@@ -935,7 +978,9 @@ export function createWorkflowService(deps: {
           summary: { after: { name: res.workflow.name, status: res.workflow.status } },
         });
         log.info({ workflow_id: res.workflow.id }, 'workflow created');
-        return ok(res.workflow);
+        return ok(
+          planned.value === null ? res.workflow : { ...res.workflow, planWarning: planned.value },
+        );
       }),
 
     update: async (id, definition, log, source) => {
@@ -1126,12 +1171,23 @@ export function createWorkflowService(deps: {
           : // REDACTED keeps the stored secret, as an edit read back from a GET does.
             { ...definition.trigger, secret: opts.webhookSecret ?? REDACTED };
         const next = { ...definition, trigger };
+        // Multi mode never lets a promoted bundle pick an install-wide id (REQ-705, REQ-706): a new
+        // workflow gets a server id and keeps the bundle's id as its slug in this workspace.
+        const slug = stored === null && deps.newWorkflowId !== undefined ? id : undefined;
+        const promotedId =
+          slug === undefined || deps.newWorkflowId === undefined ? id : deps.newWorkflowId();
         if (stored === null) {
+          if (deps.planLimits === true) {
+            const planned = await planAdmits(repos, 'workflows', opts.log);
+            if (!planned.ok) return planned;
+          }
           const fresh = deps.defaultRedaction;
+          const named = { ...next, id: promotedId };
           const res = await repos.workflows.create(
-            fresh === undefined || next.redaction !== undefined
-              ? next
-              : { ...next, redaction: { patterns: [...fresh.patterns] } },
+            fresh === undefined || named.redaction !== undefined
+              ? named
+              : { ...named, redaction: { patterns: [...fresh.patterns] } },
+            slug,
           );
           if (res.kind === 'duplicate')
             // No row by that id means another workflow here holds it as a slug (multi mode).
@@ -1155,7 +1211,7 @@ export function createWorkflowService(deps: {
         }
         const published = await publishIn(
           repos,
-          id,
+          promotedId,
           opts.log,
           source,
           opts.actor,

@@ -26,10 +26,13 @@ import type { BillingGateway } from '../../src/services/billing-service.js';
 import { createBotFrameworkVerifier } from '../../src/lib/bot-framework-token.js';
 import { loadApiConfig, purgeDatabaseOf } from '../../src/config.js';
 import { catalogFilesFor, omittedNodeTypes } from '../../src/lib/catalog-files.js';
+import type { TxtLookup } from '../../src/lib/dns-txt.js';
+import type { OrgProviderFactory } from '../../src/lib/org-sso-providers.js';
 import { loadTemplates } from '../../src/lib/template-store.js';
 import { createGatewayRouteChat } from '../../src/adapters/gateway-chat-client.js';
 import { createGatewayAdmin } from '../../src/adapters/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
+import type { SignInProviderClient } from '../../src/lib/sign-in-providers.js';
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
 import { readApiVersion } from '../../src/version.js';
@@ -53,6 +56,7 @@ import {
   wireRetentionJob,
   type EventStreamTuning,
   type WiredApi,
+  type Wiring,
 } from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
@@ -129,8 +133,16 @@ export async function startApi(
     readonly env?: Readonly<Record<string, string>>;
     /** The OIDC provider, built from the config like main.ts unless a test passes one. */
     readonly oidc?: OidcProvider;
+    /** Google and GitHub sign-in clients (REQ-722); tests pass fakes. */
+    readonly signInProviders?: readonly SignInProviderClient[];
+    /** A stand-in for Cloudflare's Turnstile check (REQ-724). */
+    readonly signupCaptcha?: NonNullable<NonNullable<Wiring['signup']>['captcha']>;
     /** A Google Workspace domain to require, for a test whose mock issuer can't be Google's. */
     readonly oidcHostedDomain?: string;
+    /** TXT answers for org domain proof (REQ-736), so a test never asks real DNS. */
+    readonly orgSsoDns?: TxtLookup;
+    /** Builds an org's provider (REQ-736), so a test's loopback IdP passes the SSRF guard. */
+    readonly orgSsoProviders?: OrgProviderFactory;
     /** Another harness's database, so a second api (a restart, a rotated KEK) shares it. */
     readonly database?: TestDatabase;
     /** The built console to serve under /console/ in browser tests. */
@@ -241,13 +253,18 @@ export async function startApi(
       ? {}
       : { connectionCodeExchange: opts.connectionCodeExchange }),
     publicUrl: config.publicUrl,
+    termsVersion: config.termsVersion,
+    signup: { mode: config.signup.mode, captcha: opts.signupCaptcha ?? null },
     environment: config.environment,
     demo: config.demo,
     // As main.ts does, with RELAY_BYOK on (REQ-653).
     ...(config.byok === null ? {} : { byok: byokServiceFor(config.byok, catalogs) }),
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),
+    ...(opts.orgSsoDns === undefined ? {} : { orgSsoDns: opts.orgSsoDns }),
+    ...(opts.orgSsoProviders === undefined ? {} : { orgSsoProviders: opts.orgSsoProviders }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
+    ...(opts.signInProviders === undefined ? {} : { signInProviders: opts.signInProviders }),
     ...(config.oidc === null
       ? {}
       : {
@@ -276,6 +293,7 @@ export async function startApi(
           },
         }),
     ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
+    operatorUserIds: config.operatorUserIds,
     ...(config.teams === null
       ? {}
       : {

@@ -45,10 +45,14 @@
           <li>
             <strong>Your account:</strong> your email address and, for a password account, a hash of
             your password (never the password) and the secret behind your authenticator app’s
-            one-time codes. That second factor is set up when a password account is created, and the
-            secret is encrypted when the install has a secrets key configured. If the install offers
-            single sign-on, it keeps the identity your provider sends: Google, Microsoft Entra ID,
-            Okta or another OpenID Connect provider the operator sets up.
+            one-time codes. That second factor is set up when a password account is created, or
+            later from your account page, and the secret is encrypted when the install has a secrets
+            key configured. A set-up you start but don’t finish lapses after ten minutes and is
+            deleted within the next hour and a half. If the install offers single sign-on, it keeps
+            the identity your provider sends: Google, Microsoft Entra ID, Okta or another OpenID
+            Connect provider the operator sets up. If you sign in with or link your own Google or
+            GitHub account, it keeps that account’s id and its verified email address, until you
+            unlink it from your account page.
           </li>
           <li>
             <strong>Sign-in sessions:</strong> each time you sign in, a session records when it
@@ -83,6 +87,14 @@
         <ul>
           <li><code>__Host-relay_session</code> keeps you signed in.</li>
           <li><code>__Host-relay_oidc</code> lasts a few minutes, during a single sign-on.</li>
+          <li>
+            <code>__Host-relay_sso</code> lasts a few minutes, during a sign-in through your
+            organization's single sign-on.
+          </li>
+          <li>
+            <code>__Host-relay_provider</code> lasts a few minutes, during a sign-in with Google or
+            GitHub.
+          </li>
           <li>
             <code>__Host-relay_oauth_consent</code> lasts a few minutes, while you connect an
             outside account to a workspace.

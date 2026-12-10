@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createDb,
+  createOperatorAiKeyGrants,
   createOrgPlanRepository,
   createPool,
   createUnitOfWork,
@@ -117,6 +118,39 @@ describe('org plans (REQ-750)', () => {
     }
   });
 
+  it("REQ-756: the api login reads its workspace's org and raw plan limits, null limits with no plan row", async () => {
+    const login = `relay_api_orglim_${randomBytes(4).toString('hex')}`;
+    await db.pool.query(`CREATE ROLE ${login} LOGIN PASSWORD '${PASSWORD}' IN ROLE relay_api`);
+    const url = new URL(db.url);
+    url.username = login;
+    url.password = PASSWORD;
+    const pool = createPool(
+      {
+        connectionString: url.toString(),
+        max: 1,
+        applicationName: 'relay-api:test',
+        statementTimeoutMs: 5_000,
+        idleInTransactionTimeoutMs: 15_000,
+      },
+      { onIdleClientError: () => undefined },
+    );
+    try {
+      const read = (workspaceId: string) =>
+        createUnitOfWork(createDb(pool), (ex) => createOrgPlanRepository(ex, { workspaceId }), {
+          workspaceId,
+        }).transaction(async (repo) => ({ ok: true, found: await repo.orgLimits() }));
+      expect((await read('ws_team_b')).found).toEqual({
+        orgId: 'org_team',
+        limits: { runs_per_month: 5000, retention_days: 30 },
+      });
+      expect((await read('ws_none')).found).toEqual({ orgId: 'org_none', limits: null });
+      expect((await read('ws_missing')).found).toBeNull();
+    } finally {
+      await pool.end();
+      await db.pool.query(`DROP ROLE IF EXISTS ${login}`);
+    }
+  });
+
   it('REQ-750: plan keys and limits shapes are checked by the table too', async () => {
     await expect(
       db.pool.query(`INSERT INTO org_plans (org_id, plan_key) VALUES ('org_none', 'Bad Key')`),
@@ -126,5 +160,41 @@ describe('org plans (REQ-750)', () => {
         `INSERT INTO org_plans (org_id, plan_key, limits) VALUES ('org_none', 'x', '[]')`,
       ),
     ).rejects.toMatchObject({ code: '23514' });
+  });
+});
+
+describe("the operator's AI key grant (REQ-754)", () => {
+  it('REQ-754: the worker reads only the grant, which is true only for a JSON true in the org plan', async () => {
+    await db.pool
+      .query(`INSERT INTO organizations (id, name) VALUES ('org_ai', 'AI'), ('org_str', 'S');
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_ai', 'org_ai', 'AI'), ('ws_str', 'org_str', 'S');
+      INSERT INTO org_plans (org_id, plan_key, limits) VALUES
+        ('org_ai', 'contact', '{"operator_ai_key": true}'),
+        ('org_str', 'contact', '{"operator_ai_key": "true"}')`);
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_worker');
+      const grant = async (ws: string) =>
+        (await client.query<{ g: boolean }>('SELECT relay_org_operator_ai_key($1) AS g', [ws]))
+          .rows[0]?.g;
+      expect(await grant('ws_ai')).toBe(true);
+      // A plan without the key, a string, no plan row, and an unknown workspace all refuse.
+      expect(await grant('ws_team_a')).toBe(false);
+      expect(await grant('ws_str')).toBe(false);
+      expect(await grant('ws_none')).toBe(false);
+      expect(await grant('ws_missing')).toBe(false);
+      expect(await grant('ws_default')).toBe(false);
+      // The plans themselves stay out of the worker's reach (REQ-750).
+      await expect(client.query('SELECT 1 FROM org_plans')).rejects.toMatchObject({
+        code: '42501',
+      });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    const grants = createOperatorAiKeyGrants(createDb(db.pool));
+    expect(await grants.granted('ws_ai')).toBe(true);
+    expect(await grants.granted('ws_team_b')).toBe(false);
   });
 });

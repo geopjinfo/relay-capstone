@@ -81,6 +81,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   ai_input_flagged: 'permanent',
   // REQ-416: only an admin minting the workspace's run key fixes a missing or unreadable one.
   ai_run_key_missing: 'permanent',
+  // REQ-754: only a workspace key or a plan change fixes a step with no key it may use.
+  ai_key_required: 'permanent',
   // REQ-626: a bad address, a refused domain or a worker with no transport stays so.
   invalid_email: 'permanent',
   recipient_not_allowed: 'permanent',
@@ -93,6 +95,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   output_mismatch: 'permanent',
   // REQ-475: a missing base or one filled by another model needs a person, not another try.
   knowledge_base_unavailable: 'permanent',
+  // REQ-765: the org's plan leaves the step's type out; only a plan change helps.
+  not_in_plan: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',

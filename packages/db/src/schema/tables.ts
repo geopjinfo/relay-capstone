@@ -92,6 +92,8 @@ export interface RunsTable {
   ai_node_models: ColumnType<unknown, string | null | undefined, string | null>;
   /** The tenant and the names its bindings replaced (REQ-384); null for every other run. */
   secret_binding: ColumnType<unknown, string | null | undefined, string | null>;
+  /** Stamped by the insert trigger from the org plan (REQ-765, 0154); never written by code. */
+  runtime_limits: ColumnType<unknown, never, never>;
   /** A child run's parent and the call_workflow step that started it (REQ-285); null otherwise. */
   parent_run_id: Defaulted<string | null>;
   parent_step_seq: Defaulted<number | null>;
@@ -229,6 +231,9 @@ export interface WorkflowIntakeHoldsTable {
 export interface OrganizationsTable {
   id: string;
   name: string;
+  /** Install-wide; generated when an insert names none (REQ-730). */
+  slug: Defaulted<string>;
+  personal: Defaulted<boolean>;
   created_at: CreatedAt;
 }
 
@@ -236,6 +241,9 @@ export interface WorkspacesTable {
   id: string;
   org_id: string;
   name: string;
+  /** Unique within the org; generated when an insert names none (REQ-730). */
+  slug: Defaulted<string>;
+  archived_at: Timestamp | null;
   created_at: CreatedAt;
 }
 
@@ -255,6 +263,10 @@ export interface UsersTable {
   display_name: string | null;
   created_at: CreatedAt;
   disabled_at: Timestamp | null;
+  /** When the email was proved (REQ-721, D-2132); null until a sign-up verifies it. */
+  email_verified_at: Defaulted<Date | null>;
+  /** The api role can't update users; only relay_touch_workspace writes this (REQ-731). */
+  last_workspace_id: Generated<string | null>;
 }
 
 export interface OrgMembershipsTable {
@@ -283,13 +295,23 @@ export interface ApiKeysTable {
 export interface UserCredentialsTable {
   user_id: string;
   password_hash: string;
-  /** The raw secret, or null when it is sealed (REQ-276). */
+  /** The raw secret, or null when it is sealed (REQ-276) or TOTP is off (D-2130). */
   totp_secret: Buffer | null;
   totp_sealed: Buffer | null;
   totp_kek_id: string | null;
   totp_last_step: ColumnType<string, number | string | undefined, number | string>;
   created_at: CreatedAt;
   updated_at: Defaulted<Date>;
+}
+
+/** A TOTP set-up waiting for its first code (REQ-725, D-2130). */
+export interface TotpEnrolmentsTable {
+  user_id: string;
+  totp_secret: Buffer | null;
+  totp_sealed: Buffer | null;
+  totp_kek_id: string | null;
+  created_at: CreatedAt;
+  expires_at: Date;
 }
 
 export type SessionMethodColumn = 'local' | 'oidc';
@@ -356,6 +378,8 @@ export interface UserIdentitiesTable {
   subject: string;
   user_id: string;
   created_at: CreatedAt;
+  /** The provider's verified email at linking, shown on the account page (D-2132). */
+  email: Defaulted<string | null>;
 }
 
 export type WorkspaceRoleColumn = 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
@@ -406,6 +430,8 @@ export interface WorkspaceKeysTable {
   wrapped_key: Buffer;
   created_at: CreatedAt;
   rewrapped_at: Timestamp | null;
+  /** Set once the key is destroyed (REQ-763); the wrap is then empty. Only the owner sets it. */
+  shredded_at: ColumnType<Date | null, never, Date>;
 }
 
 export type SecretStatusColumn = 'active' | 'revoked';
@@ -532,6 +558,8 @@ export interface AiCostLedgerTable {
   cache_hit: ColumnType<boolean, boolean | undefined, never>;
   /** A worker's run call, or a live simulation's call booked by the api (REQ-338). */
   origin: ColumnType<'run' | 'simulation', 'run' | 'simulation' | undefined, never>;
+  /** A multi-mode tenant call on the operator's model key, which the org's plan granted (REQ-754). */
+  operator_key: ColumnType<boolean, boolean | undefined, never>;
   created_at: ColumnType<Date, never, never>;
 }
 
@@ -923,6 +951,8 @@ export interface AuditEventsTable {
   summary: ColumnType<unknown, string | undefined, never>;
   request_id: string | null;
   trace_id: string | null;
+  /** The workspace's org, filled on insert by a trigger (REQ-767). */
+  org_id: ColumnType<string, never, never>;
 }
 
 export interface AuditSealsTable {
@@ -1134,7 +1164,7 @@ export interface WebhookDeliveriesTable {
 /** One rate-limit bucket's fixed window (REQ-260); the id is hashed with its scope. */
 export interface RateLimitBucketsTable {
   bucket_sha256: Buffer;
-  scope: 'hook_ip' | 'hook_workflow' | 'api_key' | 'signup_ip' | 'signup_net';
+  scope: 'hook_ip' | 'hook_workflow' | 'api_key' | 'session' | 'org' | 'signup_ip' | 'signup_net';
   window_started_at: Defaulted<Date>;
   hits: Defaulted<number>;
   updated_at: Defaulted<Date>;
@@ -1373,18 +1403,63 @@ interface OrgSettingsTable {
 }
 
 /** An org's plan (REQ-750); limits holds only the keys the plan sets. */
+/** An org's own OIDC provider (REQ-736); written only by owner's functions. */
+interface OrgSsoTable {
+  org_id: string;
+  issuer: string;
+  client_id: string;
+  client_secret_sealed: Buffer;
+  client_secret_kek: string;
+  join_role: string;
+  /** `amr`: ID tokens must show MFA; `idp`: the provider enforces it (REQ-736 part three). */
+  mfa: Generated<string>;
+  enforced: Generated<boolean>;
+  updated_at: Generated<Date>;
+  updated_by: string | null;
+}
+
+/** An email domain an org claims, verified by a DNS TXT record (REQ-736). */
+interface OrgDomainsTable {
+  org_id: string;
+  domain: string;
+  challenge: string;
+  created_at: Generated<Date>;
+  verified_at: Date | null;
+}
+
 interface OrgPlansTable {
   org_id: string;
   plan_key: string;
   limits: Json;
+  /** The operator's per-org override (REQ-780); its keys win over `limits`. */
+  limits_override: Generated<Json | null>;
   updated_at: Generated<Date>;
+}
+
+/** A suspended org (REQ-780); written only by relay_operator_suspend. */
+interface OrgSuspensionsTable {
+  org_id: string;
+  suspended_at: Date;
+  reason: string;
+  suspended_by: string;
+}
+
+/** A support-access grant (REQ-781): the operator may read the org until expires_at. */
+interface SupportGrantsTable {
+  id: string;
+  org_id: string;
+  granted_by: string;
+  created_at: Generated<Date>;
+  expires_at: Date;
+  revoked_at: Date | null;
+  revoked_by: string | null;
 }
 
 /** An org's usage on one UTC day and meter (REQ-751); written only by relay_usage_rollup. */
 interface OrgUsageDailyTable {
   org_id: string;
   day: Date;
-  meter: 'runs' | 'steps' | 'ai_spend_micros';
+  meter: 'runs' | 'steps' | 'ai_spend_micros' | 'ai_operator_spend_micros';
   value: string;
   closed: boolean;
   counted_at: Date;
@@ -1488,8 +1563,12 @@ export interface Database {
   workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
   org_plans: OrgPlansTable;
+  org_sso: OrgSsoTable;
+  org_domains: OrgDomainsTable;
   org_usage_daily: OrgUsageDailyTable;
   org_billing: OrgBillingTable;
+  org_suspensions: OrgSuspensionsTable;
+  support_grants: SupportGrantsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;
@@ -1506,6 +1585,7 @@ export interface Database {
   org_memberships: OrgMembershipsTable;
   api_keys: ApiKeysTable;
   user_credentials: UserCredentialsTable;
+  totp_enrolments: TotpEnrolmentsTable;
   sessions: SessionsTable;
   account_tokens: AccountTokensTable;
   email_outbox: EmailOutboxTable;

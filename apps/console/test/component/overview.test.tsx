@@ -218,6 +218,25 @@ describe('overview (signed in, REQ-248)', () => {
     expect(screen.getByText('Other runs', { selector: 'figcaption span' })).toBeDefined();
   });
 
+  it('REQ-248: empty hours draw a baseline tick, and the worst hour for failures is named', async () => {
+    const { container } = renderSignedIn({ hash: '', routes: routes() });
+    await screen.findByRole('list', { name: /Runs created/ });
+    const svg = container.querySelector('figure svg');
+    if (svg === null) throw new Error('no bars');
+    // 24 hours, two with runs: the other 22 read as zero, not as missing (D-1988).
+    const ticks = svg.querySelectorAll('rect[data-series="empty"]');
+    expect(ticks).toHaveLength(22);
+    expect(ticks[0]?.getAttribute('class')).toBe('chart-empty');
+    expect(Number(ticks[0]?.getAttribute('height'))).toBeLessThan(1);
+    // The peak is said in words in the caption, and marked over its column for the eye.
+    const caption = container.querySelector('figcaption');
+    expect(caption).toHaveTextContent(/Most failures: 2 at \w+ \d+, 13:00 UTC/);
+    const marks = container.querySelectorAll('[data-peak]');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toHaveTextContent('2 failed');
+    expect(marks[0]?.closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+
   it('REQ-248: bars are drawn to scale, failed on the baseline with its hatch, other runs above', async () => {
     const { container } = renderSignedIn({ hash: '', routes: routes() });
     await screen.findByRole('list', { name: /Runs created/ });

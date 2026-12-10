@@ -48,7 +48,11 @@ export interface WakeSession {
 
 export type JobWake = (hooks: WakeHooks) => WakeSession;
 
-export type RateScope = 'hook_ip' | 'hook_workflow' | 'api_key';
+/**
+ * `session` counts a signed-in user's requests in multi mode (REQ-787), keyed by user id; `org`
+ * counts every platform request an org's sessions and keys make (REQ-756), keyed by org id.
+ */
+export type RateScope = 'hook_ip' | 'hook_workflow' | 'api_key' | 'session' | 'org';
 /** Sign-up attempts per address and per network (REQ-724); counted over an hour, not a minute. */
 export type SignupRateScope = 'signup_ip' | 'signup_net';
 export type BucketScope = RateScope | SignupRateScope;

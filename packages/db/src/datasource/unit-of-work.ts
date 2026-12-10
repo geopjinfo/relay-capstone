@@ -102,13 +102,14 @@ export function createUnitOfWork<R>(
   hooks: UnitOfWorkOptions = {},
 ): UnitOfWork<R> {
   async function once<T extends Outcome>(fn: (repos: R) => Promise<T>): Promise<T> {
+    // Read first, so a caller with no workspace throws before it takes a connection.
+    const workspaceId =
+      typeof hooks.workspaceId === 'function' ? hooks.workspaceId() : hooks.workspaceId;
     // Set on every transaction, so a role or database default can't change it (D-037).
     const trx = await db.startTransaction().setIsolationLevel('read committed').execute();
     let result: T;
     let cap: HoldCap | null = null;
     try {
-      const workspaceId =
-        typeof hooks.workspaceId === 'function' ? hooks.workspaceId() : hooks.workspaceId;
       const capMs = hooks.holdCapMs;
       if (capMs !== undefined) {
         const { pid, xactStart } = await backendOf(trx, workspaceId);

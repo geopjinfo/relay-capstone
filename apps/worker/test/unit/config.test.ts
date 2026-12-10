@@ -957,6 +957,71 @@ describe('worker AI budgets config (REQ-417)', () => {
   });
 });
 
+describe('multi-mode AI keys (REQ-754)', () => {
+  const MULTI = {
+    ...BASE,
+    RELAY_PROFILE: 'production',
+    RELAY_TENANCY: 'multi',
+    RELAY_EMAIL_TRANSPORT: 'smtp',
+    RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
+    RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
+  };
+  const PRISM = { AI_PROVIDER: 'prism', RELAY_AI_GATEWAY: 'true' };
+
+  it('REQ-754: a multi-mode worker with a real key needs the cost ledger, so operator-key spend is metered', () => {
+    const err = errorFor({ ...MULTI, ...PRISM });
+    expect(err.variables).toEqual(['RELAY_COST_LEDGER']);
+    expect(err.message).toContain(
+      'RELAY_COST_LEDGER: must be on with RELAY_TENANCY=multi and AI_PROVIDER=direct or prism',
+    );
+    expect(loadWorkerConfig({ ...MULTI, ...PRISM, RELAY_COST_LEDGER: 'true' }).tenancy).toBe(
+      'multi',
+    );
+    // A mock worker spends no key, and single mode is as before.
+    expect(loadWorkerConfig(MULTI).costLedger).toBe(false);
+    expect(loadWorkerConfig({ ...BASE, RELAY_PROFILE: 'production', ...PRISM }).costLedger).toBe(
+      false,
+    );
+  });
+
+  it('REQ-754: AI_TENANT_MOCK_URL is multi mode only and its host is denied to tenant steps', () => {
+    const url = 'http://tenant-mock:9001/v1';
+    expect(errorFor({ ...BASE, AI_TENANT_MOCK_URL: url }).variables).toEqual([
+      'AI_TENANT_MOCK_URL',
+    ]);
+    const c = loadWorkerConfig({
+      ...MULTI,
+      ...PRISM,
+      RELAY_COST_LEDGER: 'true',
+      AI_TENANT_MOCK_URL: url,
+    });
+    expect(c.ai.tenantMockUrl).toBe(url);
+    expect(c.ssrf.deny).toContain('tenant-mock');
+    expect(loadWorkerConfig(BASE).ai.tenantMockUrl).toBeNull();
+  });
+
+  it('REQ-754: AI_TENANT_MOCK_URL is refused unless the multi-mode worker spends a real key (direct or prism)', () => {
+    const mockUrl = { AI_TENANT_MOCK_URL: 'http://tenant-mock:9001/v1' };
+    const refused = [
+      { ...MULTI, ...mockUrl },
+      {
+        ...MULTI,
+        AI_PROVIDER: 'recorded',
+        AI_RECORDINGS_FILE: '/tmp/recordings.jsonl',
+        ...mockUrl,
+      },
+      { ...BASE, RELAY_PROFILE: 'production', ...PRISM, ...mockUrl },
+    ];
+    for (const env of refused) {
+      const err = errorFor(env);
+      expect(err.variables).toEqual(['AI_TENANT_MOCK_URL']);
+      expect(err.message).toContain(
+        'AI_TENANT_MOCK_URL: needs RELAY_TENANCY=multi and AI_PROVIDER=direct or prism',
+      );
+    }
+  });
+});
+
 describe('worker Teams bot config (REQ-462)', () => {
   const WEBHOOKS = {
     ...BASE,

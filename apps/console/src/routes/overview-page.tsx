@@ -29,6 +29,7 @@ import {
 import { useAiUsageNav, useBootFlagsQuery, useSpendAnomaliesGate } from '../hooks/use-profile.js';
 import { ForecastSummary } from './ai-forecast-panel.js';
 import { GettingStartedPanel } from './getting-started-panel.js';
+import { CountUp } from '../motion/count-up.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
 import { useOpenSpendAnomalies } from './spend-anomaly-panel.js';
 import { PageHeader } from '../components/page-header.js';
@@ -56,7 +57,7 @@ function approvalHref(approvalId: string): string {
 
 /**
  * One KPI. `value` is what it shows, as text: when a poll changes it the tile tints once
- * (REQ-357), or says "updated" under reduced motion. The number itself never tweens.
+ * (REQ-357), or says "updated" under reduced motion. Only the first reveal counts up.
  */
 function Tile(props: {
   label: string;
@@ -113,8 +114,13 @@ function Tiles(props: {
   stats: Stats | undefined;
   range: OverviewRange;
   clock: Clock;
+  /** The visit's first numbers count up once (ADR-0013); a later range just shows them. */
+  countUp: boolean;
 }): JSX.Element {
-  const { stats, range, clock } = props;
+  const { stats, range, clock, countUp } = props;
+  const count = (n: number): JSX.Element => (
+    <CountUp value={n} format={(v) => COUNT.format(v)} run={countUp} />
+  );
   const failed = stats?.runs.by_status.failed;
   return (
     <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
@@ -127,7 +133,7 @@ function Tiles(props: {
           <Unknown />
         ) : (
           <a href={runsHref(range)}>
-            {COUNT.format(stats.runs.total)}
+            {count(stats.runs.total)}
             <span className="visually-hidden"> runs, open the list</span>
           </a>
         )}
@@ -147,7 +153,7 @@ function Tiles(props: {
           '0'
         ) : (
           <a href={runsHref(range, 'failed')} className="text-danger-text">
-            {COUNT.format(failed)}
+            {count(failed)}
             <span className="visually-hidden"> failed runs, open the list</span>
           </a>
         )}
@@ -179,7 +185,7 @@ function Tiles(props: {
           <Unknown />
         ) : (
           <a href={hrefFor({ name: 'approvals' })}>
-            {COUNT.format(stats.approvals_pending)}
+            {count(stats.approvals_pending)}
             <span className="visually-hidden"> approvals waiting, open the inbox</span>
           </a>
         )}
@@ -190,7 +196,7 @@ function Tiles(props: {
         clock={clock}
         detail="Cost comes with the usage ledger"
       >
-        {stats === undefined ? <Unknown /> : COUNT.format(stats.ai_tokens_used)}
+        {stats === undefined ? <Unknown /> : count(stats.ai_tokens_used)}
       </Tile>
     </dl>
   );
@@ -467,6 +473,7 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
         stats={known?.stats}
         range={range}
         clock={{ stamp, since: armed.range === range ? armed.at : stamp }}
+        countUp={entrance?.range === range && entrance.kind === 'grow'}
       />
       {known === undefined ? (
         stats.isPending && <Loading />

@@ -73,14 +73,26 @@ export function clearedSessionCookie(): string {
 export const TOTP_ENROLMENT_MESSAGE =
   'Admins and owners must enrol a Relay authenticator. Contact your operator to set up TOTP, then sign in again.';
 
+/** The 403 for a TOTP-less account whose org is shared (REQ-725): it can fix this itself. */
+export const ACCOUNT_TOTP_MESSAGE =
+  'Someone else is in an org you belong to, so turn on TOTP on your account page first.';
+
 export interface SessionVerifier {
   /** The active session with this token hash, with its user, or null. */
   find(tokenSha256: Buffer): Promise<{
     readonly sessionId: string;
     readonly userId: string;
   } | null>;
-  /** Checks the current workspace role before privileged access is granted. */
-  requiresTotpEnrolment?(userId: string, role: WorkspaceRole): Promise<boolean>;
+  /**
+   * Checks the current workspace role before privileged access is granted. `shared_org`: a
+   * multi-mode account with TOTP off whose org is shared sets it up on its account page (REQ-725).
+   */
+  requiresTotpEnrolment?(userId: string, role: WorkspaceRole): Promise<boolean | 'shared_org'>;
   /** Records activity; debounced and fire-and-forget, so it never fails or slows a request. */
   touch(sessionId: string): void;
+  /**
+   * Multi mode: remembers the workspace a signed-in request acted in, for the switcher's last
+   * used (REQ-731). Fire-and-forget and debounced like `touch`, so it never fails or slows a request.
+   */
+  rememberWorkspace?(userId: string, workspaceId: string): void;
 }

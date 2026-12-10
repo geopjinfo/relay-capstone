@@ -1,4 +1,4 @@
-import type { Account, AccountDelete } from '@relay/contract';
+import type { Account, AccountDelete, TotpEnrolment } from '@relay/contract';
 import { ApiError, type ApiClient } from './api-fetch.js';
 
 // Type-only: the console bundles no contract Zod (D-2090), so the shapes are restated here.
@@ -27,4 +27,18 @@ export async function changePassword(client: ApiClient, body: PasswordChangeBody
 
 export async function deleteAccount(client: ApiClient, body: AccountDelete): Promise<void> {
   await client.request('/account', { method: 'DELETE', body });
+}
+
+/** `POST /account/totp` (REQ-725): a new secret, shown once; TOTP stays off until confirmed. */
+export async function beginTotp(client: ApiClient, password: string): Promise<TotpEnrolment> {
+  const init = { method: 'POST', body: { password } } as const;
+  return (await client.request<TotpEnrolment>('/account/totp', init)).body;
+}
+
+export async function confirmTotp(client: ApiClient, code: string): Promise<void> {
+  await client.request('/account/totp/confirm', { method: 'POST', body: { code } });
+}
+
+export async function disableTotp(client: ApiClient, code: string): Promise<void> {
+  await client.request('/account/totp', { method: 'DELETE', body: { code } });
 }

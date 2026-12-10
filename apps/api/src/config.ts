@@ -15,8 +15,13 @@ import {
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { OidcSettings } from './lib/oidc-client.js';
 import { HOSTNAME, OIDC_PRESETS, parseGroupRoles, presetIssuer } from './lib/oidc-presets.js';
-import type { RateLimitPolicy } from './lib/rate-limiter.js';
+import {
+  DEFAULT_ORG_RATE_LIMIT,
+  DEFAULT_SESSION_RATE_LIMIT,
+  type RateLimitPolicy,
+} from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
+import { DEFAULT_TERMS_VERSION } from './services/terms-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import {
   EMBEDDINGS_ENV_SHAPE,
@@ -160,12 +165,30 @@ export const API_ENV_SCHEMA = z
       .number()
       .pipe(RUNTIME_SETTINGS.api_key.schema)
       .default(RUNTIME_SETTINGS.api_key.default),
+    // Each signed-in user's requests in multi mode (REQ-787, D-2111); not a runtime setting, so a
+    // tenant admin can't raise the limit that protects the other tenants.
+    RELAY_RATE_SESSION: int(1, 1_000_000).default(DEFAULT_SESSION_RATE_LIMIT),
+    // Each org's platform requests in multi mode when its plan sets none (REQ-756, D-2189).
+    RELAY_RATE_ORG: int(1, 1_000_000).default(DEFAULT_ORG_RATE_LIMIT),
     // OIDC sign-in (REQ-211 part two, D-289); required and used only with RELAY_OIDC_LOGIN on.
     RELAY_OIDC_ISSUER: z.url().optional(),
     RELAY_OIDC_CLIENT_ID: z.string().min(1).max(255).optional(),
     RELAY_OIDC_CLIENT_SECRET: z.string().min(1).optional(),
     RELAY_OIDC_REDIRECT_URL: z.url().optional(),
     RELAY_OIDC_TIMEOUT_MS: int(1_000, 60_000).default(10_000),
+    // Sign in with Google or GitHub (REQ-722, D-2134): production, multi mode, each pair set or
+    // neither. The callback is RELAY_PUBLIC_URL + /auth/{provider}/callback.
+    RELAY_GOOGLE_CLIENT_ID: z.string().min(1).max(255).optional(),
+    RELAY_GOOGLE_CLIENT_SECRET: z.string().min(1).max(255).optional(),
+    RELAY_GITHUB_CLIENT_ID: z.string().min(1).max(255).optional(),
+    RELAY_GITHUB_CLIENT_SECRET: z.string().min(1).max(255).optional(),
+    // Public sign-up (REQ-720, REQ-724, D-2200): production, multi mode. `invite_only` takes only
+    // sign-ups that carry an org invite. The Turnstile pair turns the bot check on.
+    RELAY_SIGNUP: z.enum(['open', 'invite_only']).default('open'),
+    RELAY_TURNSTILE_SITE_KEY: z.string().min(1).max(100).optional(),
+    RELAY_TURNSTILE_SECRET: z.string().min(1).max(255).optional(),
+    // Let sign-ups through while Cloudflare can't be reached, rather than pause them.
+    RELAY_TURNSTILE_FAIL_OPEN: bool.default(false),
     // How SSO sign-in proves MFA (REQ-276): `amr`, the ID token says so (RFC 8176), or `idp`, the
     // operator states the provider enforces it for every Relay user.
     RELAY_OIDC_MFA: z.enum(['amr', 'idp']).default('amr'),
@@ -185,6 +208,17 @@ export const API_ENV_SCHEMA = z
       .string()
       .regex(/^[A-Za-z_][A-Za-z0-9_:./-]{0,127}$/)
       .default('groups'),
+    // Platform operators (REQ-780, D-2180): comma-separated user ids, multi mode only.
+    RELAY_OPERATOR_USER_IDS: z.preprocess(
+      blankIsUnset,
+      z
+        .string()
+        .regex(
+          /^usr_[A-Za-z0-9_-]{1,64}(,usr_[A-Za-z0-9_-]{1,64}){0,19}$/,
+          'must be 1 to 20 comma-separated user ids (usr_...)',
+        )
+        .optional(),
+    ),
     // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
     RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
     // Stripe billing (REQ-771); required with RELAY_BILLING on. Comma-separated while rotating.
@@ -211,6 +245,15 @@ export const API_ENV_SCHEMA = z
     RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
     // Where people open the console, for the link Slack offers an unlinked user.
     RELAY_PUBLIC_URL: z.url().optional(),
+    // The terms and privacy version sign-up asks people to accept (REQ-720, REQ-727, D-2056); bump it when
+    // either page changes, and everyone is asked again at their next sign-in.
+    RELAY_TERMS_VERSION: z
+      .string()
+      .regex(
+        /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/,
+        'must be letters, digits, dot, dash or underscore',
+      )
+      .default(DEFAULT_TERMS_VERSION),
     // Which environment this deployment is, for promotions between deployments (REQ-590).
     RELAY_ENVIRONMENT: z.enum(ENVIRONMENTS).optional(),
     // Teams interactive approvals (REQ-462): the bot's Entra app registration, and the one Entra
@@ -447,6 +490,8 @@ export interface ApiConfig {
   readonly flags: readonly ResolvedFlag[];
   /** One org or many on this install (REQ-701); single unless RELAY_TENANCY=multi. */
   readonly tenancy: TenancyMode;
+  /** RELAY_OPERATOR_USER_IDS (REQ-780): the platform operators; empty means no operator routes. */
+  readonly operatorUserIds: readonly string[];
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
   /** DATABASE_HOLD_CAP_MS (REQ-746): the longest a request's transaction may hold a connection; null is off. */
@@ -498,10 +543,29 @@ export interface ApiConfig {
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc: OidcSettings | null;
   /**
+   * Sign in with Google or GitHub (REQ-722): each set only when its id and secret are, under the
+   * production profile with RELAY_PUBLIC_URL. Secrets are never logged.
+   */
+  readonly signInProviders: {
+    readonly google: ProviderClientSettings | null;
+    readonly github: ProviderClientSettings | null;
+  };
+  /**
    * RELAY_PUBLIC_URL without a trailing slash, when it is https (http only on localhost) with no
    * query or fragment; OAuth2 consent sends people back to it (REQ-466 part two).
    */
   readonly publicUrl: string | null;
+  /** RELAY_TERMS_VERSION (REQ-727). */
+  readonly termsVersion: string;
+  /** Public sign-up (REQ-720, REQ-724). The Turnstile secret is never logged. */
+  readonly signup: {
+    readonly mode: 'open' | 'invite_only';
+    readonly turnstile: {
+      readonly siteKey: string;
+      readonly secret: string;
+      readonly failOpen: boolean;
+    } | null;
+  };
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
   /** Stripe billing (REQ-771); null unless RELAY_BILLING is on. */
@@ -660,6 +724,9 @@ export function sessionLimitIssue(idleSeconds: number, absoluteSeconds: number) 
 export const API_SECRET_FILES = [
   'RELAY_DEMO_TOKEN',
   'RELAY_OIDC_CLIENT_SECRET',
+  'RELAY_GOOGLE_CLIENT_SECRET',
+  'RELAY_GITHUB_CLIENT_SECRET',
+  'RELAY_TURNSTILE_SECRET',
   'AI_API_KEY',
   'EMBEDDINGS_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
@@ -716,6 +783,16 @@ export function loadApiConfig(
       : []),
     ...(multi && profile.ok && flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
       ? [{ path: 'RELAY_HOSTED_DEMO', message: 'must be off with RELAY_TENANCY=multi' }]
+      : []),
+    // Per-org SSO seals client secrets under the secrets KEK (REQ-736).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_ORG_SSO') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_ORG_SSO', message: 'needs RELAY_SECRETS=true and a secrets KEK' }]
+      : []),
+    // A single-mode install has one org and its owner; an operator above it has nothing to run.
+    ...(!multi && (env['RELAY_OPERATOR_USER_IDS'] ?? '').trim() !== ''
+      ? [{ path: 'RELAY_OPERATOR_USER_IDS', message: 'needs RELAY_TENANCY=multi' }]
       : []),
     ...files.issues,
     // A missing production override is resolved from workspace settings before sign-in starts.
@@ -888,6 +965,23 @@ export function loadApiConfig(
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SLACK_APPROVALS')
       ? slackIssues(parsed.data, profile.flags)
       : []),
+    ...(parsed.success && profile.ok && profile.profile === 'production'
+      ? signInProviderIssues(parsed.data, profile.flags)
+      : []),
+    // Half a Turnstile pair would show a widget nothing checks, or check tokens nobody sends.
+    ...(parsed.success &&
+    (parsed.data.RELAY_TURNSTILE_SITE_KEY === undefined) !==
+      (parsed.data.RELAY_TURNSTILE_SECRET === undefined)
+      ? [
+          {
+            path:
+              parsed.data.RELAY_TURNSTILE_SITE_KEY === undefined
+                ? 'RELAY_TURNSTILE_SITE_KEY'
+                : 'RELAY_TURNSTILE_SECRET',
+            message: 'set RELAY_TURNSTILE_SITE_KEY and RELAY_TURNSTILE_SECRET together',
+          },
+        ]
+      : []),
     ...(parsed.success &&
     profile.ok &&
     flagOn(profile.flags, 'RELAY_BILLING') &&
@@ -1011,6 +1105,7 @@ export function loadApiConfig(
         ? [...profile.flags, tenancy.flag]
         : profile.flags,
     tenancy: multi ? 'multi' : 'single',
+    operatorUserIds: multi ? [...new Set(e.RELAY_OPERATOR_USER_IDS?.split(',') ?? [])] : [],
     log: { level: e.LOG_LEVEL },
     stepCeiling: e.ENGINE_MAX_STEPS_CEILING,
     retry: {
@@ -1070,6 +1165,8 @@ export function loadApiConfig(
             hook_ip: e.RELAY_RATE_HOOK_IP,
             hook_workflow: e.RELAY_RATE_HOOK_WORKFLOW,
             api_key: e.RELAY_RATE_API_KEY,
+            session: e.RELAY_RATE_SESSION,
+            org: e.RELAY_RATE_ORG,
           },
         }
       : null,
@@ -1115,7 +1212,20 @@ export function loadApiConfig(
       previousKeks: keks?.ok === true ? keks.keks.previous.length : 0,
     },
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
+    signInProviders: signInProvidersOf(e, profile.profile === 'production'),
     publicUrl: publicUrlOf(e.RELAY_PUBLIC_URL),
+    termsVersion: e.RELAY_TERMS_VERSION,
+    signup: {
+      mode: e.RELAY_SIGNUP,
+      turnstile:
+        e.RELAY_TURNSTILE_SITE_KEY !== undefined && e.RELAY_TURNSTILE_SECRET !== undefined
+          ? {
+              siteKey: e.RELAY_TURNSTILE_SITE_KEY,
+              secret: e.RELAY_TURNSTILE_SECRET,
+              failOpen: e.RELAY_TURNSTILE_FAIL_OPEN,
+            }
+          : null,
+    },
     slack:
       flagOn(profile.flags, 'RELAY_SLACK_APPROVALS') &&
       e.RELAY_SLACK_SIGNING_SECRET !== undefined &&
@@ -1288,6 +1398,70 @@ const OIDC_VARIABLES = [
 ] as const;
 export const OIDC_CALLBACK_PATH = '/auth/oidc/callback';
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+export interface ProviderClientSettings {
+  readonly clientId: string;
+  readonly clientSecret: string;
+  /** RELAY_PUBLIC_URL + /auth/{provider}/callback, as registered with the provider. */
+  readonly redirectUrl: string;
+  readonly timeoutMs: number;
+}
+
+const SIGN_IN_PROVIDER_VARS = {
+  google: ['RELAY_GOOGLE_CLIENT_ID', 'RELAY_GOOGLE_CLIENT_SECRET'],
+  github: ['RELAY_GITHUB_CLIENT_ID', 'RELAY_GITHUB_CLIENT_SECRET'],
+} as const;
+
+/** A provider half-configured, or with nowhere to send the person back, fails at startup. */
+function signInProviderIssues(
+  e: ApiEnv,
+  flags: readonly ResolvedFlag[],
+): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = [];
+  // Both would find people by Google's issuer, and the personal route skips the SSO's
+  // Workspace-domain, MFA and group-role checks (D-2134).
+  if (
+    e.RELAY_GOOGLE_CLIENT_ID !== undefined &&
+    flagOn(flags, 'RELAY_OIDC_LOGIN') &&
+    (e.RELAY_OIDC_PRESET === 'google' ||
+      e.RELAY_OIDC_ISSUER?.replace(/\/+$/, '') === 'https://accounts.google.com')
+  ) {
+    issues.push({
+      path: 'RELAY_GOOGLE_CLIENT_ID',
+      message: 'cannot be set while RELAY_OIDC_LOGIN signs in through Google',
+    });
+  }
+  for (const [id, secret] of Object.values(SIGN_IN_PROVIDER_VARS)) {
+    if ((e[id] === undefined) !== (e[secret] === undefined)) {
+      issues.push({
+        path: e[id] === undefined ? id : secret,
+        message: `is required with ${e[id] === undefined ? secret : id}`,
+      });
+    } else if (e[id] !== undefined && publicUrlOf(e.RELAY_PUBLIC_URL) === null) {
+      issues.push({ path: 'RELAY_PUBLIC_URL', message: `must be an https URL when ${id} is set` });
+    }
+  }
+  return issues;
+}
+
+function signInProvidersOf(e: ApiEnv, production: boolean): ApiConfig['signInProviders'] {
+  const base = publicUrlOf(e.RELAY_PUBLIC_URL);
+  const one = (name: 'google' | 'github'): ProviderClientSettings | null => {
+    const [idVar, secretVar] = SIGN_IN_PROVIDER_VARS[name];
+    const clientId = e[idVar];
+    const clientSecret = e[secretVar];
+    if (!production || base === null || clientId === undefined || clientSecret === undefined) {
+      return null;
+    }
+    return {
+      clientId,
+      clientSecret,
+      redirectUrl: `${base}/auth/${name}/callback`,
+      timeoutMs: e.RELAY_OIDC_TIMEOUT_MS,
+    };
+  };
+  return { google: one('google'), github: one('github') };
+}
 
 /**
  * RELAY_PUBLIC_URL without a trailing slash, or null when unset or unusable. Unusable is refused

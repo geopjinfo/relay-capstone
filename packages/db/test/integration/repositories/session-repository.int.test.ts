@@ -101,8 +101,8 @@ describe('users and credentials', () => {
       passwordHash: HASH,
       totpLastStep: 0,
     });
-    expect(found?.totp.kind).toBe('raw');
-    expect(found?.totp.kind === 'raw' ? found.totp.secret.length : 0).toBe(20);
+    expect(found?.totp?.kind).toBe('raw');
+    expect(found?.totp?.kind === 'raw' ? found.totp.secret.length : 0).toBe(20);
     expect(await users.findLoginCandidate('nobody@example.com')).toBeNull();
     const m = await db.pool.query('SELECT org_id, role FROM org_memberships WHERE user_id = $1', [
       id,
@@ -143,7 +143,7 @@ describe('users and credentials', () => {
     ).rejects.toMatchObject({ code: '23514' });
   });
 
-  it('REQ-276: a TOTP secret is stored raw or sealed, never both or neither, and only the owner can change its form', async () => {
+  it('REQ-276: a TOTP secret is stored raw or sealed, never both, and only the owner can change its form', async () => {
     const id = await newUser('sealed@example.com');
     const [raw] = (await users.totpSecrets()).filter((t) => t.userId === id);
     expect(raw?.totp.kind).toBe('raw');
@@ -154,10 +154,10 @@ describe('users and credentials', () => {
     expect(await users.storeTotp(id, raw.totp, sealed)).toBe(true);
     const found = await users.findLoginCandidate('sealed@example.com');
     expect(found?.totp).toEqual(sealed);
-    // Both forms, neither, a sealed value without its KEK, or one of the wrong size are refused.
+    // Both forms, a sealed value without its KEK, or one of the wrong size are refused. Neither
+    // is allowed since 0145: a multi-mode account may have TOTP off (REQ-725, D-2130).
     for (const set of [
       `totp_secret = '\\x${'00'.repeat(20)}'`,
-      'totp_sealed = NULL, totp_kek_id = NULL',
       'totp_kek_id = NULL',
       `totp_sealed = '\\x00'`,
       `totp_kek_id = 'not-hex'`,

@@ -189,13 +189,19 @@ describe('REQ-416: routes for runs in Admin > AI', () => {
   });
 
   it('REQ-416: when the route list fails the default route card says so instead of an empty select', async () => {
-    open({
-      'GET /ai/routes': () => apiError(503, 'gateway_unavailable', 'The AI gateway is unavailable'),
+    const { calls } = open({
+      // A 503 is retried twice before the card gives up (REQ-036). Retry-After: 0 keeps those
+      // retries immediate; the default 1 s then 2 s backoff ends right on the 3 s findBy limit (#1030).
+      'GET /ai/routes': () =>
+        apiError(503, 'gateway_unavailable', 'The AI gateway is unavailable', {
+          'retry-after': '0',
+        }),
       'GET /ai/default-route': () => json(200, { route: 'fast', version: 2 }),
     });
     const runs = await section();
     const card = within(await runs.findByRole('form', { name: 'Default route for new AI steps' }));
     expect(await card.findByRole('alert')).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/ai/routes')).toHaveLength(3);
     expect(card.queryByRole('combobox')).not.toBeInTheDocument();
     expect(card.queryByRole('button', { name: 'Save default route' })).not.toBeInTheDocument();
     expect(card.getByText('fast')).toBeInTheDocument();

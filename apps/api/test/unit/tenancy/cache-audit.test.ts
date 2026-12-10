@@ -19,8 +19,9 @@ const REVIEWED = new Map([
   ['app.ts', 1],
   // Settings: keyed by the workspace read at each call (D-2004). Session lastTouch: keyed by
   // the session token hash, unique across the install. Catalog: the node catalog files, the
-  // same for every tenant; per-tenant enablement would need its own key.
-  ['wiring.ts', 3],
+  // same for every tenant; per-tenant enablement would need its own key. Org rate plans: keyed
+  // by the workspace read at each call, like the settings (REQ-756).
+  ['wiring.ts', 4],
 ]);
 
 describe('per-tenant caches', () => {

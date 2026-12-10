@@ -114,14 +114,19 @@ export interface WorkflowRepository {
   create(definition: WorkflowDefinition, slug?: string): Promise<CreateOutcome>;
   /**
    * Seeds only: inserts as published, with the definition as version 1, unless the id exists, so
-   * an API edit survives (D-026).
+   * an API edit survives (D-026). With `slug`, the id is server-picked and a slug taken in the
+   * workspace counts as present (REQ-719).
    */
-  insertPublishedIfAbsent(definition: WorkflowDefinition): Promise<boolean>;
+  insertPublishedIfAbsent(definition: WorkflowDefinition, slug?: string): Promise<boolean>;
   get(id: string): Promise<WorkflowRecord | null>;
   /** `get` with the row locked FOR UPDATE: an api edit that reads stored values before it writes. */
   getForUpdate(id: string): Promise<WorkflowRecord | null>;
-  /** The definition a trigger would run, read with the workflow (REQ-220). */
-  getTriggerTarget(id: string): Promise<TriggerTarget | null>;
+  /**
+   * The definition a trigger would run, read with the workflow (REQ-220). `slug` finds it by its
+   * slug in the workspace, as a definition names another workflow (REQ-705), or by its id when no
+   * slug matches; in single mode a workflow's slug is its id, so both find the same row.
+   */
+  getTriggerTarget(id: string, by?: 'id' | 'slug'): Promise<TriggerTarget | null>;
   /** A workflow's versions, newest first, keyset on the number (REQ-221). */
   listVersions(workflowId: string, query: VersionPageQuery): Promise<VersionPage>;
   /** One version, or null when the workflow has no such version (REQ-221). */
@@ -271,7 +276,7 @@ export function createWorkflowRepository(
         : { kind: 'created', workflow: toWorkflow(row) };
     },
 
-    async insertPublishedIfAbsent(definition) {
+    async insertPublishedIfAbsent(definition, slug) {
       const row = await db
         .insertInto('workflows')
         .values({
@@ -283,6 +288,7 @@ export function createWorkflowRepository(
           published_at: sql<Date>`now()`,
           published_version: 1,
           workspace_id: ws,
+          ...(slug === undefined ? {} : { slug }),
         })
         // No target: a seed id that a multi-mode workflow already holds as its slug is skipped too.
         .onConflict((oc) => oc.doNothing())
@@ -323,7 +329,7 @@ export function createWorkflowRepository(
       return row === undefined ? null : toWorkflow(row);
     },
 
-    async getTriggerTarget(id) {
+    async getTriggerTarget(id, by = 'id') {
       const row = await db
         .selectFrom('workflows as w')
         .leftJoin('workflow_versions as v', (join) =>
@@ -339,7 +345,13 @@ export function createWorkflowRepository(
           'w.published_version',
           'v.definition as version_definition',
         ])
-        .where('w.id', '=', id)
+        // By slug, an id still finds its workflow, so a multi-mode definition that copied an id
+        // from a response keeps working; a slug match wins over an id match.
+        .where((eb) =>
+          by === 'slug' ? eb.or([eb('w.slug', '=', id), eb('w.id', '=', id)]) : eb('w.id', '=', id),
+        )
+        .orderBy(sql`w.slug = ${id}`, 'desc')
+        .limit(1)
         .where((eb) => (ws === undefined ? eb.lit(true) : eb('w.workspace_id', '=', ws)))
         .executeTakeFirst();
       if (row === undefined) return null;
@@ -348,14 +360,14 @@ export function createWorkflowRepository(
           id: row.id,
           status: row.status,
           version: null,
-          definition: parsed(id, 'workflows.definition', row.definition),
+          definition: parsed(row.id, 'workflows.definition', row.definition),
         };
       }
       return {
         id: row.id,
         status: row.status,
         version: row.published_version,
-        definition: parsed(id, 'workflow_versions.definition', row.version_definition),
+        definition: parsed(row.id, 'workflow_versions.definition', row.version_definition),
       };
     },
 

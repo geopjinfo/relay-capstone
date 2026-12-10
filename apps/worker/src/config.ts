@@ -129,6 +129,8 @@ export const WORKER_ENV_SCHEMA = z
     AI_RECORDINGS_FILE: z.preprocess(blankIsUnset, z.string().min(1).optional()),
     AI_RECORD_TO: z.preprocess(blankIsUnset, z.string().min(1).optional()),
     AI_BASE_URL: url.default('http://localhost:9001/v1'),
+    // REQ-754: multi mode only, the mock model a tenant runs on when its plan has no operator key.
+    AI_TENANT_MOCK_URL: z.preprocess(blankIsUnset, url.optional()),
     AI_MODEL: z.string().min(1),
     AI_API_KEY: z.string().min(1),
     AI_TIMEOUT_MS: int().default(15_000),
@@ -492,6 +494,8 @@ export interface WorkerConfig {
     /** AI_RECORD_TO (REQ-551): a direct worker appends each answer here; null when unset. */
     readonly recordTo: string | null;
     readonly baseUrl: string;
+    /** AI_TENANT_MOCK_URL (REQ-754): multi mode's mock for tenants without the operator key. */
+    readonly tenantMockUrl: string | null;
     readonly model: string;
     readonly apiKey: string;
     readonly timeoutMs: number;
@@ -723,6 +727,30 @@ export function loadWorkerConfig(
             : [{ path: 'RELAY_TEAMS_APPROVALS', message: 'needs RELAY_WEBHOOKS=true' }]),
         ]
       : []),
+    // REQ-754: a tenant's run on the operator's key must reach the ledger the usage meter counts.
+    ...(multi &&
+    profile.ok &&
+    parsed.success &&
+    (parsed.data.AI_PROVIDER === 'direct' || parsed.data.AI_PROVIDER === 'prism') &&
+    !flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [
+          {
+            path: 'RELAY_COST_LEDGER',
+            message: 'must be on with RELAY_TENANCY=multi and AI_PROVIDER=direct or prism',
+          },
+        ]
+      : []),
+    // Only a multi-mode worker with a real key builds the policy that uses it; elsewhere it'd sit unused.
+    ...(parsed.success &&
+    parsed.data.AI_TENANT_MOCK_URL !== undefined &&
+    !(multi && (parsed.data.AI_PROVIDER === 'direct' || parsed.data.AI_PROVIDER === 'prism'))
+      ? [
+          {
+            path: 'AI_TENANT_MOCK_URL',
+            message: 'needs RELAY_TENANCY=multi and AI_PROVIDER=direct or prism',
+          },
+        ]
+      : []),
     // REQ-764: tenants share the worker, so multi mode has no allowlisted path either; the guard
     // itself is required above with the REQ-701 checks.
     ...(multi && parsed.success && parsed.data.RELAY_SSRF_ALLOWLIST.length > 0
@@ -899,6 +927,7 @@ export function loadWorkerConfig(
       recordingsFile: e.AI_RECORDINGS_FILE ?? null,
       recordTo: e.AI_RECORD_TO ?? null,
       baseUrl: e.AI_BASE_URL,
+      tenantMockUrl: e.AI_TENANT_MOCK_URL ?? null,
       model: e.AI_MODEL,
       apiKey: e.AI_API_KEY,
       timeoutMs: e.AI_TIMEOUT_MS,
@@ -939,6 +968,7 @@ export function loadWorkerConfig(
         e.MOCK_WORLD_URL,
         e.NOTIFY_EMAIL_URL,
         e.AI_BASE_URL,
+        e.AI_TENANT_MOCK_URL,
         e.RELAY_SMTP_URL,
         e.OTEL_EXPORTER_OTLP_ENDPOINT,
         e.WORKER_LOOPBACK_TARGET === undefined ? undefined : `http://${e.WORKER_LOOPBACK_TARGET}`,

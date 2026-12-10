@@ -1,10 +1,11 @@
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
-import { perWorkspaceLoops } from '../../../src/tenancy/background-loops.js';
+import { loopWorkspaces, perWorkspaceLoops } from '../../../src/tenancy/background-loops.js';
 import { perWorkspace } from '../../../src/tenancy/per-workspace.js';
 import { currentWorkspaceId, setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 
 const log = pino({ level: 'silent' });
+const DRIFT = { drifts: [], enumDrifts: [] };
 
 afterEach(() => {
   setTenancyMode('single');
@@ -133,5 +134,57 @@ describe('per-workspace background loops (REQ-715)', () => {
     // A schedules pass fires until nothing is due, as the single-mode poll does.
     await loops[0]?.run();
     expect(fires).toBe(3);
+  });
+
+  it('REQ-730: loops that start work or tell people visit only active workspaces (D-2143)', async () => {
+    const tick = () => Promise.resolve();
+    const timer = { start: () => undefined, stop: () => Promise.resolve() };
+    const counted = { ...timer, sweep: () => Promise.resolve(0) };
+    const loops = perWorkspaceLoops(
+      {
+        scheduler: {
+          fireNext: () => Promise.resolve('idle'),
+          reconcile: () => Promise.resolve({ added: 0, removed: 0 }),
+        },
+        approvalReminders: counted,
+        spendAnomalies: { ...timer, sweep: () => Promise.resolve([]) },
+        aiDrift: { ...timer, sweep: () => Promise.resolve(DRIFT) },
+        insightDigests: { ...timer, sweep: () => Promise.resolve(null) },
+        approvalExpiry: counted,
+        childRuns: {
+          pass: () => Promise.resolve({ started: 0, delivered: 0, cancelled: 0 }),
+          start: () => undefined,
+          stop: () => Promise.resolve(),
+        },
+      },
+      {
+        limitsSweeper: { sweep: tick },
+        retentionJob: { pass: tick },
+        limitsEveryMs: 10_000,
+        retentionEveryMs: 10_000,
+        log,
+      },
+    );
+    expect(
+      loops
+        .map((l) => [l.name, l.activeOnly === true])
+        .sort(([a], [b]) => String(a).localeCompare(String(b))),
+    ).toEqual([
+      ['ai_drift', true],
+      ['approval_expiry', false],
+      ['approval_reminders', true],
+      ['child_runs', false],
+      ['insight_digests', true],
+      ['limits', false],
+      ['retention', false],
+      ['schedules', true],
+      ['spend_anomalies', true],
+    ]);
+    const lookup = {
+      workspaceIds: () => Promise.resolve(['ws_a', 'ws_archived']),
+      activeWorkspaceIds: () => Promise.resolve(['ws_a']),
+    };
+    expect(await loopWorkspaces({ activeOnly: true }, lookup)()).toEqual(['ws_a']);
+    expect(await loopWorkspaces({}, lookup)()).toEqual(['ws_a', 'ws_archived']);
   });
 });

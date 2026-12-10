@@ -19,8 +19,11 @@ export type StoredTotp =
 /** What a local login checks: the user and their credentials, read together. */
 export interface LoginCandidate extends UserRecord {
   readonly passwordHash: string;
-  readonly totp: StoredTotp;
+  /** Null when the account has no TOTP: multi mode lets it be off (D-V3-6, D-2130). */
+  readonly totp: StoredTotp | null;
   readonly totpLastStep: number;
+  /** False until the person spends a verify or reset link (REQ-721). */
+  readonly emailVerified: boolean;
 }
 
 /** A user who signs in only through the OIDC provider: no password or TOTP secret. */
@@ -41,19 +44,24 @@ export interface NewLocalUser extends NewSsoUser {
   readonly totp: StoredTotp;
 }
 
-function storedTotp(row: {
+/** The stored secret, or null when TOTP is off; the table's CHECKs allow at most one form. */
+export function storedTotp(row: {
   readonly totp_secret: Buffer | null;
   readonly totp_sealed: Buffer | null;
   readonly totp_kek_id: string | null;
-}): StoredTotp {
+}): StoredTotp | null {
   if (row.totp_sealed !== null && row.totp_kek_id !== null)
     return { kind: 'sealed', sealed: row.totp_sealed, kekId: row.totp_kek_id };
-  // The table's CHECKs allow exactly one form, so this is the raw one.
-  if (row.totp_secret === null) throw new Error('user_credentials row has no TOTP secret');
-  return { kind: 'raw', secret: row.totp_secret };
+  return row.totp_secret === null ? null : { kind: 'raw', secret: row.totp_secret };
 }
 
-const totpColumns = (t: StoredTotp) =>
+export const totpColumns = (
+  t: StoredTotp,
+): {
+  totp_secret: Buffer | null;
+  totp_sealed: Buffer | null;
+  totp_kek_id: string | null;
+} =>
   t.kind === 'raw'
     ? { totp_secret: t.secret, totp_sealed: null, totp_kek_id: null }
     : { totp_secret: null, totp_sealed: t.sealed, totp_kek_id: t.kekId };
@@ -69,7 +77,7 @@ export interface UserRepository {
    */
   acceptTotpStep(userId: string, step: number): Promise<boolean>;
   get(id: string): Promise<UserRecord | null>;
-  /** Local credentials always contain a raw or sealed TOTP secret. */
+  /** Whether the user's local credentials hold a TOTP secret, raw or sealed. */
   hasTotp(userId: string): Promise<boolean>;
   /** By email, case-insensitively, saying whether the user has local credentials. */
   findByEmail(email: string): Promise<(UserRecord & { readonly hasLocalLogin: boolean }) | null>;
@@ -79,7 +87,13 @@ export interface UserRepository {
    * Links an OIDC account to a user. False when the account is already linked, or the user
    * already has a link for this issuer; the caller re-reads to tell which.
    */
-  linkIdentity(userId: string, issuer: string, subject: string): Promise<boolean>;
+  /** `email` is the provider's verified email, shown on the account page (REQ-726). */
+  linkIdentity(
+    userId: string,
+    issuer: string,
+    subject: string,
+    email?: string | null,
+  ): Promise<boolean>;
   /** The operator's create (scripts/user-create): user, credentials and both memberships. */
   createLocal(user: NewLocalUser): Promise<CreateUserOutcome>;
   /** The operator's create for an OIDC user, optionally with a workspace membership. */
@@ -108,6 +122,7 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
           'u.email',
           'u.display_name',
           'u.disabled_at',
+          'u.email_verified_at',
           'c.password_hash',
           'c.totp_secret',
           'c.totp_sealed',
@@ -125,6 +140,7 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
         passwordHash: row.password_hash,
         totp: storedTotp(row),
         totpLastStep: Number(row.totp_last_step),
+        emailVerified: row.email_verified_at !== null,
       };
     },
 
@@ -149,6 +165,9 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
         .selectFrom('user_credentials')
         .select('user_id')
         .where('user_id', '=', userId)
+        .where((eb) =>
+          eb.or([eb('totp_secret', 'is not', null), eb('totp_sealed', 'is not', null)]),
+        )
         .executeTakeFirst();
       return row !== undefined;
     },
@@ -179,11 +198,11 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
       );
     },
 
-    async linkIdentity(userId, issuer, subject) {
+    async linkIdentity(userId, issuer, subject, email = null) {
       // Either unique key may be taken; neither aborts the transaction.
       const row = await db
         .insertInto('user_identities')
-        .values({ user_id: userId, issuer, subject })
+        .values({ user_id: userId, issuer, subject, email })
         .onConflict((oc) => oc.doNothing())
         .returning('user_id')
         .executeTakeFirst();
@@ -199,7 +218,10 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
         .select(['user_id', 'totp_secret', 'totp_sealed', 'totp_kek_id'])
         .orderBy('user_id')
         .execute();
-      return rows.map((r) => ({ userId: r.user_id, totp: storedTotp(r) }));
+      return rows.flatMap((r) => {
+        const totp = storedTotp(r);
+        return totp === null ? [] : [{ userId: r.user_id, totp }];
+      });
     },
 
     async storeTotp(userId, expected, next) {
@@ -224,7 +246,13 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
       if (user.workspaceRole !== null) await lockWorkspaceMembers(executor, user.workspaceId);
       const inserted = await executor
         .insertInto('users')
-        .values({ id: user.id, email: user.email, display_name: user.displayName })
+        .values({
+          id: user.id,
+          email: user.email,
+          display_name: user.displayName,
+          // An operator proved who this person is before making the account (RUNBOOK).
+          email_verified_at: sql<Date>`now()`,
+        })
         .onConflict((oc) => oc.expression(sql`lower(email)`).doNothing())
         .returning('id')
         .executeTakeFirst();

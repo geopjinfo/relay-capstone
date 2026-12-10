@@ -18,7 +18,8 @@ export const ILLUSTRATIONS: Readonly<Record<View, Readonly<Record<IllustrationSu
 /**
  * An empty state's drawing (REQ-306). Each file holds an `ink` and an `accent` layer drawn in
  * `currentColor`; `<use>` passes the colour in, so one file follows the theme with the accent
- * as its only hue. Nothing moves: a drawing that confirms no action has no motion (ADR-0005 rule 1).
+ * as its only hue. Its lines plot themselves once when it mounts, ink then accent, like the
+ * Trace mark (ADR-0013, D-2157); cut motion shows it drawn.
  */
 export function Illustration(props: { subject: IllustrationSubject }): JSX.Element {
   const view = useView();
@@ -33,7 +34,7 @@ export function Illustration(props: { subject: IllustrationSubject }): JSX.Eleme
         height="96"
         aria-hidden="true"
         focusable="false"
-        className="mx-auto"
+        className="illustration-draw mx-auto"
       >
         {ILLUSTRATION_LAYERS.map((layer) => (
           <use key={layer.id} href={`${file}#${layer.id}`} className={layer.className} />

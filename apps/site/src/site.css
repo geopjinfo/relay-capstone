@@ -89,6 +89,7 @@ main {
 
 .hero {
   padding: 4rem 0;
+  view-timeline-name: --hero;
 }
 
 .hero h1 {
@@ -351,6 +352,151 @@ code {
 }
 
 /*
+ * The crash story (REQ-399, D-2159): five steps beside a drawn run trace. As written here it is
+ * a plain list and a finished trace, which is what no-JS readers, browsers without scroll
+ * timelines and reduced motion get. The scroll-driven version is in the @supports block below.
+ */
+.story {
+  padding: 2rem 0;
+  view-timeline-name: --story;
+}
+
+.story h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.story-pin {
+  display: grid;
+  gap: 2rem;
+  align-items: center;
+}
+
+@media (min-width: 48rem) {
+  .story-pin {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  }
+}
+
+.story-steps {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.story-step {
+  position: relative;
+  padding: 0.5rem 1rem;
+  border-left: 2px solid var(--border);
+}
+
+.story-step h3 {
+  margin: 0.25rem 0 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.story-step p {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--fg-muted);
+}
+
+.story-trace {
+  display: grid;
+  gap: 1.25rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface);
+  font-size: 0.8125rem;
+}
+
+.story-trace-head {
+  margin: 0;
+}
+
+.story-row {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.story-lane {
+  position: relative;
+  display: block;
+  min-height: 0.75rem;
+  background: linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 16.66% 0.75rem
+    no-repeat repeat-x;
+}
+
+.story-bar {
+  position: absolute;
+  top: 0;
+  height: 0.75rem;
+  background: var(--fg);
+  transform-origin: 0 50%;
+}
+
+.story-bar-trigger {
+  left: 0;
+  width: 4%;
+}
+
+.story-bar-ai {
+  left: 4%;
+  width: 9%;
+}
+
+.story-bar-wait {
+  left: 13%;
+  width: 44%;
+  background: repeating-linear-gradient(
+    45deg,
+    var(--status-waiting-approval-fg) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+.story-bar-lost {
+  left: 57%;
+  width: 5%;
+  background: var(--danger-solid);
+}
+
+.story-bar-retry {
+  left: 70%;
+  width: 22%;
+}
+
+.story-bar-email {
+  left: 93%;
+  width: 7%;
+}
+
+.story-tag {
+  display: block;
+  margin-top: 1.125rem;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+}
+
+.story-tag + .story-tag {
+  margin-top: 0.25rem;
+}
+
+.story-result {
+  margin: 0;
+  font-weight: 600;
+  color: var(--status-succeeded-fg);
+}
+
+/*
  * How it works (REQ-394): three drawn clips. Each frame comes in on the clip's own view timeline,
  * one after another, so a clip plays as it scrolls into view and replays when scrolled past again
  * (REQ-399: nothing plays on its own or loops, and the page has no script to pause a loop).
@@ -601,6 +747,120 @@ code {
  */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
+    /*
+     * The crash story plays with the scroll (D-2159): the section is tall, its content pins,
+     * and the step rails and the trace follow how far the section has been scrolled through.
+     * Wide screens only; a phone reads it as the plain list.
+     */
+    @media (min-width: 48rem) {
+      .story {
+        height: 420vh;
+        padding: 0;
+      }
+
+      .story-pin {
+        position: sticky;
+        top: 0;
+        min-height: 100vh;
+        align-content: center;
+      }
+
+      .story-step::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: -2px;
+        width: 2px;
+        background: var(--accent);
+        animation: rail linear both;
+        animation-timeline: --story;
+      }
+
+      .story-step-1::before {
+        animation-range: contain 0% contain 20%;
+      }
+
+      .story-step-2::before {
+        animation-range: contain 20% contain 40%;
+      }
+
+      .story-step-3::before {
+        animation-range: contain 40% contain 60%;
+      }
+
+      .story-step-4::before {
+        animation-range: contain 60% contain 80%;
+      }
+
+      .story-step-5::before {
+        animation-name: rail-last;
+        animation-range: contain 80% contain 100%;
+      }
+
+      .story-bar,
+      .story-tag,
+      .story-result {
+        animation-timeline: --story;
+        animation-fill-mode: both;
+        animation-timing-function: linear;
+      }
+
+      .story-bar {
+        animation-name: grow;
+      }
+
+      .story-tag {
+        animation-name: show;
+      }
+
+      .story-bar-trigger {
+        animation-range: contain 2% contain 10%;
+      }
+
+      .story-bar-ai {
+        animation-range: contain 12% contain 22%;
+      }
+
+      .story-tag-ai {
+        animation-range: contain 20% contain 26%;
+      }
+
+      .story-bar-wait {
+        animation-range: contain 26% contain 44%;
+      }
+
+      .story-tag-ok {
+        animation-range: contain 40% contain 46%;
+      }
+
+      .story-bar-lost {
+        animation-range: contain 48% contain 56%;
+      }
+
+      .story-tag-crash {
+        animation-name: blip;
+        animation-range: contain 56% contain 74%;
+      }
+
+      .story-tag-resume {
+        animation-range: contain 70% contain 74%;
+      }
+
+      .story-bar-retry {
+        animation-range: contain 72% contain 84%;
+      }
+
+      .story-bar-email {
+        animation-range: contain 86% contain 92%;
+      }
+
+      .story-result {
+        animation-name: settle;
+        animation-range: contain 90% contain 96%;
+      }
+    }
+
     .proof-item,
     .audience,
     .trust-list li,
@@ -613,6 +873,17 @@ code {
     .clip .frame {
       animation: settle linear both;
       animation-timeline: --clip;
+    }
+
+    /*
+     * Parallax (ADR-0013, D-2158): as the hero leaves, the Trace mark drifts up against the
+     * scroll by at most 12 px, so the words and the mark part slightly. Scroll-linked, so it
+     * never plays by itself; transform only.
+     */
+    .hero .trace {
+      animation: drift linear both;
+      animation-timeline: --hero;
+      animation-range: exit 0% exit 100%;
     }
 
     .clip .f1 {
@@ -630,6 +901,69 @@ code {
     .clip .f4 {
       animation-range: cover 35% cover 45%;
     }
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateY(-12px);
+  }
+}
+
+@keyframes rail {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes rail-last {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes show {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes blip {
+  0% {
+    opacity: 0;
+  }
+  20%,
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
   }
 }
 
@@ -690,6 +1024,34 @@ code {
 .measured-figure {
   font-size: 1.25rem;
   font-weight: 600;
+}
+
+/*
+ * A measured number's count-up (D-2160): the real figure keeps its box and its place in the
+ * reading order, transparent while the script's aria-hidden copy counts over it.
+ */
+.count {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+
+.count.counting {
+  color: transparent;
+}
+
+.count-shown {
+  position: absolute;
+  inset: 0;
+  color: var(--fg);
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* Forced colours paint the transparent figure in system ink, so the copy would sit on top of it. */
+@media (forced-colors: active) {
+  .count-shown {
+    display: none;
+  }
 }
 
 .measured-meta {

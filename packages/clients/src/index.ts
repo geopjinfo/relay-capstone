@@ -50,6 +50,14 @@ export {
   type TokenCallOptions,
 } from './oauth/client-credentials.js';
 export {
+  GITHUB_ISSUER,
+  GitHubSignInRefusedError,
+  githubAuthorizeUrl,
+  githubFinish,
+  type GitHubAccount,
+  type GitHubSignInSettings,
+} from './oauth/github-sign-in.js';
+export {
   smtpFailure,
   SmtpTransport,
   type SmtpConnection,
@@ -76,6 +84,11 @@ export {
   HttpSideEffectClient,
   type HttpSideEffectClientConfig,
 } from './http/side-effect-client.js';
+export {
+  createGuardedFetch,
+  GuardedFetchError,
+  type GuardedFetchInit,
+} from './http/guarded-fetch.js';
 export {
   allowKey,
   createSsrfGuardedAgent,

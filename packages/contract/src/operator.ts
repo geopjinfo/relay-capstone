@@ -1,0 +1,77 @@
+import { z } from 'zod';
+import { Timestamp } from './common.js';
+
+// The platform operator's org admin (REQ-780). The operator sees org metadata, plan, state and
+// counts; nothing inside a workspace (D-V3-15).
+
+const limit = z.int().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
+
+/**
+ * Per-org limits laid over the plan's: a key here wins, and null means no limit. The keys are the
+ * REQ-750 plan limits; a contract test keeps them equal to `PLAN_LIMIT_KEYS`.
+ */
+export const OperatorLimitsOverride = z.strictObject({
+  runs_per_month: limit.optional(),
+  steps_per_month: limit.optional(),
+  ai_spend_micros_per_month: limit.optional(),
+  members: limit.optional(),
+  workspaces: limit.optional(),
+  workflows: limit.optional(),
+  storage_bytes: limit.optional(),
+  retention_days: z.int().min(1).max(3650).nullable().optional(),
+  running_jobs: limit.optional(),
+  queued_jobs: limit.optional(),
+});
+export type OperatorLimitsOverride = z.infer<typeof OperatorLimitsOverride>;
+
+const Limits = z.record(z.string(), z.int().nullable());
+
+export const OperatorOrg = z.object({
+  id: z.string(),
+  name: z.string(),
+  created_at: Timestamp,
+  plan_key: z.string().nullable().describe('Null when the org has no plan'),
+  plan_limits: Limits.nullable().describe("The plan's own limits; null without a plan"),
+  limits_override: Limits.nullable(),
+  effective_limits: Limits.nullable().describe('The limits in force: plan, then override'),
+  suspended: z.boolean(),
+  suspended_at: Timestamp.nullable(),
+  suspended_reason: z.string().nullable(),
+  workspaces: z.int().nonnegative(),
+  members: z.int().nonnegative(),
+  usage: z.object({
+    since: z.iso.date().describe('The first day counted, the start of the current UTC month'),
+    runs: z.int().nonnegative(),
+    steps: z.int().nonnegative(),
+    ai_spend_micros: z.int().nonnegative(),
+  }),
+});
+export type OperatorOrg = z.infer<typeof OperatorOrg>;
+
+export const OperatorOrgListQuery = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  cursor: z
+    .string()
+    .regex(/^org_[A-Za-z0-9_-]{1,64}$/)
+    .optional()
+    .describe("The previous page's next_cursor"),
+});
+export type OperatorOrgListQuery = z.infer<typeof OperatorOrgListQuery>;
+
+export const OperatorOrgList = z.object({
+  orgs: z.array(OperatorOrg),
+  next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
+});
+export type OperatorOrgList = z.infer<typeof OperatorOrgList>;
+
+export const OperatorOrgParams = z.object({ orgId: z.string().regex(/^org_[A-Za-z0-9_-]{1,64}$/) });
+
+/** `PUT /operator/orgs/{orgId}/limits`: the whole override; null clears it. */
+export const OperatorLimitsRequest = z.strictObject({ limits: OperatorLimitsOverride.nullable() });
+export type OperatorLimitsRequest = z.infer<typeof OperatorLimitsRequest>;
+
+/** `POST /operator/orgs/{orgId}/suspend`: the reason is shown to the operator and audited. */
+export const OperatorSuspendRequest = z.strictObject({
+  reason: z.string().trim().min(1).max(500),
+});
+export type OperatorSuspendRequest = z.infer<typeof OperatorSuspendRequest>;

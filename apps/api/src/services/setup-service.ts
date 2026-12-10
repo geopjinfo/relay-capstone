@@ -8,11 +8,13 @@ import {
 import type { Repositories, SettingsRepository, UnitOfWork } from '@relay/db';
 import { DEFAULT_REDACTION, type WorkflowDefinition } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
+import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
+import { planAdmits, type PlanRepositories } from './plan-gate.js';
 import { fail, ok } from './result.js';
 
 // Only what setup touches, so a test can fake it without a full repository set.
-export interface SetupRepos {
+export interface SetupRepos extends PlanRepositories {
   readonly audit: Pick<Repositories['audit'], 'append'>;
   readonly workflows: Pick<Repositories['workflows'], 'listPage' | 'create'>;
   readonly settings: Pick<SettingsRepository, 'get' | 'put'>;
@@ -91,11 +93,15 @@ function conflict() {
   return fail('revision_conflict', 'Setup changed. Read the current step and try again.');
 }
 
-export function createSetupService(uow: UnitOfWork<SetupRepos>) {
+export function createSetupService(
+  uow: UnitOfWork<SetupRepos>,
+  /** Multi mode (REQ-752, D-2183): the starter workflow counts against the org plan's workflows. */
+  opts: { readonly planLimits?: true } = {},
+) {
   return {
     get: (owner: boolean) =>
       uow.transaction(async (repos) => ok(view(await readProgress(repos, owner), owner))),
-    put: (write: SetupWrite, userId: string, source: AuditSource) =>
+    put: (write: SetupWrite, userId: string, source: AuditSource, log: Logger) =>
       uow.transaction(async (repos) => {
         const current = await readProgress(repos, true);
         if (current === null || current.version !== write.version) return conflict();
@@ -103,6 +109,10 @@ export function createSetupService(uow: UnitOfWork<SetupRepos>) {
         const next = advance(state, write);
         if (next === null) return conflict();
         const workflow = write.action === 'finish' ? starter(write.choice) : null;
+        if (workflow !== null && opts.planLimits === true) {
+          const planned = await planAdmits(repos, 'workflows', log);
+          if (!planned.ok) return planned;
+        }
         const value = { ...next, workflow_id: workflow?.id ?? null };
         const saved = await repos.settings.put(KEY, version, value, userId);
         if (saved === undefined) return conflict();

@@ -425,6 +425,7 @@ export {
   type SecretRef,
   SecretIntegrityError,
   SecretsUnavailableError,
+  WorkspaceKeyShreddedError,
   type WrappedKey,
 } from './ports/secret-cipher.js';
 export { EMBEDDING_DIMS, isUsableEmbedding, type Embedder } from './ports/embedder.js';
@@ -441,8 +442,17 @@ export {
   type PlanLimits,
 } from './plans/plan-limits.js';
 export {
+  extensionRefusal,
+  runRuntimeLimitsSchema,
+  typesOutsidePlan,
+  type RunRuntimeLimits,
+} from './plans/runtime-limits.js';
+export {
   catalogPlan,
   PLAN_CATALOG,
   SELF_SERVE_PLAN_KEYS,
+  TRIAL_LIMITS_OVERRIDE,
+  TRIAL_PLAN_KEY,
+  trialOrgLimits,
   type CatalogPlan,
 } from './plans/plan-catalog.js';

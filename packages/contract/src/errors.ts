@@ -59,6 +59,9 @@ export const API_ERROR_CODES = [
   'comment_limit_reached',
   'test_case_limit_reached',
   'template_exists',
+  'slug_taken',
+  'domain_taken',
+  'sso_required',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
@@ -121,6 +124,8 @@ export const API_ERROR_CODES = [
   'environment_not_set',
   'promotion_refused',
   'approval_context_mismatch',
+  // A plan limit of the caller's org is used up (REQ-752).
+  'plan_limit_reached',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -131,6 +136,25 @@ export const API_ERROR_CODES = [
   'token_invalid',
   'token_expired',
   'token_used',
+  // TOTP set up and turned off from the account page (REQ-725).
+  'totp_code_invalid',
+  'totp_already_enabled',
+  'totp_required',
+  'password_required',
+  'password_incorrect',
+  // A multi-mode account without TOTP whose org is shared: it turns TOTP on at #/account.
+  'totp_enrolment_required',
+  // Unlinking a provider that is the account's only way to sign in (REQ-722).
+  'last_sign_in_method',
+  // Deleting an account while it is the only owner of an org (REQ-726).
+  'sole_org_owner',
+  // Sign-up (REQ-720, REQ-724, REQ-727): a throwaway address or failed bot check, the bot check
+  // service down, and terms that changed while the form was open.
+  'signup_refused',
+  'signup_unavailable',
+  'terms_outdated',
+  // Local sign-in with the right password before the verify link was spent (REQ-721).
+  'email_unverified',
 ] as const;
 
 /**
@@ -207,6 +231,9 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'approval_context_mismatch',
   // Workspace templates are production-only (REQ-345), so graded routes never send these.
   'template_exists',
+  'slug_taken',
+  'domain_taken',
+  'sso_required',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
@@ -214,9 +241,24 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'token_invalid',
   'token_expired',
   'token_used',
+  // The account page's TOTP routes are v3 production routes (REQ-725).
+  'totp_code_invalid',
+  'totp_already_enabled',
+  'totp_required',
+  'password_required',
+  'password_incorrect',
+  'totp_enrolment_required',
+  'last_sign_in_method',
+  'sole_org_owner',
+  'signup_refused',
+  'signup_unavailable',
+  'terms_outdated',
+  'email_unverified',
   // The add-ons on the caller's own key are production-only (REQ-653).
   'provider_key_required',
   'model_upstream_failed',
+  // Plan limits hold only in multi mode (REQ-752); single mode's plan is unlimited.
+  'plan_limit_reached',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

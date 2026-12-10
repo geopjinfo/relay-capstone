@@ -8,6 +8,7 @@ export interface SandboxRunRequest {
   readonly language: CodeLanguage;
   readonly input: unknown;
   readonly seed: CodeSeed | null;
+  readonly limits?: { readonly timeMs?: number; readonly memoryBytes?: number };
 }
 
 export type SandboxRunOutcome =
@@ -30,6 +31,7 @@ export const sandboxCodeRunner = {
       language: request.language,
       input: request.input,
       seed: request.seed,
+      ...(request.limits === undefined ? {} : { limits: request.limits }),
     });
     if (result.ok) return { ok: true, output: result.output };
     const { reason, message, stack } = result.error;

@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
+  createGuardedFetch,
   createSsrfGuardedAgent,
   exchange,
   exchangeAuthorizationCode,
@@ -27,6 +28,9 @@ import {
   createApiKeyRepository,
   createAuditReadRepository,
   createAuditRepository,
+  createAccountTokenRepository,
+  createTermsAcceptanceRepository,
+  createEmailOutboxRepository,
   createSimulationSpendRepository,
   createKnowledgeBaseRepository,
   createApprovalPolicyRepository,
@@ -76,13 +80,25 @@ import {
   createSessionRepository,
   deleteExpiredSessionsForPolicy,
   createUserRepository,
+  createTotpRepository,
+  createAccountRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
   createOrgPlanRepository,
+  createOrgRepository,
+  createOrgSsoRepository,
+  createOperatorRepository,
+  createOrgSuspensionRepository,
+  createPlanUsageRepository,
+  createRunRepository,
+  createStepRepository,
+  createSupportAccessLookup,
+  createSupportGrantRepository,
+  createOrgSsoSignInRepository,
   createUsageRepository,
   createMeterReportRepository,
-  type UsageMeter,
+  type StripeUsageMeter,
   createBillingAccountRepository,
   createBillingHoldRepository,
   createBillingRepository,
@@ -92,6 +108,8 @@ import {
   type LoginThrottlePolicy,
   type TriggerType,
   type RunEvent,
+  newTenantId,
+  newWorkflowId,
 } from '@relay/db';
 import {
   AUDIT_EXPORT_MAX,
@@ -133,6 +151,7 @@ import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
 import type { TemplateStore } from './lib/template-store.js';
 import { createMemoryCache } from './adapters/memory-cache.js';
+import { apiKeyLimit, createOrgRatePlans } from './lib/org-rate-plans.js';
 import {
   createSandboxController,
   createSandboxLiveController,
@@ -237,9 +256,15 @@ import { slackInteractionRoutes, type SlackResponder } from './routes/slack-inte
 import { billingWebhookRoutes } from './routes/billing-webhook-routes.js';
 import { createBillingWebhookController } from './controllers/billing-webhook-controller.js';
 import { createStripeWebhookService } from './services/stripe-webhook-service.js';
-import { createSlackInteractionService } from './services/slack-interaction-service.js';
+import {
+  createSlackInteractionService,
+  type SlackClick,
+} from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
-import { createTeamsPressService } from './services/teams-press-service.js';
+import { createTeamsPressService, type TeamsPress } from './services/teams-press-service.js';
+import { inDefaultWorkspace, inWorkspaceOf } from './tenancy/inbound.js';
+import { fail } from './services/result.js';
+import type { AuthTrail } from './lib/audit-source.js';
 import { createTeamsLinkService } from './services/teams-link-service.js';
 import { createDemoController } from './controllers/demo-controller.js';
 import { createTeamsLinkController } from './controllers/teams-link-controller.js';
@@ -272,6 +297,23 @@ import { createInFlight } from './services/auth-audit.js';
 import { createOidcLoginService } from './services/oidc-login-service.js';
 import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
+import { accountRoutes } from './routes/account-routes.js';
+import { accessRoutes } from './routes/access-routes.js';
+import { createAccessController } from './controllers/access-controller.js';
+import { createAccountEmailService } from './services/account-email-service.js';
+import { DEFAULT_TERMS_VERSION } from './services/terms-service.js';
+import { createSignupService } from './services/signup-service.js';
+import { createSignupGuard, type SignupGuardDeps } from './services/signup-guard.js';
+import { loadDisposableDomains } from './lib/disposable-domains.js';
+import { createAccountController } from './controllers/account-controller.js';
+import { createAccountService } from './services/account-service.js';
+import { createProviderSignInService } from './services/provider-sign-in-service.js';
+import { createProviderController } from './controllers/provider-controller.js';
+import { providerRoutes } from './routes/provider-routes.js';
+import type { SignInProviderClient } from './lib/sign-in-providers.js';
+import { createTotpEnrolmentService } from './services/totp-enrolment-service.js';
+import { orgRoutes } from './routes/org-routes.js';
+import { orgSsoRoutes } from './routes/org-sso-routes.js';
 import {
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -391,8 +433,17 @@ import { createRetentionController } from './controllers/retention-controller.js
 import { createBillingController } from './controllers/billing-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
+import { createOrgController } from './controllers/org-controller.js';
+import { createOrgSsoController } from './controllers/org-sso-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
-import { createMembersService } from './services/members-service.js';
+import { createMembersService, type MembersService } from './services/members-service.js';
+import { createOrgService } from './services/org-service.js';
+import { createOrgSsoService } from './services/org-sso-service.js';
+import { createTxtResolver, type TxtLookup } from './lib/dns-txt.js';
+import { createOrgProviderFactory, type OrgProviderFactory } from './lib/org-sso-providers.js';
+import { createOrgSsoLoginController } from './controllers/org-sso-login-controller.js';
+import { orgSsoLoginRoutes } from './routes/org-sso-login-routes.js';
+import { createOrgSsoLoginService } from './services/org-sso-login-service.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
 import { createHierarchyService } from './services/hierarchy-service.js';
@@ -404,6 +455,12 @@ import { createSetupController } from './controllers/setup-controller.js';
 import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
 import { billingRoutes } from './routes/billing-routes.js';
+import { operatorRoutes } from './routes/operator-routes.js';
+import { createOperatorController } from './controllers/operator-controller.js';
+import { createOperatorService } from './services/operator-service.js';
+import { createSupportAccessController } from './controllers/support-access-controller.js';
+import { createSupportAccessService } from './services/support-access-service.js';
+import { supportAccessRoutes } from './routes/support-access-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
 import { erasureRoutes } from './routes/erasure-routes.js';
 import { createErasureService } from './services/erasure-service.js';
@@ -481,7 +538,6 @@ import { createProviderKeyService } from './services/provider-key-service.js';
 import { createGatewayKeyService } from './services/gateway-key-service.js';
 import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
-import { newWorkflowId } from './lib/workflow-id.js';
 import { createAuditReadService } from './services/audit-read-service.js';
 import {
   currentScope,
@@ -561,6 +617,8 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
   };
+  /** RELAY_OPERATOR_USER_IDS (REQ-780); multi mode only, absent or empty means no operator. */
+  readonly operatorUserIds?: readonly string[];
   /** Stripe billing (REQ-771), from the config; absent unless RELAY_BILLING is on. */
   readonly billing?: {
     readonly webhookSecrets: readonly string[];
@@ -653,7 +711,29 @@ export interface Wiring {
   /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
   readonly oidcRequireMfa?: boolean;
   /** The Google Workspace domain and group roles from RELAY_OIDC_* (REQ-472). */
-  readonly oidcPolicy?: { readonly hostedDomain?: string; readonly groupRoles?: GroupRoles };
+  /** Google and GitHub sign-in clients (REQ-722), built from config by main.ts. */
+  readonly signInProviders?: readonly SignInProviderClient[];
+  /** RELAY_TERMS_VERSION, which sign-up asks people to accept (REQ-727). */
+  readonly termsVersion?: string;
+  /** Public sign-up (REQ-720, REQ-724): RELAY_SIGNUP and the Turnstile check main.ts builds. */
+  readonly signup?: {
+    readonly mode: 'open' | 'invite_only';
+    readonly captcha: {
+      readonly siteKey: string;
+      readonly verify: SignupCaptcha['verify'];
+      readonly failOpen: boolean;
+    } | null;
+  };
+  readonly oidcPolicy?: {
+    /** The install's own issuer, kept off the account page's list of links (REQ-726). */
+    readonly issuer?: string;
+    readonly hostedDomain?: string;
+    readonly groupRoles?: GroupRoles;
+  };
+  /** TXT lookups for org domain proof (REQ-736); the system resolver unless a test passes one. */
+  readonly orgSsoDns?: TxtLookup;
+  /** Builds an org's provider (REQ-736 part two); through the SSRF guard unless a test passes one. */
+  readonly orgSsoProviders?: OrgProviderFactory;
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
   /** Chat through a workspace route on the gateway, for worded digests (REQ-599 part three). */
@@ -702,6 +782,9 @@ export interface Wiring {
 }
 
 /** The migrations shipped with @relay/db, as node-pg-migrate names them (no extension). */
+
+// Discovery, keys and the code exchange at an org's own provider (REQ-736), each bounded.
+const ORG_SSO_TIMEOUT_MS = 10_000;
 export function bundledMigrations(): string[] {
   return readdirSync(MIGRATIONS_DIR)
     .filter((f) => f.endsWith('.sql'))
@@ -826,7 +909,7 @@ export function wireUsageRollupJob(w: {
   /** Stripe metering (REQ-772): the key and each meter's Stripe event name. */
   readonly meters?: {
     readonly secretKey: string;
-    readonly events: Readonly<Partial<Record<UsageMeter, string>>>;
+    readonly events: Readonly<Partial<Record<StripeUsageMeter, string>>>;
   };
 }): UsageRollupJob {
   return createUsageRollupJob({
@@ -1260,6 +1343,14 @@ export function wireApi(w: Wiring): WiredApi {
   const secretBindingsOn = secretBindingsEnabled(flags.profile, flags.flags);
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
+  // Plan limits hold in multi mode only; single mode's one org has the unlimited plan (REQ-752).
+  const plansOn = tenancyMode() === 'multi';
+  // Without the rollup the month's runs are counted live, never from stale counters (D-2183).
+  const planCounters = flagOn(flags.flags, 'RELAY_USAGE_METERING');
+  const planReposFor = (ex: Kysely<Database>) => ({
+    plans: createOrgPlanRepository(ex, currentScope()),
+    planUsage: createPlanUsageRepository(ex, { counters: planCounters }),
+  });
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const concurrencyKeysOn = flagOn(flags.flags, 'RELAY_CONCURRENCY_KEYS');
   // The throttle runs only in the keyed claim, so it needs the concurrency flag too (REQ-266).
@@ -1309,7 +1400,14 @@ export function wireApi(w: Wiring): WiredApi {
   const publishRequiresReview = async () =>
     (await settings.runtime('publish_requires_review')).value === 1;
   const workflows = createWorkflowService({
-    uow,
+    uow: plansOn
+      ? createUnitOfWork(
+          w.db,
+          (ex) => ({ ...createRepositories(ex, currentScope()), ...planReposFor(ex) }),
+          hooks,
+        )
+      : uow,
+    ...(plansOn ? { planLimits: true } : {}),
     workspaceId: currentWorkspaceId,
     // Multi mode: the server picks ids and the client's id becomes the slug (REQ-705, D-2009).
     ...(tenancyMode() === 'multi' ? { newWorkflowId } : {}),
@@ -1428,12 +1526,44 @@ export function wireApi(w: Wiring): WiredApi {
       hooks,
     ),
   });
+  // Multi mode's org limits come from each org's plan (REQ-756); single mode reads no plan.
+  const planUow = createUnitOfWork(
+    w.db,
+    (ex) => createOrgPlanRepository(ex, currentScope()),
+    hooks,
+  );
+  const orgRates =
+    flagOn(flags.flags, 'RELAY_RATE_LIMITS') && tenancyMode() === 'multi'
+      ? createOrgRatePlans({
+          read: async () =>
+            (
+              await planUow.transaction(async (plans) => ({
+                ok: true,
+                found: await plans.orgLimits(),
+              }))
+            ).found,
+          workspaceId: currentWorkspaceId,
+          defaultRequests: ratePolicy.limits.org,
+          cache: createMemoryCache(),
+          log: w.logger,
+        })
+      : null;
   // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
   const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
     ? createRateLimiter({
         repo: rateLimitBucketsFor(w),
         policy: ratePolicy,
-        limitFor: async (scope) => (await settings.runtime(scope)).value,
+        // The session limit (REQ-787) is the operator's alone, the org's is its plan's (REQ-756);
+        // the others are runtime settings, a key's defaulting to its plan's in multi mode.
+        limitFor: async (scope) => {
+          if (scope === 'session') return ratePolicy.limits.session;
+          if (scope === 'org') {
+            return (await orgRates?.current())?.requests ?? ratePolicy.limits.org;
+          }
+          const setting = await settings.runtime(scope);
+          if (scope !== 'api_key' || orgRates === null) return setting.value;
+          return apiKeyLimit(setting, await orgRates.current());
+        },
         ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
         log: w.logger,
       })
@@ -1442,8 +1572,10 @@ export function wireApi(w: Wiring): WiredApi {
   // repository in the same transaction as the run insert.
   // Connections (REQ-460) pin the same way, through their own scoped repository.
   const billingOn = w.billing !== undefined;
+  // Multi mode only (REQ-780): a suspended org's new runs are refused at admission.
+  const suspensionOn = tenancyMode() === 'multi';
   const triggerUowFor = (h: ReturnType<typeof apiHooks>, plain: typeof uow) =>
-    secretsOn || connectionsOn || billingOn
+    secretsOn || connectionsOn || billingOn || suspensionOn || plansOn
       ? createUnitOfWork(
           w.db,
           (ex) => ({
@@ -1459,6 +1591,10 @@ export function wireApi(w: Wiring): WiredApi {
                 }
               : {}),
             ...(billingOn ? { billingHolds: createBillingHoldRepository(ex, currentScope()) } : {}),
+            ...(suspensionOn
+              ? { orgSuspensions: createOrgSuspensionRepository(ex, currentScope()) }
+              : {}),
+            ...(plansOn ? planReposFor(ex) : {}),
           }),
           h,
         )
@@ -1502,8 +1638,39 @@ export function wireApi(w: Wiring): WiredApi {
         ? { intakeHold: { maxHeldRuns, retryAfterSeconds: HELD_FULL_RETRY_AFTER_SECONDS } }
         : {}),
       ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
+      ...(suspensionOn ? { orgSuspension: true } : {}),
+      ...(plansOn ? { planLimits: true } : {}),
     });
   const triggerService = triggerServiceFor(triggerUow);
+  // Support access (REQ-781): multi mode only. The operator's reads run as each workspace of the
+  // org, under the same row-level security as its own members' requests.
+  const supportAccess = suspensionOn
+    ? createSupportAccessController(
+        createSupportAccessService({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              grants: createSupportGrantRepository(ex, currentScope()),
+              settings: createSettingsRepository(ex, currentScope()),
+              audit: createAuditRepository(ex, currentScope()),
+            }),
+            hooks,
+          ),
+          readUow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              grants: createSupportGrantRepository(ex, currentScope()),
+              audit: createAuditRepository(ex, currentScope()),
+              workflows: createWorkflowRepository(ex, currentScope()),
+              runs: createRunRepository(ex, currentScope()),
+              steps: createStepRepository(ex),
+            }),
+            hooks,
+          ),
+          lookup: createSupportAccessLookup(w.db),
+        }),
+      )
+    : undefined;
   const bgTriggerService = triggerServiceFor(bgTriggerUow);
   const triggers = createTriggerController(triggerService, { idempotencyKeys });
   // Sub-workflows (REQ-285): the child-run router starts each parked call_workflow step's child
@@ -1837,11 +2004,28 @@ export function wireApi(w: Wiring): WiredApi {
       sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
       audit: createAuditRepository(ex),
+      orgSso: createOrgSsoSignInRepository(ex),
     }),
     // Login runs before any tenant is known; it acts in the install's default workspace (D-2007).
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
+  // The account page (REQ-725, REQ-726). Like login it acts before any workspace is chosen.
+  const totpUow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      totp: createTotpRepository(ex),
+      account: createAccountRepository(ex),
+      users: createUserRepository(ex),
+      sessions: createSessionRepository(ex),
+      throttle: createLoginThrottleRepository(ex),
+      audit: createAuditRepository(ex),
+    }),
+    { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+  );
   const sessionStore = createSessionRepository(w.db);
+  // Org reads run outside a unit of work (owner's functions, no workspace), so an outage is
+  // mapped here as the session lookup's is: a 503, not a bare 500.
+  const orgStore = guardDatabase(createOrgRepository(w.db), 'org lookup failed');
   const sessions = createSessionAuth({
     lastTouch: createMemoryCache({ clearAtCapacity: 10_000 }),
     sessions: {
@@ -1858,10 +2042,28 @@ export function wireApi(w: Wiring): WiredApi {
       touch: (id, secs) => sessionStore.touch(id, secs),
     },
     idleSeconds: lifetimes.idleSeconds,
+    ...(tenancyMode() === 'multi'
+      ? {
+          rememberWorkspace: {
+            store: (userId: string, workspaceId: string) =>
+              orgStore.touchWorkspace(userId, workspaceId),
+            last: createMemoryCache<string>({ clearAtCapacity: 10_000 }),
+          },
+        }
+      : {}),
     ...sessionPolicy,
     ...(production
       ? {
           async requiresTotpEnrolment(userId, role) {
+            // Multi mode: a local account that shares an org sets TOTP up before it acts in a
+            // workspace (D-V3-6); the account page, outside this check, is where it does so.
+            if (tenancyMode() === 'multi') {
+              const { must } = await totpUow.transaction(async ({ totp }) => ({
+                ok: true,
+                must: await totp.mustEnrol(userId),
+              }));
+              if (must) return 'shared_org' as const;
+            }
             if (
               !roleAllows(role, 'settings:manage') ||
               !(await runAsTenant(tenantOrDefault(), requireTotpForAdmins))
@@ -1895,8 +2097,29 @@ export function wireApi(w: Wiring): WiredApi {
   const loginPolicy = production
     ? { lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor) }
     : {};
+  // An org that enforces its own provider turns away the password and install-wide sign-in
+  // for its verified domains (REQ-736 part three). Only where the org's sign-in is wired too
+  // (multi mode, the flag, sealed secrets, a public URL), or enforcing would lock people out.
+  const orgSsoSignInOn =
+    production &&
+    flagOn(flags.flags, 'RELAY_ORG_SSO') &&
+    w.totpSealer !== undefined &&
+    w.publicUrl !== undefined &&
+    w.publicUrl !== null;
+  const orgSsoEnforcement = (): boolean => orgSsoSignInOn && tenancyMode() === 'multi';
+  const enforcementLookup = guardDatabase(
+    createOrgSsoSignInRepository(w.db),
+    'org SSO enforcement lookup failed',
+  );
+  const ssoEnforcement = orgSsoSignInOn
+    ? {
+        ssoRequired: async (email: string) =>
+          orgSsoEnforcement() && (await enforcementLookup.enforcedOrgFor(email)) !== null,
+      }
+    : {};
   const loginService = createLoginService({
     uow: loginUow,
+    ...ssoEnforcement,
     hasher: w.passwords ?? createArgon2Hasher(),
     lifetimes,
     ...loginPolicy,
@@ -1904,13 +2127,22 @@ export function wireApi(w: Wiring): WiredApi {
     log: w.logger,
     inFlight: refusals,
     totp: createTotpVault(w.totpSealer ?? null),
+    // Multi mode lets TOTP wait until an org needs it (D-V3-6); single mode keeps it required.
+    totpOptional: tenancyMode() === 'multi',
+    requireVerifiedEmail: tenancyMode() === 'multi',
     ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
       ? {}
       : {
           demoAccount: {
             email: w.demoAccountEmail,
             // Editor at most: the password-only path must never reach admin or owner powers.
+            // Multi mode signs in before any workspace is named, so it asks across all (D-2196).
             mayUsePasswordOnly: async (userId: string) => {
+              if (tenancyMode() === 'multi') {
+                // A platform operator never signs in on the shared password (REQ-780).
+                if ((w.operatorUserIds ?? []).includes(userId)) return false;
+                return tenantLookup.passwordOnlyAllowed(userId);
+              }
               const role = (await access.accessOf(userId))?.role;
               return role === 'editor' || role === 'approver' || role === 'viewer';
             },
@@ -1965,6 +2197,7 @@ export function wireApi(w: Wiring): WiredApi {
                         lifetimes,
                         ...sessionPolicy,
                         requireTotpForAdmins,
+                        orgSsoEnforcement,
                         log: w.logger,
                         inFlight: refusals,
                       }),
@@ -1976,6 +2209,135 @@ export function wireApi(w: Wiring): WiredApi {
           ),
         ]
       : [];
+  // The account page's own routes (REQ-725, REQ-726): production only, with local login, either mode.
+  // Lapsed TOTP set-ups go within ten minutes of their hour's grace.
+  const TOTP_SWEEP_MS = 10 * 60_000;
+  const totpEnrolment = createTotpEnrolmentService({
+    uow: totpUow,
+    vault: createTotpVault(w.totpSealer ?? null),
+    hasher: w.passwords ?? createArgon2Hasher(),
+    tenancy: tenancyMode(),
+    log: w.logger,
+  });
+  // Google and GitHub sign-in (REQ-722): production, multi mode, each provider set up in env.
+  const providerSignIn =
+    production && tenancyMode() === 'multi' && (w.signInProviders?.length ?? 0) > 0
+      ? createProviderSignInService({
+          clients: w.signInProviders ?? [],
+          uow: totpUow,
+          lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor),
+        })
+      : undefined;
+  const providerRouteList = production
+    ? [
+        providerSignIn === undefined
+          ? providerRoutes(null, [])
+          : providerRoutes(
+              createProviderController({ service: providerSignIn, sessions: loginService }),
+              providerSignIn.providers,
+            ),
+      ]
+    : [];
+  const accountRouteList =
+    production && (localOn || providerSignIn !== undefined)
+      ? [
+          accountRoutes(
+            createAccountController({
+              sessions: loginService,
+              totp: totpEnrolment,
+              account: createAccountService({
+                uow: totpUow,
+                hasher: w.passwords ?? createArgon2Hasher(),
+                tenancy: tenancyMode(),
+                ...(w.oidcPolicy?.issuer === undefined
+                  ? {}
+                  : { installIssuer: w.oidcPolicy.issuer }),
+              }),
+              ...(providerSignIn === undefined ? {} : { providers: providerSignIn }),
+            }),
+            {
+              ...eventsDep,
+              sweep: { run: () => totpEnrolment.sweep(), everyMs: TOTP_SWEEP_MS, log: w.logger },
+            },
+          ),
+        ]
+      : [];
+  // Emailed reset and verify links (REQ-721, REQ-723): production, multi mode, with a public URL
+  // to build the links from. The worker's outbox drain sends them (REQ-728).
+  const accountEmail =
+    production && tenancyMode() === 'multi' && (w.publicUrl ?? null) !== null
+      ? createAccountEmailService({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              tokens: createAccountTokenRepository(ex),
+              outbox: createEmailOutboxRepository(ex),
+              users: createUserRepository(ex),
+              account: createAccountRepository(ex),
+              audit: createAuditRepository(ex),
+            }),
+            { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+          ),
+          hasher: w.passwords ?? createArgon2Hasher(),
+          publicUrl: w.publicUrl ?? '',
+        })
+      : null;
+  // Public sign-up (REQ-720, REQ-724, D-2200): with the emailed links and local passwords on.
+  const signupCaptcha = w.signup?.captcha ?? null;
+  const signupService =
+    accountEmail !== null && localOn && w.publicUrl !== undefined && w.publicUrl !== null
+      ? createSignupService({
+          newTenantId,
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              account: createAccountRepository(ex),
+              users: createUserRepository(ex),
+              tokens: createAccountTokenRepository(ex),
+              outbox: createEmailOutboxRepository(ex),
+              terms: createTermsAcceptanceRepository(ex),
+              audit: createAuditRepository(ex),
+            }),
+            { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+          ),
+          hasher: w.passwords ?? createArgon2Hasher(),
+          guard: createSignupGuard({
+            buckets: rateLimitBucketsFor(w),
+            disposableDomains: loadDisposableDomains(),
+            ...(signupCaptcha === null
+              ? {}
+              : { captcha: { verify: signupCaptcha.verify, failOpen: signupCaptcha.failOpen } }),
+          }),
+          termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
+          publicUrl: w.publicUrl,
+        })
+      : undefined;
+  const signupMode = w.signup?.mode ?? 'open';
+  const accessRouteList = production
+    ? [
+        accessRoutes(
+          createAccessController({
+            options: {
+              tenancy: tenancyMode(),
+              local: localOn,
+              oidc: oidcOn,
+              providers: [...(providerSignIn?.providers ?? [])],
+              signup: signupService !== undefined && signupMode === 'open',
+              password_reset: accountEmail !== null && localOn,
+              captcha_site_key:
+                signupService === undefined ? null : (signupCaptcha?.siteKey ?? null),
+              terms_version: w.termsVersion ?? DEFAULT_TERMS_VERSION,
+            },
+            email: accountEmail,
+            passwordReset: localOn,
+            ...(signupService === undefined
+              ? {}
+              : { signup: { service: signupService, inviteOnly: signupMode === 'invite_only' } }),
+          }),
+          eventsDep,
+        ),
+      ]
+    : [];
   // Validate and catalog are new routes, so like key management they exist only under production
   // and the graded route set and OpenAPI stay v1's (D-316).
   const workflowProjects = flagOn(flags.flags, 'RELAY_WORKSPACE_PROJECTS');
@@ -1996,7 +2358,9 @@ export function wireApi(w: Wiring): WiredApi {
       })
     : undefined;
   const membersController =
-    members === undefined ? undefined : createMembersController(members, localOn || oidcOn);
+    members === undefined
+      ? undefined
+      : createMembersController(inboundInvites(members, w.db), localOn || oidcOn);
   if (production && w.catalogFiles === undefined) {
     throw new Error(
       'the production profile serves GET /catalog, so the api needs its catalog files',
@@ -2129,6 +2493,7 @@ export function wireApi(w: Wiring): WiredApi {
         (ex) => ({
           ...createRepositories(ex, currentScope()),
           recovery: createRecoveryRepository(ex, currentScope()),
+          ...(plansOn ? planReposFor(ex) : {}),
         }),
         hooks,
       )
@@ -2602,8 +2967,8 @@ export function wireApi(w: Wiring): WiredApi {
     ...(sessions.requiresTotpEnrolment === undefined
       ? {}
       : {
-          mustEnrolTotp: (userId: string, role: WorkspaceRole) =>
-            sessions.requiresTotpEnrolment?.(userId, role) ?? Promise.resolve(false),
+          mustEnrolTotp: async (userId: string, role: WorkspaceRole) =>
+            ((await sessions.requiresTotpEnrolment?.(userId, role)) ?? false) !== false,
         }),
   };
   const teams = teamsRoutesFor(w, hooks, {
@@ -2655,6 +3020,7 @@ export function wireApi(w: Wiring): WiredApi {
               }
             : {}),
           ...(intakeHoldOn ? { intakeHold: { maxHeldRuns } } : {}),
+          ...(plansOn ? { planLimits: { log: w.logger } } : {}),
           ...(billingOn
             ? {
                 overdueSince: async () => {
@@ -2665,6 +3031,22 @@ export function wireApi(w: Wiring): WiredApi {
                   ).transaction(async ({ billingHolds }) => ({
                     ok: true,
                     since: await billingHolds.readOnlySince(BILLING_GRACE_DAYS),
+                  }));
+                  return read.since;
+                },
+              }
+            : {}),
+          // A recovered run is a new run, so a suspended org's is refused too (REQ-780).
+          ...(suspensionOn
+            ? {
+                suspendedSince: async () => {
+                  const read = await createUnitOfWork(
+                    w.db,
+                    (ex) => ({ orgSuspensions: createOrgSuspensionRepository(ex, currentScope()) }),
+                    hooks,
+                  ).transaction(async ({ orgSuspensions }) => ({
+                    ok: true,
+                    since: await orgSuspensions.suspendedSince(),
                   }));
                   return read.since;
                 },
@@ -2700,6 +3082,7 @@ export function wireApi(w: Wiring): WiredApi {
     access,
     ...(securityEvents === undefined ? {} : { securityEvents }),
     ...(rateLimiter === undefined ? {} : { rateLimiter }),
+    ...(orgRates === null ? {} : { orgOf: async () => (await orgRates.current())?.orgId ?? null }),
     publicRoutes: [
       opsRoutes(ops),
       // A hosted trial takes no webhooks (D-1457): the seeded secrets are public, and a re-seed
@@ -2717,6 +3100,100 @@ export function wireApi(w: Wiring): WiredApi {
         ...eventsDep,
       }),
       ...loginRoutes,
+      ...accountRouteList,
+      ...accessRouteList,
+      ...providerRouteList,
+      // The switcher's org routes act on the signed-in person, so they need a sign-in (REQ-731).
+      ...(production && loginRoutes.length > 0
+        ? [
+            orgRoutes(
+              createOrgController({
+                sessions: loginService,
+                orgs: createOrgService({
+                  orgs: orgStore,
+                  multi: () => tenancyMode() === 'multi',
+                  newId: newTenantId,
+                }),
+              }),
+              eventsDep,
+            ),
+          ]
+        : []),
+      // Per-org SSO settings (REQ-736): RELAY_ORG_SSO, secrets sealed under the KEK. Registered in
+      // both modes like POST /orgs; single mode refuses, since there SSO is install-wide.
+      ...(production &&
+      loginRoutes.length > 0 &&
+      flagOn(flags.flags, 'RELAY_ORG_SSO') &&
+      w.totpSealer !== undefined
+        ? [
+            orgSsoRoutes(
+              createOrgSsoController({
+                sessions: loginService,
+                sso: createOrgSsoService({
+                  orgs: orgStore,
+                  multi: () => tenancyMode() === 'multi',
+                  sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
+                  sealer: w.totpSealer,
+                  dns: w.orgSsoDns ?? createTxtResolver({ timeoutMs: 3_000 }),
+                  newChallenge: () => randomBytes(24).toString('base64url'),
+                }),
+              }),
+              eventsDep,
+            ),
+          ]
+        : []),
+      // Sign-in through an org's own provider (REQ-736 part two): needs the public URL for the
+      // callback the org registers at its provider.
+      ...(production &&
+      loginRoutes.length > 0 &&
+      flagOn(flags.flags, 'RELAY_ORG_SSO') &&
+      w.totpSealer !== undefined &&
+      w.publicUrl !== undefined &&
+      w.publicUrl !== null
+        ? [
+            orgSsoLoginRoutes(
+              createOrgSsoLoginController(
+                createOrgSsoLoginService({
+                  multi: () => tenancyMode() === 'multi',
+                  lookup: guardDatabase(
+                    createOrgSsoSignInRepository(w.db),
+                    'org SSO sign-in lookup failed',
+                  ),
+                  opener: w.totpSealer,
+                  providers:
+                    w.orgSsoProviders ??
+                    createOrgProviderFactory({
+                      redirectUrl: new URL(`${w.publicUrl}/auth/sso/callback`),
+                      timeoutMs: ORG_SSO_TIMEOUT_MS,
+                      fetch: createGuardedFetch({
+                        dispatcher: createSsrfGuardedAgent({ allow: [] }),
+                        timeoutMs: ORG_SSO_TIMEOUT_MS,
+                        maxBytes: 1_000_000,
+                      }),
+                    }),
+                  uow: createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      users: createUserRepository(ex),
+                      sso: createOrgSsoSignInRepository(ex),
+                      sessions: createSessionRepository(ex),
+                      audit: createAuditRepository(ex),
+                    }),
+                    // As login: before any tenant is known, in the install's default workspace.
+                    { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+                  ),
+                  // As login's: the install's default workspace's limits (D-2007).
+                  lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor),
+                  requireTotpForAdmins: () => runAsTenant(tenantOrDefault(), requireTotpForAdmins),
+                  newUserId: () => `usr_${randomUUID()}`,
+                  log: w.logger,
+                  inFlight: refusals,
+                }),
+                loginService,
+              ),
+            ),
+          ]
+        : []),
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,
@@ -2734,9 +3211,33 @@ export function wireApi(w: Wiring): WiredApi {
             }),
           ]),
       ...demo,
+      // The platform operator (REQ-780): multi mode with RELAY_OPERATOR_USER_IDS set.
+      ...(suspensionOn && (w.operatorUserIds ?? []).length > 0
+        ? [
+            operatorRoutes(
+              createOperatorController(
+                createOperatorService({ repo: createOperatorRepository(w.db) }),
+              ),
+              {
+                operatorUserIds: w.operatorUserIds ?? [],
+                sessions,
+                ...eventsDep,
+                ...(supportAccess === undefined ? {} : { support: supportAccess }),
+              },
+            ),
+          ]
+        : []),
       ...(sampleCaptures === undefined
         ? []
-        : [captureRoutes(sampleCaptures, { limiter: rateLimiter ?? null, ...eventsDep })]),
+        : [
+            captureRoutes(sampleCaptures, {
+              limiter: rateLimiter ?? null,
+              ...(tenancyMode() === 'multi'
+                ? { tenantOf: (token: string) => tenantLookup.workspaceOfCapture(sha256(token)) }
+                : {}),
+              ...eventsDep,
+            }),
+          ]),
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -2752,15 +3253,18 @@ export function wireApi(w: Wiring): WiredApi {
                       audit: createAuditRepository(ex, currentScope()),
                       workflows: createWorkflowRepository(ex, currentScope()),
                       settings: createSettingsRepository(ex, currentScope()),
+                      ...(plansOn ? planReposFor(ex) : {}),
                     }),
                     hooks,
                   ),
+                  plansOn ? { planLimits: true } : {},
                 ),
               ),
             ),
           ]
         : []),
       ...(membersController === undefined ? [] : [membersRoutes(membersController)]),
+      ...(supportAccess === undefined ? [] : [supportAccessRoutes(supportAccess)]),
       ...(production
         ? [
             featuresRoutes(flags.flags),
@@ -3119,9 +3623,26 @@ function teamsRoutesFor(
     ...(deps.mustEnrolTotp === undefined ? {} : { mustEnrolTotp: deps.mustEnrolTotp }),
   });
   const logger = w.logger;
+  // Multi mode (REQ-713 part two): a press acts in its run's workspace. Installs and removals
+  // name no workspace yet, so they act in the default one until bots are bound per workspace.
+  const multi = tenancyMode() === 'multi';
+  const lookup = createTenantLookupRepository(w.db);
   const open = [
     teamsActivityRoutes({
-      controller: createTeamsActivityController(service, w.teams.tenantId, presses),
+      controller: createTeamsActivityController(
+        multi
+          ? { receive: inDefaultWorkspace((e, log, source) => service.receive(e, log, source)) }
+          : service,
+        w.teams.tenantId,
+        multi
+          ? {
+              press: inWorkspaceOf(
+                ([p]) => lookup.workspaceOfRun(p.runId),
+                (p: TeamsPress, log: Logger) => presses.press(p, log),
+              ),
+            }
+          : presses,
+      ),
       verifier:
         w.teams.verifier ??
         createBotFrameworkVerifier({
@@ -3277,11 +3798,22 @@ function slackRoutesFor(
     publicUrl: w.slack.publicUrl,
     ...(deps.mustEnrolTotp === undefined ? {} : { mustEnrolTotp: deps.mustEnrolTotp }),
   });
+  const runLookup = createTenantLookupRepository(w.db);
   return {
     platform: [slackLinkRoutes(createSlackLinkController(links))],
     open: [
       slackInteractionRoutes({
-        controller: createSlackInteractionController(service),
+        // Multi mode (REQ-713 part two): a press acts in its run's workspace.
+        controller: createSlackInteractionController(
+          tenancyMode() === 'multi'
+            ? {
+                press: inWorkspaceOf(
+                  ([c]) => runLookup.workspaceOfRun(c.runId),
+                  (c: SlackClick, log: Logger) => service.press(c, log),
+                ),
+              }
+            : service,
+        ),
         signingSecret: w.slack.signingSecret,
         respond: w.slack.respond ?? createSlackResponder(createSsrfGuardedAgent({ allow: [] })),
       }),
@@ -3354,3 +3886,43 @@ function rateLimitBucketsFor(w: Wiring): RateLimitBuckets {
     },
   });
 }
+
+/** Wraps each method so a database failure surfaces as the api's 503, not a bare 500. */
+function guardDatabase<T extends object>(target: T, message: string): T {
+  return new Proxy(target, {
+    get(obj, key, receiver): unknown {
+      const value: unknown = Reflect.get(obj, key, receiver);
+      if (typeof value !== 'function') return value;
+      return async (...args: unknown[]): Promise<unknown> => {
+        try {
+          return await Reflect.apply(value, obj, args);
+        } catch (err) {
+          if (isDatabaseFailure(err)) throw new DatabaseFailureError(message, { cause: err });
+          throw err;
+        }
+      };
+    },
+  });
+}
+
+const sha256 = (token: string): Buffer => createHash('sha256').update(token).digest();
+
+/**
+ * Multi mode (REQ-713 part two): an invitation's token names its workspace. The person accepting
+ * isn't a member yet, so the route can't take the workspace from their session.
+ */
+function inboundInvites(service: MembersService, db: Kysely<Database>): MembersService {
+  if (tenancyMode() !== 'multi') return service;
+  const lookup = createTenantLookupRepository(db);
+  return {
+    ...service,
+    accept: inWorkspaceOf(
+      ([, token]) => lookup.workspaceOfInvite(sha256(token)),
+      (session: string, token: string, trail: AuthTrail) => service.accept(session, token, trail),
+      // A token found in no workspace, or in two, names neither: refuse it rather than guess.
+      () => fail('not_found', 'Invitation is invalid or expired'),
+    ),
+  };
+}
+
+type SignupCaptcha = NonNullable<SignupGuardDeps['captcha']>;
