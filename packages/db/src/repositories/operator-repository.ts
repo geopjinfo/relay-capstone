@@ -21,6 +21,33 @@ export interface OperatorOrg {
   readonly usage: { readonly runs: number; readonly steps: number; readonly aiSpendMicros: number };
 }
 
+/** The org's active support grant (REQ-781) as the operator sees it: who granted it and when. */
+export interface OperatorActiveGrant {
+  readonly id: string;
+  readonly grantedBy: string;
+  readonly createdAt: Date;
+  readonly expiresAt: Date;
+}
+
+/** One org with its active support grant, null when none is active (REQ-781). */
+export type OperatorOrgDetail = OperatorOrg & { readonly activeGrant: OperatorActiveGrant | null };
+
+/** A list row: the org and whether it has a support grant active now (REQ-781). */
+export type OperatorOrgSummary = OperatorOrg & { readonly supportActive: boolean };
+
+export type OperatorGrantState = 'active' | 'expired' | 'revoked';
+
+/** One of the org's support grants (REQ-781): who granted it, when, and its state; no secret. */
+export interface OperatorGrantHistoryItem {
+  readonly id: string;
+  readonly grantedBy: string;
+  readonly createdAt: Date;
+  readonly expiresAt: Date;
+  readonly revokedAt: Date | null;
+  /** On the database clock, so it agrees with the list's badge and the active grant. */
+  readonly state: OperatorGrantState;
+}
+
 export type SetLimitsOutcome = 'unknown_org' | 'no_plan' | 'unchanged' | 'set';
 export type SuspendOutcome = 'unknown_org' | 'unchanged' | 'suspended' | 'unsuspended';
 
@@ -65,14 +92,72 @@ const toOrg = (raw: unknown): OperatorOrg => {
   };
 };
 
+const grantRow = z.object({
+  grant_id: z.string().nullable(),
+  granted_by: z.string().nullable(),
+  grant_created_at: z.date().nullable(),
+  grant_expires_at: z.date().nullable(),
+});
+
+const toDetail = (raw: unknown): OperatorOrgDetail => {
+  const g = grantRow.parse(raw);
+  return {
+    ...toOrg(raw),
+    activeGrant:
+      g.grant_id === null ||
+      g.granted_by === null ||
+      g.grant_created_at === null ||
+      g.grant_expires_at === null
+        ? null
+        : {
+            id: g.grant_id,
+            grantedBy: g.granted_by,
+            createdAt: g.grant_created_at,
+            expiresAt: g.grant_expires_at,
+          },
+  };
+};
+
+const historyRow = z.object({
+  grant_id: z.string(),
+  granted_by: z.string(),
+  created_at: z.date(),
+  expires_at: z.date(),
+  revoked_at: z.date().nullable(),
+  state: z.enum(['active', 'expired', 'revoked']),
+});
+
+/**
+ * A history row, or null for the one all-null row an org without grants yields. Any other null
+ * fails the parse, so a grant never drops out of the history unseen.
+ */
+const toHistoryItem = (raw: unknown): OperatorGrantHistoryItem | null => {
+  if (z.object({ grant_id: z.null() }).safeParse(raw).success) return null;
+  const r = historyRow.parse(raw);
+  return {
+    id: r.grant_id,
+    grantedBy: r.granted_by,
+    createdAt: r.created_at,
+    expiresAt: r.expires_at,
+    revokedAt: r.revoked_at,
+    state: r.state,
+  };
+};
+
 /**
  * The platform operator's reads and changes across orgs (REQ-780). Every call goes through a
  * definer function, so the api role gains no read of any org's tenant data.
  */
 export interface OperatorRepository {
-  /** Up to `limit` (1 to 201: a page and one more) orgs in id order, after `after` when given. `since`: YYYY-MM-DD. */
-  list(after: string | null, limit: number, since: string): Promise<readonly OperatorOrg[]>;
-  get(orgId: string, since: string): Promise<OperatorOrg | null>;
+  /**
+   * Up to `limit` (1 to 201: a page and one more) orgs in id order, after `after` when given,
+   * each marked when it has an active support grant. `since`: YYYY-MM-DD.
+   */
+  list(after: string | null, limit: number, since: string): Promise<readonly OperatorOrgSummary[]>;
+  /** One org and its active support grant, read in one statement. */
+  get(orgId: string, since: string): Promise<OperatorOrgDetail | null>;
+  /** The org's support grants newest first, `limit` clamped to 1 to 100; null for an unknown org. */
+  grantHistory(orgId: string, limit: number): Promise<readonly OperatorGrantHistoryItem[] | null>;
   /** Sets or, with null, clears the org's limits override; audited in the org when it changes. */
   setLimitsOverride(
     orgId: string,
@@ -86,16 +171,44 @@ export interface OperatorRepository {
 const day = z.iso.date();
 
 export function createOperatorRepository(db: Kysely<Database>): OperatorRepository {
-  const orgs = async (orgId: string | null, after: string | null, limit: number, since: string) => {
-    const res = await sql`
-      SELECT * FROM relay_operator_orgs(${orgId}, ${after}, ${limit}, ${day.parse(since)}::date)
-    `.execute(db);
-    return res.rows.map(toOrg);
-  };
   return {
-    list: (after, limit, since) => orgs(null, after, limit, since),
+    async list(after, limit, since) {
+      // The page's active grants come in the same statement, so a page stays one round trip.
+      const res = await sql`
+        WITH o AS MATERIALIZED (
+          SELECT * FROM relay_operator_orgs(NULL, ${after}, ${limit}, ${day.parse(since)}::date)
+        )
+        SELECT o.*, a.org_id IS NOT NULL AS support_active
+          FROM o
+          LEFT JOIN relay_operator_grant_active(ARRAY(SELECT org_id FROM o)) a
+            ON a.org_id = o.org_id
+         ORDER BY o.org_id
+      `.execute(db);
+      return res.rows.map((raw) => ({
+        ...toOrg(raw),
+        supportActive: z.object({ support_active: z.boolean() }).parse(raw).support_active,
+      }));
+    },
     async get(orgId, since) {
-      return (await orgs(orgId, null, 1, since))[0] ?? null;
+      // One statement, so the grant and the org come from the same snapshot (REQ-781).
+      const res = await sql`
+        SELECT o.*, g.grant_id, g.granted_by, g.created_at AS grant_created_at,
+               g.expires_at AS grant_expires_at
+          FROM relay_operator_orgs(${orgId}, NULL, 1, ${day.parse(since)}::date) o
+          LEFT JOIN LATERAL relay_operator_active_grant(o.org_id) g ON true
+      `.execute(db);
+      const row = res.rows[0];
+      return row === undefined ? null : toDetail(row);
+    },
+    async grantHistory(orgId, limit) {
+      // The org read tells an unknown org (no row) from one without grants (one null row).
+      const res = await sql`
+        SELECT h.* FROM relay_operator_orgs(${orgId}, NULL, 1, current_date) o
+          LEFT JOIN LATERAL relay_operator_grant_history(o.org_id, ${limit}::int) h ON true
+         ORDER BY h.created_at DESC, h.grant_id DESC
+      `.execute(db);
+      if (res.rows.length === 0) return null;
+      return res.rows.map(toHistoryItem).filter((g) => g !== null);
     },
     async setLimitsOverride(orgId, override, actor) {
       const res = await sql<{ outcome: SetLimitsOutcome }>`

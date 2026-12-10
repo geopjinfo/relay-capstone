@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import {
   createLocalSecretCipher,
+  createOrgEgressDispatcher,
   createSsrfGuardedAgent,
   callListedMcpTool,
   exchange,
@@ -37,6 +38,10 @@ import {
   createAiRunKeyRepository,
   createOperatorAiKeyGrants,
   createOperatorUsageRepository,
+  type ClaimFilter,
+  type DueByOrg,
+  type JobRepository,
+  type QueueDepth,
   type OperatorUsage,
   createSecretReader,
   createUnitOfWork,
@@ -60,7 +65,7 @@ import {
   createAccountEmailSender,
 } from './services/account-email-sender.js';
 import { createAiKeyPolicy, type AiKeyPolicy } from './services/ai-key-policy.js';
-import { createEvalRunner } from './services/eval-runner.js';
+import { createEvalRunner, type EvalRunnerDeps } from './services/eval-runner.js';
 import {
   createWebhookSender,
   type ApprovalLinks,
@@ -139,16 +144,55 @@ import { createSecretResolver, type SecretResolver } from './services/secret-res
 import { createRunKeyResolver, type RunKeyResolver } from './services/run-key-resolver.js';
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
+import type { AiBudgetHolds } from './services/budget-hold.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
 import {
   acrossWorkspaces,
   ALL_WORKSPACES,
   evalRunKeysOf,
+  leaseOrg,
   workerScope,
 } from './tenancy/worker-scope.js';
 
 // Same depth from src/ and dist/, so both resolve to the repo's pack (SAD 6, catalog row).
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
+
+/**
+ * Multi mode on a worker whose model key is real (direct or prism): a step the key policy puts
+ * on the operator's key is held to the org plan's AI spend limit (REQ-752). Null in single mode,
+ * and for a mock or recorded provider, which spend no key.
+ */
+export function planAiSpendFor(config: {
+  readonly tenancy: WorkerConfig['tenancy'];
+  readonly ai: Pick<WorkerConfig['ai'], 'provider' | 'model' | 'maxTokens' | 'timeoutMs'>;
+}): AiBudgetHolds | null {
+  if (config.tenancy !== 'multi') return null;
+  if (config.ai.provider !== 'direct' && config.ai.provider !== 'prism') return null;
+  return { model: config.ai.model, maxTokens: config.ai.maxTokens, timeoutMs: config.ai.timeoutMs };
+}
+
+/**
+ * REQ-780: the reads that leave out suspended orgs' work in multi mode, the queue counts (D-2269)
+ * and the eval claim (D-2268), as the claims pass it over. Single mode passes no filter argument
+ * at all, so it sends the statements it sent before suspension.
+ */
+export function suspendedOrgReads(tenancy: WorkerConfig['tenancy']): SuspendedOrgReads {
+  const filter: [] | [ClaimFilter] = tenancy === 'multi' ? [{ skipSuspendedOrgs: true }] : [];
+  return {
+    depth: (jobs) => jobs.depthByState(...filter),
+    dueOrLeased: (jobs) => jobs.countDueOrLeased(...filter),
+    dueByOrg: (jobs, topN) => jobs.dueByOrg(topN, ...filter),
+    evalRunner: tenancy === 'multi' ? { skipSuspendedOrgs: true } : {},
+  };
+}
+
+export interface SuspendedOrgReads {
+  depth(jobs: Pick<JobRepository, 'depthByState'>): Promise<QueueDepth>;
+  dueOrLeased(jobs: Pick<JobRepository, 'countDueOrLeased'>): Promise<number>;
+  dueByOrg(jobs: Pick<JobRepository, 'dueByOrg'>, topN: number): Promise<DueByOrg>;
+  /** Spread into the eval runner's deps. */
+  readonly evalRunner: Pick<EvalRunnerDeps, 'skipSuspendedOrgs'>;
+}
 
 /**
  * mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
@@ -212,13 +256,19 @@ export interface ComposedWorker {
   readonly metrics: WorkerMetrics;
 }
 
-/** The SSRF guard's dispatcher under the flag; null keeps undici's default, as v1 and graded have it. */
+/**
+ * The SSRF guard's dispatcher under the flag; null keeps undici's default, as v1 and graded have
+ * it. With an org egress exception (REQ-719), the leased run's org picks the agent per call.
+ */
 export function guardedDispatcher(
-  config: Pick<WorkerConfig, 'ssrf'>,
-): ReturnType<typeof createSsrfGuardedAgent> | null {
-  return config.ssrf.enabled
-    ? createSsrfGuardedAgent({ allow: config.ssrf.allow, deny: config.ssrf.deny })
-    : null;
+  config: Pick<WorkerConfig, 'ssrf'> & Partial<Pick<WorkerConfig, 'orgEgress'>>,
+): ReturnType<typeof createOrgEgressDispatcher> | null {
+  if (!config.ssrf.enabled) return null;
+  const guard = { allow: config.ssrf.allow, deny: config.ssrf.deny };
+  const exception = config.orgEgress ?? null;
+  return exception === null
+    ? createSsrfGuardedAgent(guard)
+    : createOrgEgressDispatcher({ guard, exception, orgOf: leaseOrg });
 }
 
 /**
@@ -576,7 +626,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       ? null
       : createSecretResolver({
           uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), scoped),
-          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          cipher: createLocalSecretCipher(
+            config.secrets.current,
+            config.secrets.previous,
+            config.secrets.orgs,
+          ),
         });
   // REQ-416: a routed ai step's run key is sealed under the same workspace key as secrets.
   // Only a worker that calls the gateway gets the run key, so it can never go to another provider.
@@ -592,13 +646,20 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
             }),
             scoped,
           ),
-          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          cipher: createLocalSecretCipher(
+            config.secrets.current,
+            config.secrets.previous,
+            config.secrets.orgs,
+          ),
         });
 
   const aiKeys = aiKeyPolicyFor(config, db, hooks);
 
   const orgDueTopN = config.fairShareMetrics?.orgDueTopN ?? 0;
   const fairShareMetrics = { queueWait: config.fairShareMetrics !== null, orgDue: orgDueTopN > 0 };
+  // REQ-780 (D-2269): in multi mode the counts leave out the work the claims pass over, so the
+  // scaler doesn't keep workers for it.
+  const suspendedReads = suspendedOrgReads(config.tenancy);
   const metrics = createWorkerMetrics(
     {
       // The queue gauges count every workspace's jobs.
@@ -607,7 +668,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           await acrossWorkspaces(() =>
             uow.transaction(async (repos) => ({
               ok: true,
-              depth: await repos.jobs.depthByState(),
+              depth: await suspendedReads.depth(repos.jobs),
             })),
           )
         ).depth,
@@ -616,7 +677,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           await acrossWorkspaces(() =>
             uow.transaction(async (repos) => ({
               ok: true,
-              count: await repos.jobs.countDueOrLeased(),
+              count: await suspendedReads.dueOrLeased(repos.jobs),
             })),
           )
         ).count,
@@ -659,6 +720,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       ssrf_guard: guard !== null,
       ssrf_allow: guard === null ? null : config.ssrf.allow,
       ssrf_deny: guard === null ? null : config.ssrf.deny,
+      // REQ-719: the one org whose runs may reach its listed host:port pairs; null for none.
+      ssrf_org_egress: guard === null ? null : config.orgEgress,
     },
     'outbound http',
   );
@@ -707,7 +770,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
             }),
             scoped,
           ),
-          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          cipher: createLocalSecretCipher(
+            config.secrets.current,
+            config.secrets.previous,
+            config.secrets.orgs,
+          ),
           // REQ-466: client-credentials tokens, fetched through the same guard and timeout.
           tokens: createOAuth2Tokens({
             uow: createUnitOfWork(
@@ -715,7 +782,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
               (ex) => ({ connectionTokens: createConnectionTokenRepository(ex) }),
               scoped,
             ),
-            cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+            cipher: createLocalSecretCipher(
+              config.secrets.current,
+              config.secrets.previous,
+              config.secrets.orgs,
+            ),
             fetchToken: oauth2TokenFetcher(config.mockWorld.timeoutMs, guard),
             grants: {
               uow: createUnitOfWork(
@@ -730,6 +801,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           ...(operations === null ? {} : { operations }),
         });
 
+  const planAiSpend = planAiSpendFor(config);
   const steps = createStepService({
     uow,
     catalog,
@@ -755,6 +827,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
         }
       : {}),
     ...(config.ai.nodeModels === null ? {} : { nodeModels: config.ai.nodeModels }),
+    ...(planAiSpend === null ? {} : { planAiSpend }),
   });
   const features = declaredFeatures({
     ...(config.profile === 'production'
@@ -780,6 +853,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       features,
       ...(config.concurrencyKeys ? { concurrencyKeys: true } : {}),
       ...(config.fairClaim === null ? {} : { fairClaim: config.fairClaim }),
+      ...(config.tenancy === 'multi' ? { skipSuspendedOrgs: true } : {}),
     },
     { log: logger, metrics },
   );
@@ -851,7 +925,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
               await uow.transaction(async (repos) => ({
                 ok: true,
                 due: (await repos.jobs.tryLockOrgDueRead())
-                  ? await repos.jobs.dueByOrg(orgDueTopN)
+                  ? await suspendedReads.dueByOrg(repos.jobs, orgDueTopN)
                   : null,
               }))
             ).due,
@@ -969,7 +1043,11 @@ function startWebhooks(
       // The sender drains every workspace's deliveries, like the claim.
       { ...hooks, workspaceId: ALL_WORKSPACES },
     ),
-    cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+    cipher: createLocalSecretCipher(
+      config.secrets.current,
+      config.secrets.previous,
+      config.secrets.orgs,
+    ),
     post: async (req) => {
       const res = await exchange(
         { method: 'POST', url: req.url, headers: req.headers, rawJson: req.body },
@@ -1185,6 +1263,8 @@ function startEvalRuns(
     ...(aiKeys.policy === null
       ? {}
       : { operatorKey: { policy: aiKeys.policy, book: operatorUsageBooker(db, aiKeys.hooks) } }),
+    // REQ-780: as the job claims, a suspended org's eval runs wait in multi mode (D-2268).
+    ...suspendedOrgReads(config.tenancy).evalRunner,
   });
   const loop = startWebhookLoop({
     pass: () => runner.pass(),

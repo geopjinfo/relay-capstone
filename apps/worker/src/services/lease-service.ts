@@ -1,4 +1,5 @@
 import type {
+  ClaimFilter,
   ClaimOutcome,
   JobRepository,
   RunRepository,
@@ -17,12 +18,16 @@ import type { Logger } from '../observability/logger.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
 import { acrossWorkspaces, inWorkspace } from '../tenancy/worker-scope.js';
 
-/** A claimed lease and the workspace its run belongs to (REQ-714 part two). */
-export type ClaimedLease = Lease & { readonly workspaceId: string };
+/**
+ * A claimed lease, the workspace its run belongs to (REQ-714 part two) and its org, which picks
+ * the SSRF guard's org egress exception (REQ-719); a lease without an org gets the plain guard.
+ */
+export type ClaimedLease = Lease & { readonly workspaceId: string; readonly orgId?: string };
 
 const leaseOf = (claim: ClaimOutcome): ClaimedLease => ({
   ...claim.lease,
   workspaceId: claim.workspaceId,
+  ...(claim.orgId === null ? {} : { orgId: claim.orgId }),
 });
 
 export interface LeaseSettings {
@@ -48,9 +53,15 @@ export interface LeaseSettings {
   readonly concurrencyKeys?: boolean;
   /**
    * RELAY_FAIR_CLAIM (REQ-742): claim with the fair claim, one job per transaction, holding each
-   * org under `orgCap` live leases when set. Off, the claim statements are the graded ones.
+   * org under `orgCap` live leases when set, and, with `planCaps` (multi mode, REQ-744), under its
+   * plan's `running_jobs`. Off, the claim statements are the graded ones.
    */
-  readonly fairClaim?: { readonly orgCap: number | null };
+  readonly fairClaim?: { readonly orgCap: number | null; readonly planCaps: boolean };
+  /**
+   * Multi mode (REQ-780 part two): every claim passes over suspended orgs' jobs, which stay
+   * queued until the suspension is lifted. Off, the claim statements are the ones before it.
+   */
+  readonly skipSuspendedOrgs?: boolean;
 }
 
 export interface LeaseServiceDeps {
@@ -148,6 +159,9 @@ export function createLeaseService(
   settings: LeaseSettings,
   deps: LeaseServiceDeps,
 ): LeaseService {
+  // Passed only when on, so a single-mode claim makes exactly the call it made before.
+  const suspendedFilter: [] | [ClaimFilter] =
+    settings.skipSuspendedOrgs === true ? [{ skipSuspendedOrgs: true }] : [];
   async function endIfCapped(repos: LeaseRepositories, claim: ClaimOutcome): Promise<boolean> {
     const { lease, reclaimCount, lastError } = claim;
     if (!reclaimCapExceeded(reclaimCount, settings.maxReclaims)) return false;
@@ -206,6 +220,7 @@ export function createLeaseService(
         settings.leaseMs,
         limit,
         settings.features ?? [],
+        ...suspendedFilter,
       ),
     }));
     const leases: ClaimedLease[] = [];
@@ -230,6 +245,8 @@ export function createLeaseService(
           settings.leaseMs,
           fair.orgCap,
           settings.features ?? [],
+          suspendedFilter[0],
+          fair.planCaps,
         );
         return {
           ok: true,
@@ -244,6 +261,7 @@ export function createLeaseService(
           settings.owner,
           settings.leaseMs,
           settings.features ?? [],
+          ...suspendedFilter,
         );
         return {
           ok: true,
@@ -258,6 +276,7 @@ export function createLeaseService(
           settings.owner,
           settings.leaseMs,
           settings.features ?? [],
+          ...suspendedFilter,
         );
         if (claimed === null || claimed.kind === 'contended') {
           return { ok: true, claimed, capped: false };

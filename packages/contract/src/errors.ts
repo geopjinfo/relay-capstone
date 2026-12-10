@@ -62,6 +62,8 @@ export const API_ERROR_CODES = [
   'slug_taken',
   'domain_taken',
   'sso_required',
+  'already_member',
+  'invite_limit_reached',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
@@ -127,6 +129,8 @@ export const API_ERROR_CODES = [
   'approval_context_mismatch',
   // A plan limit of the caller's org is used up (REQ-752).
   'plan_limit_reached',
+  // The caller's org already has its plan's queued runs waiting (REQ-743).
+  'org_queue_full',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -235,6 +239,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'slug_taken',
   'domain_taken',
   'sso_required',
+  'already_member',
+  'invite_limit_reached',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
@@ -260,6 +266,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'model_upstream_failed',
   // Plan limits hold only in multi mode (REQ-752); single mode's plan is unlimited.
   'plan_limit_reached',
+  'org_queue_full',
   // Only multi mode refuses the operator's key (REQ-754), and graded installs are single mode.
   'ai_key_required',
 ];

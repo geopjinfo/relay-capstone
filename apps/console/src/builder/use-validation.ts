@@ -1,8 +1,9 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
+import { fromThisWorkspace } from '../app/query-client.js';
 import { validateWorkflow } from '../api/endpoints.js';
 import { queryKeys } from '../hooks/query-keys.js';
 import { issuesOf, type Issue } from './issues.js';
@@ -28,6 +29,7 @@ export interface Checks {
  */
 export function useValidation(definition: WorkflowDefinition): Checks {
   const { client } = useApi();
+  const queryClient = useQueryClient();
   const [due, setDue] = useState(definition);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -45,7 +47,8 @@ export function useValidation(definition: WorkflowDefinition): Checks {
     queryFn: ({ signal }) => validateWorkflow(client, due, signal),
     staleTime: Infinity,
     retry: false,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) =>
+      fromThisWorkspace(queryClient, query) ? previous : undefined,
   });
   const { data, error, isFetching, isPlaceholderData, refetch } = query;
   const issues = useMemo(() => (data === undefined ? [] : issuesOf(data)), [data]);

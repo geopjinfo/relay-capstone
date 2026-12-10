@@ -5,7 +5,8 @@
 #     -f deploy/hosted-trial/compose.trial-org.yaml --env-file <env file> up -d --wait
 # On the trial's VPS add vps/compose.vps-org-stack.yaml after it (no host ports, GHCR images).
 # deploy/hosted-trial/trial-org.env.example lists what the env file holds. The demo org is a
-# tenant like any other: row-level security, the SSRF guard and its plan hold it.
+# tenant like any other: row-level security, the SSRF guard and its plan hold it, except that its
+# runs may reach the stack's mock world (the worker's RELAY_ORG_EGRESS_ALLOW below).
 services:
   # After migrate, every start: the demo org, its workspace, plan and workflows, adding only what
   # is missing. The owner's login, since the api and worker roles can't make orgs or plans.
@@ -47,6 +48,14 @@ services:
       default: {}
       trial-edge:
         aliases: [relay-org-api]
+
+  # The showcases' notify and order_action steps call the stack's mock world, which multi mode's
+  # SSRF guard denies to every tenant. This lets the demo org's runs alone reach it (REQ-719
+  # part two, D-2324); every other org still gets destination_blocked. Change the org id in the
+  # env file if trial-org runs with --org.
+  worker:
+    environment:
+      RELAY_ORG_EGRESS_ALLOW: ${RELAY_ORG_EGRESS_ALLOW:-org_trial=mock-world:9210}
 
 networks:
   trial-edge:

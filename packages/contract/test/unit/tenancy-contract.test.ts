@@ -293,6 +293,18 @@ describe('v3 org contract', () => {
     };
     expect(OrgUsage.safeParse(usage).success).toBe(true);
   });
+
+  it('REQ-755: counted_at is null when no rollup has counted the org, and never missing', () => {
+    const usage = {
+      plan: 'unlimited',
+      period_start: '2026-12-01T00:00:00Z',
+      period_end: '2027-01-01T00:00:00Z',
+      counted_at: null,
+      lines: [{ metric: 'storage_bytes', used: 0, limit: null, by_workspace: [] }],
+    };
+    expect(OrgUsage.safeParse(usage).success).toBe(true);
+    expect(OrgUsage.safeParse({ ...usage, counted_at: undefined }).success).toBe(false);
+  });
 });
 
 describe('v3 slug check query (REQ-730)', () => {

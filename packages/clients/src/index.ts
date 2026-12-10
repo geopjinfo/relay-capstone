@@ -91,11 +91,15 @@ export {
 } from './http/guarded-fetch.js';
 export {
   allowKey,
+  createOrgEgressDispatcher,
   createSsrfGuardedAgent,
   DestinationBlockedError,
+  embeddedV4Address,
   isBlockedAddress,
+  isMetadataAddress,
   parseDenyEntry,
   type DenyEntry,
+  type OrgEgressOptions,
   type SsrfGuardOptions,
 } from './http/ssrf-guard.js';
 export { sign, signedHeaders, signingKey } from './webhooks/standard-webhooks.js';
@@ -128,7 +132,10 @@ export {
   type KekConfigResult,
   type KekSource,
   loadLocalKeks,
+  loadOrgKeks,
   type LocalKeks,
+  type OrgKekConfigResult,
+  type OrgKeks,
 } from './secrets/kek-config.js';
 export { createLocalSecretCipher, createSecretCipher } from './secrets/cipher.js';
 export { resolveSecretFiles, type SecretFilesResult } from './secrets/secret-files.js';

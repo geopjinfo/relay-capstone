@@ -4,7 +4,7 @@ import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import { DrainDeadlineError, startPollLoop } from '../../../src/runner/poll-loop.js';
 import type { ClaimedLease, LeaseService } from '../../../src/services/lease-service.js';
-import { workerScope } from '../../../src/tenancy/worker-scope.js';
+import { leaseOrg, workerScope } from '../../../src/tenancy/worker-scope.js';
 
 const log = pino({ level: 'silent' });
 const retry = retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 });
@@ -732,5 +732,29 @@ describe('poll loop', () => {
     // The freed slot claims once, then it sleeps.
     expect(full.claims).toBe(2);
     await busy.stop();
+  });
+});
+
+describe('poll loop org (REQ-719 part two)', () => {
+  it("REQ-719: a run's handler runs under its lease's org, and a lease without one has none", async () => {
+    const leases = fakeLeases([
+      { ...lease('run_t', 'ws_trial'), orgId: 'org_trial' },
+      lease('run_x', 'ws_x'),
+    ]);
+    const seen: string[] = [];
+    const loop = startPollLoop(
+      { pollMs: 5, concurrency: 2, retry },
+      {
+        leases,
+        logger: log,
+        runHandler: async (l) => {
+          await tick(1);
+          seen.push(`${l.runId}:${leaseOrg() ?? 'none'}`);
+        },
+      },
+    );
+    await tick(60);
+    await loop.stop();
+    expect(seen.sort()).toEqual(['run_t:org_trial', 'run_x:none']);
   });
 });

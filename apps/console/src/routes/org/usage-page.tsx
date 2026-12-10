@@ -95,7 +95,14 @@ function Usage(props: { usage: OrgUsage; workspaces: ReadonlyMap<string, string>
     <div className="grid gap-3">
       <p className="m-0">
         Plan <strong>{usage.plan}</strong>, period <Time value={usage.period_start} /> to{' '}
-        <Time value={usage.period_end} />. Counted <Time value={usage.counted_at} />.
+        <Time value={usage.period_end} />.{' '}
+        {usage.counted_at === null ? (
+          'Counted live.'
+        ) : (
+          <>
+            Counted <Time value={usage.counted_at} />.
+          </>
+        )}
       </p>
       {usage.lines.map((line) => (
         <Line key={line.metric} line={line} workspaces={props.workspaces} />

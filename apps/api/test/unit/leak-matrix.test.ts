@@ -46,6 +46,8 @@ const B: LeakTenant = {
   orgSlug: 'b-org',
   workspaceSlug: 'b-ws',
   ssoDomain: 'b.example',
+  inviteId: 'inv_b1',
+  supportGrantId: 'sgr_b',
   settingValue: 1,
   orgSettingValue: 2,
 };
@@ -59,6 +61,16 @@ describe('cross-tenant leak matrix', () => {
     const missing = OPERATIONS.filter((op) => !(op in LEAK_MATRIX));
     const stale = Object.keys(LEAK_MATRIX).filter((op) => !OPERATIONS.includes(op));
     expect({ missing, stale }).toEqual({ missing: [], stale: [] });
+  });
+
+  it('REQ-780: every operator route is in the matrix as a probe of B, or a list that must answer 404, never exempt', () => {
+    const operator = OPERATIONS.filter((op) => pathOf(op).startsWith('/operator/'));
+    expect(operator).toHaveLength(9);
+    for (const op of operator) {
+      const c = LEAK_MATRIX[op];
+      if (c?.kind === 'probe') expect(c.status, op).toBeUndefined();
+      else expect(c, op).toMatchObject({ kind: 'list', status: [404] });
+    }
   });
 
   it('REQ-760: a probe resolves every path parameter to a tenant B value', () => {

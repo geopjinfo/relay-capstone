@@ -59,6 +59,11 @@ export interface EvalRunnerDeps {
     readonly policy: AiKeyPolicy;
     book(workspaceId: string, usage: OperatorUsage): Promise<void>;
   };
+  /**
+   * Multi mode (REQ-780): the claim passes over a suspended org's runs, which wait until the
+   * suspension is lifted. Absent in single mode, whose claim is the one before suspension.
+   */
+  readonly skipSuspendedOrgs?: boolean;
 }
 
 export interface EvalRunner {
@@ -510,6 +515,7 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
       if (deps.shutdown.aborted) return 0;
       const run = await deps.repo.claim(deps.owner, deps.leaseSeconds, {
         routes: deps.runKeys !== undefined,
+        ...(deps.skipSuspendedOrgs === true ? { skipSuspendedOrgs: true } : {}),
       });
       if (run === null) return 0;
       deps.log.info(

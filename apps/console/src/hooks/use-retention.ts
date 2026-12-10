@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../api/api-context.js';
+import { staysInWorkspace } from '../app/query-client.js';
 import {
   eraseRun,
   eraseSubject,
@@ -30,9 +31,10 @@ export function useRetentionWrites() {
   const { client } = useApi();
   const cache = useQueryClient();
   async function save(setting: RetentionSettings): Promise<void> {
+    const stays = staysInWorkspace(cache);
     const saved = await putRetention(client, setting);
     await cache.cancelQueries({ queryKey: queryKeys.retention() });
-    cache.setQueryData(queryKeys.retention(), saved);
+    if (stays()) cache.setQueryData(queryKeys.retention(), saved);
   }
   function forgetErased(): void {
     for (const queryKey of [queryKeys.runs(), queryKeys.approvals()]) {

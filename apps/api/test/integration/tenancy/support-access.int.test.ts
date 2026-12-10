@@ -377,4 +377,171 @@ describe('support access (REQ-781)', () => {
     expect((await req(operator, 'GET', path)).statusCode).toBe(404);
     expect(await reads()).toHaveLength(before + 3);
   });
+
+  const activeGrant = async (headers: Record<string, string>, orgId: string) => {
+    const res = await req(headers, 'GET', `/operator/orgs/${orgId}`);
+    expect(res.statusCode, res.body).toBe(200);
+    return z.object({ active_grant: z.unknown() }).parse(JSON.parse(res.body)).active_grant;
+  };
+
+  it("REQ-781: the operator's org detail shows the active grant's id, granter, scope and times, and no token", async () => {
+    await clearGrants();
+    const ownerId = `usr_${randomUUID()}`;
+    const orgOwner = await session(ownerId, B1, 'owner');
+    const granted = await req(orgOwner, 'POST', '/support-access', { hours: 3 });
+    expect(granted.statusCode, granted.body).toBe(201);
+    const made = z
+      .object({ id: z.string(), created_at: z.string(), expires_at: z.string() })
+      .parse(JSON.parse(granted.body));
+    const operator = await session(OPERATOR, null);
+    const res = await req(operator, 'GET', `/operator/orgs/${ORG}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const body = z
+      .object({ id: z.string(), active_grant: z.record(z.string(), z.unknown()) })
+      .parse(JSON.parse(res.body));
+    expect(body.id).toBe(ORG);
+    expect(body.active_grant).toEqual({
+      id: made.id,
+      granted_by: ownerId,
+      scope: 'org_read_only',
+      created_at: made.created_at,
+      expires_at: made.expires_at,
+    });
+    expect(res.body).not.toMatch(/token|secret|revoked/i);
+    // The list stays a summary: no grant per row.
+    const list = await req(operator, 'GET', '/operator/orgs');
+    expect(list.statusCode, list.body).toBe(200);
+    expect(list.body).not.toContain('active_grant');
+  });
+
+  it("REQ-781: an expired or revoked grant shows as null on the operator's org detail", async () => {
+    await clearGrants();
+    const operator = await session(OPERATOR, null);
+    expect(await activeGrant(operator, ORG)).toBeNull();
+    await owner.tdb.pool.query(
+      `INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at)
+       VALUES ('sgr_detail-expired', $1, 'usr_x', now() - interval '3 hours', now() - interval '1 hour')`,
+      [ORG],
+    );
+    expect(await activeGrant(operator, ORG)).toBeNull();
+    const orgOwner = await session(`usr_${randomUUID()}`, B2, 'owner');
+    const id = grantId((await req(orgOwner, 'POST', '/support-access', { hours: 1 })).body);
+    expect(await activeGrant(operator, ORG)).toMatchObject({ id });
+    expect((await req(orgOwner, 'POST', `/support-access/${id}/revoke`)).statusCode).toBe(200);
+    expect(await activeGrant(operator, ORG)).toBeNull();
+  });
+
+  it("REQ-781: one org's grant never shows on another org's detail", async () => {
+    await clearGrants();
+    const orgOwner = await session(`usr_${randomUUID()}`, B1, 'owner');
+    const id = grantId((await req(orgOwner, 'POST', '/support-access', { hours: 1 })).body);
+    const operator = await session(OPERATOR, null);
+    expect(await activeGrant(operator, ORG)).toMatchObject({ id });
+    expect(await activeGrant(operator, 'org_default')).toBeNull();
+    const other = await req(operator, 'GET', '/operator/orgs/org_default');
+    expect(other.body).not.toContain(id);
+  });
+
+  it("REQ-781: anyone but the operator gets 404 for an org detail, even the org's owner while its grant is active", async () => {
+    await clearGrants();
+    const orgOwner = await session(`usr_${randomUUID()}`, B1, 'owner');
+    expect((await req(orgOwner, 'POST', '/support-access', { hours: 1 })).statusCode).toBe(201);
+    for (const headers of [orgOwner, await key(B1)]) {
+      const res = await req(headers, 'GET', `/operator/orgs/${ORG}`);
+      expect(res.statusCode, res.body).toBe(404);
+      expect(res.body).not.toContain('active_grant');
+    }
+  });
+
+  // Its own org, so the history holds exactly the grants a test puts there.
+  const HIST = 'org_sa_hist';
+  const history = (headers: Record<string, string>, orgId: string, query = '') =>
+    req(headers, 'GET', `/operator/orgs/${orgId}/support/grants${query}`);
+  const historyItem = z.strictObject({
+    id: z.string(),
+    granted_by: z.string(),
+    scope: z.literal('org_read_only'),
+    created_at: z.string(),
+    expires_at: z.string(),
+    revoked_at: z.string().nullable(),
+    state: z.enum(['active', 'expired', 'revoked']),
+  });
+  const historyOf = (body: string) =>
+    z.strictObject({ grants: z.array(historyItem) }).parse(JSON.parse(body)).grants;
+
+  it("REQ-781: the operator reads an org's grant history newest first, each with its state, and no secret or audit row", async () => {
+    await owner.db.insertInto('organizations').values({ id: HIST, name: 'SA hist' }).execute();
+    await owner.tdb.pool.query(
+      `INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at) VALUES
+         ('sgr_hist-expired', $1, 'usr_a', now() - interval '3 days', now() - interval '2 days'),
+         ('sgr_hist-active', $1, 'usr_c', now() - interval '1 hour', now() + interval '2 hours')`,
+      [HIST],
+    );
+    await owner.tdb.pool.query(
+      `INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at, revoked_at, revoked_by)
+       VALUES ('sgr_hist-revoked', $1, 'usr_b', now() - interval '2 days', now() + interval '1 day',
+               now() - interval '1 day', 'usr_revoker')`,
+      [HIST],
+    );
+    const operator = await session(OPERATOR, null);
+    const before = (await reads()).length;
+    const res = await history(operator, HIST);
+    expect(res.statusCode, res.body).toBe(200);
+    const grants = historyOf(res.body);
+    expect(grants.map((g) => [g.id, g.granted_by, g.state])).toEqual([
+      ['sgr_hist-active', 'usr_c', 'active'],
+      ['sgr_hist-revoked', 'usr_b', 'revoked'],
+      ['sgr_hist-expired', 'usr_a', 'expired'],
+    ]);
+    expect(grants[0]?.revoked_at).toBeNull();
+    expect(Date.parse(grants[1]?.revoked_at ?? '')).toBeLessThan(Date.now());
+    expect(res.body).not.toMatch(/token|secret|usr_revoker/i);
+    expect(await reads()).toHaveLength(before);
+
+    const one = await history(operator, HIST, '?limit=1');
+    expect(one.statusCode, one.body).toBe(200);
+    expect(historyOf(one.body).map((g) => g.id)).toEqual(['sgr_hist-active']);
+    for (const bad of ['?limit=0', '?limit=101', '?limit=x', '?cursor=org_x']) {
+      expect((await history(operator, HIST, bad)).statusCode, bad).toBe(400);
+    }
+    // Another org's history holds none of these.
+    expect((await history(operator, 'org_default')).body).not.toContain('sgr_hist');
+  });
+
+  it('REQ-781: the grant history is 404 for an unknown org and for anyone but the operator', async () => {
+    const operator = await session(OPERATOR, null);
+    const missing = await history(operator, 'org_sa_missing');
+    expect(missing.statusCode, missing.body).toBe(404);
+    const orgOwner = await session(`usr_${randomUUID()}`, B1, 'owner');
+    for (const headers of [orgOwner, await key(B1)]) {
+      const res = await history(headers, ORG);
+      expect(res.statusCode, res.body).toBe(404);
+      expect(res.body).not.toContain('granted_by');
+    }
+  });
+
+  it('REQ-781: the org list marks support_active only on an org with an unexpired, unrevoked grant', async () => {
+    await clearGrants();
+    const operator = await session(OPERATOR, null);
+    const active = async () => {
+      const res = await req(operator, 'GET', '/operator/orgs?limit=200');
+      expect(res.statusCode, res.body).toBe(200);
+      const orgs = z
+        .object({ orgs: z.array(z.object({ id: z.string(), support_active: z.boolean() })) })
+        .parse(JSON.parse(res.body)).orgs;
+      return orgs.filter((o) => o.support_active).map((o) => o.id);
+    };
+    // org_sa_hist's active grant comes from the history test above; org_sa has none now.
+    await owner.tdb.pool.query(
+      `UPDATE support_grants SET revoked_at = now(), revoked_by = 'test'
+        WHERE org_id = $1 AND revoked_at IS NULL`,
+      [HIST],
+    );
+    expect(await active()).toEqual([]);
+    const orgOwner = await session(`usr_${randomUUID()}`, B1, 'owner');
+    const id = grantId((await req(orgOwner, 'POST', '/support-access', { hours: 1 })).body);
+    expect(await active()).toEqual([ORG]);
+    expect((await req(orgOwner, 'POST', `/support-access/${id}/revoke`)).statusCode).toBe(200);
+    expect(await active()).toEqual([]);
+  });
 });

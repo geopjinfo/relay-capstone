@@ -87,7 +87,9 @@ import {
   createPurgeRepository,
   createOrgPlanRepository,
   createOrgRepository,
+  createOrgInviteRepository,
   createOrgSsoRepository,
+  createOrgUsageRepository,
   createOperatorRepository,
   createOrgSuspensionRepository,
   createPlanUsageRepository,
@@ -303,6 +305,7 @@ import { accountRoutes } from './routes/account-routes.js';
 import { accessRoutes } from './routes/access-routes.js';
 import { createAccessController } from './controllers/access-controller.js';
 import { createAccountEmailService } from './services/account-email-service.js';
+import { createOrgInviteService } from './services/org-invite-service.js';
 import { DEFAULT_TERMS_VERSION } from './services/terms-service.js';
 import { createSignupService } from './services/signup-service.js';
 import { createSignupGuard, type SignupGuardDeps } from './services/signup-guard.js';
@@ -415,6 +418,12 @@ import { createStepCommentService } from './services/step-comment-service.js';
 import { sampleRoutes } from './routes/sample-routes.js';
 import { createSampleController } from './controllers/sample-controller.js';
 import { createSampleService } from './services/sample-service.js';
+import {
+  isStorageTimeout,
+  type StorageGate,
+  type StorageRepositories,
+} from './services/plan-gate.js';
+import { createOrgStorageTotals, type OrgStorageTotal } from './lib/org-storage-totals.js';
 import { captureRoutes, sampleCaptureRoutes } from './routes/sample-capture-routes.js';
 import { createSampleCaptureController } from './controllers/sample-capture-controller.js';
 import { createSampleCaptureService } from './services/sample-capture-service.js';
@@ -443,11 +452,15 @@ import { createMembersService, type MembersService } from './services/members-se
 import { createOrgService } from './services/org-service.js';
 import { createOrgSsoService } from './services/org-sso-service.js';
 import { createTxtResolver, type TxtLookup } from './lib/dns-txt.js';
-import { createOrgProviderFactory, type OrgProviderFactory } from './lib/org-sso-providers.js';
+import {
+  createOrgProviderFactory,
+  createOrgSamlProviderFactory,
+  type OrgProviderFactory,
+} from './lib/org-sso-providers.js';
 import { createOrgSsoLoginController } from './controllers/org-sso-login-controller.js';
 import { orgSsoLoginRoutes } from './routes/org-sso-login-routes.js';
 import { samlRoutes } from './routes/saml-routes.js';
-import { createSamlProvider, type SamlSettings } from './lib/saml-client.js';
+import { createSamlProvider, orgSamlSp, type SamlSettings } from './lib/saml-client.js';
 import { createOrgSsoLoginService } from './services/org-sso-login-service.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
@@ -1347,7 +1360,15 @@ function operatorKeyGateOf(w: Wiring, hooks: ReturnType<typeof apiHooks>): Opera
   };
 }
 
-function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
+function knowledgeBaseServiceOf(
+  w: Wiring,
+  hooks: ReturnType<typeof apiHooks>,
+  /** Multi mode: what an upload's storage check reads (REQ-752 part four). */
+  plan?: {
+    readonly reposFor: (ex: Kysely<Database>) => StorageRepositories;
+    readonly gate: StorageGate;
+  },
+) {
   if (w.embedder === undefined)
     throw new Error('RELAY_KNOWLEDGE_BASE is on but the api was wired without an embedder');
   return createKnowledgeBaseService({
@@ -1356,9 +1377,11 @@ function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
       (ex) => ({
         knowledgeBases: createKnowledgeBaseRepository(ex, currentScope()),
         audit: createAuditRepository(ex, currentScope()),
+        ...plan?.reposFor(ex),
       }),
       hooks,
     ),
+    ...(plan === undefined ? {} : { planStorage: plan.gate }),
     embedder: w.embedder,
     ...(w.operatorKeySpend?.embeddings === true
       ? { operatorKey: operatorKeyGateOf(w, hooks) }
@@ -1399,6 +1422,14 @@ export function wireApi(w: Wiring): WiredApi {
     plans: createOrgPlanRepository(ex, currentScope()),
     planUsage: createPlanUsageRepository(ex, { counters: planCounters }),
   });
+  // One per process: uploads and sample saves read and add to the same org totals (D-2322).
+  const storageGate: StorageGate = {
+    log: w.logger,
+    totals: createOrgStorageTotals({
+      cache: createMemoryCache<OrgStorageTotal>(),
+      remember: isStorageTimeout,
+    }),
+  };
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const concurrencyKeysOn = flagOn(flags.flags, 'RELAY_CONCURRENCY_KEYS');
   // The throttle runs only in the keyed claim, so it needs the concurrency flag too (REQ-266).
@@ -1536,6 +1567,28 @@ export function wireApi(w: Wiring): WiredApi {
         }),
   });
   const ratePolicy = w.rateLimits ?? DEFAULT_RATE_LIMITS;
+  // Multi mode's org limits come from each org's plan (REQ-756); single mode reads no plan.
+  const planUow = createUnitOfWork(
+    w.db,
+    (ex) => createOrgPlanRepository(ex, currentScope()),
+    hooks,
+  );
+  const orgRates =
+    flagOn(flags.flags, 'RELAY_RATE_LIMITS') && tenancyMode() === 'multi'
+      ? createOrgRatePlans({
+          read: async () =>
+            (
+              await planUow.transaction(async (plans) => ({
+                ok: true,
+                found: await plans.orgLimits(),
+              }))
+            ).found,
+          workspaceId: currentWorkspaceId,
+          defaultRequests: ratePolicy.limits.org,
+          cache: createMemoryCache(),
+          log: w.logger,
+        })
+      : null;
   const settings = createSettingsService({
     profile: flags.profile,
     workspaceId: currentWorkspaceId,
@@ -1546,6 +1599,20 @@ export function wireApi(w: Wiring): WiredApi {
       // Admission's own cap; with the flag off, config passes none, so show the env value it would use.
       maxReadyJobs: w.maxReadyJobs ?? w.settingsEnv?.maxReadyJobsOverride ?? DEFAULT_MAX_READY_JOBS,
       maxBodyBytes: BODY_LIMIT_BYTES,
+      // Where the session and org buckets apply: the same reader the limiter uses (REQ-787).
+      ...(orgRates === null
+        ? {}
+        : {
+            requests: {
+              session: ratePolicy.limits.session,
+              // A failed plan read leaves `org` out rather than failing the whole list.
+              org: () =>
+                orgRates.current().catch((err: unknown) => {
+                  w.logger.warn({ err }, 'org request limits unavailable for the limits list');
+                  return null;
+                }),
+            },
+          }),
     },
     env: w.settingsEnv ?? {
       overrides: w.rateLimits?.limits ?? {},
@@ -1574,28 +1641,6 @@ export function wireApi(w: Wiring): WiredApi {
       hooks,
     ),
   });
-  // Multi mode's org limits come from each org's plan (REQ-756); single mode reads no plan.
-  const planUow = createUnitOfWork(
-    w.db,
-    (ex) => createOrgPlanRepository(ex, currentScope()),
-    hooks,
-  );
-  const orgRates =
-    flagOn(flags.flags, 'RELAY_RATE_LIMITS') && tenancyMode() === 'multi'
-      ? createOrgRatePlans({
-          read: async () =>
-            (
-              await planUow.transaction(async (plans) => ({
-                ok: true,
-                found: await plans.orgLimits(),
-              }))
-            ).found,
-          workspaceId: currentWorkspaceId,
-          defaultRequests: ratePolicy.limits.org,
-          cache: createMemoryCache(),
-          log: w.logger,
-        })
-      : null;
   // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
   const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
     ? createRateLimiter({
@@ -1687,7 +1732,9 @@ export function wireApi(w: Wiring): WiredApi {
         : {}),
       ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
       ...(suspensionOn ? { orgSuspension: true } : {}),
-      ...(plansOn ? { planLimits: true } : {}),
+      ...(plansOn
+        ? { planLimits: true, orgQueue: { retryAfterSeconds: QUEUE_FULL_RETRY_AFTER_SECONDS } }
+        : {}),
     });
   const triggerService = triggerServiceFor(triggerUow);
   // Support access (REQ-781): multi mode only. The operator's reads run as each workspace of the
@@ -2073,6 +2120,7 @@ export function wireApi(w: Wiring): WiredApi {
       sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
       audit: createAuditRepository(ex),
+      terms: createTermsAcceptanceRepository(ex),
     }),
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
@@ -2302,6 +2350,34 @@ export function wireApi(w: Wiring): WiredApi {
           clients: w.signInProviders ?? [],
           uow: totpUow,
           lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor),
+          // Sign-up with a provider (REQ-720, D-2202): the REQ-724 limits without the captcha.
+          signup: {
+            open: (w.signup?.mode ?? 'open') === 'open',
+            termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
+            newTenantId,
+            guard: createSignupGuard({
+              buckets: rateLimitBucketsFor(w),
+              disposableDomains: loadDisposableDomains(),
+            }),
+          },
+          ...ssoEnforcement,
+        })
+      : undefined;
+  // Org invites (REQ-732): multi mode with a public URL to build the emailed link from.
+  const orgInvites =
+    production && tenancyMode() === 'multi' && (w.publicUrl ?? null) !== null
+      ? createOrgInviteService({
+          orgs: orgStore,
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              invites: createOrgInviteRepository(ex),
+              tokens: createAccountTokenRepository(ex),
+              outbox: createEmailOutboxRepository(ex),
+            }),
+            { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+          ),
+          publicUrl: w.publicUrl ?? '',
         })
       : undefined;
   const providerRouteList = production
@@ -2351,11 +2427,13 @@ export function wireApi(w: Wiring): WiredApi {
               users: createUserRepository(ex),
               account: createAccountRepository(ex),
               audit: createAuditRepository(ex),
+              ...(orgSsoEnforcement() ? { orgSso: createOrgSsoSignInRepository(ex) } : {}),
             }),
             { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
           ),
           hasher: w.passwords ?? createArgon2Hasher(),
           publicUrl: w.publicUrl ?? '',
+          ...ssoEnforcement,
         })
       : null;
   // Public sign-up (REQ-720, REQ-724, D-2200): with the emailed links and local passwords on.
@@ -2386,6 +2464,7 @@ export function wireApi(w: Wiring): WiredApi {
           }),
           termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
           publicUrl: w.publicUrl,
+          ...ssoEnforcement,
         })
       : undefined;
   const signupMode = w.signup?.mode ?? 'open';
@@ -2398,7 +2477,9 @@ export function wireApi(w: Wiring): WiredApi {
               local: localOn,
               oidc: oidcOn,
               providers: [...(providerSignIn?.providers ?? [])],
-              signup: signupService !== undefined && signupMode === 'open',
+              signup:
+                (signupService !== undefined || providerSignIn !== undefined) &&
+                signupMode === 'open',
               password_reset: accountEmail !== null && localOn,
               captcha_site_key:
                 signupService === undefined ? null : (signupCaptcha?.siteKey ?? null),
@@ -2594,10 +2675,21 @@ export function wireApi(w: Wiring): WiredApi {
   const approvalUow = approvalPoliciesOn ? approvalUowFor(hooks) : undefined;
   // The expiry sweeper's own copy, without the hold cap.
   const bgApprovalUow = approvalPoliciesOn ? approvalUowFor(bgHooks) : undefined;
+  // Sample, pin and capture saves count against the plan's storage in multi mode (REQ-752).
+  const sampleDeps = plansOn
+    ? {
+        uow: createUnitOfWork(
+          w.db,
+          (ex) => ({ ...createRepositories(ex, currentScope()), ...planReposFor(ex) }),
+          hooks,
+        ),
+        planStorage: storageGate,
+      }
+    : { uow };
   // Sample capture sessions (REQ-336): the builder's routes and the public URL, both behind the flag.
   const sampleCaptures =
     production && w.catalogFiles !== undefined && flagOn(flags.flags, 'RELAY_SAMPLE_CAPTURE')
-      ? createSampleCaptureController(createSampleCaptureService({ uow }))
+      ? createSampleCaptureController(createSampleCaptureService(sampleDeps))
       : undefined;
   // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
   const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
@@ -2722,7 +2814,7 @@ export function wireApi(w: Wiring): WiredApi {
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
           builderRoutes(createBuilderController(builderService, describeService)),
-          sampleRoutes(createSampleController(createSampleService({ uow }))),
+          sampleRoutes(createSampleController(createSampleService(sampleDeps))),
           ...(sampleCaptures === undefined ? [] : [sampleCaptureRoutes(sampleCaptures)]),
           ...(flagOn(flags.flags, 'RELAY_BUILDER_PRESENCE')
             ? [
@@ -2789,7 +2881,17 @@ export function wireApi(w: Wiring): WiredApi {
             ? [aiBudgetRoutes(createAiBudgetController(createAiBudgetService({ uow })))]
             : []),
           ...(flagOn(flags.flags, 'RELAY_KNOWLEDGE_BASE')
-            ? [knowledgeBaseRoutes(createKnowledgeBaseController(knowledgeBaseServiceOf(w, hooks)))]
+            ? [
+                knowledgeBaseRoutes(
+                  createKnowledgeBaseController(
+                    knowledgeBaseServiceOf(
+                      w,
+                      hooks,
+                      plansOn ? { reposFor: planReposFor, gate: storageGate } : undefined,
+                    ),
+                  ),
+                ),
+              ]
             : []),
           ...(flagOn(flags.flags, 'RELAY_EVAL_SUITES')
             ? [
@@ -3194,8 +3296,10 @@ export function wireApi(w: Wiring): WiredApi {
             orgRoutes(
               createOrgController({
                 sessions: loginService,
+                ...(orgInvites === undefined ? {} : { invites: orgInvites }),
                 orgs: createOrgService({
                   orgs: orgStore,
+                  ...(orgInvites === undefined ? {} : { invites: orgInvites }),
                   multi: () => tenancyMode() === 'multi',
                   newId: newTenantId,
                   // A new workspace counts against its org's plan, read in one of the org's
@@ -3219,9 +3323,21 @@ export function wireApi(w: Wiring): WiredApi {
                         },
                       }
                     : {}),
+                  // The usage page (REQ-755) in both modes, read in one of the org's workspaces.
+                  usage: {
+                    uow: (workspaceId: string) =>
+                      createUnitOfWork(
+                        w.db,
+                        (ex) => ({
+                          plans: createOrgPlanRepository(ex, { workspaceId }),
+                          usage: createOrgUsageRepository(ex, { counters: planCounters }),
+                        }),
+                        { ...hooks, workspaceId },
+                      ),
+                  },
                 }),
               }),
-              eventsDep,
+              { ...eventsDep, invites: orgInvites !== undefined },
             ),
           ]
         : []),
@@ -3237,6 +3353,10 @@ export function wireApi(w: Wiring): WiredApi {
                 sessions: loginService,
                 sso: createOrgSsoService({
                   orgs: orgStore,
+                  samlSp: (orgId) =>
+                    w.publicUrl === undefined || w.publicUrl === null
+                      ? null
+                      : orgSamlSp(w.publicUrl, orgId),
                   multi: () => tenancyMode() === 'multi',
                   sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
                   sealer: w.totpSealer,
@@ -3277,6 +3397,15 @@ export function wireApi(w: Wiring): WiredApi {
                         maxBytes: 1_000_000,
                       }),
                     }),
+                  // An org's SAML IdP (REQ-737 part two): replays refused through the database
+                  // as the install-wide ACS does.
+                  samlProviders: createOrgSamlProviderFactory({
+                    publicUrl: w.publicUrl,
+                    replay: guardDatabase(
+                      createSamlReplayRepository(w.db),
+                      'SAML replay check failed',
+                    ),
+                  }),
                   uow: createUnitOfWork(
                     w.db,
                     (ex) => ({

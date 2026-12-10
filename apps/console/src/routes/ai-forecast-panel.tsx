@@ -13,6 +13,7 @@ import { hrefFor } from '../app/router.js';
 import { Button } from '../components/button.js';
 import { Loading } from '../components/loading.js';
 import { useAiSpendForecast } from '../hooks/use-ai-spend.js';
+import { MonthMeter } from './month-meter.js';
 
 /** How many workflows and models each forecast table lists. */
 export const FORECAST_ROWS = 10;
@@ -126,6 +127,7 @@ export function SpendForecast(): JSX.Element {
       <>
         <p className="m-0 max-w-prose text-sm text-fg-muted">{methodText(f.history_days)}</p>
         <Totals forecast={f} />
+        <MonthMeter forecast={f} />
         <Budgets budgets={f.budgets} />
         <ForecastTable
           caption={`Month-end forecast by workflow, top ${String(FORECAST_ROWS)}`}

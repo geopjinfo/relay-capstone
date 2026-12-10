@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, WORKSPACE_HEADER } from '@relay/contract';
+import { z } from 'zod';
+import { ErrorBody, LimitsList, WORKSPACE_HEADER, type ApiKeyScope } from '@relay/contract';
 import {
   bucketKey,
   createApiKeyRepository,
@@ -69,14 +70,17 @@ async function member(workspaceId: string): Promise<Record<string, string>> {
   return { cookie, [WORKSPACE_HEADER]: workspaceId };
 }
 
-async function key(workspaceId: string): Promise<Record<string, string>> {
+async function key(
+  workspaceId: string,
+  scopes: ApiKeyScope[] = ['runs:read'],
+): Promise<Record<string, string>> {
   const minted = mintApiKey('test');
   await createApiKeyRepository(h.db, { workspaceId }).create({
     id: `key_or${String(++seq).padStart(6, '0')}`,
     name: 'org limit',
     prefix: minted.prefix,
     secretSha256: minted.secretSha256,
-    scopes: ['runs:read'],
+    scopes,
     createdByUserId: null,
     expiresAt: null,
   });
@@ -159,6 +163,39 @@ describe('org request limit in multi mode (REQ-756)', () => {
     expect((await runs(first)).statusCode).toBe(429);
     expect((await runs(second)).statusCode).toBe(200);
   });
+
+  it("REQ-787: GET /settings/limits shows the session limit and the org's request limits in force, the operator's override over its plan", async () => {
+    const ws = await org({ requests_per_window: 40, api_key_requests_per_window: 30 });
+    await h.tdb.pool.query('UPDATE org_plans SET limits_override = $1 WHERE org_id = $2', [
+      JSON.stringify({ requests_per_window: 45 }),
+      ws.replace(/^ws_/, 'org_'),
+    ]);
+    const res = await h.app.inject({
+      method: 'GET',
+      url: '/settings/limits',
+      headers: await key(ws, ['settings:manage']),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const body = LimitsList.parse(res.json());
+    expect(body.session).toEqual({ value: 1200, unit: 'requests', env: 'RELAY_RATE_SESSION' });
+    expect(body.org).toEqual({ requests_per_window: 45, api_key_requests_per_window: 30 });
+    // An org with no plan: RELAY_RATE_ORG, and a key keeps the install's own limit.
+    const bare = await org(null);
+    const plain = LimitsList.parse(
+      (
+        await h.app.inject({
+          method: 'GET',
+          url: '/settings/limits',
+          headers: await key(bare, ['settings:manage']),
+        })
+      ).json(),
+    );
+    const keyRow = plain.limits.find((l) => l.key === 'api_key');
+    expect(plain.org).toEqual({
+      requests_per_window: 50,
+      api_key_requests_per_window: keyRow?.value,
+    });
+  });
 });
 
 describe('org requests with rate limits off in multi mode (REQ-756)', () => {
@@ -183,5 +220,16 @@ describe('org requests with rate limits off in multi mode (REQ-756)', () => {
       .select((eb) => eb.fn.countAll<string>().as('n'))
       .executeTakeFirstOrThrow();
     expect(Number(counted.n)).toBe(0);
+  });
+
+  it('REQ-787: with RELAY_RATE_LIMITS off GET /settings/limits lists neither the session limit nor the org request limits', async () => {
+    const ws = await org({ requests_per_window: 2 });
+    const res = await h.app.inject({
+      method: 'GET',
+      url: '/settings/limits',
+      headers: await key(ws, ['settings:manage']),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(Object.keys(z.record(z.string(), z.unknown()).parse(res.json()))).toEqual(['limits']);
   });
 });

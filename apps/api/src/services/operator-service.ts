@@ -1,8 +1,14 @@
-import { planLimitsSchema } from '@relay/engine';
-import type { OperatorActor, OperatorOrg, OperatorRepository } from '@relay/db';
+import { planLimitsSchema, REQUEST_LIMIT_KEYS } from '@relay/engine';
+import type {
+  OperatorActiveGrant,
+  OperatorActor,
+  OperatorGrantHistoryItem,
+  OperatorOrg,
+  OperatorRepository,
+} from '@relay/db';
 
 export type { OperatorActor };
-import type { OperatorLimitsOverride } from '@relay/contract';
+import type { OperatorOverride, SupportGrantState } from '@relay/contract';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -19,27 +25,44 @@ export interface OperatorOrgView {
   readonly effectiveLimits: Limits | null;
 }
 
+/** One org with its active support grant, null when none is active (REQ-781). */
+export interface OperatorOrgDetailView extends OperatorOrgView {
+  readonly activeGrant: OperatorActiveGrant | null;
+}
+
+/** A list row: the org and whether it has a support grant active now (REQ-781). */
+export interface OperatorOrgListView extends OperatorOrgView {
+  readonly supportActive: boolean;
+}
+
 export interface OperatorPage {
-  readonly orgs: readonly OperatorOrgView[];
+  readonly orgs: readonly OperatorOrgListView[];
   readonly nextCursor: string | null;
+}
+
+/** One of the org's support grants with its state at the time of the read (REQ-781). */
+export interface SupportGrantHistoryView extends OperatorGrantHistoryItem {
+  readonly state: SupportGrantState;
 }
 
 export interface OperatorService {
   list(after: string | null, limit: number): Promise<Result<OperatorPage>>;
-  get(orgId: string): Promise<Result<OperatorOrgView>>;
+  get(orgId: string): Promise<Result<OperatorOrgDetailView>>;
+  /** The org's support grants newest first, at most `limit` (1 to 100). */
+  grantHistory(orgId: string, limit: number): Promise<Result<readonly SupportGrantHistoryView[]>>;
   setLimits(
     orgId: string,
-    override: OperatorLimitsOverride | null,
+    override: OperatorOverride | null,
     actor: OperatorActor,
     log: Logger,
-  ): Promise<Result<OperatorOrgView>>;
+  ): Promise<Result<OperatorOrgDetailView>>;
   /** Suspends with a reason, or unsuspends with null. */
   setSuspended(
     orgId: string,
     reason: string | null,
     actor: OperatorActor,
     log: Logger,
-  ): Promise<Result<OperatorOrgView>>;
+  ): Promise<Result<OperatorOrgDetailView>>;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -56,10 +79,18 @@ function limitsOf(v: unknown): Limits | null {
 }
 
 /** The keys a request set, null included; a key left out stays with the plan. */
-function setKeys(o: OperatorLimitsOverride): Record<string, number | null> {
+function setKeys(o: OperatorOverride): Record<string, number | null> {
   const out: Record<string, number | null> = {};
   for (const [k, v] of Object.entries(o)) if (v !== undefined) out[k] = v;
   return out;
+}
+
+/** The first request limit (REQ-756) the plan's own schema refuses, or null when all pass. */
+function badRequestLimit(o: OperatorOverride): string | null {
+  for (const key of REQUEST_LIMIT_KEYS) {
+    if (o[key] !== undefined && !planLimitsSchema.shape[key].safeParse(o[key]).success) return key;
+  }
+  return null;
 }
 
 const monthStart = (now: Date): string =>
@@ -92,10 +123,12 @@ export function createOperatorService(deps: {
       effectiveLimits: merged?.success === true ? limitsOf(merged.data) : null,
     };
   };
-  const read = async (orgId: string): Promise<Result<OperatorOrgView>> => {
+  const read = async (orgId: string): Promise<Result<OperatorOrgDetailView>> => {
     const since = monthStart(now());
     const org = await deps.repo.get(orgId, since);
-    return org === null ? fail('not_found', NOT_FOUND) : ok(view(org, since));
+    if (org === null) return fail('not_found', NOT_FOUND);
+    const { activeGrant, ...rest } = org;
+    return ok({ ...view(rest, since), activeGrant });
   };
   return {
     async list(after, limit) {
@@ -105,12 +138,21 @@ export function createOperatorService(deps: {
       const page = rows.slice(0, limit);
       const more = rows.length > limit;
       return ok({
-        orgs: page.map((o) => view(o, since)),
+        orgs: page.map(({ supportActive, ...o }) => ({ ...view(o, since), supportActive })),
         nextCursor: more ? (page.at(-1)?.orgId ?? null) : null,
       });
     },
     get: read,
+    async grantHistory(orgId, limit) {
+      const grants = await deps.repo.grantHistory(orgId, limit);
+      if (grants === null) return fail('not_found', NOT_FOUND);
+      return ok(grants);
+    },
     async setLimits(orgId, override, actor, log) {
+      const bad = override === null ? null : badRequestLimit(override);
+      if (bad !== null) {
+        return fail('invalid_request', `${bad} must be null or a whole number from 1 to 1,000,000`);
+      }
       const stored = override === null ? null : setKeys(override);
       const outcome = await deps.repo.setLimitsOverride(
         orgId,

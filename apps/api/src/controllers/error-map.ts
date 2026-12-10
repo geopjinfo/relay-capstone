@@ -61,6 +61,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   slug_taken: 409,
   domain_taken: 409,
   sso_required: 403,
+  already_member: 409,
+  invite_limit_reached: 409,
   template_limit_reached: 409,
   template_preview_stale: 409,
   template_needs_sample: 409,
@@ -124,6 +126,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   run_key_missing: 409,
   approval_context_mismatch: 409,
   plan_limit_reached: 409,
+  org_queue_full: 429,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -219,6 +222,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Claiming or verifying an email domain that another org has already proved it owns (production profile, multi mode)',
   sso_required:
     "A password sign-in for an email whose org enforces its own single sign-on; sign in through the org's provider (production profile, multi mode)",
+  already_member:
+    'Inviting an email that already belongs to someone in the org (production profile)',
+  invite_limit_reached:
+    'Inviting someone while the org has 200 open invites or made 100 in the last hour; revoke some or wait (production profile)',
   template_limit_reached:
     'Saving a workspace template when the workspace already keeps 100; delete one first (production profile)',
   template_preview_stale:
@@ -353,6 +360,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   run_key_missing:
     'AI route test: the workspace has no run key at the gateway yet; mint one with POST /ai/run-key, then test again (REQ-426, production profile)',
   plan_limit_reached: "A limit of the organization's plan is used up (REQ-752)",
+  org_queue_full:
+    "Too many of the organization's runs are already waiting for a worker; retry after Retry-After seconds (REQ-743)",
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:
