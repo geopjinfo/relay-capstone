@@ -7,7 +7,7 @@ import type {
   SwitcherWorkspace,
   WorkspaceRole,
 } from '@relay/contract';
-import { useRef, useState, type JSX, type SubmitEvent } from 'react';
+import { useState, type JSX, type SubmitEvent } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
 import { Button } from '../../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../../components/confirm-dialog.js';
@@ -19,6 +19,7 @@ import {
   useActiveWorkspace,
   useMyOrgs,
   useOrgMembers,
+  useRemovalUndo,
   type OrgMemberChange,
 } from '../../hooks/use-org-settings.js';
 import { SETTINGS_CARD } from '../settings-controls.js';
@@ -65,7 +66,11 @@ export function removalCopy(m: OrgMember, impact: OrgMemberRemoval): ConfirmCopy
   const lines = [
     `${m.email} loses every workspace in this organization. Their workflows and runs stay.`,
     ...(impact.api_keys > 0
-      ? [`${count(impact.api_keys, 'API key', 'API keys')} of theirs here stop working.`]
+      ? [
+          impact.api_keys === 1
+            ? '1 API key of theirs here stops working.'
+            : `${String(impact.api_keys)} API keys of theirs here stop working.`,
+        ]
       : []),
     ...(named > 0
       ? [
@@ -362,9 +367,7 @@ export function OrgMembersPage(): JSX.Element {
   const { members, change, checkRemoval } = useOrgMembers(slug);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<unknown>(null);
-  const [removed, setRemoved] = useState<{ member: OrgMember; until: number } | null>(null);
-  // The member a remove confirm is about, kept beside the confirm so Undo can name them.
-  const pendingRemoval = useRef<{ member: OrgMember; until: number } | null>(null);
+  const undo = useRemovalUndo(slug);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<{ copy: ConfirmCopy; change: OrgMemberChange } | null>(
     null,
@@ -374,7 +377,8 @@ export function OrgMembersPage(): JSX.Element {
     setNotice(null);
     change.mutate(c, {
       onSuccess: () => {
-        setNotice(DONE[c.kind]);
+        // A removal says so beside its Undo instead.
+        setNotice(c.kind === 'remove' ? null : DONE[c.kind]);
         done?.();
       },
     });
@@ -391,9 +395,9 @@ export function OrgMembersPage(): JSX.Element {
           setNotice(copy);
           return;
         }
-        const until = Date.now() + impact.undo_seconds * 1000;
-        setPending({ copy, change: { kind: 'remove', userId: m.user_id } });
-        pendingRemoval.current = { member: m, until };
+        // Only the window's length goes with the confirm; it starts when the delete succeeds.
+        const offer = { who: who(m), email: m.email, seconds: impact.undo_seconds };
+        setPending({ copy, change: { kind: 'remove', userId: m.user_id, undo: offer } });
       })
       .catch((error: unknown) => {
         setCheckError(error);
@@ -403,43 +407,20 @@ export function OrgMembersPage(): JSX.Element {
       });
   };
 
-  const confirmPending = (): void => {
-    if (pending === null) return;
-    const c = pending.change;
-    const removal = pendingRemoval.current;
-    pendingRemoval.current = null;
-    if (c.kind !== 'remove' || removal === null) {
-      run(c);
-      return;
-    }
-    setNotice(null);
-    change.mutate(c, {
-      onSuccess: () => {
-        // The api keeps one undo per org: this removal ends the earlier one's.
-        setRemoved(removal);
-      },
-    });
-  };
-
   const undoRemoval = (): void => {
-    if (removed === null || change.isPending) return;
-    const { member } = removed;
-    if (Date.now() > removed.until) {
-      setRemoved(null);
-      setNotice(`The time to undo removing ${who(member)} has passed.`);
+    const offer = undo.offer;
+    if (offer === null || change.isPending) return;
+    if (Date.now() > offer.until) {
+      undo.drop();
+      setNotice(`The time to undo removing ${offer.who} has passed.`);
       return;
     }
     setNotice(null);
     change.mutate(
-      { kind: 'restore', userId: member.user_id },
+      { kind: 'restore', userId: offer.userId },
       {
         onSuccess: () => {
-          setRemoved(null);
-          setNotice(`${who(member)} is back, with their roles and API keys.`);
-        },
-        onError: (error) => {
-          // Nothing left to undo: the window closed or another removal came after.
-          if (error instanceof ApiError && error.status === 404) setRemoved(null);
+          setNotice(`${offer.who} is back, with their roles and API keys.`);
         },
       },
     );
@@ -470,11 +451,11 @@ export function OrgMembersPage(): JSX.Element {
       <p role="status" className="m-0 empty:hidden">
         {notice}
       </p>
-      {removed !== null && (
+      {undo.offer !== null && (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="m-0">Removed {who(removed.member)}.</p>
+          <p className="m-0">Removed {undo.offer.who}.</p>
           <Button variant="secondary" ref={focusOnMount} onClick={undoRemoval}>
-            Undo<span className="sr-only"> removing {removed.member.email}</span>
+            Undo<span className="sr-only"> removing {undo.offer.email}</span>
           </Button>
         </div>
       )}
@@ -487,7 +468,6 @@ export function OrgMembersPage(): JSX.Element {
         isOwner={isOwner}
         onChange={run}
         onConfirm={(copy, c) => {
-          pendingRemoval.current = null;
           setPending({ copy, change: c });
         }}
         onRemove={askRemove}
@@ -496,11 +476,10 @@ export function OrgMembersPage(): JSX.Element {
       <ConfirmDialog
         copy={pending?.copy ?? null}
         onCancel={() => {
-          pendingRemoval.current = null;
           setPending(null);
         }}
         onConfirm={() => {
-          confirmPending();
+          if (pending !== null) run(pending.change);
           setPending(null);
         }}
       />

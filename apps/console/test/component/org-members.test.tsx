@@ -3,7 +3,8 @@ import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { MyOrgs, OrgMemberRemoval, OrgMembers } from '@relay/contract';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { endRemovalUndos } from '../../src/hooks/use-org-settings.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderSignedIn } from '../support/render.js';
@@ -26,6 +27,11 @@ const MY_ORGS: MyOrgs = {
   last_used: { org_id: 'org_1', workspace_id: 'ws_1' },
   can_create_org: true,
 };
+afterEach(() => {
+  endRemovalUndos();
+  vi.restoreAllMocks();
+});
+
 function removal(over: Partial<OrgMemberRemoval> = {}): OrgMemberRemoval {
   return {
     user_id: 'usr_2',
@@ -190,7 +196,7 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(dialog.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'grace@acme.io loses every workspace in this organization. Their workflows and runs stay.',
-      '1 API key of theirs here stop working.',
+      '1 API key of theirs here stops working.',
       "3 waiting approvals name them, and they can't decide it any more.",
       "1 approval can't finish without them: the other people named can't reach the count.",
       'Their votes on 2 waiting approvals stay counted.',
@@ -234,6 +240,62 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
       await screen.findByText('grace@acme.io is back, with their roles and API keys.'),
     ).toBeInTheDocument();
     expect(view.calls.some((c) => c.method === 'POST' && c.path.endsWith('/restore'))).toBe(true);
+    expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
+  });
+
+  it('REQ-733: the undo window starts at the removal, not when the confirm opened', async () => {
+    const user = userEvent.setup();
+    const t0 = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(t0);
+    const view = open({
+      'GET /orgs/acme/members/usr_2/removal': () => json(200, removal()),
+      'DELETE /orgs/acme/members/usr_2': () => new Response(null, { status: 204 }),
+      'POST /orgs/acme/members/usr_2/restore': () => json(200, MEMBERS.members[1]),
+    });
+    await user.click(await screen.findByRole('button', { name: /^Remove\s*grace@acme.io$/ }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    // The confirm sits open for 16 minutes, longer than the 15-minute window.
+    clock.mockReturnValue(t0 + 16 * 60_000);
+    await user.click(dialog.getByRole('button', { name: 'Remove member' }));
+    await user.click(await screen.findByRole('button', { name: /^Undo/ }));
+    await waitFor(() => {
+      expect(view.calls.some((c) => c.method === 'POST' && c.path.endsWith('/restore'))).toBe(true);
+    });
+    expect(screen.queryByText(/has passed/)).not.toBeInTheDocument();
+  });
+
+  it('REQ-733: the Undo offer outlives leaving the page', async () => {
+    const user = userEvent.setup();
+    const first = open({
+      'GET /orgs/acme/members/usr_2/removal': () => json(200, removal()),
+      'DELETE /orgs/acme/members/usr_2': () => new Response(null, { status: 204 }),
+    });
+    await user.click(await screen.findByRole('button', { name: /^Remove\s*grace@acme.io$/ }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove member' }),
+    );
+    await screen.findByRole('button', { name: /^Undo/ });
+    first.unmount();
+    open({});
+    expect(
+      await screen.findByRole('button', { name: /^Undo\s*removing grace@acme.io$/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-733: a member already back ends the Undo offer', async () => {
+    const user = userEvent.setup();
+    open({
+      'GET /orgs/acme/members/usr_2/removal': () => json(200, removal()),
+      'DELETE /orgs/acme/members/usr_2': () => new Response(null, { status: 204 }),
+      'POST /orgs/acme/members/usr_2/restore': () =>
+        apiError(409, 'already_member', 'They are a member again'),
+    });
+    await user.click(await screen.findByRole('button', { name: /^Remove\s*grace@acme.io$/ }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove member' }),
+    );
+    await user.click(await screen.findByRole('button', { name: /^Undo/ }));
+    expect(await screen.findByText(/a member again/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument();
   });
 
