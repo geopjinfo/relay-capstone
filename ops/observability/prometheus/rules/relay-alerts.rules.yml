@@ -115,6 +115,27 @@ groups:
         annotations:
           summary: 'Workers are at their replica ceiling and due work is growing'
           description: 'RUNBOOK: Workers saturated.'
+      - alert: RelayNoisyNeighbour
+        # REQ-785, D-2232: multi mode only. Every worker exports the same per-org read, hence max
+        # by org_id; max_over_time over 2m bridges a failed read, which clears the gauge, so one
+        # failure doesn't restart the 10m `for`. One org (not `other`) holds over half the due work,
+        # or sits at the count's cap (10000 = ORG_DUE_CAP in @relay/db: "at least", so its share is
+        # unknown), while some other org has some; and the due-to-claim p95 across all orgs is over
+        # 30 s (E-033/E-034's victims: 59 to 186 s).
+        expr: >-
+          (
+            max by (org_id) (max_over_time(relay_org_jobs_due{org_id!="other"}[2m]))
+            > 0.5 * scalar(sum(max by (org_id) (max_over_time(relay_org_jobs_due[2m]))))
+            or max by (org_id) (max_over_time(relay_org_jobs_due{org_id!="other"}[2m])) >= 10000
+          )
+          and max by (org_id) (max_over_time(relay_org_jobs_due{org_id!="other"}[2m]))
+          < scalar(sum(max by (org_id) (max_over_time(relay_org_jobs_due[2m]))))
+          and on () histogram_quantile(0.95, sum by (le) (rate(relay_queue_wait_seconds_bucket[5m]))) > 30
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: 'Org {{ $labels.org_id }} has {{ $value }} due jobs, over 50% of all due work or at the 10000 count cap, and queue wait p95 is over 30 s'
+          description: 'Other orgs wait behind its backlog. RUNBOOK: Noisy neighbour.'
       - alert: RelayReclaimStorm
         expr: sum(increase(relay_lease_reclaims_total[10m])) > 3
         labels: { severity: page }
