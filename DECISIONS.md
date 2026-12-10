@@ -6823,3 +6823,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** item 5 of the app preview's motion audit, allowed by ADR-0013's count-ups. It sets the tone that the numbers are live without moving anything a person is reading later, so the rule that a poll's change only tints the tile stays.
 - **Trade-off:** a count changes text, not transform or opacity, so it sits outside ADR-0005 rule 3; ADR-0013 allows count-ups by name. The audit asked for 800 ms; ADR-0013's `--dur-slow` wins so every reveal shares one length. Success rate and durations stay still, since counting a percentage or a time reads as noise. The chart keeps REQ-357's four-step grow rather than the audit's left-to-right clip reveal; the two read the same and the grow is already tested.
 
+## D-2154 A toast with an action shows its time running down as a line
+- **Date:** 2026-12-10
+- **Decision:** REQ-353. A toast with an action and a timer gets an aria-hidden `.toast-countdown` line spanning its foot. A CSS animation scales it from `scaleX(1)` to `scaleX(0)` from the left over 8000 ms, linear, once; a test holds that to `TOAST_TIMEOUT.withAction`. `[data-expanded]`, which Base UI puts on the viewport while the pointer or focus is on the stack and its timers are paused, pauses the line. Cut motion hides it, and a hidden tab holds it through `data-visibility`.
+- **Why:** half of item 7 of the app preview's motion audit. People couldn't tell how long Undo would stay, so they hurried or missed it. CSS is enough here: Base UI already owns the timer, and a CSS animation needs no script.
+- **Trade-off:** Base UI also pauses timers while the browser window is out of focus, which CSS can't see, so after switching windows the line can run ahead of the toast. The toast then outlives an empty line, which is safe, never shorter. The other half of item 7, springs on dialogs, waits on the bundle and CSP checks ADR-0013 asks for.
+
