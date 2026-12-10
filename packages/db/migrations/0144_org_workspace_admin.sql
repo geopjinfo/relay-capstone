@@ -122,7 +122,8 @@ BEGIN
 
   -- Renames, re-slugs, archives or restores one workspace, named by its slug, of an org the
   -- caller owns or administers; a NULL leaves that field. 'denied' when there is no such
-  -- workspace for this caller, 'last_active' when archiving would leave the org none active.
+  -- workspace for this caller, 'last_active' when archiving would leave the org none active,
+  -- 'default_workspace' for the install's default one.
   EXECUTE format($f$
     CREATE FUNCTION relay_update_workspace(
       p_user text, p_org_id text, p_workspace_slug text, p_name text, p_slug text,
@@ -137,6 +138,14 @@ BEGIN
         RETURN 'denied';
       END IF;
       IF p_archived THEN
+        -- The install's default workspace is where sign-in and single mode act (D-2007), so it
+        -- is never archived.
+        IF EXISTS (
+          SELECT 1 FROM workspaces
+           WHERE org_id = p_org_id AND slug = p_workspace_slug AND id = 'ws_default'
+        ) THEN
+          RETURN 'default_workspace';
+        END IF;
         -- Lock the org's workspaces in id order so two archives can't each see the other active;
         -- NO KEY UPDATE leaves inserts that reference a workspace (runs, jobs) unblocked.
         PERFORM 1 FROM workspaces WHERE org_id = p_org_id ORDER BY id FOR NO KEY UPDATE;

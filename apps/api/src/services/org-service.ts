@@ -73,6 +73,8 @@ function refused<T>(res: Exclude<SpaceWrite, 'done'>, denied: Result<T>): Result
       return fail('slug_taken', SLUG_TAKEN);
     case 'last_active':
       return fail('forbidden', 'An organization keeps at least one active workspace');
+    case 'default_workspace':
+      return fail('forbidden', "The install's default workspace can't be archived");
     case 'limit':
       return fail('forbidden', ORG_LIMIT);
     case 'denied':
