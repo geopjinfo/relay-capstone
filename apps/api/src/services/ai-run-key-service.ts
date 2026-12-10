@@ -30,7 +30,7 @@ export interface AiRunKeyService {
 
 export interface RunKeyRepositories {
   readonly runKeys: AiRunKeyRepository;
-  readonly secrets: Pick<SecretRepository, 'lockKey' | 'createKey' | 'rewrapKey'>;
+  readonly secrets: Pick<SecretRepository, 'lockKey' | 'createKey' | 'rewrapKey' | 'orgId'>;
   readonly audit: AuditRepository;
 }
 

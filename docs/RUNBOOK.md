@@ -745,6 +745,17 @@ With `RELAY_SECRETS=true` (production profile only, on the api and the worker) t
 - After the shred, any secret write or read in those workspaces answers 503 `secrets_unavailable`, a step that needs a secret fails as a missing key does, and pending webhook deliveries fail with `the workspace key was shredded` without holding up other orgs' deliveries. Purge the org's rows afterwards as part of its deletion.
 - Check: `SELECT workspace_id, shredded_at FROM workspace_keys WHERE shredded_at IS NOT NULL;`. The api's role can't shred: it may only update a key's wrap, and a shredded row refuses a new wrap.
 
+### Per-org KEKs and one org's rotation
+
+**You see.** An org wants its own key-encryption key, its KEK needs rotating on its own schedule, or it is being deleted and its backups must stop opening too (REQ-763).
+
+**Act.** Put the org in the JSON file `RELAY_SECRETS_ORG_KEKS_FILE` names, on the api and every worker: `{"org_x": {"current": "<32 bytes base64>", "previous": []}}` (`openssl rand -base64 32`). Restart them, then run `pnpm --filter api secrets:rewrap --org org_x` with the owner's `DATABASE_URL` to move that org's existing keys under its KEK. A write moves a key on its own too.
+
+- **Rotate one org.** Move its current KEK into its `previous` list, set a new `current`, restart, run `secrets:rewrap --org org_x`, and drop the old KEK from `previous` once the tool reports none left. Other orgs aren't touched.
+- **Shred an org's backups.** After `secrets:shred`, delete the org's entry from the file and destroy its KEK: every copy of its data keys, backups included, was wrapped under it. Without the entry, anything left of that org answers 503 `secrets_unavailable` and the rest of the install carries on.
+- The api and the worker refuse to start on a bad entry, or on a KEK that another org or the install also uses. The errors name the org, never the key.
+- Check: `SELECT k.kek_id, w.org_id, count(*) FROM workspace_keys k JOIN workspaces w ON w.id = k.workspace_id GROUP BY 1, 2;`.
+
 ## Per-tenant secret bindings
 
 With `RELAY_SECRET_BINDINGS=true` (production profile only, needs `RELAY_SECRETS`) one workflow serves several tenants, and each tenant's runs send that tenant's own credential (REQ-384, D-1689). The tenant comes from the API key that started the run, never from the request body.

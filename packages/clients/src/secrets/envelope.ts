@@ -73,6 +73,8 @@ export interface KeyWrapper {
   wrap(dataKey: Buffer, aad: string): Promise<Buffer>;
   /** Throws KeyUnavailableError when `kekId` isn't one this wrapper holds. */
   unwrap(wrapped: Buffer, kekId: string, aad: string): Promise<Buffer>;
+  /** Whether `kekId` is one this wrapper can unwrap with. */
+  holds?(kekId: string): boolean;
 }
 
 /** A KEK's id: the first 16 hex digits of the SHA-256 of a label and the key, never the key. */
@@ -95,6 +97,7 @@ export function createLocalKeyWrapper(
   const currentKekId = kekId(current);
   return {
     currentKekId,
+    holds: (id) => keks.has(id),
     wrap: (dataKey, aad) => {
       assertKey(dataKey, 'a data key');
       return Promise.resolve(seal(current, dataKey, aad));

@@ -49,14 +49,26 @@ export class SecretIntegrityError extends Error {
 export interface SecretCipher {
   /** The KEK new wraps use; a stored key under any other id is due a rewrap. */
   readonly currentKekId: string;
-  newKey(workspaceId: string): Promise<{ readonly dataKey: Buffer; readonly wrapped: WrappedKey }>;
+  /**
+   * The KEK new wraps use for a workspace of `orgId` (REQ-763): the org's own KEK when it has
+   * one, else `currentKekId`. Absent on a cipher without per-org KEKs.
+   */
+  readonly kekIdFor?: (orgId: string) => string;
+  /** `orgId` picks the org's own KEK when the cipher has one for it. */
+  newKey(
+    workspaceId: string,
+    orgId?: string,
+  ): Promise<{ readonly dataKey: Buffer; readonly wrapped: WrappedKey }>;
   /**
    * Throws SecretsUnavailableError when the KEK or the key service can't be reached, and
    * SecretIntegrityError when the wrapped key doesn't authenticate.
    */
   unwrap(workspaceId: string, wrapped: WrappedKey): Promise<Buffer>;
-  /** The same data key wrapped under the current KEK; throws SecretsUnavailableError on an outage. */
-  rewrap(workspaceId: string, dataKey: Buffer): Promise<WrappedKey>;
+  /**
+   * The same data key wrapped under the current KEK, or `orgId`'s own one; throws
+   * SecretsUnavailableError on an outage.
+   */
+  rewrap(workspaceId: string, dataKey: Buffer, orgId?: string): Promise<WrappedKey>;
   seal(dataKey: Buffer, ref: SecretRef, value: string): Buffer;
   /** Throws SecretIntegrityError when the value doesn't open under `ref`. */
   open(dataKey: Buffer, ref: SecretRef, sealed: Buffer): string;
