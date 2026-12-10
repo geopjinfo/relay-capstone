@@ -31,6 +31,8 @@ import {
 } from '../hooks/use-approval-inbox.js';
 import type { DecisionOutcome } from '../hooks/use-approvals.js';
 import { useSwipeApprove } from '../motion/use-swipe-approve.js';
+import { DueChip, PolicyLine } from '../components/approval-sla.js';
+import { useApprovalSla, useDecisionMedians } from '../hooks/use-approval-sla.js';
 import { outcomeText } from './approvals-page.js';
 
 type Step = 'idle' | Decision;
@@ -331,6 +333,8 @@ function ApprovalCard(props: {
   // The swipe asks for the approve confirm, so it is off once the bar is on a confirm or the
   // reject reason: a sideways brush there would read as approving.
   const [barIdle, setBarIdle] = useState(true);
+  const gate = useApprovalSla()?.get(approvalId) ?? null;
+  const medians = useDecisionMedians();
   const swipe = useSwipeApprove(surface, {
     enabled: query.data?.status === 'pending' && !props.sending && barIdle,
     onApprove: () => {
@@ -391,6 +395,9 @@ function ApprovalCard(props: {
           <Hand {...ICON} />
           Approval
         </span>
+        {pending && gate !== null && gate.due_at !== null && (
+          <DueChip dueAt={gate.due_at} now={query.dataUpdatedAt} />
+        )}
       </div>
       <div
         data-swipe-zone=""
@@ -486,6 +493,9 @@ function ApprovalCard(props: {
           </ul>
         </div>
       </div>
+      {pending && (
+        <PolicyLine sla={gate} medianSeconds={medians?.get(approval.workflow_id) ?? null} />
+      )}
       {swipe.active && (
         <p aria-hidden="true" className="m-0 text-xs text-fg-subtle">
           Or swipe the card right to approve.

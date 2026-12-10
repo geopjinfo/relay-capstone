@@ -4,6 +4,8 @@ import { hrefFor } from '../app/router.js';
 import { useView } from '../app/view.js';
 import type { Decision } from '../api/endpoints.js';
 import { useRunStep, useRunSummary } from '../hooks/use-approval-inbox.js';
+import { useApprovalSla, useDecisionMedians } from '../hooks/use-approval-sla.js';
+import { DueChip, PolicyLine } from './approval-sla.js';
 import { Button } from './button.js';
 import { FactStrip } from './fact-strip.js';
 import { Check, Hand, ICON, X } from './icons.js';
@@ -175,6 +177,8 @@ export function ApprovalDetail(props: {
   const next =
     pending && run.data !== undefined ? nextStepText(run.data.definition, approval, simple) : null;
   const facts = run.data === undefined ? [] : keyFacts(run.data.input);
+  const gate = useApprovalSla()?.get(approval.id) ?? null;
+  const median = useDecisionMedians()?.get(approval.workflow_id) ?? null;
   return (
     <aside aria-labelledby="approval-detail-title" className="grid min-w-0 content-start">
       <div className="grid gap-4 p-6 max-md:p-4">
@@ -208,6 +212,9 @@ export function ApprovalDetail(props: {
               waiting <RelativeTime value={approval.created_at} now={now} />
             </span>
           )}
+          {pending && gate !== null && gate.due_at !== null && (
+            <DueChip dueAt={gate.due_at} now={now} />
+          )}
         </div>
         <div className="grid gap-1.5">
           <blockquote
@@ -226,6 +233,7 @@ export function ApprovalDetail(props: {
             <FactStrip facts={facts.map((f) => ({ term: f.term, value: f.value, mono: true }))} />
           </div>
         )}
+        {pending && <PolicyLine sla={gate} medianSeconds={median} />}
         <dl className="m-0 grid gap-x-4 gap-y-1.5 text-sm min-[360px]:grid-cols-[7rem_minmax(0,1fr)]">
           <dt className={TERM}>Status</dt>
           <dd className={VALUE}>

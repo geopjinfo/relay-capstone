@@ -9,6 +9,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Added
+- Due times and the approval policy line in the approvals inbox and on the phone card (REQ-247, REQ-363, D-2464): with approval policies on, rows show "due in 42 min" or "12 min overdue", and the detail and card say how many approvals are needed and from whom, when backups join, when it expires, reminders and the workflow's usual decision time.
 - Swipe right to approve on the approval card (REQ-363, D-2462): on touch screens with motion on, the card follows the finger and a full swipe opens the approve confirm; buttons and keys are unchanged.
 - Approval card in the app preview's phone layout (REQ-363, D-2461): a position count, the workflow name, the question large, fact rows with the trigger input's values, Approve above Reject, and a reject sheet with suggested reasons.
 - Approval SLA read names each gate's policy (REQ-489, D-2463): `GET /approvals/sla` adds `policy` with approvals needed and given, the named approvers by email, the assignee input path and the reminder interval, from the version the gate is pinned to.

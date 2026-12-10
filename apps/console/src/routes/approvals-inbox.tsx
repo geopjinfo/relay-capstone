@@ -27,6 +27,8 @@ import type { Decision } from '../api/endpoints.js';
 import { outcomeText } from './approvals-page.js';
 import { ContextualHint } from '../components/contextual-hint.js';
 import { PageHeader } from '../components/page-header.js';
+import { DueChip } from '../components/approval-sla.js';
+import { useApprovalSla } from '../hooks/use-approval-sla.js';
 import { CircleCheck, CircleX, Hand, ICON } from '../components/icons.js';
 import { animate } from '../motion/animate.js';
 
@@ -59,6 +61,8 @@ function ApprovalRow(props: {
   href: string;
   selected: boolean;
   now: number;
+  /** The gate's first deadline, when its policy sets one (REQ-489). */
+  dueAt: string | null;
 }): JSX.Element {
   const { approval, now } = props;
   return (
@@ -78,7 +82,9 @@ function ApprovalRow(props: {
           </span>
           <span className="min-w-0 truncate font-mono">{approval.workflow_id}</span>
           <span className="ml-auto">
-            {approval.status === 'pending' ? (
+            {approval.status === 'pending' && props.dueAt !== null ? (
+              <DueChip dueAt={props.dueAt} now={now} />
+            ) : approval.status === 'pending' ? (
               <span className="rounded-control bg-subtle px-1.5 font-mono leading-5 text-fg-muted">
                 <RelativeTime value={approval.created_at} now={now} />
               </span>
@@ -152,6 +158,7 @@ function InboxPanes(props: {
 }): JSX.Element {
   const { filter, onChange, sending } = props;
   const inbox = useApprovalInbox(approvalListStatus(filter));
+  const sla = useApprovalSla();
   const rows = inbox.approvals.filter((a) => !sending.has(a.id));
   const listed = filter.approval === null ? null : rows.find((a) => a.id === filter.approval);
   // A link can name an approval this list doesn't hold; read it on its own once the list is in.
@@ -295,6 +302,7 @@ function InboxPanes(props: {
                 href={pageHref({ ...filter, approval: a.id })}
                 selected={a.id === filter.approval}
                 now={inbox.updatedAt}
+                dueAt={sla?.get(a.id)?.due_at ?? null}
               />
             ))}
           </ul>
