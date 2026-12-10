@@ -5499,3 +5499,13 @@ With `RELAY_BILLING` on (D-2076), an org whose subscription has been `past_due` 
 - A failure handler and a `call_workflow` child still start, because they belong to a run already going; runs already queued or running finish.
 - Reading data, editing workflows and settings stay allowed, so an owner can see what is stopped and fix billing.
 - Within the grace, once paid, with no billing row, or with the flag off, nothing changes and the billing state is never read. The cut-over uses the database clock.
+
+## v3 T8 hosted operations
+
+### REQ-782 Multi-mode deploy and two-org restore (v3 Must, T8)
+Part one (D-2105) is the deploy files and the restore drill; part two, restoring one org from its export, waits on REQ-769 (org export).
+- `compose.multi.yaml`, loaded over `compose.yaml`, runs migrate, the api and the worker with `RELAY_PROFILE=production` and `RELAY_TENANCY=multi`. The api and worker connect as `relay_api` and `relay_worker`, so row-level security holds them; the api has no demo or run token and the demo token is disabled; the worker has the SSRF guard on, an empty `RELAY_SSRF_ALLOWLIST`, no loopback forwarder and an SMTP sender. The KEK, SMTP URL and password, sender and `RELAY_SSRF_DENY` are required `${VAR:?}` placeholders, so compose refuses to start without them. Migrate seeds no pack demo workflows. `compose.yaml` itself never names `RELAY_TENANCY`, so graded stays single.
+- `deploy/helm/relay/values-multi.yaml`, layered over `values.yaml`, sets the production profile, `RELAY_TENANCY=multi` on the api and worker, the demo token off, the secrets store on, the SSRF guard on with an empty allowlist and a deny list to fill in, and the SMTP transport. It holds no secret values; the existing Secrets carry the logins, KEK and SMTP settings. `pnpm helm:check` renders it and validates the objects against the Kubernetes 1.30 schemas.
+- Backups cover every tenant: `pnpm db:backup` dumps the whole database with no schema, table or workspace filter, and `pnpm db:restore` restores every object in the dump (tests).
+- Two-org restore drill (`pnpm drill:two-org-restore`): two orgs, each with a workspace, a workflow, runs waiting on an approval, their steps, a workspace key and a secret, are dumped with `scripts/db-backup.sh` and restored with `scripts/db-restore.sh` into a fresh volume. Each org's row counts and row hashes match the source, a row written after the dump is gone, and the `relay_api` role still sees only the workspace its transaction names (and nothing with none named).
+- Part two (not built): restore one org into a running multi install from its REQ-769 export, without touching the other orgs.

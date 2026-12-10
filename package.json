@@ -66,6 +66,7 @@
     "drill:intake-hold": "node scripts/intake-hold-drill.mjs",
     "drill:real-api": "vitest run --mode drills --project root:drills test/drills/real-api.drill.ts",
     "drill:vendors": "vitest run --mode drills --project root:drills test/drills/vendors.drill.ts",
+    "drill:two-org-restore": "vitest run --mode drills --project root:drills test/drills/two-org-restore.drill.ts",
     "chaos:faults": "node scripts/fault-suite.mjs",
     "db:migrate": "node --conditions=@relay/source --import tsx scripts/db-migrate.mjs",
     "db:seed": "node --conditions=@relay/source --import tsx scripts/db-seed.mjs",
