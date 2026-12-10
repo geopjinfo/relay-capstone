@@ -1,13 +1,11 @@
-import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { WORKSPACE_HEADER } from '@relay/contract';
-import { createSessionRepository } from '@relay/db';
 import { insertWorkflow } from '../../../../test/harness/builders.js';
 import { seedTwoTenants } from '../../../../test/harness/two-tenant.js';
 import { z } from 'zod';
 import { LEAK_MATRIX, paramValue, type LeakCase } from '../leak/leak-matrix.js';
 import { methodOf, PRODUCTION_OPERATIONS } from '../leak/openapi-doc.js';
 import { sampleRequest } from '../leak/sample-request.js';
+import { sessionFor } from '../leak/session.js';
 import {
   extraIds,
   ORG_SETTING_KEY,
@@ -15,7 +13,6 @@ import {
   SETTING_KEY,
   type LeakTenant,
 } from '../leak/seed-extras.js';
-import { mintSessionToken, sessionCookie } from '../../src/lib/session-token.js';
 import { setTenancyMode } from '../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../support/api-harness.js';
 import { FULL_PRODUCTION } from '../support/full-production.js';
@@ -30,22 +27,6 @@ let a: LeakTenant;
 let b: LeakTenant;
 let auth: Record<string, string>;
 let authB: Record<string, string>;
-
-/** A signed-in session for `userId`, naming `workspaceId` on every request (REQ-710). */
-async function sessionFor(userId: string, workspaceId: string): Promise<Record<string, string>> {
-  const minted = mintSessionToken();
-  await createSessionRepository(h.db).create({
-    id: `ses_${randomUUID()}`,
-    tokenSha256: minted.tokenSha256,
-    userId,
-    method: 'local',
-    expiresAt: new Date(Date.now() + 3_600_000),
-    userAgent: null,
-  });
-  const [cookie] = sessionCookie(minted.token, 3600).split(';');
-  if (cookie === undefined) throw new Error('missing session cookie');
-  return { cookie, 'x-relay-csrf': '1', [WORKSPACE_HEADER]: workspaceId };
-}
 
 beforeAll(async () => {
   setTenancyMode('multi');
@@ -65,8 +46,8 @@ beforeAll(async () => {
   });
   const seeded = await seedTwoTenants(h.tdb.pool);
   b = await seedLeakExtras(h.tdb.pool, seeded.b);
-  auth = await sessionFor(seeded.a.userId, seeded.a.workspaceId);
-  authB = await sessionFor(seeded.b.userId, seeded.b.workspaceId);
+  auth = await sessionFor(h.db, seeded.a.userId, seeded.a.workspaceId);
+  authB = await sessionFor(h.db, seeded.b.userId, seeded.b.workspaceId);
   // The fixture's placeholder data key would stop A's own secret store from opening, so the
   // secret routes would answer 503 before reaching B's name. A gets a real key on first use.
   await h.tdb.pool.query(

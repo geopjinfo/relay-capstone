@@ -1207,6 +1207,7 @@ Depends on REQ-237. Decision D-1140.
 - A pending approval offers Approve (primary) and Reject (destructive). Each opens a confirm naming the approval, its run and gate and what the decision does to the run, with an optional comment of up to 1,000 characters. Nothing is sent until the confirm's button is pressed, and Cancel or Escape returns focus to the button that opened it; a comment is sent as `{comment}` and no comment sends no body. There is no undo window (REQ-362).
 - On confirm the row leaves the list at once and the next one opens with focus on its heading, or the page heading when none is left. The outcome is announced as on v1's page. A 409 reports "already decided"; any other failure puts the row back, reopens it and shows the error. An answer that arrives after a switch to the other tab is still announced and moves nothing. A poll that lands before the answer doesn't bring the row back.
 - Empty tabs show a named empty state. Due and overdue times come with REQ-489.
+- A decision feels confirmed (D-2150, ADR-0013): beside the announced outcome a check (approve) or cross (reject) lands with a quick scale, and the approval opened next slides in from the right. Opening or switching rows stays still. With Motion set to Reduced, or the system asking for less motion, the mark shows without moving and nothing slides (REQ-348). The mark is hidden from assistive tech; the status line still carries the words.
 
 ### REQ-250 Workflows list and detail (v2 Must, G4b)
 - A signed-in session gets the v2 list at `#/` and `#/workflows` (D-410), loaded as its own chunk on first use. A token tab keeps v1's list and read-only detail, their markup and their calls exactly, as the graded tests pin them.
@@ -5485,6 +5486,15 @@ Part one (D-2033) is the `relay_api` half; the `relay_worker` half follows the w
 - In every tenant table, an insert carrying B's workspace or org fails with SQLSTATE 42501; where the api may insert the key column, the error names that table's row-level security policy. A bare row is tried first, since RLS is checked before NOT NULL and CHECK constraints; only where a BEFORE trigger fails on it with another error is a copy of one of B's rows inserted instead. A bare insert that succeeds fails the suite.
 - From a workspace with no rows, an update setting a column the api may update to its default and an unfiltered delete reach 0 rows in every table. These read no column, so a SELECT-only policy can't hide a missing write policy; a test swaps the `secrets` policy for a read-only one and shows the probe catches it.
 - With A's workspace set, a delete aimed at B's key touches 0 rows, and an update moving A's rows to B's key fails with 42501.
+
+### REQ-762 Side-channel leak suite (v3 Must, T6)
+Part one (D-2170) covers the channels that carry run events, in multi mode on one api, with two tenants in their own orgs (REQ-704).
+- While B triggers runs before and after A's, A's SSE stream (`GET /events`) carries A's runs and no frame with any of B's ids.
+- A stream filtered on B's run or B's workflow carries nothing while B's run and workflow get new events, and a stream resumed from an A event older than B's runs replays A's events only, with no reset.
+- With one change-feed webhook endpoint per tenant, the webhook deriver (REQ-237) derives deliveries for exactly that tenant's runs, and each delivery's payload names its endpoint's workspace.
+- Every api log line written for A's workspace carries none of B's ids.
+- Removing the SSE tail's workspace routing fails the suite; this was checked by hand when the suite was written (D-2170).
+- Part two covers error messages, autocomplete and search, exports and the api's caches.
 
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
