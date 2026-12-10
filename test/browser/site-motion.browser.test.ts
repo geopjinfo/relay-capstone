@@ -75,6 +75,55 @@ describe('landing motion (REQ-399)', () => {
     await page.close();
   }, 60_000);
 
+  it('REQ-399: the crash story pins and walks its five steps as the section scrolls', async () => {
+    const page = await open('no-preference');
+    const rail = (n: number) =>
+      page
+        .locator(`.story-step-${String(n)}`)
+        .evaluate((el) => Number.parseFloat(getComputedStyle(el, '::before').opacity));
+    const scale = (selector: string) =>
+      page.locator(selector).evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+    // Scrolls so the section's contain range sits at `progress`.
+    const scrollTo = (progress: number) =>
+      page.locator('#story').evaluate((el, p) => {
+        const top = el.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo(0, top + p * (el.getBoundingClientRect().height - window.innerHeight));
+      }, progress);
+    expect(await page.locator('.story-pin').evaluate((el) => getComputedStyle(el).position)).toBe(
+      'sticky',
+    );
+    await scrollTo(0.1);
+    await expect.poll(() => rail(1)).toBe(1);
+    expect(await rail(4)).toBe(0);
+    expect(await scale('.story-bar-retry')).toBe(0);
+    // The pin holds the story in view while the page moves under it.
+    expect(
+      await page.locator('.story-pin').evaluate((el) => Math.round(el.getBoundingClientRect().top)),
+    ).toBe(0);
+    await scrollTo(0.7);
+    await expect.poll(() => rail(4)).toBe(1);
+    expect(await rail(1)).toBe(0);
+    await scrollTo(1);
+    await expect.poll(() => scale('.story-bar-retry')).toBe(1);
+    expect(await opacity(page, '.story-result')).toBe(1);
+    await page.close();
+  }, 60_000);
+
+  it('REQ-399: under reduced motion the crash story is a plain list beside a finished trace', async () => {
+    const page = await open('reduce');
+    expect(await page.locator('.story-pin').evaluate((el) => getComputedStyle(el).position)).toBe(
+      'static',
+    );
+    for (const bar of ['trigger', 'ai', 'wait', 'lost', 'retry', 'email']) {
+      expect(
+        await page.locator(`.story-bar-${bar}`).evaluate((el) => getComputedStyle(el).transform),
+      ).toBe('none');
+    }
+    expect(await opacity(page, '.story-result')).toBe(1);
+    expect(await opacity(page, '.story-tag-crash')).toBe(1);
+    await page.close();
+  }, 60_000);
+
   it('REQ-399: no animation on the page repeats, and the page loads only the demo script', async () => {
     const page = await open('no-preference');
     const timings = await page.evaluate(() =>
