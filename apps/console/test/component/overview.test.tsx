@@ -194,7 +194,7 @@ describe('overview (signed in, REQ-248)', () => {
       return box;
     });
     // 1234 against 1000: up 23.4%, the good way for runs.
-    expect(runsTile).toHaveTextContent(/up 23\.4% vs previous 24 hours/);
+    expect(runsTile).toHaveTextContent(/up 23\.4% vs prior 24h/);
     expect(runsTile.querySelector('[data-change]')).toHaveAttribute('data-change', 'good');
     // 30 failures against 20: up 50%, the bad way.
     const failedChange = tile('Failed').querySelector('[data-change]');

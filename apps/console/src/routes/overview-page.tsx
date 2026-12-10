@@ -104,7 +104,7 @@ function Tile(props: {
       </dd>
       {updated && <dd className="m-0 text-xs text-fg-muted">updated</dd>}
       {props.change !== undefined && props.change !== null && (
-        <dd className="m-0 font-mono text-xs text-fg-muted">{props.change}</dd>
+        <dd className="m-0 truncate font-mono text-xs text-fg-muted">{props.change}</dd>
       )}
       {props.detail !== undefined && <dd className="m-0 text-xs text-fg-muted">{props.detail}</dd>}
       {props.spark !== undefined && <dd className="m-0">{props.spark}</dd>}
@@ -227,7 +227,8 @@ function Tiles(props: {
   const totals = columns.map((c) => c.total);
   const failures = columns.map((c) => c.by_status.failed);
   const rates = successRates(columns);
-  const versus = `vs previous ${OVERVIEW_RANGES[range].label}`;
+  // Short, so the line fits a tile on one row, as in the preview: "vs prior 24h".
+  const versus = `vs prior ${range}`;
   const before = stats === undefined ? null : previous;
   const count = (n: number): JSX.Element => (
     <CountUp value={n} format={(v) => COUNT.format(v)} run={countUp} />
