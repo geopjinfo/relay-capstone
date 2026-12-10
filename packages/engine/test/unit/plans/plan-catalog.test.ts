@@ -71,7 +71,8 @@ describe('plan catalog (REQ-770)', () => {
 
   it('REQ-719: the trial org is free with an override no looser than free on any key free sets', () => {
     expect(TRIAL_PLAN_KEY).toBe('free');
-    expect(planLimitsSchema.partial().strict().parse(TRIAL_LIMITS_OVERRIDE)).toEqual(
+    // Strict: no key outside the plan schema. The parse also fills the non-count keys' defaults.
+    expect(planLimitsSchema.partial().strict().parse(TRIAL_LIMITS_OVERRIDE)).toMatchObject(
       TRIAL_LIMITS_OVERRIDE,
     );
     const free = catalogPlan('free').limits;

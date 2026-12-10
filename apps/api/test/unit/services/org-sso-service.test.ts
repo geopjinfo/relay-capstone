@@ -133,6 +133,7 @@ describe('org SSO service (REQ-736)', () => {
         clientId: 'relay',
         secret: { sealed: Buffer.from('sealed'), kekId: 'kek_1' },
         joinRole: 'editor',
+        mfa: 'amr',
       },
     ]);
     expect(JSON.stringify(res)).not.toContain('s3cret');
