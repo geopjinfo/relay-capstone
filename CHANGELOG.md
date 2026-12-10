@@ -812,6 +812,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- A new org's free plan row now carries the plan's request limits (REQ-756, REQ-730, D-2216): migration 0177 redefines `relay_create_org` with `requests_per_window` and `api_key_requests_per_window`, and fills both into existing free plan rows that lack them, so the row matches the plan catalog instead of falling back to the operator's default.
 - Flaky REQ-416 route-list failure test (#1030): its 503 now carries `Retry-After: 0`, so the console's two retries run at once instead of ending on the 3 s wait limit, and the test checks all three calls.
 - Empty-state drawings (REQ-306, D-2157): the developer approvals drawing keeps its dashed "still to run" line now that its shapes are measured as length 1; the dashes are scaled to that length instead of drawing solid.
 - Webhook probing in multi mode (REQ-766, D-2176): `POST /hooks/{workflowId}` now checks the per-address limit before looking up the workflow's workspace, so requests for unknown ids count toward `hook_ip` and stop at 429 instead of each reaching the database lookup. The per-address value is the install's; the per-workflow limit still resolves in the workflow's own workspace. `POST /capture/{token}` gets the same per-address check without a tenant.
