@@ -6920,3 +6920,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Also:** 0157 replaces 0156's org rename, workspace create and workspace update so each locks the caller's `users` row first. Otherwise a rename holding the caller's membership row `FOR SHARE` while that account is deleted is a deadlock: deletion holds the org row and waits on the membership row its cascade deletes.
 - **Trade-off:** member changes in one org now queue on the org row, and an update takes all the org's workspace locks even when it changes no workspace role. Member changes are rare admin actions, so this costs little.
 
+## D-2165 The approvals detail pane offers the oldest approval instead of opening it
+- **Date:** 2026-12-10
+- **Decision:** with nothing open, the approvals detail pane shows a dashed, full-column prompt. On Pending it adds the count waiting, when the oldest came in, and an Open the oldest link to it. Nothing opens by itself.
+- **Why:** the design re-score found the list narrow and left with an empty half at 1440. Opening the oldest on arrival would fill it too, but the detail pane moves focus to its heading when it opens (REQ-247), so arriving on the page would drop keyboard and screen reader users into the middle of it, and the URL would change without a click. A prompt fills the space and keeps the one-click path to the approval that has waited longest.
+- **Trade-off:** one more click than auto-opening. The Decided tab keeps the plain prompt, since there is no single obvious decided approval to offer.
