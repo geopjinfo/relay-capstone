@@ -206,4 +206,48 @@ describe('multi mode tenant routing (REQ-710)', () => {
     });
     expect(unknown.statusCode).toBe(404);
   });
+
+  it("REQ-713: an invitation is accepted in its own workspace by someone who isn't a member yet", async () => {
+    const admin = await member(B);
+    const email = `invitee-${randomUUID()}@example.com`;
+    const issued = await h.app.inject({
+      method: 'POST',
+      url: '/workspace/invites',
+      headers: { ...admin, [WORKSPACE_HEADER]: B, 'content-type': 'application/json' },
+      payload: JSON.stringify({ email, role: 'viewer' }),
+    });
+    expect(issued.statusCode, issued.body).toBe(201);
+    const token: unknown = issued.json<{ token: unknown }>().token;
+    const userId = `usr_${randomUUID()}`;
+    await h.db.insertInto('users').values({ id: userId, email }).execute();
+    const minted = mintSessionToken();
+    await createSessionRepository(h.db).create({
+      id: `ses_${randomUUID()}`,
+      tokenSha256: minted.tokenSha256,
+      userId,
+      method: 'oidc',
+      verifiedEmail: email,
+      expiresAt: new Date(Date.now() + 60_000),
+      userAgent: null,
+    });
+    const [cookie] = sessionCookie(minted.token, 60).split(';');
+    const accept = (t: unknown) =>
+      h.app.inject({
+        method: 'POST',
+        url: '/workspace/invites/accept',
+        headers: { cookie: cookie ?? '', 'x-relay-csrf': '1', 'content-type': 'application/json' },
+        payload: JSON.stringify({ token: t }),
+      });
+    const real = String(token);
+    const wrong = `${real.slice(0, -1)}${real.endsWith('A') ? 'B' : 'A'}`;
+    expect((await accept(wrong)).statusCode).toBe(404);
+    const accepted = await accept(token);
+    expect(accepted.statusCode, accepted.body).toBe(201);
+    const rows = await h.db
+      .selectFrom('workspace_memberships')
+      .select(['workspace_id', 'role'])
+      .where('user_id', '=', userId)
+      .execute();
+    expect(rows).toEqual([{ workspace_id: B, role: 'viewer' }]);
+  });
 });

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
   createSsrfGuardedAgent,
@@ -223,9 +223,14 @@ import { emailApprovalLinkRoutes } from './routes/email-approval-link-routes.js'
 import { createEmailApprovalLinkController } from './controllers/email-approval-link-controller.js';
 import { createEmailApprovalLinkService } from './services/email-approval-link-service.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
-import { createSlackInteractionService } from './services/slack-interaction-service.js';
+import {
+  createSlackInteractionService,
+  type SlackClick,
+} from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
-import { createTeamsPressService } from './services/teams-press-service.js';
+import { createTeamsPressService, type TeamsPress } from './services/teams-press-service.js';
+import { inDefaultWorkspace, inWorkspaceOf } from './tenancy/inbound.js';
+import type { AuthTrail } from './lib/audit-source.js';
 import { createTeamsLinkService } from './services/teams-link-service.js';
 import { createDemoController } from './controllers/demo-controller.js';
 import { createTeamsLinkController } from './controllers/teams-link-controller.js';
@@ -357,7 +362,10 @@ import { createSampleController } from './controllers/sample-controller.js';
 import { createSampleService } from './services/sample-service.js';
 import { captureRoutes, sampleCaptureRoutes } from './routes/sample-capture-routes.js';
 import { createSampleCaptureController } from './controllers/sample-capture-controller.js';
-import { createSampleCaptureService } from './services/sample-capture-service.js';
+import {
+  createSampleCaptureService,
+  type SampleCaptureService,
+} from './services/sample-capture-service.js';
 import { testCaseRoutes } from './routes/test-case-routes.js';
 import { createTestCaseController } from './controllers/test-case-controller.js';
 import { createTestCaseService } from './services/test-case-service.js';
@@ -376,7 +384,7 @@ import { createRetentionController } from './controllers/retention-controller.js
 import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
-import { createMembersService } from './services/members-service.js';
+import { createMembersService, type MembersService } from './services/members-service.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
 import { createHierarchyService } from './services/hierarchy-service.js';
@@ -1864,7 +1872,9 @@ export function wireApi(w: Wiring): WiredApi {
       })
     : undefined;
   const membersController =
-    members === undefined ? undefined : createMembersController(members, localOn || oidcOn);
+    members === undefined
+      ? undefined
+      : createMembersController(inboundInvites(members, w.db), localOn || oidcOn);
   if (production && w.catalogFiles === undefined) {
     throw new Error(
       'the production profile serves GET /catalog, so the api needs its catalog files',
@@ -2019,7 +2029,7 @@ export function wireApi(w: Wiring): WiredApi {
   // Sample capture sessions (REQ-336): the builder's routes and the public URL, both behind the flag.
   const sampleCaptures =
     production && w.catalogFiles !== undefined && flagOn(flags.flags, 'RELAY_SAMPLE_CAPTURE')
-      ? createSampleCaptureController(createSampleCaptureService({ uow }))
+      ? createSampleCaptureController(inboundCaptures(createSampleCaptureService({ uow }), w.db))
       : undefined;
   // Node retry policies (REQ-584): the routes exist only with the flag; workers read the pins.
   const retryUow = production && flagOn(flags.flags, 'RELAY_RETRY_POLICIES') ? uow : undefined;
@@ -2917,9 +2927,26 @@ function teamsRoutesFor(
     ...(deps.mustEnrolTotp === undefined ? {} : { mustEnrolTotp: deps.mustEnrolTotp }),
   });
   const logger = w.logger;
+  // Multi mode (REQ-713 part two): a press acts in its run's workspace. Installs and removals
+  // name no workspace yet, so they act in the default one until bots are bound per workspace.
+  const multi = tenancyMode() === 'multi';
+  const lookup = createTenantLookupRepository(w.db);
   const open = [
     teamsActivityRoutes({
-      controller: createTeamsActivityController(service, w.teams.tenantId, presses),
+      controller: createTeamsActivityController(
+        multi
+          ? { receive: inDefaultWorkspace((e, log, source) => service.receive(e, log, source)) }
+          : service,
+        w.teams.tenantId,
+        multi
+          ? {
+              press: inWorkspaceOf(
+                ([p]) => lookup.workspaceOfRun(p.runId),
+                (p: TeamsPress, log: Logger) => presses.press(p, log),
+              ),
+            }
+          : presses,
+      ),
       verifier:
         w.teams.verifier ??
         createBotFrameworkVerifier({
@@ -3073,7 +3100,17 @@ function slackRoutesFor(
     platform: [slackLinkRoutes(createSlackLinkController(links))],
     open: [
       slackInteractionRoutes({
-        controller: createSlackInteractionController(service),
+        // Multi mode (REQ-713 part two): a press acts in its run's workspace.
+        controller: createSlackInteractionController(
+          tenancyMode() === 'multi'
+            ? {
+                press: inWorkspaceOf(
+                  ([c]) => createTenantLookupRepository(w.db).workspaceOfRun(c.runId),
+                  (c: SlackClick, log: Logger) => service.press(c, log),
+                ),
+              }
+            : service,
+        ),
         signingSecret: w.slack.signingSecret,
         respond: w.slack.respond ?? createSlackResponder(createSsrfGuardedAgent({ allow: [] })),
       }),
@@ -3145,4 +3182,38 @@ function rateLimitBucketsFor(w: Wiring): RateLimitBuckets {
       w.metrics?.adapterFallback('rate_limit');
     },
   });
+}
+
+const sha256 = (token: string): Buffer => createHash('sha256').update(token).digest();
+
+/** Multi mode (REQ-713 part two): a capture URL's token names its workspace. */
+function inboundCaptures(
+  service: SampleCaptureService,
+  db: Kysely<Database>,
+): SampleCaptureService {
+  if (tenancyMode() !== 'multi') return service;
+  const lookup = createTenantLookupRepository(db);
+  return {
+    ...service,
+    receive: inWorkspaceOf(
+      ([token]) => lookup.workspaceOfCapture(sha256(token)),
+      (token: string, body: Record<string, unknown>) => service.receive(token, body),
+    ),
+  };
+}
+
+/**
+ * Multi mode (REQ-713 part two): an invitation's token names its workspace. The person accepting
+ * isn't a member yet, so the route can't take the workspace from their session.
+ */
+function inboundInvites(service: MembersService, db: Kysely<Database>): MembersService {
+  if (tenancyMode() !== 'multi') return service;
+  const lookup = createTenantLookupRepository(db);
+  return {
+    ...service,
+    accept: inWorkspaceOf(
+      ([, token]) => lookup.workspaceOfInvite(sha256(token)),
+      (session: string, token: string, trail: AuthTrail) => service.accept(session, token, trail),
+    ),
+  };
 }
