@@ -32,6 +32,7 @@ describe('run filter', () => {
       idPrefix: null,
       sort: 'newest',
       retrying: false,
+      slow: false,
     });
   });
 
@@ -61,6 +62,15 @@ describe('run filter', () => {
     const filter = parseRunFilter({ retrying: '1' });
     expect(runFilterSearch(filter).retrying).toBe('1');
     expect(runFilterSearch(parseRunFilter({})).retrying).toBeUndefined();
+    expect(isFiltered(filter)).toBe(true);
+  });
+
+  it('REQ-227: the slow flag reads only as 1, goes back as 1, and counts as a filter', () => {
+    expect(parseRunFilter({ slow: '1' }).slow).toBe(true);
+    expect(parseRunFilter({ slow: 'yes' }).slow).toBe(false);
+    const filter = parseRunFilter({ slow: '1' });
+    expect(runFilterSearch(filter).slow).toBe('1');
+    expect(runFilterSearch(parseRunFilter({})).slow).toBeUndefined();
     expect(isFiltered(filter)).toBe(true);
   });
 });

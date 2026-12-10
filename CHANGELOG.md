@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Runs list views row (All runs, Waiting on people, Failed, Slower than 1 min) and a Steps progress cell on production rows, as in the app preview (REQ-246, REQ-227).
 - Workflow page: the graph reads left to right, Yes above No, as the app preview's "How it runs" draws a workflow (REQ-249, D-2358).
 - Workflow page: a section strip, a Recent runs panel and a Trigger panel with the webhook URL and an example request, as the app preview's workflow overview lays them out (REQ-250, D-2357).
 - Workflows list and page in the app preview's frame (REQ-250, D-2354): count eyebrow, template and new-workflow buttons, a projects column beside the list, one "Matching workflows" panel, and the workflow page's graph and nodes in titled panels.

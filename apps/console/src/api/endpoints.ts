@@ -548,6 +548,8 @@ export interface RunListParams {
   unacknowledged?: boolean;
   /** Production only (REQ-369): running runs with a step waiting to retry. */
   retrying?: boolean;
+  /** Production only (REQ-227): finished runs that took at least this many ms. */
+  minDurationMs?: number;
 }
 
 export async function listRuns(
@@ -566,6 +568,7 @@ export async function listRuns(
   }
   if (params.unacknowledged === true) query.set('unacknowledged', 'true');
   if (params.retrying === true) query.set('retrying', 'true');
+  if (params.minDurationMs !== undefined) query.set('minDurationMs', String(params.minDurationMs));
   if (params.cursor !== null) query.set('cursor', params.cursor);
   const qs = query.toString();
   return (
