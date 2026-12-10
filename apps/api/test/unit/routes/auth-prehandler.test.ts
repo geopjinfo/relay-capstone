@@ -693,6 +693,17 @@ describe('signed-in request limit in multi mode (REQ-787)', () => {
     setTenancyMode('single');
   });
 
+  it('REQ-787: a lost database while counting a signed-in request answers 503, never lets the request in', async () => {
+    setTenancyMode('multi');
+    const down: RateLimiter = {
+      check: () => Promise.reject(new DatabaseFailureError('rate limit check failed')),
+    };
+    const api = buildMulti(down);
+    const res = await api.inject({ method: 'GET', url: '/runs', headers: headers(ALICE) });
+    expect(res.statusCode).toBe(503);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
+  });
+
   it('REQ-787: multi mode refuses a signed-in session over its request limit with 429 and Retry-After', async () => {
     setTenancyMode('multi');
     const limits = limiter(3);
