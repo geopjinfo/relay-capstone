@@ -7755,3 +7755,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** Admin gets an org Single sign-on page that shows provider setup, domain verification and a confirmation before enforcement is changed.
 - **Why:** App Preview audit: domain chips with verification and the DNS step; Enforce SSO explains the break-glass owner before it can be turned on; REQ-736 had no console.
 - **Trade-off:** the section hides unless RELAY_ORG_SSO is on, so installs without it never see a 404; the break-glass advice is copy, not a rule the api enforces. Saving a provider is a plain call, not a mutation, so a typed client secret never sits in the query cache (same rule as one-time API keys).
+
+## D-2443 The SSO client secret field holds one provider's secret only
+- **Date:** 2026-12-10
+- **Decision:** switching the protocol radio clears a typed client secret, and the field sets `autoComplete="new-password"`.
+- **Why:** cold review of #1133: a secret typed for one OIDC client stayed in state across a SAML round trip and could be saved against a different issuer, and browsers offered the admin's own saved password for the field.
+- **Trade-off:** someone who flips the radio by mistake retypes the secret.
