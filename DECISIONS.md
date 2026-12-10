@@ -7391,3 +7391,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `.card-lift` moves a template card up 2 px and darkens its edge under `@media (hover: hover)`, on the base step; cut motion keeps only the edge colour. A trigger or step filter pick re-keys the grid wrapper, which fades in with `grid-swap` (opacity only); search keystrokes don't. The preview side sheet gets `sheet-slide` (2rem in from the right on the slow spring, out by fading) and its scrim the existing `scrim-fade`.
 - **Why:** the app preview audit's P2 Templates row: cards should read as pickable and the grid change should be felt. Hover-only media keeps touch from leaving cards stuck lifted after a tap. All three move only opacity, transform and colour (ADR-0005 rule 3).
 - **Trade-off:** re-keying remounts the cards on a filter pick, which is cheap at gallery size (tens of cards) and keeps the fade a CSS animation with no script. The search box doesn't cross-fade, since a fade per keystroke would flicker.
+
+## D-2278 Lists load as a skeleton of their own table
+- **Date:** 2026-12-10
+- **Decision:** `TableSkeleton` renders an `aria-hidden` table with the list's column heads and six rows of pulsing bars inside one `role=status` "Loading...", using the global table styles, so it lines up with the table that replaces it. The runs and workflows lists use it in place of `Loading`.
+- **Why:** the app preview audit's Runs list row asks for skeleton rows on first load. Three short bars and then a full table made the page jump; the same heads and row height keep the layout still.
+- **Trade-off:** the column names live twice (the skeleton list and the real `<th>`s); a test pins both lists so a renamed column shows up.
