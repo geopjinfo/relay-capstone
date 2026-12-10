@@ -131,9 +131,7 @@ describe('org and workspace writes (REQ-730)', () => {
         ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
       });
       expect(res.statusCode, `${method} ${url}`).toBe(403);
-      expect(JSON.parse(res.body), `${method} ${url}`).toMatchObject({
-        error: { message: expect.stringMatching(/csrf/i) },
-      });
+      expect(res.body, `${method} ${url}`).toMatch(/x-relay-csrf/);
     }
   });
 
@@ -224,9 +222,8 @@ describe('org and workspace writes (REQ-730)', () => {
     ).toBe(201);
     const res = await send(stranger, 'POST', '/orgs/solo-org/workspaces/default/archive');
     expect(res.statusCode).toBe(403);
-    expect(JSON.parse(res.body)).toMatchObject({
-      error: { code: 'forbidden', message: expect.stringMatching(/active workspace/) },
-    });
+    expect(JSON.parse(res.body)).toMatchObject({ error: { code: 'forbidden' } });
+    expect(res.body).toMatch(/active workspace/);
   });
 });
 

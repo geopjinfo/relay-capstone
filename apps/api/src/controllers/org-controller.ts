@@ -2,6 +2,9 @@ import type {
   ErrorBody,
   MyOrgs,
   OrgCreate,
+  OrgMember,
+  OrgMembers,
+  OrgMemberUpdate,
   OrgUpdate,
   OrgWorkspace,
   OrgWorkspaces,
@@ -45,6 +48,23 @@ export interface OrgController {
     orgSlug: string,
     workspaceSlug: string,
     body: WorkspaceUpdate | { archived: boolean },
+  ): Promise<HttpResult<null | ErrorBody>>;
+  listMembers(token: string | null, orgSlug: string): Promise<HttpResult<OrgMembers | ErrorBody>>;
+  updateMember(
+    token: string | null,
+    orgSlug: string,
+    userId: string,
+    body: OrgMemberUpdate,
+  ): Promise<HttpResult<OrgMember | ErrorBody>>;
+  removeMember(
+    token: string | null,
+    orgSlug: string,
+    userId: string,
+  ): Promise<HttpResult<null | ErrorBody>>;
+  transferOrg(
+    token: string | null,
+    orgSlug: string,
+    userId: string,
   ): Promise<HttpResult<null | ErrorBody>>;
 }
 
@@ -115,6 +135,35 @@ export function createOrgController(deps: {
       return answer(
         SUCCESS_STATUS.updateWorkspace,
         await deps.orgs.updateWorkspace(who.user, orgSlug, workspaceSlug, body),
+      );
+    },
+    async listMembers(token, orgSlug) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(SUCCESS_STATUS.listOrgMembers, await deps.orgs.listMembers(who.user, orgSlug));
+    },
+    async updateMember(token, orgSlug, userId, body) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.updateOrgMember,
+        await deps.orgs.updateMember(who.user, orgSlug, userId, body),
+      );
+    },
+    async removeMember(token, orgSlug, userId) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.removeOrgMember,
+        await deps.orgs.removeMember(who.user, orgSlug, userId),
+      );
+    },
+    async transferOrg(token, orgSlug, userId) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return answer(
+        SUCCESS_STATUS.transferOrg,
+        await deps.orgs.transferOrg(who.user, orgSlug, userId),
       );
     },
   };

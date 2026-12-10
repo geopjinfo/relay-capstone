@@ -2,7 +2,7 @@
 -- Public sign-up in multi mode (REQ-720, D-2200). The api role can't insert users or
 -- credentials; this owner's function creates an unverified account with its argon2id password,
 -- and, unless the person signs up from an invite (D-V3-7), a personal org through
--- relay_create_org (0144), marked personal. All of it commits together or not at all: an email
+-- relay_create_org (0150), marked personal. All of it commits together or not at all: an email
 -- already in use answers 'email_taken', an org slug in use 'slug_taken' (the caller picks
 -- another), and in both cases nothing is written.
 SET lock_timeout = '5s';

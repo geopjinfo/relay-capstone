@@ -278,7 +278,6 @@ import { createInFlight } from './services/auth-audit.js';
 import { createOidcLoginService } from './services/oidc-login-service.js';
 import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
-import { orgRoutes } from './routes/org-routes.js';
 import { accountRoutes } from './routes/account-routes.js';
 import { accessRoutes } from './routes/access-routes.js';
 import { createAccessController } from './controllers/access-controller.js';
@@ -294,6 +293,7 @@ import { createProviderController } from './controllers/provider-controller.js';
 import { providerRoutes } from './routes/provider-routes.js';
 import type { SignInProviderClient } from './lib/sign-in-providers.js';
 import { createTotpEnrolmentService } from './services/totp-enrolment-service.js';
+import { orgRoutes } from './routes/org-routes.js';
 import {
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -1476,7 +1476,9 @@ export function wireApi(w: Wiring): WiredApi {
     ? createRateLimiter({
         repo: rateLimitBucketsFor(w),
         policy: ratePolicy,
-        limitFor: async (scope) => (await settings.runtime(scope)).value,
+        // The session limit (REQ-787) is the operator's alone; the others are runtime settings.
+        limitFor: async (scope) =>
+          scope === 'session' ? ratePolicy.limits.session : (await settings.runtime(scope)).value,
         ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
         log: w.logger,
       })
@@ -2925,6 +2927,9 @@ export function wireApi(w: Wiring): WiredApi {
         ...eventsDep,
       }),
       ...loginRoutes,
+      ...accountRouteList,
+      ...accessRouteList,
+      ...providerRouteList,
       // The switcher's org routes act on the signed-in person, so they need a sign-in (REQ-731).
       ...(production && loginRoutes.length > 0
         ? [
@@ -2941,9 +2946,6 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ]
         : []),
-      ...accountRouteList,
-      ...accessRouteList,
-      ...providerRouteList,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,

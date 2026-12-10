@@ -955,6 +955,7 @@ export {
   OrgInviteCreate,
   OrgMember,
   OrgMemberUpdate,
+  OrgMemberParams,
   OrgMembers,
   OrgRole,
   OrgUpdate,

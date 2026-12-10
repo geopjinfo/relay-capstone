@@ -3,7 +3,7 @@ import '../support/dom.js';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SessionView } from '@relay/contract';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApiClient } from '../../src/api/api-fetch.js';
 import { createSessionStore } from '../../src/api/session-store.js';
 import { createTokenStore } from '../../src/api/token-store.js';
@@ -12,6 +12,14 @@ import { createQueryClient } from '../../src/app/query-client.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, fakeFetch, json, type Responder } from '../support/fake-api.js';
 import { LANDING_ROUTES } from '../support/render.js';
+import { markFreshSignIn } from '../../src/app/fresh-sign-in.js';
+import type * as FreshSignIn from '../../src/app/fresh-sign-in.js';
+
+// Watched, not replaced: the org picker test proves what the mark does (REQ-731).
+vi.mock('../../src/app/fresh-sign-in.js', async (importOriginal) => {
+  const real = await importOriginal<typeof FreshSignIn>();
+  return { ...real, markFreshSignIn: vi.fn(real.markFreshSignIn) };
+});
 
 const SESSION: SessionView = {
   user: { id: 'usr_1', email: 'ops@example.com', display_name: 'Ops' },
@@ -101,6 +109,7 @@ describe('console sign-in', () => {
       'alert',
     );
     expect(screen.getByLabelText('Authenticator code')).toHaveValue('');
+    expect(markFreshSignIn).not.toHaveBeenCalled();
     const first = calls.find((c) => c.method === 'POST' && c.path === '/auth/login');
     expect(first?.headers.get('x-relay-csrf')).toBe('1');
     expect(first?.headers.get('authorization')).toBeNull();
@@ -112,6 +121,8 @@ describe('console sign-in', () => {
     await user.type(screen.getByLabelText('Authenticator code'), '654321');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+    // A password sign-in marks the tab in memory only (REQ-731).
+    expect(markFreshSignIn).toHaveBeenCalledWith();
     // The user menu loads after the first paint (D-872); until then the name is a plain span.
     expect(await screen.findByRole('button', { name: 'Ops' })).toBeInTheDocument();
     // Nothing about the session is kept in the page's storage: it lives in the HttpOnly cookie.
@@ -173,6 +184,20 @@ describe('console sign-in', () => {
       'Admins and owners must enrol a Relay authenticator. Contact your operator to set up TOTP, then sign in again.',
     );
     expect(window.location.hash).toBe('#/sign-in?error=totp_enrolment_required');
+  });
+
+  it('REQ-731: SSO marks the tab across the provider round trip', async () => {
+    const user = userEvent.setup();
+    vi.mocked(markFreshSignIn).mockClear();
+    renderSignIn(SIGNED_OUT);
+    const sso = await screen.findByRole('link', { name: 'Sign in with SSO' });
+    sso.addEventListener('click', (event) => {
+      event.preventDefault();
+    });
+    await user.click(sso);
+    expect(markFreshSignIn).toHaveBeenCalledWith(true);
+    expect(window.sessionStorage.getItem('relay.fresh-sign-in')).toBe('1');
+    window.sessionStorage.clear();
   });
 
   it('REQ-211: an unknown error code shows a generic line, never the code itself', async () => {

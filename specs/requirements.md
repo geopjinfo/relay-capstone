@@ -1151,6 +1151,7 @@ Depends on REQ-237. Decision D-1140.
 - The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside their own named regions (REQ-256, D-940).
 - Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, signed in or with a token. In a real browser it shows no CSP violation in the light or the dark theme, and the skip link is on screen when focused.
 
+- On a phone (below 640 px) the top bar fits one row at 390 px and wraps below that: the mark without the wordmark, the environment badge, Live (its "Updated" line goes to screen readers while live; a problem stays in view), Help as an icon with its name kept, and the account button cut short with "…". Below md the navigation is one row that scrolls inside itself (below 24rem, as at 320 px or 400% zoom, it wraps instead), words only, current section underlined, with Overview, Workflows, Runs and Approvals in view at 390 px. Nothing becomes fixed or sticky; the preview's bottom tab bar is not used (D-1987).
 ### REQ-242 Primitives on Base UI (v2 Must, G4a)
 - The console renders under Base UI's `CSPProvider` with style elements off, so no primitive adds a `<style>` tag (REQ-083).
 - `StatusChip` shows a status as its text plus an icon hidden from screen readers, coloured by its `data-status` key. Every run, step and workflow status has its icon; an unknown status still shows its text. A running or dispatching status turns only when motion is allowed and shows a still icon otherwise.
@@ -1206,6 +1207,7 @@ Depends on REQ-237. Decision D-1140.
 - A pending approval offers Approve (primary) and Reject (destructive). Each opens a confirm naming the approval, its run and gate and what the decision does to the run, with an optional comment of up to 1,000 characters. Nothing is sent until the confirm's button is pressed, and Cancel or Escape returns focus to the button that opened it; a comment is sent as `{comment}` and no comment sends no body. There is no undo window (REQ-362).
 - On confirm the row leaves the list at once and the next one opens with focus on its heading, or the page heading when none is left. The outcome is announced as on v1's page. A 409 reports "already decided"; any other failure puts the row back, reopens it and shows the error. An answer that arrives after a switch to the other tab is still announced and moves nothing. A poll that lands before the answer doesn't bring the row back.
 - Empty tabs show a named empty state. Due and overdue times come with REQ-489.
+- A decision feels confirmed (D-2150, ADR-0013): beside the announced outcome a check (approve) or cross (reject) lands with a quick scale, and the approval opened next slides in from the right. Opening or switching rows stays still. With Motion set to Reduced, or the system asking for less motion, the mark shows without moving and nothing slides (REQ-348). The mark is hidden from assistive tech; the status line still carries the words.
 
 ### REQ-250 Workflows list and detail (v2 Must, G4b)
 - A signed-in session gets the v2 list at `#/` and `#/workflows` (D-410), loaded as its own chunk on first use. A token tab keeps v1's list and read-only detail, their markup and their calls exactly, as the graded tests pin them.
@@ -1223,6 +1225,7 @@ Depends on REQ-237. Decision D-1140.
 - Recent runs: the newest 10 of any status, each linking to the run, polled every 5 seconds like the runs list, with a link to every run.
 - A stats failure blanks the tiles and the chart and says so in a status line; the two lists still load. A list's own failure shows its error where the list goes.
 
+- An empty bucket draws a faint baseline tick in the hairline colour, so an hour or day with no runs reads as zero. When any bucket has failures, the caption names the worst one ("Most failures: 8 at Dec 1, 03:00 UTC", the earliest on a tie) and a mark above that column reads "8 failed"; the mark is hidden from screen readers, which get the caption and each column's words. The chart keeps D-412's two series (D-1988).
 ### REQ-249 Graph view (v2 Should, G4b)
 - A signed-in session sees the workflow as a graph on the workflow page and on the run page, under a "Graph" heading. A token tab keeps v1's pages, markup and calls exactly. The graph is drawn by the builder canvas (`src/builder/`, React Flow and dagre) in read-only mode, so the editor (REQ-315) and this view share one renderer. It loads as the lazy builder chunk, never in the first load (REQ-244).
 - Cards: a trigger card naming the trigger type, then one card per node with its id and type. Edges follow `next`, `on_true` (labelled "Yes") and `on_false` (labelled "No"). An edge that goes back to a step already on the path from the trigger is drawn dashed, so loops read as loops. An edge to a node the definition doesn't hold (a draft) goes to a dashed "missing" card naming the id. A node id used twice (a draft) gets a card per copy, the later ones marked as duplicates. Layout is top to bottom with dagre, ignoring back edges.
@@ -1853,6 +1856,7 @@ Depends on REQ-301. Decision D-1508.
 - On the v2 runs list a poll never moves a row: rows on screen keep their order (in both sorts), runs that arrive on the polled first page wait behind a "Show N new runs" button that puts them in place, and Load more appends at once. Changing the sort starts the order again.
 - A row whose status a poll changes tints its background once at `--dur-watch` through `src/motion/animate.ts`; under reduced motion nothing moves and the row shows a static "updated" mark (ADR-0005 rule 9).
 - The status chip in a runs-list row and in the run detail summary morphs in (opacity and scale) at `--dur-instant` through `useMotion` when a poll changes it, and does nothing under reduced motion.
+- On the run detail's step timeline (D-2151, ADR-0013) each step's chip morphs the same way when a poll changes it, and a step a poll brings draws its bar in from its start (scaleX through `src/motion/animate.ts`, `--dur-base`). Steps already there when the page opens just show. Under reduced motion or the Reduced setting (REQ-348) nothing moves.
 - Pausing Live (REQ-253a) also stops the running chip's turning icon on every screen of a signed-in tab; resuming starts it again. A token tab has no Live and stays as v1.
 - `prefersReducedMotion()` treats a browser without `matchMedia` as reduced. No new api call or dependency.
 
@@ -1887,7 +1891,7 @@ Depends on REQ-246 and REQ-347. Decision D-1753. The console's one list a person
 
 ### REQ-357 KPI and chart motion (v2 Could, G7e, size S)
 Depends on REQ-248 and REQ-352. Decision D-1754.
-- The overview's KPI tiles never tween: a new value replaces the old one in place. When a poll brings a tile a different value for the same range, the tile tints once and fades (rule 9, the change flash of REQ-352); under reduced motion it shows a static "updated" mark instead. The first values, a range's values shown again from the cache and the read that refreshes them, and values that come back after a failed read don't flash. A new range or a failed read clears an "updated" mark. After the flash the tile keeps its own background.
+- On the first reveal of a visit the count tiles (runs, failed, approvals waiting, AI tokens) count up from zero once over 420 ms (`--dur-slow`), easing out (D-2152, ADR-0013); assistive tech reads the final value from the start, and under reduced motion or the Reduced setting (REQ-348) the numbers just show. After that the tiles never tween: a new value replaces the old one in place. When a poll brings a tile a different value for the same range, the tile tints once and fades (rule 9, the change flash of REQ-352); under reduced motion it shows a static "updated" mark instead. The first values, a range's values shown again from the cache and the read that refreshes them, and values that come back after a failed read don't flash. A new range or a failed read clears an "updated" mark. After the flash the tile keeps its own background.
 - The runs chart's first reveal on the page grows each bar up from the baseline in four steps within `--dur-watch` (240 ms). Choosing another range brings the new chart in with a fade over `--dur-base` instead of growing again. A poll redraws the bars in place with no motion, and a bar a poll adds just appears. A chart back after a failed read arrives the way that range's chart first did.
 - Only transform (scale) and opacity move. Under reduced motion (REQ-348) the chart is simply there, and the numbers, the table and the words for each column are the same either way (rule 5).
 
@@ -5308,6 +5312,20 @@ Part two (D-1601) is the panel on the Try page.
 - As `relay_api` with A's workspace set, A's seeded rows are visible and none of B's are, including B's org membership and workspace.
 - Every leak and isolation suite (REQ-760, REQ-761, REQ-762) seeds from it rather than its own rows.
 
+### REQ-706 Global-name audit (v3 Must, T0)
+- `checkNameScope` in `@relay/db` reads every unique index in the migrated schema (primary keys included, partitions through their parent). Each key holds `workspace_id` or `org_id`, or is listed in `GLOBAL_KEYS` with one of seven kinds: server-picked id, child of a server-picked id, hash of a random secret, account identity, outside system's id, operator-only, or the workflow id (D-2210).
+- The audit at the time of writing found no tenant-written, client-picked name that is unique across the install. Connections, secrets, prompts, knowledge bases, integrations, eval suites, test cases, templates and workflow slugs are all keyed by workspace. The workflow id is the one client-picked global key, and only in single mode, where the pack contract keeps it; multi mode picks `wf_` ids (REQ-705). A promotion (REQ-590) that creates a workflow follows the same rule: in multi mode it gets a server id and keeps the bundle's id as its slug, so one tenant's promotion can't take or probe another's name; until promotions find the existing workflow by slug (REQ-705 part two), a second promotion of the same bundle in multi mode is a 409 `workflow_already_exists` instead of an update.
+- Global by design: an account's email and sign-in identity (`users`, `user_identities`, credentials, TOTP, terms), since one person is one account across the install. Per-org SSO (REQ-736) has to revisit `user_identities (issuer, subject)`.
+- Lookups that cross workspaces by a client value go through owner's functions keyed by workflow id (`relay_workflow_workspace`), which is server-picked in multi mode; there is no other client-named lookup.
+- A new install-wide unique key fails the `db:int` check, named with its table and columns, until it is made per tenant or reviewed. A reviewed entry whose index is gone, or that now holds a tenant column, is reported as stale.
+
+### REQ-707 Org and workspace slugs (v3 Should, T0)
+- Slugs are 3 to 40 lower-case letters, digits or single hyphens, and reserved words are refused (REQ-730, D-2142). An org slug is unique across the install and a workspace slug inside its org.
+- Re-slugging an org or a workspace leaves the old slug as a redirect for 30 days (migration 0156, D-2211). In that window the old slug still opens the org for its members, and still names the workspace in the org's workspace routes. Answers carry the current slug, so the console can move its address.
+- Nobody else can take a slug a live redirect holds: another org can't take an org's old slug, and another workspace in the org can't take a workspace's old slug. Each is a 409 `slug_taken`, and `GET /slugs/check`, which answers for the create dialogs, says taken. The org or workspace that gave it up can take it back through a rename, which ends the redirect.
+- An expired redirect resolves nothing and frees the slug. An org re-slug clears the org's expired org redirects; a workspace re-slug clears expired ones for the two slugs it touches.
+- A slug is never an authorization input: an old slug answers only to the org's members, exactly as the current one does, and a stranger reads it as missing.
+
 ## v3 T2 sign-up primitives
 
 ### REQ-721 Single-use account tokens (v3 Must, T2)
@@ -5363,6 +5381,15 @@ The record behind the sign-up form's terms box and the re-accept prompt (D-2056)
 - The AWS, Azure, GCP, Alibaba and Oracle metadata addresses, IPv4, IPv6 and mapped, are blocked with no configuration.
 - A refusal is the existing permanent `destination_blocked` failure; the worker logs the deny list at start next to the allowlist.
 
+### REQ-765 Shared runtime limits per org (v3 Must, T6)
+Part one (D-2172): code steps and extension nodes, enforced by the worker from a stamp on the run.
+- The plan limits object (REQ-750) gains `code_step_time_ms` (1 to 60,000), `code_step_memory_bytes` (1 MiB to 1 GiB) and `extension_nodes` (a list of node types, at most 64; an empty list allows none). Null or missing means the sandbox's defaults and every extension type the install enables.
+- Migration 0154 adds `runs.runtime_limits`. An owner's trigger stamps it on every insert from the run's org plan, so no trigger path can leave it out and the api role gains no read of any plan. It holds only the runtime keys the plan sets within their ranges (an off-shape value is left out), is null when it sets none (single mode's unlimited plan) or the org has no plan row, and can't be changed afterwards (23514). A recovery run copies its source run's stamp.
+- A code step runs with the stamp's time and memory instead of the sandbox's defaults; past them it fails `code_error` with reason `time_limit` or `memory_limit`.
+- A step whose type is an extension type that the stamp's `extension_nodes` leaves out fails permanently with `not_in_plan` before any dispatch row, budget hold or secret. The pack's node types are never refused.
+- A plan change after a run was created doesn't change that run.
+- Part two covers agent turns and tool calls, and refuses at publish time a workflow its org's plan can't run.
+
 ### REQ-768 Threat model rows for tenancy (v3 Must, T6)
 Part one is the threat model rows (D-2103). Part two is the ASVS L2 re-run in multi mode (D-2109).
 
@@ -5377,6 +5404,15 @@ Part two (D-2109): the ASVS L2 re-run in multi mode.
 - The B17 rows whose REQs are done move to Built or Partial with their tests.
 - `test/unit/tooling/asvs-report.test.ts` fails when a row has no multi-mode verdict, the summary counts drift from the rows, a changed row isn't a finding, a gap names no REQ, or the run section loses its commit or leak-suite pass counts.
 
+### REQ-787 Per-session request rate limit in multi mode (v3 Must, T6)
+Decision D-2111. Closes the signed-in half of ASVS V2.4.1 in multi mode; queue admission and the claim stay with REQ-743 and REQ-742.
+- With `RELAY_TENANCY=multi` and `RELAY_RATE_LIMITS` on, every platform request with a session cookie counts against its user in the REQ-260 buckets (scope `session`, migration 0146), over the same `RELAY_RATE_WINDOW_SECONDS` window. All of a user's sessions share the one bucket, so signing in again buys no more requests.
+- The limit is `RELAY_RATE_SESSION` (1 to 1,000,000, default 1,200 a window). It is an environment value, not a runtime setting, so no org or workspace admin can raise it.
+- The request is counted once its session is found, before the CSRF, membership, TOTP and role checks, so refused requests count too. A cookie that finds no session is not counted.
+- Over the limit is 429 `rate_limited` with `Retry-After` and `Cache-Control: no-store`, a `rate_limited` security event with reason `session`, and `relay_rate_limited_total{scope="session"}`.
+- Single mode is unchanged: sessions there are not limited (REQ-260). The demo token stays unlimited; multi mode refuses it (REQ-701). With `RELAY_RATE_LIMITS` off nothing is counted.
+- The graded OpenAPI document doesn't change; the production document's `rate_limited` row names the limit.
+
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
 
@@ -5389,6 +5425,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - Console `#/signup` (D-2091): name, email, password and terms on one form, checked before sending (name, email shape, 12 to 256 characters, terms ticked); a Google or GitHub button per provider the options list. Without the v3 routes (404 on `/auth/options`), or with sign-up closed and no invite, the page says the install joins people by invite. A sent form shows the check-your-inbox page.
 - The signed-out pages (sign-up, verify, reset, invite) move focus to the new heading when a step swaps the page, and to the failure line when a submit fails. An answer with an HTTP status but no Relay error body says Relay couldn't answer, with the status, instead of blaming the connection (D-2120).
 - Console sign-in adds Continue with Google or GitHub, Forgot your password? and Create an account when `/auth/options` lists them, read outside the query cache so signing out still leaves it empty; without the route sign-in looks as before.
+- Sign-up checks on submit, then live per field: each problem sits under its field with `aria-invalid`, the first one takes focus and nudges once, and a missed terms box nudges its row. A strength meter under the password (four segments and a word: Too short, Weak, Fair, Good, Strong) grades length first and character mix a little; it is a guide and refuses nothing. A pressed Google or GitHub button shows a spinner in a slot it always keeps, so its width stays, says it is opening the provider to screen readers, and ignores a second press; a press that opens a new tab leaves it as it was. A password over 256 characters reads Too long. Under Reduced motion (REQ-348) or `prefers-reduced-motion` nothing shakes and the segments change colour without easing (D-2125).
 
 ### REQ-721 Email verification (v3 Must, T2)
 - `POST /signup/verify` takes a 43-character base64url token (32 random bytes); `POST /signup/resend` takes an email and answers 202 every time.
@@ -5434,7 +5471,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - `slugify` suggests a valid slug from a name, or null when the name gives none, which the create dialogs pre-fill; `localSlugProblem` answers `reserved` or `invalid` before the api is asked, and `GET /slugs/check` adds `taken`. Both are in the plain-TypeScript `@relay/contract/tenancy-rules` entry, so the console imports them by value.
 - Org slugs are unique install-wide and workspace slugs within their org; the table checks the pattern and an insert that names none gets a generated `o-`/`w-` slug; the default org and workspace are `default` (D-2140). The org a slug names opens only for its org members; anyone else's reads as missing. Archiving sets `archived_at`.
 - Create and rename bodies for orgs and workspaces; a rename must change at least one field. Archiving a workspace is its own bodiless action (`POST …/archive`, `…/unarchive`). The org workspaces list carries member and run counts.
-- `POST /orgs` creates an org in multi mode only (single installs answer 403) with the creator as owner, a `default` workspace and the free plan, up to 20 owned orgs per account; `PATCH /orgs/{slug}` and workspace create, rename, archive and restore need an org owner or admin (a plain member 403, anyone else 404); a slug already taken answers `slug_taken` (409); `GET /orgs/{slug}/workspaces` is open to org members and counts runs since the start of the UTC month; an org's last active workspace and the install's default workspace can't be archived (403) (D-2142). An archived workspace refusing sessions, keys and triggers follows in part 3b.
+- `POST /orgs` creates an org in multi mode only (single installs answer 403) with the creator as owner, a `default` workspace and the free plan, up to 20 owned orgs per account; `PATCH /orgs/{slug}` and workspace create, rename, archive and restore need an org owner or admin (a plain member 403, anyone else 404); a slug already taken answers `slug_taken` (409); `GET /orgs/{slug}/workspaces` is open to org members and counts runs since the start of the UTC month; an org's last active workspace and the install's default workspace can't be archived (403) (D-2142). An archived workspace refuses sessions (404), API keys (401) and webhooks (404) and fires no schedules, reminders or digests; queued runs and cleanup finish, and a restore brings everything back (D-2143).
 - Console Admin > Workspace > Workspaces (D-2094): the org's workspaces with members and runs this period, archived ones marked; New workspace suggests an address from the name and shows available, taken, reserved or invalid as typed, and creates only when available; rename in place; Archive asks first and says triggers stop; Restore brings it back. A member without the right sees why; an api without the route says so. Saving a new name returns focus to the row's Rename button, and "Checking..." is shown but not announced on each pause (D-2121).
 
 ### REQ-731 Console org and workspace switcher (v3 Must, T3)
@@ -5442,6 +5479,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - `GET /me/orgs` and `GET /slugs/check` read the session cookie and need no `X-Relay-Workspace`; answers are private and not stored. A multi-mode signed-in request remembers its workspace as the last used one, at most once a minute per user; the last used org comes first. `/slugs/check` answers `reserved`/`invalid` locally, `taken` for an org slug install-wide, and a workspace slug only within an org the caller owns or administers (another org, or one reached only through a workspace membership, 404; a plain org member 403) (D-2141).
 - `GET /me/orgs` lists every org the user belongs to, with its role, whether it is the personal org, and its workspaces with their slug and role, plus the last used org and workspace and whether the user may create an org.
 - Console header menu (D-2095): the current org and workspace as the button label; every org (personal marked) with its active workspaces, the current one checked; New workspace for org owners and admins and New organization when the user may create one, each through the create dialog, moving into what was made. Picking a workspace makes the tab send `X-Relay-Workspace` on every call, resets cached reads and opens the overview. The current workspace is the one this tab picked, else the last used, else the first active one; archived workspaces are never current. Shown only when `/ops/flags` reports `RELAY_TENANCY` on (multi mode), so single installs never ask for `/me/orgs`; hidden too when the api has no `/me/orgs`. The picked workspace is forgotten on sign-out or any end of the credential. A tab with no pick is pinned to the workspace it shows once the list loads, and a pick the list no longer has as active is replaced by the one the menu shows, so the header never names a workspace the menu doesn't show and another tab's switch can't move this one (D-2099). The run event stream is shared only by tabs in the same workspace and reconnects, from no cursor, when the tab switches; sign-out still reaches every tab. The org list goes stale after a minute, since other people change it, but focus doesn't re-read it. A refused create shows in its dialog. The workspace slug in the route and the deep-link prompt come with tenant routing (T1).
+- After a sign-in in this tab (password, SSO or a provider), someone in more than one org is asked once which to open: a dialog lists the orgs with the last used one marked and picked, Open moves to the chosen org's first active workspace, and Cancel stays where the console opened. Focus then moves to the header's org menu. A reload doesn't ask again (D-2125).
 
 ### REQ-732 Invites across orgs (v3 Must, T3)
 - An invite names an email, an org role of admin or member (never owner) and optional workspace roles, each workspace once.
@@ -5451,9 +5489,11 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 
 ### REQ-733 Membership management (v3 Must, T3)
 - A member update changes the org role (never to owner) or the workspace roles, and must change at least one; ownership moves only through `POST /orgs/{slug}/transfer` to an existing member.
-- The members list returns members with their org and workspace roles and TOTP state, and the pending invites.
+- The members list returns members with their org and workspace roles and TOTP state, and the pending invites (empty until REQ-732's invites land).
+- The members routes are for org owners and admins (a plain member 403, anyone else 404); nobody changes the owner's role or their own; a workspace list replaces the member's roles in the org's workspaces exactly and must name only the org's workspaces, once (400). Someone with a role in one of the org's workspaces but no org row counts as a plain member here. Removing a member drops every role they hold in the org and revokes the API keys they made there, as dropping one workspace in an update does for that workspace; `DELETE` on yourself leaves the org, which the owner can do only after a transfer; nothing is reassigned silently: removing someone who owns a workspace alone, or an update that would leave one ownerless, is refused. A transfer makes the old owner an admin (D-2144).
 - Console Admin > Access > Organization members: each member with org role, workspace access and two-step state; the org role of anyone but the owner and yourself changes in place; Remove asks first and says API keys in the org stop working; only the owner sees Make owner, which needs the member's email typed. An api without the route points to Members. Remove and Make owner name the member they act on; every change, a transfer included, re-reads the org menu's list, and a refused invite keeps what was typed (D-2121).
 
+- Member changes lock in the order account deletion does (D-2212): the org's workspace member locks, then the caller's and target's users rows, then their org rows, then the org. A transfer, removal or role change racing an account deletion waits for it instead of leaving an org with no owner.
 ### REQ-755 Usage page (v3 Must, T5)
 - `GET /orgs/{slug}/usage` returns the plan, the period, when the counters were last rolled up, and one line per metric (runs, steps, AI spend in micro-dollars (`ai_spend_micros`, as the AI cost ledger), members, workspaces, workflows, storage) with its use, its limit or null, and its use by workspace.
 - `usageLevel` is `warning` from 80% of a limit, `over` at 100% and always `ok` with no limit.
@@ -5495,6 +5535,18 @@ Part one (D-2033) is the `relay_api` half; the `relay_worker` half follows the w
 - From a workspace with no rows, an update setting a column the api may update to its default and an unfiltered delete reach 0 rows in every table. These read no column, so a SELECT-only policy can't hide a missing write policy; a test swaps the `secrets` policy for a read-only one and shows the probe catches it.
 - With A's workspace set, a delete aimed at B's key touches 0 rows, and an update moving A's rows to B's key fails with 42501.
 
+### REQ-762 Side-channel leak suite (v3 Must, T6)
+Part one (D-2170) covers the channels that carry run events, in multi mode on one api, with two tenants in their own orgs (REQ-704).
+- While B triggers runs before and after A's, A's SSE stream (`GET /events`) carries A's runs and no frame with any of B's ids.
+- A stream filtered on B's run or B's workflow carries nothing while B's run and workflow get new events, and a stream resumed from an A event older than B's runs replays A's events only, with no reset.
+- With one change-feed webhook endpoint per tenant, the webhook deriver (REQ-237) derives deliveries for exactly that tenant's runs, and each delivery's payload names its endpoint's workspace.
+- Every api log line written for A's workspace carries none of B's ids.
+- Removing the SSE tail's workspace routing fails the suite; this was checked by hand when the suite was written (D-2170).
+Part two (D-2171) covers what the api's answers say beyond their rows, in the API leak suite's file and setup.
+- Every GET probe answers B's id exactly as it answers an id of the same format that no tenant holds: same status, and the same body once the id is put back, so an error never tells A that B's row exists. A control shows the check tells a found row from a missing one.
+- Every GET list that filters by an id (workflow, run, run id prefix, actor, target, decider, project), exports included, given B's value as A, answers 200 or 400 and shows none of B.
+- After A reads every GET list twice, filling any cache on the way, B's reads of the same lists show none of A's ids.
+
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).
 
@@ -5516,7 +5568,10 @@ Part one (D-2009): server ids and per-workspace slugs on create.
 - In multi mode `POST /workflows` gives the workflow a server-picked id, `wf_` and a ULID (time-ordered, 80 random bits), and keeps the id the client sent as its slug. The stored definition's `id` is the new id; the 201 body carries it.
 - A slug is unique inside its workspace and free across workspaces (migration 0140, `workflows (workspace_id, slug)`); a taken slug is a 409 `workflow_already_exists`.
 - Single mode keeps the client's id as the workflow id, and the slug equals it; a trigger fills the slug for every insert path that names none. Responses and the graded contract are unchanged.
-- Part two: sub-workflow references, templates, imports and promotions resolve by slug inside the workspace, and responses show the slug.
+
+Part two (D-2016): references inside a definition.
+- A `call_workflow` step's `workflow_id` and a definition's `on_failure.workflow_id` name the other workflow by slug, looked up in the run's workspace; a workflow id still works, and a slug match wins. In single mode the slug is the id, so nothing changes; in multi mode an author writes the name they created the workflow under.
+- Part three: templates, imports and promotions resolve by slug, and responses show the slug.
 
 ## v3 T1 tenant routing
 
@@ -5657,16 +5712,24 @@ Part one (D-2011): the api's caches.
 - In multi mode a runtime setting written in one workspace, read through the cache, never answers another workspace (integration test).
 - Part two covers SSE subscriptions and outbound change-feed dedupe sets, with REQ-762's side-channel suite.
 
+### REQ-715 Background work per workspace (v3 Must, T1)
+Part one (D-2012): the api's loops.
+- In multi mode each api background job (schedules, the limits sweeper, bulk actions, approval expiry and reminders, the sub-workflow router, spend anomalies, AI drift, insight digests, retention) runs as a loop that lists the workspaces through `relay_workspace_ids()` (migration 0141, an owner's function that returns ids only) and runs one tick per workspace, in turn, with that workspace as the tenant. No transaction spans two workspaces.
+- A failure in one workspace is logged with its `workspace_id` and the pass goes on. Shutdown stops each loop and waits for the pass in flight.
+- Schedule rows are reconciled once per workspace at start.
+- Single mode starts the same loops as before, as the default workspace.
+- Part two: the change feed's fan-out, the audit sealer and the worker's own loops.
+
 ## v3 T4 fair-share queueing
 
 ### REQ-740 Noisy-neighbour drill (v3 Must, T4)
-The baseline before any fair-share change (REQ-741 to REQ-745): it measures today's claim and changes no engine code. Decision D-2102, results in EXPERIMENTS.md E-033.
+The baseline before any fair-share change (REQ-741 to REQ-745): it measures today's claim and changes no engine code. Decisions D-2102 and D-2110, results in EXPERIMENTS.md E-033 (shared workspace) and E-034 (own workspaces).
 - `pnpm drill:noisy-neighbour` runs against a migrated Postgres named by `DATABASE_URL`. For each worker count it seeds two tenants, A and B, each with a published one-step workflow, inserts A's due runs and jobs in batches of `--batch` (default 1,000) in the trigger's column shape, then has B trigger one run every `--b-interval-ms` (default 1,000) until A has drained.
 - The runs execute on real worker processes (`apps/worker` with its shipped defaults) against the pack's mock world; the drill starts and stops both itself.
-- Defaults are REQ-740's: `--runs 10000` and `--workers 1,3`, one phase per worker count, each phase with fresh tenants. `--workspaces default` puts both workflows in `ws_default`, since the worker writes steps only there today; `--workspaces own` (each tenant its own org and workspace) is refused until REQ-714 lands.
+- Defaults are REQ-740's: `--runs 10000` and `--workers 1,3`, one phase per worker count, each phase with fresh tenants. `--workspaces own`, the default since worker tenancy (REQ-714), seeds each tenant as its own org and workspace; `--workspaces default` puts both workflows in `ws_default`, as E-033 ran before REQ-714.
 - B's queue wait is claim time (`runs.started_at`) less due time (the `now()` its job became due), reported as count, nearest-rank p50 and p95, and max; A's drain time runs from its first run due to its last run finished. Every run of both tenants must succeed or the drill fails.
 - The drill refuses to start while any job is due or leased, and a phase that stops early deletes its unfinished jobs, so an aborted run can't skew the next baseline. Every HTTP call, the mock world's start (proven by its own bound banner, not a health check), each worker's ready line and each stop have a timeout, with SIGKILL after a 10 s grace; a worker or the mock world exiting mid-phase fails it.
-- Output is one markdown row per worker count and the same as one JSON line; a failure prints `FAIL REQ-740 <reason>` and exits 1. A 40-run variant at 1 and 3 workers runs in the e2e suite.
+- Output is one markdown row per worker count and the same as one JSON line; a failure prints `FAIL REQ-740 <reason>` and exits 1. A 40-run variant at 1 and 3 workers in own workspaces, and a 20-run `default` variant at 1 worker, run in the e2e suite.
 
 ### REQ-715 Background work per workspace (v3 Must, T1)
 Part one (D-2012): the api's loops.
@@ -5681,3 +5744,9 @@ Part one (D-2012): the api's loops.
 - `createUnitOfWork` takes `holdCapMs`. When set, a transaction that holds its pooled connection longer has its running statement cancelled with `pg_cancel_backend`, matched on both backend pid and transaction start so a later borrower of the same connection is never hit, and rolls back with `HoldCapExceededError` (code `hold_cap_exceeded`) whatever the callback returns; it is not retried as a deadlock. Unset, the unit of work runs no extra query.
 - The api reads `DATABASE_HOLD_CAP_MS` (0 to 600000, default 0 = off). When set, every request unit of work built from the api's hooks gets the cap, cancelling through a one-connection pool of its own; the api's background jobs (bulk processor, scheduler, child-run and failure routers, approval and AI sweepers), the purge role and the worker run without it, on units of work of their own. A capped request answers 503 `database_busy` with `Retry-After: 1`.
 - A slow-tenant drill (`pnpm drill:slow-tenant`) runs one tenant's slow transactions on every connection of a 4-connection pool beside another tenant's short ones and reports the second tenant's p50 and p95 with the cap off and on (EXPERIMENTS.md E-032); with the cap on that p95 stays under twice the cap and none of its requests fail.
+
+### REQ-741 Org id on jobs (v3 Must, T4, GR)
+- Migration 0143 adds a nullable `jobs.org_id` and a trigger that sets it from the job's workspace on every insert and on any update naming `workspace_id` or `org_id`, overwriting what the writer sent, so no writer changes and no caller can charge another org. The trigger function runs as the owner, because the api role sees only its own workspace. `CHECK (org_id IS NOT NULL)` and a foreign key to `organizations` go in `NOT VALID`; they bind every new row at once.
+- Migration 0144 fills `org_id` on older rows, validates both constraints, and adds `jobs_ready_org_run_at_idx` on `(org_id, run_at) WHERE state = 'ready'` for the fair claim. It refuses to finish if a prebuilt index under that name is invalid or a different shape.
+- With `org_id` on `jobs`, 0144 adds the restrictive `relay_api` org policy `jobs_api_org` (REQ-703 lint), after the backfill; the worker and purge roles are unchanged (D-2020).
+- The claim statements and their plans don't change: the graded claim text stays byte for byte (`job-claim-sql.test`) and the claim still uses `jobs_ready_run_at_idx` (`claim-depth.int.test`).

@@ -134,7 +134,10 @@ describe('rate limits on Redis (RELAY_ADAPTERS=redis)', () => {
               },
             },
           ),
-          policy: { windowSeconds: 60, limits: { hook_ip: 2, hook_workflow: 2, api_key: 2 } },
+          policy: {
+            windowSeconds: 60,
+            limits: { hook_ip: 2, hook_workflow: 2, api_key: 2, session: 2 },
+          },
         });
       return {
         id,

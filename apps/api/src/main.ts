@@ -56,7 +56,7 @@ import {
   embedderFor,
 } from '@relay/clients';
 import { DEFAULT_TENANT, runAsTenant, setTenancyMode } from './tenancy/request-tenant.js';
-import { perWorkspaceLoops, type LoopSpec } from './tenancy/background-loops.js';
+import { loopWorkspaces, perWorkspaceLoops, type LoopSpec } from './tenancy/background-loops.js';
 import { perWorkspace } from './tenancy/per-workspace.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
@@ -567,7 +567,11 @@ await runAsTenant(DEFAULT_TENANT, async () => {
     // Each loop visits every workspace in turn as its tenant (REQ-715, D-2012).
     const workspaces = createTenantLookupRepository(db);
     const visit = (l: LoopSpec) =>
-      perWorkspace({ ...l, workspaces: () => workspaces.workspaceIds(), log: logger });
+      perWorkspace({
+        ...l,
+        workspaces: loopWorkspaces(l, workspaces),
+        log: logger,
+      });
     if (wired.scheduler !== undefined) {
       const { scheduler } = wired;
       await visit({
@@ -612,6 +616,6 @@ await runAsTenant(DEFAULT_TENANT, async () => {
     // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.
     demoSweep?.start();
   }
-  // Usage metering (REQ-751): one rollup across orgs, in both modes.
+  // Usage metering rolls up every org in one pass (REQ-751), so it runs once in either mode.
   usageRollup?.start();
 });

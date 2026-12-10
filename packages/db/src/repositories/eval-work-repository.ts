@@ -179,6 +179,8 @@ export function createEvalWorkRepository(db: Kysely<Database>): EvalWorkReposito
           FROM eval_schedules
          WHERE paused_at IS NULL AND next_fire_at <= now()
            AND workspace_id || '/' || suite_name <> ALL(${[...skip]}::text[])
+           -- An archived workspace starts nothing new; its due schedule fires once on restore.
+           AND workspace_id NOT IN (SELECT relay_archived_workspace_ids())
          ORDER BY next_fire_at
          LIMIT 1
            FOR UPDATE SKIP LOCKED`.execute(trx);

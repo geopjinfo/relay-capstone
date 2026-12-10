@@ -245,6 +245,20 @@ describe('eval schedules on the worker', () => {
     expect(await runsOf('other1')).toHaveLength(0);
   });
 
+  it('REQ-730: an archived workspace fires no eval schedule; a restore fires the due one once', async () => {
+    await schedule('triage');
+    // Set directly: the org routes never archive ws_default, but the claim must not care which.
+    await db.pool.query('UPDATE workspaces SET archived_at = now() WHERE id = $1', [WS]);
+    try {
+      expect(await fire(workerA)).toEqual([]);
+      expect(await runsOf('triage')).toHaveLength(0);
+    } finally {
+      await db.pool.query('UPDATE workspaces SET archived_at = NULL WHERE id = $1', [WS]);
+    }
+    expect(await fire(workerA)).toHaveLength(1);
+    expect(await runsOf('triage')).toHaveLength(1);
+  });
+
   it('REQ-500: a run already recorded for the occurrence is never queued twice', async () => {
     const due = await schedule('triage');
     // A finished run for the same occurrence: no overlap, so only the unique index stops it.

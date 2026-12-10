@@ -37,25 +37,29 @@ describe('noisy-neighbour drill plan', () => {
     expect(() => batches(0, 10)).toThrow(/positive/);
   });
 
-  it('REQ-740: defaults to a 10k flood at 1 and 3 workers, B once a second, shared workspace', () => {
+  it('REQ-740: defaults to a 10k flood at 1 and 3 workers, B once a second, own workspaces', () => {
     expect(drillOptions({})).toEqual({
       runs: 10_000,
       workers: [1, 3],
       bIntervalMs: 1000,
       batchSize: 1000,
       timeoutMs: 1_800_000,
-      ownWorkspaces: false,
+      ownWorkspaces: true,
     });
     expect(drillOptions({ runs: '40', workers: '2' })).toMatchObject({
       runs: 40,
       workers: [2],
-      ownWorkspaces: false,
+      ownWorkspaces: true,
     });
-    // Every run outside ws_default fails its first step until worker tenancy lands.
-    expect(() => drillOptions({ workspaces: 'own' })).toThrow(/REQ-714/);
     expect(() => drillOptions({ runs: '1e4' })).toThrow(/--runs/);
     expect(() => drillOptions({ workers: '1,0' })).toThrow(/--workers/);
     expect(() => drillOptions({ workspaces: 'mine' })).toThrow(/--workspaces/);
+  });
+
+  it('REQ-740: accepts --workspaces own now that the worker writes in the job workspace (REQ-714)', () => {
+    expect(drillOptions({ workspaces: 'own' })).toMatchObject({ ownWorkspaces: true });
+    // E-033's mode stays available, so the baseline can be rerun as it was.
+    expect(drillOptions({ workspaces: 'default' })).toMatchObject({ ownWorkspaces: false });
   });
 
   it('REQ-740: takes the mock world port only as a whole number in 1 to 65535', () => {

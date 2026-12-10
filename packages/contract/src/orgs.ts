@@ -174,8 +174,12 @@ export type OrgMembers = z.infer<typeof OrgMembers>;
 export const OrgMemberUpdate = z
   .strictObject({ org_role: GrantableOrgRole.optional(), workspaces: Grants.optional() })
   .refine(atLeastOne, EMPTY);
+export type OrgMemberUpdate = z.infer<typeof OrgMemberUpdate>;
 /** `POST /orgs/{slug}/transfer` (REQ-733): the new owner must already be a member. */
 export const OwnershipTransfer = z.strictObject({ user_id: UserId });
+export type OwnershipTransfer = z.infer<typeof OwnershipTransfer>;
+/** The member a member route names (REQ-733). */
+export const OrgMemberParams = z.strictObject({ slug: z.string().min(1).max(100), userId: UserId });
 
 export const USAGE_METRICS = [
   'runs',
