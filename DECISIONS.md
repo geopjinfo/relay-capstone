@@ -7683,3 +7683,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** Admin gets an org Single sign-on page that shows provider setup, domain verification and a confirmation before enforcement is changed.
 - **Why:** App Preview audit: domain chips with verification and the DNS step; Enforce SSO explains the break-glass owner before it can be turned on; REQ-736 had no console.
 - **Trade-off:** the section hides unless RELAY_ORG_SSO is on, so installs without it never see a 404; the break-glass advice is copy, not a rule the api enforces. Saving a provider is a plain call, not a mutation, so a typed client secret never sits in the query cache (same rule as one-time API keys).
+
+## D-2442 The SSO page shows break-glass owners from the api
+- **Date:** 2026-12-10
+- **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
+- **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
+- **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.

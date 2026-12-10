@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Break-glass owners on Admin > Single sign-on (REQ-736, D-2442): the Enforce SSO panel lists each org owner as ready or not with what they still need, keeps Enforce off until one owner is ready, names the ready owners in the confirm, and warns when enforcement is on with nobody ready.
 - Admin > Single sign-on for an org (REQ-736, D-2440): set an OIDC or SAML provider, add and verify domains with their DNS TXT record, and enforce SSO after a warning about keeping a break-glass owner.
 - Break-glass owners under enforced SSO (REQ-736, D-2402): an org owner with a password, an authenticator app and a verified email can still sign in with password and code while the org enforces its provider, so a provider outage can't lock the org out. Enforcing needs one such owner, `GET /orgs/{slug}/sso` lists every owner's readiness, and the sign-in is audited. Migration 0198 adds the functions.
 - Signing in from an invite opens it next (REQ-732, D-2127): the invite page, sign-up and a refused Google or GitHub sign-in keep the invite in memory, and a password sign-in goes to the invite instead of the overview.
