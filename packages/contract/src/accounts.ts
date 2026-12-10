@@ -107,6 +107,35 @@ export const PasswordChange = z
 export const AccountDelete = z.strictObject({ confirm_email: Email, code: TotpCode.optional() });
 export type AccountDelete = z.infer<typeof AccountDelete>;
 
+/** An export id: `exp_` and a UUID, chosen by the api (REQ-726 part three). */
+export const ACCOUNT_EXPORT_ID_PATTERN =
+  /^exp_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const AccountExportId = z.string().regex(ACCOUNT_EXPORT_ID_PATTERN);
+/** How long an export can be downloaded, and how often one can be made. */
+export const ACCOUNT_EXPORT_TTL_DAYS = 7;
+export const ACCOUNT_EXPORT_EVERY_SECONDS = 3600;
+
+/**
+ * One of the person's own data exports (REQ-726 part three, D-2407): a JSON file of what Relay
+ * holds about them, downloadable with their session until `expires_at`.
+ */
+export const AccountExport = z.strictObject({
+  id: AccountExportId,
+  created_at: Timestamp,
+  expires_at: Timestamp,
+  /** The file's size in bytes. */
+  bytes: z.number().int().positive(),
+});
+export type AccountExport = z.infer<typeof AccountExport>;
+
+/** `POST /account/export`: the export, built, and whether a ready notice was emailed. */
+export const AccountExportCreated = AccountExport.extend({ emailed: z.boolean() });
+export type AccountExportCreated = z.infer<typeof AccountExportCreated>;
+
+/** `GET /account/exports`: the exports that can still be downloaded, newest first. */
+export const AccountExports = z.strictObject({ exports: z.array(AccountExport) });
+export type AccountExports = z.infer<typeof AccountExports>;
+
 /**
  * `POST /account/totp` (REQ-725): a new secret for the person's authenticator app, shown once.
  * TOTP stays off until `POST /account/totp/confirm` proves the app shows the same codes; a set-up

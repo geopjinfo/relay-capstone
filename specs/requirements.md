@@ -5523,6 +5523,13 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - A saved display name shows in the user menu at once. Deleting leaves the way sign-out does: polls stop and the session's other tabs are told to leave; a refused deletion keeps the dialog open with the api's words (D-2122).
 - A deletion refused with 409 `sole_org_owner` (an org or workspace the user now owns alone) says so in the dialog with a link to Organization members, and the account is read again so the card lists what blocks it (D-2128).
 
+Part three (D-2407), export my data:
+- `POST /account/export` builds, in one request, a JSON file of what Relay holds about the signed-in person: the account (email, name, verification, whether a password and TOTP are set), linked sign-ins, terms acceptances, org and workspace memberships with roles, metadata of the API keys they made, their sessions, and up to 5,000 of their most recent approval decisions (with a flag when there were more). No password hash, TOTP secret, key hash or session token is in it. It answers 201 with the export's id, time, expiry, size and whether a notice was emailed.
+- An export can be downloaded for 7 days, then it is deleted. One person makes at most one an hour; another within the hour is 429 `rate_limited` with `Retry-After`.
+- In multi mode with `RELAY_PUBLIC_URL` set, the person is emailed through the outbox (template `data_export`) that the export is ready, with a link to `#/settings/account?export=<id>`; the link needs their session, so it carries no token. Elsewhere nothing is emailed and the console offers the download at once.
+- `GET /account/exports` lists the person's exports that haven't lapsed, newest first; `GET /account/exports/{id}` serves one as an `application/json` attachment to the person who made it, and 404 to anyone else or once lapsed. All three need the session (401 without), production only, either tenancy mode, and are audited as `auth`/`account_data_exported` with the size.
+- Migration 0200 adds `account_exports`, which the api role can't read; owner's functions build, list and serve only the caller's own. Deleting the account deletes its exports.
+
 ### REQ-729 Access policy: who may join (v3 Must, T2)
 - The policy is `anyone`, `allowed_domains` or `invite_only`, a list of up to 50 bare email domains and a default workspace role of editor, approver or viewer.
 - `allowed_domains` needs at least one domain and each domain appears once; a domain is lower-cased, takes punycode TLDs, and refuses schemes, wildcards, emails, single labels and a trailing dot.
