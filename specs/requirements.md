@@ -5378,6 +5378,15 @@ Part two (D-2109): the ASVS L2 re-run in multi mode.
 - The B17 rows whose REQs are done move to Built or Partial with their tests.
 - `test/unit/tooling/asvs-report.test.ts` fails when a row has no multi-mode verdict, the summary counts drift from the rows, a changed row isn't a finding, a gap names no REQ, or the run section loses its commit or leak-suite pass counts.
 
+### REQ-787 Per-session request rate limit in multi mode (v3 Must, T6)
+Decision D-2111. Closes the signed-in half of ASVS V2.4.1 in multi mode; queue admission and the claim stay with REQ-743 and REQ-742.
+- With `RELAY_TENANCY=multi` and `RELAY_RATE_LIMITS` on, every platform request with a session cookie counts against its user in the REQ-260 buckets (scope `session`, migration 0146), over the same `RELAY_RATE_WINDOW_SECONDS` window. All of a user's sessions share the one bucket, so signing in again buys no more requests.
+- The limit is `RELAY_RATE_SESSION` (1 to 1,000,000, default 1,200 a window). It is an environment value, not a runtime setting, so no org or workspace admin can raise it.
+- The request is counted once its session is found, before the CSRF, membership, TOTP and role checks, so refused requests count too. A cookie that finds no session is not counted.
+- Over the limit is 429 `rate_limited` with `Retry-After` and `Cache-Control: no-store`, a `rate_limited` security event with reason `session`, and `relay_rate_limited_total{scope="session"}`.
+- Single mode is unchanged: sessions there are not limited (REQ-260). The demo token stays unlimited; multi mode refuses it (REQ-701). With `RELAY_RATE_LIMITS` off nothing is counted.
+- The graded OpenAPI document doesn't change; the production document's `rate_limited` row names the limit.
+
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
 

@@ -358,6 +358,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
  * can produce. The graded document keeps ERROR_DESCRIPTIONS as it is (REQ-085).
  */
 export const PRODUCTION_ERROR_DESCRIPTIONS: Readonly<Partial<Record<ApiErrorCode, string>>> = {
+  rate_limited:
+    'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks, API keys and, with RELAY_TENANCY=multi, each signed-in user (REQ-787); simulations running at once)',
   database_busy:
     'A run row lock wait timed out, a run to erase is in use, or a request held its database connection past DATABASE_HOLD_CAP_MS (REQ-746); retry after Retry-After',
 };
