@@ -27,8 +27,8 @@ export interface OrgInviteRepositories {
   readonly outbox: Pick<EmailOutboxRepository, 'enqueue'>;
 }
 
-/** An accept's transaction, in one of the invite's org's workspaces so its plan can be read. */
-export type InviteAcceptRepositories = Pick<OrgInviteRepositories, 'invites' | 'tokens'> &
+/** An invite's or accept's transaction, in one of the org's workspaces so its plan can be read. */
+export type InviteAcceptRepositories = OrgInviteRepositories &
   PlanRepositories & {
     readonly planUsage: Pick<PlanUsageRepository, 'used' | 'memberCounted'>;
   };
@@ -72,7 +72,7 @@ export function inviteOut(row: OrgInviteRow): OrgInvite {
  * anything, so revoking or replacing the invite is enough to end the link.
  */
 export function createOrgInviteService(deps: {
-  readonly orgs: Pick<OrgRepository, 'orgBySlug'>;
+  readonly orgs: Pick<OrgRepository, 'orgBySlug' | 'anchorWorkspace'>;
   readonly uow: UnitOfWork<OrgInviteRepositories>;
   readonly publicUrl: string;
   readonly product?: string;
@@ -81,8 +81,8 @@ export function createOrgInviteService(deps: {
   readonly resendPolicy?: ResendPolicy;
   readonly now?: () => number;
   /**
-   * The accept's transaction in `workspaceId`, one of the invite's org's; with `planLimits` its
-   * members count against the org's plan (REQ-752, D-2185).
+   * The invite's and accept's transaction in `workspaceId`, one of the org's; with `planLimits`
+   * its members count against the org's plan (REQ-752, D-2185).
    */
   readonly acceptUow: (workspaceId: string) => UnitOfWork<InviteAcceptRepositories>;
   readonly planLimits?: { readonly log: Logger };
@@ -118,8 +118,22 @@ export function createOrgInviteService(deps: {
       const id = newInviteId();
       // The contract lowercases it; trimmed again so every limit and lookup sees one spelling.
       const email = body.email.trim().toLowerCase();
+      // With plans on, the invite runs in one of the org's workspaces so the plan can be read.
+      const anchor =
+        deps.planLimits === undefined
+          ? null
+          : await deps.orgs.anchorWorkspace(user.id, org.value.orgId);
+      const inTransaction = (
+        work: (
+          repos: OrgInviteRepositories,
+          plan: InviteAcceptRepositories | null,
+        ) => Promise<Result<OrgInvite>>,
+      ) =>
+        anchor === null
+          ? deps.uow.transaction((repos) => work(repos, null))
+          : deps.acceptUow(anchor).transaction((repos) => work(repos, repos));
       // A refusal below returns ok: false, which rolls back everything written before it.
-      return deps.uow.transaction(async ({ invites, tokens, outbox }) => {
+      return inTransaction(async ({ invites, tokens, outbox }, plan) => {
         await invites.lockFor(org.value.orgId, email);
         // The org's own answers (role, workspaces, membership, its limits) come before the
         // address's link limit, so an existing member is already_member, not rate_limited.
@@ -147,6 +161,11 @@ export function createOrgInviteService(deps: {
             );
           case 'done':
             break;
+        }
+        // A full org sends no invite its people could never accept (REQ-752).
+        if (plan !== null && deps.planLimits !== undefined) {
+          const room = await planAdmits(plan, 'members', deps.planLimits.log);
+          if (!room.ok) return room;
         }
         const allowed = await accountTokens.mayResend(
           tokens,

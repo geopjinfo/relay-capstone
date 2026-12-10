@@ -44,8 +44,10 @@ BEGIN
   -- active. Answers 'done', 'gone' (not open, or expired), 'unverified' (the user's email isn't
   -- verified), 'email_mismatch' (the invite is for another address) or 'member' (already in the
   -- org). With p_join false it takes the locks, checks, and answers 'ok' without writing, so the
-  -- caller can run the plan check between the two calls with the locks still held. Caller holds the invite's advisory locks
-  -- (address, then org; org-invite-repository lockFor). This takes the D-2212 order after them:
+  -- caller can run the plan check between the two calls with the locks still held. The caller
+  -- holds the invite's advisory locks (address, then org; org-invite-repository lockFor) and
+  -- spends the link in the same transaction: this function trusts it to. It takes the D-2212
+  -- order after those locks:
   -- the org's workspace member locks in id order, the user's row, their org row, the org row,
   -- then the invite row.
   EXECUTE format($f$

@@ -2320,7 +2320,7 @@ export function wireApi(w: Wiring): WiredApi {
             { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
           ),
           publicUrl: w.publicUrl ?? '',
-          // The accept acts in one of the invite's org's workspaces, so its plan can be read
+          // Invite and accept act in one of the org's workspaces, so its plan can be read
           // (REQ-752's members gate, D-2185).
           acceptUow: (workspaceId: string) =>
             createUnitOfWork(
@@ -2328,6 +2328,7 @@ export function wireApi(w: Wiring): WiredApi {
               (ex) => ({
                 invites: createOrgInviteRepository(ex),
                 tokens: createAccountTokenRepository(ex),
+                outbox: createEmailOutboxRepository(ex),
                 plans: createOrgPlanRepository(ex, { workspaceId }),
                 planUsage: createPlanUsageRepository(ex, { counters: planCounters }),
               }),

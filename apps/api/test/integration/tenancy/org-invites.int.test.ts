@@ -14,7 +14,8 @@ import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
 
-// REQ-732 part one: sending, listing and revoking org invites on a multi-mode api, as relay_api.
+// REQ-732 parts one and two: sending, listing, revoking, previewing and accepting org invites on a
+// multi-mode api, as relay_api.
 const PUBLIC_URL = 'https://relay.example.test';
 const ENV = {
   RELAY_PROFILE: 'production',
@@ -457,6 +458,54 @@ describe('org invites, part two: preview and accept (REQ-732, REQ-752, D-2207)',
     const res = await send(inside, 'POST', `/invites/${insideLink}/accept`);
     expect(res.statusCode).toBe(409);
     expect(codeOf(res.body)).toBe('already_member');
+  });
+
+  it('REQ-752: an invite from a full org is 409 plan_limit_reached and sends nothing', async () => {
+    const full = SwitcherOrg.parse(
+      JSON.parse(
+        (await send(ana, 'POST', '/orgs', { name: 'Packed', slug: `packed-${slug}` })).body,
+      ),
+    );
+    await owner.db
+      .updateTable('org_plans')
+      .set({ plan_key: 'team', limits: JSON.stringify({ members: 1 }) })
+      .where('org_id', '=', full.id)
+      .execute();
+    const pat = await person(null);
+    const res = await send(ana, 'POST', `/orgs/${full.slug}/invites`, {
+      email: pat.email,
+      org_role: 'member',
+      workspaces: [],
+    });
+    expect(res.statusCode, res.body).toBe(409);
+    expect(codeOf(res.body)).toBe('plan_limit_reached');
+    expect(await mailTo(pat.email)).toEqual([]);
+    const open = await sql<{ n: number }>`SELECT count(*)::int AS n FROM org_invites
+                                           WHERE org_id = ${full.id}`.execute(owner.db);
+    expect(open.rows).toEqual([{ n: 0 }]);
+  });
+
+  it('REQ-752: an accept that brings the org to 80% of members answers with Relay-Plan-Warning', async () => {
+    const warm = SwitcherOrg.parse(
+      JSON.parse((await send(ana, 'POST', '/orgs', { name: 'Warm', slug: `warm-${slug}` })).body),
+    );
+    const warmWs = warm.workspaces[0]?.id ?? '';
+    for (const who of [await person(null), await person(null)]) {
+      await owner.db
+        .insertInto('org_memberships')
+        .values({ user_id: who.id, org_id: warm.id, role: 'member' })
+        .execute();
+    }
+    await owner.db
+      .updateTable('org_plans')
+      .set({ plan_key: 'team', limits: JSON.stringify({ members: 5 }) })
+      .where('org_id', '=', warm.id)
+      .execute();
+    const pat = await person(null);
+    const link = await inviteAs(pat, warm.slug, [{ workspace_id: warmWs, role: 'viewer' }]);
+    const res = await send(pat, 'POST', `/invites/${link}/accept`);
+    expect(res.statusCode, res.body).toBe(204);
+    expect(res.headers['relay-plan-warning']).toBe('members; used=4; limit=5');
   });
 
   it('REQ-732, REQ-752: an accept with the org at its members limit is 409 plan_limit_reached and writes nothing', async () => {
