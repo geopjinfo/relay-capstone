@@ -859,6 +859,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Unlinking a provider on the Account page shows the api's reason for a 403 other than a stale sign-in (REQ-722, D-2292).
 - AI spend month meter (REQ-429, D-2273): reaching the budget exactly now counts as over, as in the Budgets list, and the caption says "Budget reached." or "Projected to reach the budget." so the warning doesn't rely on colour or motion.
 - The REQ-754 operator-key upload test now uploads on a `relay_api` login, as production does, since knowledge-base uploads no longer need a grant that login lacks.
 - Builder accessibility browser check (REQ-332) waits for dialog entrance fades to finish before running axe, so it no longer samples the step picker chips mid-fade under load.

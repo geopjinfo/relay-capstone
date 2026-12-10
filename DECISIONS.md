@@ -7556,3 +7556,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** a shared `Panel` (components/panel.tsx: hairline box, 48 px header bar with the h2 and actions, padded or flush body plus row classes) frames Needs attention and Recent runs; the chart gets the same box without a bar, since its caption already names it. The KPI `<dl>` becomes one strip: tiles draw their own top and left hairlines a pixel up and left inside an `overflow-hidden` border, so the dividers stay right however the row wraps. A `Spark` (components/spark.tsx) draws the chart's columns under Runs and Failed.
 - **Why:** the preview's overview reads as one dashboard because every block shares that frame and the numbers sit in one strip; the console's floating tiles and bare lists were the biggest gap left after the shell (D-2282).
 - **Trade-off:** the card elevation moves from each tile to the strip (the REQ-303 test now checks the strip). Sparks are hidden from screen readers because the chart's table has the same numbers. The preview's day-over-day deltas need a second stats read and wait for later.
+
+## D-2292 A refused provider sign-up keeps its invite only in memory
+- **Date:** 2026-12-10
+- **Decision:** `#/signup?invite=X&error=Y` reads the invite into page state once and drops both from the address (forgetToken). Invite tokens are never kept in the address or in page storage. The Account page likewise clears `?linked=` with an unknown provider from the address without a message, on purpose.
+- **Why:** an earlier review blocker (#939) required it, because the address bar, history and Referer leak tokens left there.
+- **Trade-off:** after a reload the sign-up page has no invite, and the person opens the email link again.

@@ -45,7 +45,8 @@ function unlinkFailure(error: unknown): string {
     if (error.code === 'last_sign_in_method') {
       return 'This is the only way left to sign in. Set a password or link another provider first.';
     }
-    if (error.status === 403) {
+    // Only the stale-session refusal is `forbidden`; other 403s carry their own reason.
+    if (error.code === 'forbidden') {
       return 'Unlinking needs a sign-in from the last 10 minutes. Sign out, sign in again, then unlink.';
     }
     if (error.code !== null) return error.message;
