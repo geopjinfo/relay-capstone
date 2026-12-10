@@ -181,6 +181,8 @@ describe('initial migration', () => {
       '0140_workflow_slugs',
       '0141_workspace_list',
       '0142_role_statement_timeouts',
+      '0143_jobs_org_id',
+      '0144_jobs_org_validate',
     ]);
   });
 

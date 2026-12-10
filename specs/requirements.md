@@ -5613,6 +5613,14 @@ Part one (D-2011): the api's caches.
 - In multi mode a runtime setting written in one workspace, read through the cache, never answers another workspace (integration test).
 - Part two covers SSE subscriptions and outbound change-feed dedupe sets, with REQ-762's side-channel suite.
 
+### REQ-715 Background work per workspace (v3 Must, T1)
+Part one (D-2012): the api's loops.
+- In multi mode each api background job (schedules, the limits sweeper, bulk actions, approval expiry and reminders, the sub-workflow router, spend anomalies, AI drift, insight digests, retention) runs as a loop that lists the workspaces through `relay_workspace_ids()` (migration 0141, an owner's function that returns ids only) and runs one tick per workspace, in turn, with that workspace as the tenant. No transaction spans two workspaces.
+- A failure in one workspace is logged with its `workspace_id` and the pass goes on. Shutdown stops each loop and waits for the pass in flight.
+- Schedule rows are reconciled once per workspace at start.
+- Single mode starts the same loops as before, as the default workspace.
+- Part two: the change feed's fan-out, the audit sealer and the worker's own loops.
+
 ## v3 T4 fair-share queueing
 
 ### REQ-740 Noisy-neighbour drill (v3 Must, T4)
@@ -5637,3 +5645,9 @@ Part one (D-2012): the api's loops.
 - `createUnitOfWork` takes `holdCapMs`. When set, a transaction that holds its pooled connection longer has its running statement cancelled with `pg_cancel_backend`, matched on both backend pid and transaction start so a later borrower of the same connection is never hit, and rolls back with `HoldCapExceededError` (code `hold_cap_exceeded`) whatever the callback returns; it is not retried as a deadlock. Unset, the unit of work runs no extra query.
 - The api reads `DATABASE_HOLD_CAP_MS` (0 to 600000, default 0 = off). When set, every request unit of work built from the api's hooks gets the cap, cancelling through a one-connection pool of its own; the api's background jobs (bulk processor, scheduler, child-run and failure routers, approval and AI sweepers), the purge role and the worker run without it, on units of work of their own. A capped request answers 503 `database_busy` with `Retry-After: 1`.
 - A slow-tenant drill (`pnpm drill:slow-tenant`) runs one tenant's slow transactions on every connection of a 4-connection pool beside another tenant's short ones and reports the second tenant's p50 and p95 with the cap off and on (EXPERIMENTS.md E-032); with the cap on that p95 stays under twice the cap and none of its requests fail.
+
+### REQ-741 Org id on jobs (v3 Must, T4, GR)
+- Migration 0143 adds a nullable `jobs.org_id` and a trigger that sets it from the job's workspace on every insert and on any update naming `workspace_id` or `org_id`, overwriting what the writer sent, so no writer changes and no caller can charge another org. The trigger function runs as the owner, because the api role sees only its own workspace. `CHECK (org_id IS NOT NULL)` and a foreign key to `organizations` go in `NOT VALID`; they bind every new row at once.
+- Migration 0144 fills `org_id` on older rows, validates both constraints, and adds `jobs_ready_org_run_at_idx` on `(org_id, run_at) WHERE state = 'ready'` for the fair claim. It refuses to finish if a prebuilt index under that name is invalid or a different shape.
+- With `org_id` on `jobs`, 0144 adds the restrictive `relay_api` org policy `jobs_api_org` (REQ-703 lint), after the backfill; the worker and purge roles are unchanged (D-2020).
+- The claim statements and their plans don't change: the graded claim text stays byte for byte (`job-claim-sql.test`) and the claim still uses `jobs_ready_run_at_idx` (`claim-depth.int.test`).
