@@ -5300,6 +5300,13 @@ Part two (D-1601) is the panel on the Try page.
 - The check runs as a `db:int` test on the template every test database is cloned from, so every migration on the branch is checked in `ci:local` and CI. A failing table is named with what is wrong.
 - The REQ-219 suite takes its tenant tables from the same catalog query, so a new tenant table needs no list edit there; its seeding must still give the table rows in both workspaces.
 
+### REQ-707 Org and workspace slugs (v3 Should, T0)
+- Slugs are 3 to 40 lower-case letters, digits or single hyphens, and reserved words are refused (REQ-730, D-2142). An org slug is unique across the install and a workspace slug inside its org.
+- Re-slugging an org or a workspace leaves the old slug as a redirect for 30 days (migration 0149, D-2211). In that window the old slug still opens the org for its members, and still names the workspace in the org's workspace routes. Answers carry the current slug, so the console can move its address.
+- Nobody else can take a slug a live redirect holds: another org can't take an org's old slug, and another workspace in the org can't take a workspace's old slug. Each is a 409 `slug_taken`, and `GET /slugs/check` says taken. The org or workspace that gave it up can take it back, which ends the redirect.
+- An expired redirect resolves nothing and frees the slug. Writes clear the org's expired redirects as they go.
+- A slug is never an authorization input: an old slug answers only to the org's members, exactly as the current one does, and a stranger reads it as missing.
+
 ### REQ-704 Two-tenant fixture (v3 Must, T0)
 - `seedTwoTenants(pool, options)` in `test/harness/two-tenant.ts` seeds tenant A and tenant B in one transaction through the owner pool and returns each tenant's ids: org, workspace, user and email, API key id and token, a published workflow, a run parked on its approval gate with its pending approval, a secret, a connection with its version, and a workspace-scope AI budget.
 - Tenant B always gets its own org and workspace. Tenant A defaults to `org_default`/`ws_default`, the workspace single mode serves; `a: 'fresh'` gives A its own org too.

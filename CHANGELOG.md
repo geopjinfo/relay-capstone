@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- v3 slug redirects (REQ-707, D-2211): re-slugging an org or workspace keeps the old slug answering for 30 days, to the org's members only, and nobody else can take it meanwhile (409 `slug_taken`). Migration 0149 adds `slug_redirects` and moves the slug writes behind a per-slug lock.
 - Org members routes (REQ-733, D-2144): `GET /orgs/{slug}/members`, `PATCH` and `DELETE /orgs/{slug}/members/{userId}` (naming yourself leaves the org) and `POST /orgs/{slug}/transfer`. Removing a member revokes the API keys they made in the org; someone who owns a workspace alone is refused until it has another owner. Migration 0148 adds the owner's functions behind them.
 - Archived workspaces take no new work (REQ-730, D-2143): their API keys, sessions and webhooks are refused and multi mode's schedules, reminders and digests and the worker's eval schedules skip them, while queued runs and cleanup finish. Restoring brings it all back. Migration 0145 updates the key and webhook lookups and adds `relay_active_workspace_ids` and `relay_archived_workspace_ids`.
 - Org and workspace writes (REQ-730, D-2142): `POST /orgs` (multi mode, with a default workspace and the free plan, up to 20 owned orgs per account), `PATCH /orgs/{slug}`, and `GET|POST /orgs/{slug}/workspaces` with rename, archive and restore; the last active workspace can't be archived. A taken slug answers the new `slug_taken` error (409). Migration 0144 adds the owner's functions behind them.
