@@ -6,7 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
-- Org and workspace writes (REQ-730, D-2142): `POST /orgs` (multi mode, with a default workspace), `PATCH /orgs/{slug}`, and `GET|POST /orgs/{slug}/workspaces` with rename, archive and restore. A taken slug answers the new `slug_taken` error (409). Migration 0144 adds the owner's functions behind them.
+- Org and workspace writes (REQ-730, D-2142): `POST /orgs` (multi mode, with a default workspace and the free plan, up to 20 owned orgs per account), `PATCH /orgs/{slug}`, and `GET|POST /orgs/{slug}/workspaces` with rename, archive and restore; the last active workspace can't be archived. A taken slug answers the new `slug_taken` error (409). Migration 0144 adds the owner's functions behind them.
 - `GET /me/orgs` and `GET /slugs/check` for the org switcher and create dialogs (REQ-731, REQ-730, D-2141). They are signed-in routes that need no workspace header. In multi mode, signed-in requests remember their workspace as the last used one, at most once a minute per user.
 - Org and workspace slugs, the personal org mark, workspace archiving and each user's last used workspace (REQ-730, REQ-731, D-2140). Migration 0143 adds them with owner's functions for the switcher and org pages: `relay_my_orgs`, `relay_org_access`, `relay_slug_taken` and `relay_touch_workspace`, wrapped by `createOrgRepository`.
 - ASVS L2 re-run in multi mode (REQ-768 part two, D-2109): every requirement in `docs/asvs-l2-report.md` gets a multi-mode verdict (160 Met, 9 Partial, 1 Not met, 17 Exception, 66 N/A) backed by the API and database leak suites, and the B17 threat rows whose REQs landed move to Built or Partial.

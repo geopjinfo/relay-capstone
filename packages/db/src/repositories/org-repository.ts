@@ -43,8 +43,12 @@ export interface OrgWorkspaceRow {
   readonly createdAt: Date;
 }
 
-/** How a create or change went; `slug_taken` is the slug's unique index refusing it. */
-export type SpaceWrite = 'done' | 'denied' | 'slug_taken';
+/**
+ * How a create or change went: `slug_taken` is the slug's unique index refusing it, `limit` a
+ * caller who already owns the most orgs one account may, and `last_active` an archive that would
+ * leave the org no active workspace.
+ */
+export type SpaceWrite = 'done' | 'denied' | 'slug_taken' | 'limit' | 'last_active';
 
 /** A field left undefined is kept as it is. */
 export interface SpaceChange {
@@ -72,7 +76,7 @@ export interface OrgRepository {
   touchWorkspace(userId: string, workspaceId: string): Promise<void>;
   /** The org's workspaces by name, for any org member; empty for anyone else. */
   workspaces(userId: string, orgId: string): Promise<OrgWorkspaceRow[]>;
-  /** A new org owned by the user, with a first workspace `default` they own. */
+  /** A new org owned by the user on the free plan, with a first workspace `default` they own. */
   createOrg(
     userId: string,
     org: { id: string; name: string; slug: string; workspaceId: string },
@@ -87,7 +91,8 @@ export interface OrgRepository {
   updateOrg(userId: string, orgId: string, change: SpaceChange): Promise<SpaceWrite>;
   /**
    * Renames, re-slugs, archives or restores a workspace named by its slug in an org the user
-   * owns or administers; `denied` when there is no such workspace for this user.
+   * owns or administers; `denied` when there is no such workspace for this user, `last_active`
+   * when it is the org's only active one and the change archives it.
    */
   updateWorkspace(
     userId: string,
@@ -169,16 +174,46 @@ function groupOrgs(rows: readonly MyOrgRow[]): MyOrg[] {
   return [...orgs.values()].map(({ org, workspaces }) => ({ ...org, workspaces }));
 }
 
-function isUniqueViolation(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && 'code' in err && err.code === '23505';
+const SLUG_INDEXES: ReadonlySet<unknown> = new Set([
+  'organizations_slug_key',
+  'workspaces_org_slug_key',
+]);
+
+// Only the slug indexes mean "taken"; any other unique violation (an id, a membership) is a bug
+// and stays an error.
+function isSlugClash(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    err.code === '23505' &&
+    'constraint' in err &&
+    SLUG_INDEXES.has(err.constraint)
+  );
+}
+
+const WRITE_RESULTS: readonly SpaceWrite[] = [
+  'done',
+  'denied',
+  'slug_taken',
+  'limit',
+  'last_active',
+];
+
+function spaceWrite(value: unknown): SpaceWrite {
+  const found = WRITE_RESULTS.find((w) => w === value);
+  if (found === undefined) throw new Error(`unexpected org write result ${String(value)}`);
+  return found;
 }
 
 /** Runs a write, answering `slug_taken` for the slug indexes' unique violation. */
-async function slugWrite(run: () => Promise<boolean>): Promise<SpaceWrite> {
+async function slugWrite(run: () => Promise<SpaceWrite | boolean>): Promise<SpaceWrite> {
   try {
-    return (await run()) ? 'done' : 'denied';
+    const res = await run();
+    if (typeof res === 'boolean') return res ? 'done' : 'denied';
+    return res;
   } catch (err) {
-    if (isUniqueViolation(err)) return 'slug_taken';
+    if (isSlugClash(err)) return 'slug_taken';
     throw err;
   }
 }
@@ -247,10 +282,12 @@ export function createOrgRepository(db: Kysely<Database>): OrgRepository {
     },
     createOrg: (userId, org) =>
       slugWrite(async () => {
-        await sql`SELECT relay_create_org(${userId}, ${org.id}, ${org.name}, ${org.slug}, ${org.workspaceId})`.execute(
+        const res = await sql<{
+          result: string;
+        }>`SELECT relay_create_org(${userId}, ${org.id}, ${org.name}, ${org.slug}, ${org.workspaceId}) AS result`.execute(
           db,
         );
-        return true;
+        return spaceWrite(res.rows[0]?.result);
       }),
     createWorkspace: (userId, orgId, workspace) =>
       slugWrite(async () => {
@@ -273,11 +310,11 @@ export function createOrgRepository(db: Kysely<Database>): OrgRepository {
     updateWorkspace: (userId, orgId, workspaceSlug, change) =>
       slugWrite(async () => {
         const res = await sql<{
-          id: string | null;
-        }>`SELECT relay_update_workspace(${userId}, ${orgId}, ${workspaceSlug}, ${change.name ?? null}, ${change.slug ?? null}, ${change.archived ?? null}) AS id`.execute(
+          result: string;
+        }>`SELECT relay_update_workspace(${userId}, ${orgId}, ${workspaceSlug}, ${change.name ?? null}, ${change.slug ?? null}, ${change.archived ?? null}) AS result`.execute(
           db,
         );
-        return (res.rows[0]?.id ?? null) !== null;
+        return spaceWrite(res.rows[0]?.result);
       }),
   };
 }

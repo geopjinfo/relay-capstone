@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, createOrgRepository, type OrgRepository } from '@relay/db';
+import { insertWorkflow } from '../../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 // Through a relay_api login, so each read meets the row policies as the api does (REQ-730).
@@ -197,10 +198,18 @@ describe('org and workspace changes (REQ-730)', () => {
   it('REQ-730: only org owners and admins create, rename and archive workspaces', async () => {
     // Ana is an admin of Acme and a plain member of Bare.
     expect(
-      await orgs.createWorkspace(ANA, 'org_acme', { id: 'ws_acme_qa', name: 'QA', slug: 'qa-team' }),
+      await orgs.createWorkspace(ANA, 'org_acme', {
+        id: 'ws_acme_qa',
+        name: 'QA',
+        slug: 'qa-team',
+      }),
     ).toBe('done');
     expect(
-      await orgs.createWorkspace(ANA, 'org_acme', { id: 'ws_acme_qa2', name: 'QA', slug: 'qa-team' }),
+      await orgs.createWorkspace(ANA, 'org_acme', {
+        id: 'ws_acme_qa2',
+        name: 'QA',
+        slug: 'qa-team',
+      }),
     ).toBe('slug_taken');
     expect(
       await orgs.createWorkspace(ANA, 'org_bare', { id: 'ws_bare2', name: 'X', slug: 'xxx' }),
@@ -208,8 +217,12 @@ describe('org and workspace changes (REQ-730)', () => {
     expect(
       await orgs.createWorkspace(ANA, 'org_ben', { id: 'ws_ben2', name: 'X', slug: 'xxx' }),
     ).toBe('denied');
-    expect(await orgs.updateWorkspace(ANA, 'org_acme', 'qa-team', { name: 'Quality' })).toBe('done');
-    expect(await orgs.updateWorkspace(ANA, 'org_acme', 'qa-team', { slug: 'ops' })).toBe('slug_taken');
+    expect(await orgs.updateWorkspace(ANA, 'org_acme', 'qa-team', { name: 'Quality' })).toBe(
+      'done',
+    );
+    expect(await orgs.updateWorkspace(ANA, 'org_acme', 'qa-team', { slug: 'ops' })).toBe(
+      'slug_taken',
+    );
     expect(await orgs.updateWorkspace(ANA, 'org_acme', 'qa-team', { archived: true })).toBe('done');
     expect(await orgs.updateWorkspace(ANA, 'org_ben', 'home', { name: 'Mine' })).toBe('denied');
     expect(await orgs.updateWorkspace(ANA, 'org_acme', 'nope', { name: 'X' })).toBe('denied');
@@ -220,10 +233,12 @@ describe('org and workspace changes (REQ-730)', () => {
       members: 1,
       runsThisPeriod: 0,
     });
-    expect(await orgs.updateWorkspace(ANA, 'org_acme', 'qa-team', { archived: false })).toBe('done');
-    expect((await orgs.workspaces(ANA, 'org_acme')).find((w) => w.slug === 'qa-team')?.archived).toBe(
-      false,
+    expect(await orgs.updateWorkspace(ANA, 'org_acme', 'qa-team', { archived: false })).toBe(
+      'done',
     );
+    expect(
+      (await orgs.workspaces(ANA, 'org_acme')).find((w) => w.slug === 'qa-team')?.archived,
+    ).toBe(false);
   });
 
   it("REQ-730: an org's workspace list is for its members only, and an org rename needs an admin", async () => {
@@ -233,5 +248,91 @@ describe('org and workspace changes (REQ-730)', () => {
     expect(await orgs.updateOrg(ANA, 'org_acme', { slug: 'ben-home' })).toBe('slug_taken');
     expect(await orgs.updateOrg(ANA, 'org_acme', { name: 'Acme Ltd' })).toBe('done');
     expect((await orgs.orgBySlug(ANA, 'acme'))?.name).toBe('Acme Ltd');
+  });
+
+  it('REQ-730: a new org starts on the free plan, and one account owns at most 20 orgs', async () => {
+    const CAP = 'usr_org_cap';
+    await db.pool.query(`INSERT INTO users (id, email) VALUES ('${CAP}', 'cap@example.com')`);
+    expect(
+      await orgs.createOrg(CAP, {
+        id: 'org_cap0',
+        name: 'Cap',
+        slug: 'cap-0',
+        workspaceId: 'ws_cap0',
+      }),
+    ).toBe('done');
+    const plan = await db.pool.query(`SELECT plan_key FROM org_plans WHERE org_id = 'org_cap0'`);
+    expect(plan.rows).toEqual([{ plan_key: 'free' }]);
+    for (let i = 1; i < 20; i += 1) {
+      await db.pool.query(
+        `INSERT INTO organizations (id, name, slug) VALUES ('org_cap${String(i)}', 'Cap', 'cap-${String(i)}');
+         INSERT INTO org_memberships (user_id, org_id, role) VALUES ('${CAP}', 'org_cap${String(i)}', 'owner')`,
+      );
+    }
+    expect(
+      await orgs.createOrg(CAP, {
+        id: 'org_cap20',
+        name: 'Cap',
+        slug: 'cap-20',
+        workspaceId: 'ws_cap20',
+      }),
+    ).toBe('limit');
+    expect(
+      await orgs.createOrg('usr_gone', {
+        id: 'org_gone',
+        name: 'Gone',
+        slug: 'gone',
+        workspaceId: 'ws_gone',
+      }),
+    ).toBe('denied');
+  });
+
+  it("REQ-730: an org's last active workspace can't be archived", async () => {
+    expect(
+      await orgs.createOrg(BEN, {
+        id: 'org_solo',
+        name: 'Solo',
+        slug: 'solo',
+        workspaceId: 'ws_solo',
+      }),
+    ).toBe('done');
+    expect(await orgs.updateWorkspace(BEN, 'org_solo', 'default', { archived: true })).toBe(
+      'last_active',
+    );
+    expect(
+      await orgs.createWorkspace(BEN, 'org_solo', { id: 'ws_solo2', name: 'Two', slug: 'two' }),
+    ).toBe('done');
+    expect(await orgs.updateWorkspace(BEN, 'org_solo', 'default', { archived: true })).toBe('done');
+    expect(await orgs.updateWorkspace(BEN, 'org_solo', 'two', { archived: true })).toBe(
+      'last_active',
+    );
+    // Archiving one already archived changes nothing and is allowed.
+    expect(await orgs.updateWorkspace(BEN, 'org_solo', 'default', { archived: true })).toBe('done');
+  });
+
+  it('REQ-730: the list counts members and only the runs started since the UTC month began', async () => {
+    const wf = await insertWorkflow(db.pool, { workspaceId: 'ws_acme_ops' });
+    const run = (id: string, at: string) =>
+      db.pool.query(
+        `INSERT INTO runs (id, workspace_id, workflow_id, definition_snapshot, status, trigger_type,
+                           input, created_at)
+         SELECT $1, 'ws_acme_ops', w.id, w.definition, 'queued', 'manual', '{}', ${at}
+           FROM workflows w WHERE w.id = $2`,
+        [id, wf],
+      );
+    await run('run_org_now1', 'now()');
+    await run('run_org_now2', `date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`);
+    await run(
+      'run_org_old',
+      `date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '1 second'`,
+    );
+    const ops = (await orgs.workspaces(ANA, 'org_acme')).find((w) => w.slug === 'ops');
+    expect(ops).toMatchObject({ members: 2, runsThisPeriod: 2 });
+  });
+
+  it('REQ-730: a unique clash on anything but a slug stays an error', async () => {
+    await expect(
+      orgs.createWorkspace(BEN, 'org_acme', { id: 'ws_acme_ops', name: 'Dup id', slug: 'dup-id' }),
+    ).rejects.toThrow();
   });
 });

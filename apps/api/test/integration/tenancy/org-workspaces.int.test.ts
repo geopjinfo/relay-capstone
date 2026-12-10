@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MyOrgs, OrgWorkspace, OrgWorkspaces, SwitcherOrg } from '@relay/contract';
+import { PLAN_CATALOG } from '@relay/engine';
 import { createSessionRepository } from '@relay/db';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
 import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
@@ -68,6 +69,13 @@ beforeAll(async () => {
     purgeLogin: false,
     env: { ...ENV, DATABASE_URL: url.toString() },
   });
+  // Each test below starts from this org: Ana owns it, Mo is a plain member.
+  const made = await send(ana, 'POST', '/orgs', { name: 'Northwind', slug: 'northwind' });
+  expect(made.statusCode, made.body).toBe(201);
+  await owner.db
+    .insertInto('org_memberships')
+    .values({ user_id: mo.id, org_id: (await orgId('northwind')) ?? '', role: 'member' })
+    .execute();
 });
 afterAll(async () => {
   setTenancyMode('single');
@@ -77,39 +85,56 @@ afterAll(async () => {
 
 describe('org and workspace writes (REQ-730)', () => {
   it('REQ-730: anyone signed in makes an org with a default workspace and lands in it as owner', async () => {
-    const res = await send(ana, 'POST', '/orgs', { name: 'Northwind', slug: 'northwind' });
+    const res = await send(ana, 'POST', '/orgs', { name: 'Southwind', slug: 'southwind' });
     expect(res.statusCode, res.body).toBe(201);
     const org = SwitcherOrg.parse(JSON.parse(res.body));
-    expect(org).toMatchObject({ slug: 'northwind', role: 'owner', personal: false });
+    expect(org).toMatchObject({ slug: 'southwind', role: 'owner', personal: false });
     expect(org.id).toMatch(/^org_[0-9A-Z]{26}$/);
     expect(org.workspaces).toEqual([
       expect.objectContaining({ slug: 'default', role: 'owner', archived: false }),
     ]);
     const mine = MyOrgs.parse(JSON.parse((await send(ana, 'GET', '/me/orgs')).body));
-    expect(mine.orgs.map((o) => o.slug)).toContain('northwind');
+    expect(mine.orgs.map((o) => o.slug)).toContain('southwind');
+    // The free plan row matches the catalog the billing pages show.
+    const plan = await owner.db
+      .selectFrom('org_plans')
+      .select(['plan_key', 'limits'])
+      .where('org_id', '=', org.id)
+      .executeTakeFirstOrThrow();
+    const free = PLAN_CATALOG.find((p) => p.key === 'free');
+    expect(plan.plan_key).toBe('free');
+    expect(plan.limits).toEqual(
+      Object.fromEntries(Object.entries(free?.limits ?? {}).filter(([, v]) => v !== null)),
+    );
 
-    const dup = await send(mo, 'POST', '/orgs', { name: 'Other', slug: 'northwind' });
+    const dup = await send(mo, 'POST', '/orgs', { name: 'Other', slug: 'southwind' });
     expect(dup.statusCode).toBe(409);
     expect(JSON.parse(dup.body)).toMatchObject({ error: { code: 'slug_taken' } });
     expect((await send(mo, 'POST', '/orgs', { name: 'X', slug: 'settings' })).statusCode).toBe(400);
     expect((await send(mo, 'POST', '/orgs', { name: 'X', slug: 'No Good' })).statusCode).toBe(400);
   });
 
-  it('REQ-730: an unsafe org call needs the CSRF header', async () => {
-    const res = await h.app.inject({
-      method: 'POST',
-      url: '/orgs',
-      headers: { cookie: ana.headers.cookie, ...JSON_TYPE },
-      payload: JSON.stringify({ name: 'No Csrf', slug: 'no-csrf' }),
-    });
-    expect(res.statusCode).toBe(403);
+  it('REQ-730: every unsafe org call needs the CSRF header', async () => {
+    const calls: ['POST' | 'PATCH', string, unknown][] = [
+      ['POST', '/orgs', { name: 'No Csrf', slug: 'no-csrf' }],
+      ['PATCH', '/orgs/northwind', { name: 'No Csrf' }],
+      ['POST', '/orgs/northwind/workspaces', { name: 'No Csrf', slug: 'no-csrf' }],
+      ['PATCH', '/orgs/northwind/workspaces/default', { name: 'No Csrf' }],
+      ['POST', '/orgs/northwind/workspaces/default/archive', undefined],
+      ['POST', '/orgs/northwind/workspaces/default/unarchive', undefined],
+    ];
+    for (const [method, url, body] of calls) {
+      const res = await h.app.inject({
+        method,
+        url,
+        headers: { cookie: ana.headers.cookie, ...(body === undefined ? {} : JSON_TYPE) },
+        ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
+      });
+      expect(res.statusCode, `${method} ${url}`).toBe(403);
+    }
   });
 
   it('REQ-730: org admins create, rename, archive and restore workspaces; members and strangers cannot', async () => {
-    await owner.db
-      .insertInto('org_memberships')
-      .values({ user_id: mo.id, org_id: (await orgId('northwind')) ?? '', role: 'member' })
-      .execute();
     const made = await send(ana, 'POST', '/orgs/northwind/workspaces', {
       name: 'Ops',
       slug: 'ops',
@@ -152,6 +177,16 @@ describe('org and workspace writes (REQ-730)', () => {
     expect((await send(ana, 'POST', '/orgs/northwind/workspaces/ops/unarchive')).statusCode).toBe(
       204,
     );
+    expect(
+      (await send(mo, 'PATCH', '/orgs/northwind/workspaces/ops', { name: 'Mine' })).statusCode,
+    ).toBe(403);
+    expect(
+      (await send(stranger, 'PATCH', '/orgs/northwind/workspaces/ops', { name: 'Mine' }))
+        .statusCode,
+    ).toBe(404);
+    const clash = await send(ana, 'PATCH', '/orgs/northwind/workspaces/ops', { slug: 'default' });
+    expect(clash.statusCode).toBe(409);
+    expect(JSON.parse(clash.body)).toMatchObject({ error: { code: 'slug_taken' } });
     expect((await send(mo, 'POST', '/orgs/northwind/workspaces/ops/archive')).statusCode).toBe(403);
     expect((await send(ana, 'POST', '/orgs/northwind/workspaces/none/archive')).statusCode).toBe(
       404,
@@ -171,6 +206,20 @@ describe('org and workspace writes (REQ-730)', () => {
     ).toBe(204);
     const mine = MyOrgs.parse(JSON.parse((await send(ana, 'GET', '/me/orgs')).body));
     expect(mine.orgs.find((o) => o.slug === 'northwind')?.name).toBe('Northwind Ltd');
+    expect(
+      (await send(ana, 'PATCH', '/orgs/northwind', { slug: 'northwind-ltd' })).statusCode,
+    ).toBe(204);
+    expect((await send(ana, 'GET', '/orgs/northwind-ltd/workspaces')).statusCode).toBe(200);
+    expect(
+      (await send(ana, 'PATCH', '/orgs/northwind-ltd', { slug: 'northwind' })).statusCode,
+    ).toBe(204);
+  });
+
+  it("REQ-730: an org's last active workspace can't be archived", async () => {
+    await send(stranger, 'POST', '/orgs', { name: 'Solo', slug: 'solo-org' });
+    const res = await send(stranger, 'POST', '/orgs/solo-org/workspaces/default/archive');
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body)).toMatchObject({ error: { code: 'forbidden' } });
   });
 });
 

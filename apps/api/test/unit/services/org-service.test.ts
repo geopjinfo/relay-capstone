@@ -189,4 +189,38 @@ describe('org service (REQ-730, REQ-731)', () => {
     }).listWorkspaces(ANA, 'other');
     expect(hidden.ok ? null : hidden.error.code).toBe('not_found');
   });
+
+  it('REQ-730: a made workspace is answered from what was written; refusals keep their reason', async () => {
+    const admin: OrgAccess = {
+      orgId: 'org_a',
+      slug: 'acme',
+      name: 'A',
+      role: 'admin',
+      personal: false,
+    };
+    const made = await createOrgService({
+      orgs: repo({ access: admin }).orgs,
+      multi: () => true,
+      newId,
+    }).createWorkspace(ANA, 'acme', { name: 'Ops', slug: 'ops' });
+    expect(made.ok ? made.value : null).toMatchObject({
+      slug: 'ops',
+      name: 'Ops',
+      members: 1,
+      runs_this_period: 0,
+      archived: false,
+    });
+    const last = await createOrgService({
+      orgs: repo({ access: admin, write: 'last_active' }).orgs,
+      multi: () => true,
+      newId,
+    }).updateWorkspace(ANA, 'acme', 'default', { archived: true });
+    expect(last.ok ? null : last.error).toMatchObject({ code: 'forbidden' });
+    const capped = await createOrgService({
+      orgs: repo({ write: 'limit' }).orgs,
+      multi: () => true,
+      newId,
+    }).createOrg(ANA, { name: 'More', slug: 'more' });
+    expect(capped.ok ? null : capped.error.message).toMatch(/most organizations/);
+  });
 });

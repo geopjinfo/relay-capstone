@@ -59,14 +59,29 @@ function workspaceOut(w: OrgWorkspaceRow): OrgWorkspace {
   };
 }
 
-// Reserved words pass the contract's pattern, so the api refuses them before any write.
-const isReserved = (slug: string | undefined): boolean =>
+// Reserved words pass the contract's pattern, so the api refuses them (and, belt and braces, any
+// other local problem) before any write.
+const hasSlugProblem = (slug: string | undefined): boolean =>
   slug !== undefined && localSlugProblem(slug) !== null;
 const RESERVED = 'That address is reserved; pick another';
+const ORG_LIMIT = 'You already own the most organizations one account may (20)';
+
+// The answer for a write that didn't land; `denied` is the caller's to word.
+function refused<T>(res: Exclude<SpaceWrite, 'done'>, denied: Result<T>): Result<T> {
+  switch (res) {
+    case 'slug_taken':
+      return fail('slug_taken', SLUG_TAKEN);
+    case 'last_active':
+      return fail('forbidden', 'An organization keeps at least one active workspace');
+    case 'limit':
+      return fail('forbidden', ORG_LIMIT);
+    case 'denied':
+      return denied;
+  }
+}
 
 function written(res: SpaceWrite, denied: Result<null>): Result<null> {
-  if (res === 'slug_taken') return fail('slug_taken', SLUG_TAKEN);
-  return res === 'denied' ? denied : ok(null);
+  return res === 'done' ? ok(null) : refused(res, denied);
 }
 
 export function createOrgService(deps: {
@@ -130,7 +145,7 @@ export function createOrgService(deps: {
 
     async createOrg(user, body) {
       if (!deps.multi()) return fail('forbidden', 'This install has one organization');
-      if (isReserved(body.slug)) return fail('invalid_request', RESERVED);
+      if (hasSlugProblem(body.slug)) return fail('invalid_request', RESERVED);
       const id = deps.newId('org');
       const workspaceId = deps.newId('ws');
       const res = await deps.orgs.createOrg(user.id, {
@@ -139,7 +154,8 @@ export function createOrgService(deps: {
         slug: body.slug,
         workspaceId,
       });
-      if (res === 'slug_taken') return fail('slug_taken', SLUG_TAKEN);
+      // denied: the session's user row is gone.
+      if (res !== 'done') return refused(res, fail('unauthorized', 'Sign in again'));
       return ok({
         id,
         slug: body.slug,
@@ -159,7 +175,7 @@ export function createOrgService(deps: {
     },
 
     async updateOrg(user, orgSlug, body) {
-      if (isReserved(body.slug)) return fail('invalid_request', RESERVED);
+      if (hasSlugProblem(body.slug)) return fail('invalid_request', RESERVED);
       const org = await adminOf(user, orgSlug);
       if (!org.ok) return org;
       const res = await deps.orgs.updateOrg(user.id, org.value.orgId, body);
@@ -174,7 +190,7 @@ export function createOrgService(deps: {
     },
 
     async createWorkspace(user, orgSlug, body) {
-      if (isReserved(body.slug)) return fail('invalid_request', RESERVED);
+      if (hasSlugProblem(body.slug)) return fail('invalid_request', RESERVED);
       const org = await adminOf(user, orgSlug);
       if (!org.ok) return org;
       const id = deps.newId('ws');
@@ -183,15 +199,22 @@ export function createOrgService(deps: {
         name: body.name,
         slug: body.slug,
       });
-      if (res === 'slug_taken') return fail('slug_taken', SLUG_TAKEN);
-      if (res === 'denied') return fail('forbidden', ADMINS_ONLY);
-      const made = (await deps.orgs.workspaces(user.id, org.value.orgId)).find((w) => w.id === id);
-      if (made === undefined) return fail('not_found', 'Workspace not found');
-      return ok(workspaceOut(made));
+      if (res !== 'done') return refused(res, fail('forbidden', ADMINS_ONLY));
+      // Built from what was written rather than re-read, so a demotion right after the insert
+      // can't turn a made workspace into a 404.
+      return ok({
+        id,
+        slug: body.slug,
+        name: body.name,
+        members: 1,
+        runs_this_period: 0,
+        archived: false,
+        created_at: new Date().toISOString(),
+      });
     },
 
     async updateWorkspace(user, orgSlug, workspaceSlug, change) {
-      if (isReserved(change.slug)) return fail('invalid_request', RESERVED);
+      if (hasSlugProblem(change.slug)) return fail('invalid_request', RESERVED);
       const org = await adminOf(user, orgSlug);
       if (!org.ok) return org;
       const res = await deps.orgs.updateWorkspace(user.id, org.value.orgId, workspaceSlug, change);
