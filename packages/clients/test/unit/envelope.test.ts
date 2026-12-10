@@ -14,6 +14,7 @@ import {
   seal,
   SealOpenError,
   secretAad,
+  loadOrgKeks,
 } from '../../src/index.js';
 
 const KEK = Buffer.alloc(32, 7);
@@ -163,5 +164,52 @@ describe('secret cipher', () => {
     await expect(cipher.newKey(ws)).rejects.toBeInstanceOf(SecretsUnavailableError);
     expect(seen.map((k) => k.equals(Buffer.alloc(32)))).toEqual([true]);
     await expect(cipher.rewrap(ws, newDataKey())).rejects.toBeInstanceOf(SecretsUnavailableError);
+  });
+});
+
+describe('per-org KEKs', () => {
+  const b64 = (n: number) => Buffer.alloc(32, n).toString('base64');
+  const file = (json: unknown) => () => JSON.stringify(json);
+
+  it('REQ-763: the org KEK file is optional, and each org gets its current and previous KEKs', () => {
+    expect(loadOrgKeks(undefined)).toEqual({ ok: true, orgKeks: new Map() });
+    const res = loadOrgKeks('orgs.json', file({ org_a: { current: b64(1), previous: [b64(2)] } }));
+    expect(res.ok && res.orgKeks.get('org_a')?.previous).toHaveLength(1);
+  });
+
+  it('REQ-763: a bad entry names the org and never shows a key', () => {
+    const res = loadOrgKeks(
+      'orgs.json',
+      file({
+        nope: { current: b64(1) },
+        org_b: { current: 'short' },
+        org_c: { current: b64(3) },
+        org_d: { current: b64(3) },
+      }),
+    );
+    expect(res.ok).toBe(false);
+    const text = JSON.stringify(res);
+    expect(text).toContain('entry 1 is not keyed by an org id');
+    expect(text).not.toContain('nope');
+    expect(text).toContain('org_b current');
+    expect(text).toContain('lists a KEK twice or shares one with another org');
+    expect(text).not.toContain(b64(3));
+    expect(loadOrgKeks('orgs.json', () => '{').ok).toBe(false);
+  });
+
+  it("REQ-763: an org's keys wrap under its own KEK, open with any configured one, and only there", async () => {
+    const orgs = new Map([['org_a', { current: Buffer.alloc(32, 7), previous: [] }]]);
+    const cipher = createLocalSecretCipher(Buffer.alloc(32, 1), [], orgs);
+    expect(cipher.kekIdFor?.('org_a')).toBe(kekId(Buffer.alloc(32, 7)));
+    expect(cipher.kekIdFor?.('org_b')).toBe(cipher.currentKekId);
+    const made = await cipher.newKey('ws_a', 'org_a');
+    expect(made.wrapped.kekId).toBe(kekId(Buffer.alloc(32, 7)));
+    expect((await cipher.unwrap('ws_a', made.wrapped)).equals(made.dataKey)).toBe(true);
+    // The install cipher alone can't open it: the org's KEK is what its keys hang on.
+    await expect(
+      createLocalSecretCipher(Buffer.alloc(32, 1)).unwrap('ws_a', made.wrapped),
+    ).rejects.toBeInstanceOf(SecretsUnavailableError);
+    // Without org KEKs the cipher has no kekIdFor, so callers skip the org lookup.
+    expect(createLocalSecretCipher(Buffer.alloc(32, 1)).kekIdFor).toBeUndefined();
   });
 });

@@ -689,6 +689,7 @@ export {
   type SecretStatus,
   type SecretSummary,
   type SecretVersion,
+  type KekTargets,
   type StaleWorkspaceKey,
   type WorkspaceKey,
   type WorkspaceKeyRepository,

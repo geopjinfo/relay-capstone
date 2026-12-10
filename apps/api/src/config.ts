@@ -355,6 +355,7 @@ export const API_ENV_SCHEMA = z
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
+    RELAY_SECRETS_ORG_KEKS_FILE: z.string().min(1).optional(),
     // What System health shows as the instance version (REQ-433): an image tag or commit, set at deploy.
     RELAY_VERSION: z
       .string()
@@ -785,6 +786,7 @@ export function loadApiConfig(
           kek: parsed.data.RELAY_SECRETS_KEK,
           kekFile: parsed.data.RELAY_SECRETS_KEK_FILE,
           previous: parsed.data.RELAY_SECRETS_KEK_PREVIOUS,
+          orgKeksFile: parsed.data.RELAY_SECRETS_ORG_KEKS_FILE,
         })
       : null;
   // One message lists every problem, schema and profile alike. Messages name the variable and
@@ -1946,6 +1948,7 @@ export function secretsToolKeksFromProcess(): KekConfigResult {
     kek: process.env['RELAY_SECRETS_KEK'],
     kekFile: process.env['RELAY_SECRETS_KEK_FILE'],
     previous: process.env['RELAY_SECRETS_KEK_PREVIOUS'],
+    orgKeksFile: process.env['RELAY_SECRETS_ORG_KEKS_FILE'],
   });
 }
 

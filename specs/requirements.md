@@ -5405,13 +5405,16 @@ D-2176. The path stays `POST /hooks/{workflowId}` with `X-Relay-Secret`; no tena
 - ADR-0012 records why no tenant slug is needed.
 
 ### REQ-763 Keys per tenant (v3 Should, T6)
-Part one (D-2177) is crypto-shred. Per-org data key rotation and an optional per-org KEK come next; org deletion (REQ-726) calls the shred when it is built.
+Part one (D-2177) is crypto-shred; part two (D-2178) is per-org KEKs and one org's rotation. Org deletion (REQ-726) calls the shred when it is built.
 - `workspace_keys.shredded_at` marks a destroyed key, whose wrap is then empty; a check keeps every row either live (a wrap, no shred time) or shredded (no wrap, a shred time).
 - Shredding an org destroys the key of each of its workspaces (a workspace with no key yet gets a shredded row), and no other org's, in one transaction with one `key_shredded` audit row per workspace (system, `cli`); a second shred finds nothing.
 - A shredded key never opens again: the worker's key read and the api's key lock refuse it as a missing key service (api 503 `secrets_unavailable`), and a secret write can't give the workspace a new key. A webhook delivery of a shredded workspace fails on its own without holding back other workspaces' deliveries.
 - The api role can't shred: its update grant covers only the wrap's columns, and a rewrap of a shredded row fails the check. The KEK rewrap tool skips shredded keys.
 - The operator's `secrets-shred --org <id> --confirm <id>` runs it with the owner's database URL, refuses the install's own org, an unknown org and a role row-level security limits, and prints only a count.
 
+- An org can have its own KEK (`RELAY_SECRETS_ORG_KEKS_FILE`, api and worker; off by default): its workspaces' data keys are wrapped under it, new ones and rewraps on write alike, and every other org's stay under the install KEK. The file names each org's current and previous KEKs; a bad entry or a KEK shared with another org or the install stops the process at boot, naming the org and never the key.
+- `secrets-rewrap --org <id>` moves only that org's keys to its current KEK; without `--org` each org's keys go to its own KEK and the rest to the install's. TOTP secrets stay under the install KEK.
+- Without an org's KEK, that org's keys don't unwrap (503 `secrets_unavailable`) and every other org's still do, so dropping the KEK shreds the org in backups too.
 ### REQ-764 SSRF guard in multi mode (v3 Must, T6)
 - The worker reads `RELAY_TENANCY` (`single` by default, or `multi`) until REQ-701 moves it into the flag registry; any other value stops the worker.
 - `RELAY_TENANCY=multi` refuses to start with `RELAY_SSRF_GUARD` off (so never under `graded`) or with a non-empty `RELAY_SSRF_ALLOWLIST`, and the guard then allows nothing: the mock world, the compose forwarder and `NOTIFY_EMAIL_URL` lose their pass.
