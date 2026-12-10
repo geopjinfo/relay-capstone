@@ -755,6 +755,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - The builder uses the whole window: the nav column steps aside and the title and way back sit in the builder's own bar, so the canvas, Steps and form fit side by side from 1280 px (D-1984, REQ-315).
+- The core console pages open with a page header as in the app preview: a mono caps eyebrow, the title and the page's actions on one line (D-1986, REQ-302).
 - Dunning holds read the request's org in multi mode, with a two-tenant test that one org's overdue invoice never holds another org's triggers (REQ-773, REQ-711).
 - The Audit log table no longer collapses at 1280 px: it scrolls in its own region when narrow, and the event detail only takes a column while it is open and there is room (D-1985, REQ-257).
 - The main navigation has an icon per section and groups the signed-in sections under Build, AI and Admin, as in the app preview (D-1983, REQ-241).

@@ -6677,3 +6677,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** George confirmed `info@georgepj.me` is a working mailbox and `abuse@georgepj.me` does not exist, so reports sent to the old address would be lost.
 - **Trade-off:** one shared inbox for abuse and general mail means reports aren't separated by address; a dedicated mailbox can replace it later with a new version of the pages.
 
+## D-1986 A shared page header with an eyebrow on the core pages
+- **Date:** 2026-12-10
+- **Decision:** a `PageHeader` component draws the app preview's page head: a mono caps eyebrow, the one `<h1>` (focusable for route changes) with its "?" help beside it, and an actions slot at the far end. Overview ("Last 24 hours"), Workflows ("All projects" or the project), Runs ("Every workflow" or "One workflow"), Approvals (the tab) and Audit log ("Admin · newest first") use it first.
+- **Why:** the design audit found every page opening with a bare heading, where the preview gives each one context and puts its actions on the same line. The eyebrow text comes from state the page already holds, so the header adds no request and no layout shift while data loads.
+- **Trade-off:** the preview's live counts in the eyebrow ("12 workflows · 9 published") need totals the list endpoints page through; they wait for a count the api already returns. The other pages move to the component as they are touched.
