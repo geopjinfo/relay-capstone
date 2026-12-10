@@ -755,6 +755,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- v3 Plan and billing (REQ-774, D-2098): the console follows a payment link only to Stripe's Checkout or Portal host over https and shows an error for anything else, and the return from Checkout no longer says the payment went through until the plan reads active.
 - The builder uses the whole window: the nav column steps aside and the title and way back sit in the builder's own bar, so the canvas, Steps and form fit side by side from 1280 px (D-1984, REQ-315).
 - The core console pages open with a page header as in the app preview: a mono caps eyebrow, the title and the page's actions on one line (D-1986, REQ-302).
 - Dunning holds read the request's org in multi mode, with a two-tenant test that one org's overdue invoice never holds another org's triggers (REQ-773, REQ-711).

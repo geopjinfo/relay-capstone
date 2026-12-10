@@ -449,9 +449,11 @@ const billingReturnRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { checkout?: string | undefined } => ({
     checkout: text(search['checkout']),
   }),
+  // Held before render, so a re-render or StrictMode's double render can't record it twice.
+  beforeLoad: ({ search }) => {
+    rememberCheckoutOutcome(search.checkout);
+  },
   component: function BillingReturnRoute(): JSX.Element {
-    const { checkout } = billingReturnRoute.useSearch();
-    rememberCheckoutOutcome(checkout);
     return <Navigate to="/settings/admin/$page" params={{ page: 'billing' }} replace />;
   },
 });
