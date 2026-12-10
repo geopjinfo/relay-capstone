@@ -4800,6 +4800,7 @@ Part two, the panels (D-1507):
 - The overview shows "AI spend this month" with the same totals and only the budgets reached or projected to be reached, and a link to the usage page, for a signed-in session in production with `RELAY_COST_LEDGER` on. Anywhere else it shows nothing and makes no call.
 - A line above the numbers says how the projection was made from the api's `history_days` ("over the last N days"), or that it needs 7 days and how many there are.
 - A failed forecast read is one line with a "Retry the forecast" button, not an alert, and leaves the rest of either page in place. Days are named in UTC; a reached or projected budget with no day reads "this month" rather than failing. Both panels pass axe loaded, failed and short of history.
+- Under the totals the usage page draws the month as one meter: spent so far as a solid bar, the projection beyond it as a lighter bar with its likely range as a thin line, and the workspace budget as a rule, all on a scale that runs a tenth past the largest. The bar grows in, the projection fades in after it, and a budget the projection crosses turns red and pulses once; motion-cut shows the end state. One sentence (spent, projected, budget) is its accessible name and its caption. Nothing is drawn while the month has no spend, projection or budget (D-2271).
 
 ### REQ-598 Spend anomaly flags (v2 Should, G8, size M)
 
