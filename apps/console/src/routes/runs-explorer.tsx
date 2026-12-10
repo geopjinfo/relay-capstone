@@ -55,7 +55,7 @@ function RunRow(props: {
   run: RunSummary;
   now: number;
   entering: boolean;
-  /** Shown by "Show N new runs": tints once as it lands (D-2230). */
+  /** Shown by "Show N new runs": tints once as it lands (D-2270). */
   arrived: boolean;
 }): JSX.Element {
   const { run } = props;

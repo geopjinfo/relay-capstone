@@ -699,7 +699,7 @@
 
 /*
  * A run the list held back while it was being read (useHeldRows) tints once as it lands at the
- * top, about a second (AUDIT runs list, D-2230). Cut motion skips the tint; the row says "new".
+ * top, about a second (AUDIT runs list, D-2270). Cut motion skips the tint; the row says "new".
  */
 .row-arrive {
   animation: row-arrive calc(var(--dur-watch) * 4) var(--ease) 1 both;

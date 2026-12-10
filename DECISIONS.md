@@ -7011,7 +7011,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the design re-score ranked facets third: long radio and checkbox columns took a 13rem column at 1440 and filled the whole first screen on a phone. Keeping the same fieldsets and inputs keeps every label, count name and keyboard path the tests and screen readers already rely on; popovers like the app preview's would hide them behind a click.
 - **Trade-off:** the bar costs some height at 1440 (three rows on Runs, five on the audit log), and the audit facets still have no counts, which needs a new api read.
 
-## D-2230 Runs revealed by "Show N new runs" tint once as they land
+## D-2270 Runs revealed by "Show N new runs" tint once as they land
 - **Date:** 2026-12-10
 - **Decision:** pressing "Show N new runs" marks the runs it adds; their rows take a CSS `row-arrive` animation, background from `--status-running-bg` to transparent over `--dur-watch` × 4 (960 ms), once on mount. Under `motion-cut` there is no animation and the status cell shows a "new" mark. Rows already on screen get nothing.
 - **Why:** the app preview audit's P1 for the runs list asks new runs to arrive at the top with a one-second highlight while the list never jumps. The hold (REQ-352) already keeps the list still; without a mark, the revealed rows were hard to pick out among the rest. CSS rather than `animate.ts` because the rows are new mounts, so the animation plays once with no effect and no cleanup.
