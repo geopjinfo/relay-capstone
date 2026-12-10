@@ -1,4 +1,4 @@
-import type { TenantSeed } from '../../../../test/harness/two-tenant.js';
+import { ORG_SETTING_KEY, SETTING_KEY, type LeakTenant } from './seed-extras.js';
 
 // The cross-tenant leak matrix (REQ-760): one entry per operation in openapi.production.json, so a
 // new route can't ship without saying how tenant isolation is checked for it.
@@ -27,7 +27,7 @@ export type LeakCase =
    * name, and B's row must not change. These run last, since A then holds a row of that name.
    */
   | ({ readonly kind: 'upsert' } & CallOptions)
-  /** Names something the two-tenant fixture doesn't seed yet; becomes a probe when it does. */
+  /** Names something no seed covers yet; becomes a probe once one does. */
   | { readonly kind: 'unseeded'; readonly params: readonly string[] }
   /** Not reached with a tenant token at all; the reason says what guards it instead. */
   | { readonly kind: 'exempt'; readonly reason: string };
@@ -36,7 +36,6 @@ const probe = (o: CallOptions = {}): LeakCase => ({ kind: 'probe', ...o });
 const list = (o: CallOptions = {}): LeakCase => ({ kind: 'list', ...o });
 const write = (o: CallOptions = {}): LeakCase => ({ kind: 'write', ...o });
 const upsert = (o: CallOptions = {}): LeakCase => ({ kind: 'upsert', ...o });
-const unseeded = (...params: string[]): LeakCase => ({ kind: 'unseeded', params });
 const exempt = (reason: string): LeakCase => ({ kind: 'exempt', reason });
 
 // A bundle's hash is checked before the workflow is looked up. A bundle A hashes itself under
@@ -52,14 +51,17 @@ const OWN_SETTINGS =
   "Checked against A's own settings before any write, and the sampled versions don't match them.";
 const LINK_TOKEN =
   'Acts on the one-time link token in the body, which names the tenant; a made-up one is refused.';
+const CATALOG =
+  "The template catalog is checked in and the same for every workspace; instantiating one acts in the caller's own.";
 const GATEWAY =
   'Answered from the AI gateway (Prism-lite), which this suite does not run; the gateway keeps its own per-tenant keys and suite.';
 
 /**
- * Tenant B's value for a path parameter, or undefined when the fixture seeds no such thing.
- * `name` and `keyId` mean different things under different routes, so the path decides.
+ * Tenant B's value for a path parameter, or undefined when nothing of B's is seeded for it.
+ * `name`, `id` and others mean different things under different routes, so the path decides.
  */
-export function paramValue(path: string, param: string, b: TenantSeed): string | undefined {
+export function paramValue(path: string, param: string, b: LeakTenant): string | undefined {
+  const under = (prefix: string): boolean => path.startsWith(prefix);
   switch (param) {
     case 'workflowId':
       return b.workflowId;
@@ -73,15 +75,66 @@ export function paramValue(path: string, param: string, b: TenantSeed): string |
     case 'nodeId':
       return 'gate';
     case 'version':
-      return path.startsWith('/workflows/') ? '1' : undefined;
+      return under('/workflows/') || under('/ai/eval-suites/') || under('/secrets/')
+        ? '1'
+        : undefined;
     case 'name':
-      if (path.startsWith('/secrets/')) return b.secretName;
-      if (path.startsWith('/connections/')) return b.connectionName;
+      if (under('/secrets/')) return b.secretName;
+      if (under('/connections/')) return b.connectionName;
+      if (under('/workflows/')) return b.testCase;
+      if (under('/knowledge-bases/')) return b.knowledgeBase;
+      if (under('/ai/eval-suites/')) return b.evalSuite;
+      if (under('/ai/prompts/')) return b.prompt;
+      if (under('/integrations/')) return b.integration;
+      return undefined;
+    case 'id':
+      if (under('/knowledge-bases/')) return b.kbDocumentId;
+      if (under('/ai/eval-runs/')) return b.evalRunId;
+      if (under('/ai/spend-anomalies/')) return b.spendAnomalyId;
+      return undefined;
+    case 'key':
+      if (under('/settings/runtime/')) return SETTING_KEY;
+      if (under('/settings/org/')) return ORG_SETTING_KEY;
       return undefined;
     case 'keyId':
-      return path.startsWith('/api-keys/') ? b.apiKeyId : undefined;
+      return under('/api-keys/') ? b.apiKeyId : undefined;
     case 'userId':
-      return path.startsWith('/workspace/members/') ? b.userId : undefined;
+      return under('/workspace/members/') || under('/projects/') ? b.userId : undefined;
+    case 'templateId':
+      // The /templates catalog is checked in and shared by every workspace.
+      return under('/workspace-templates/') ? b.workspaceTemplateId : undefined;
+    case 'sampleId':
+      return b.sampleId;
+    case 'captureId':
+      return b.captureId;
+    case 'threadId':
+      return b.commentThreadId;
+    case 'bulkActionId':
+      return b.bulkActionId;
+    case 'acceptanceId':
+      return b.acceptanceId;
+    case 'projectId':
+      return b.projectId;
+    case 'tenant':
+      return b.bindingTenant;
+    case 'reviewId':
+      return b.reviewId;
+    case 'waitpointId':
+      return b.waitpointId;
+    case 'teamId':
+      return b.slackTeamId;
+    case 'slackUserId':
+      return b.slackUserId;
+    case 'tenantId':
+      return b.teamsTenantId;
+    case 'aadObjectId':
+      return b.aadObjectId;
+    case 'operation_id':
+      return b.operationId;
+    case 'webhookId':
+      return b.webhookId;
+    case 'deliveryId':
+      return b.deliveryId;
     default:
       return undefined;
   }
@@ -187,14 +240,17 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /admin/features': list(),
   'GET /settings/runtime': list(),
   'GET /settings/limits': list(),
-  'GET /settings/runtime/{key}': unseeded('key'),
-  'PUT /settings/runtime/{key}': unseeded('key'),
-  'GET /settings/runtime/{key}/history': unseeded('key'),
-  'POST /settings/runtime/{key}/rollback': unseeded('key'),
+  'GET /settings/runtime/{key}': list(),
+  'PUT /settings/runtime/{key}': upsert({ body: { version: 0, value: 50 } }),
+  'GET /settings/runtime/{key}/history': list(),
+  'POST /settings/runtime/{key}/rollback': probe({
+    // B's key has a version 1; A's history of it doesn't, so a rollback to it can't be found.
+    body: { to_version: 1, version: 0 },
+  }),
   'POST /settings/runtime/rollback': write({ status: [400], reason: OWN_SETTINGS }),
   'GET /settings/export': list(),
   'POST /settings/import': write({ status: [400], reason: OWN_SETTINGS }),
-  'PUT /settings/org/{key}': unseeded('key'),
+  'PUT /settings/org/{key}': upsert({ body: { version: 0, value: 50 } }),
   'POST /ops/client-errors': exempt('Write-only error beacon with no tenant data.'),
   'GET /ops/health': list(),
   'POST /workflows/compile': write({
@@ -212,25 +268,25 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /workflows/{workflowId}/builder/draft/compile': probe(),
   'GET /workflows/{workflowId}/samples': probe(),
   'POST /workflows/{workflowId}/samples': probe(),
-  'GET /workflows/{workflowId}/samples/{sampleId}': unseeded('sampleId'),
-  'PUT /workflows/{workflowId}/samples/{sampleId}': unseeded('sampleId'),
-  'DELETE /workflows/{workflowId}/samples/{sampleId}': unseeded('sampleId'),
+  'GET /workflows/{workflowId}/samples/{sampleId}': probe(),
+  'PUT /workflows/{workflowId}/samples/{sampleId}': probe(),
+  'DELETE /workflows/{workflowId}/samples/{sampleId}': probe(),
   'PUT /workflows/{workflowId}/pins/{nodeId}': probe(),
   'DELETE /workflows/{workflowId}/pins/{nodeId}': probe(),
   'POST /workflows/{workflowId}/sample-captures': probe(),
-  'GET /workflows/{workflowId}/sample-captures/{captureId}': unseeded('captureId'),
+  'GET /workflows/{workflowId}/sample-captures/{captureId}': probe(),
   'PUT /workflows/{workflowId}/builder/presence': probe(),
   'DELETE /workflows/{workflowId}/builder/presence': probe(),
   'PUT /workflows/{workflowId}/builder/lock': probe(),
   'GET /workflows/{workflowId}/test-cases': probe(),
-  'PUT /workflows/{workflowId}/test-cases/{name}': unseeded('name'),
-  'DELETE /workflows/{workflowId}/test-cases/{name}': unseeded('name'),
+  'PUT /workflows/{workflowId}/test-cases/{name}': probe(),
+  'DELETE /workflows/{workflowId}/test-cases/{name}': probe(),
   'POST /workflows/{workflowId}/test-cases/run': probe(),
   'GET /catalog/workflows': list(),
   'GET /workflows/{workflowId}/comments': probe(),
   'POST /workflows/{workflowId}/comments': probe(),
-  'POST /workflows/{workflowId}/comments/{threadId}/resolve': unseeded('threadId'),
-  'POST /workflows/{workflowId}/comments/{threadId}/reopen': unseeded('threadId'),
+  'POST /workflows/{workflowId}/comments/{threadId}/resolve': probe(),
+  'POST /workflows/{workflowId}/comments/{threadId}/reopen': probe(),
   'GET /workflows/{workflowId}/versions': probe(),
   'GET /workflows/{workflowId}/versions/{version}': probe(),
   'GET /workflows/{workflowId}/diff': probe({ query: { from: '1', to: 'draft' } }),
@@ -245,34 +301,44 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'DELETE /ai/budgets': write(),
   'GET /knowledge-bases': list(),
   'POST /knowledge-bases': write(),
-  'GET /knowledge-bases/{name}': unseeded('name'),
-  'DELETE /knowledge-bases/{name}': unseeded('name'),
-  'GET /knowledge-bases/{name}/documents': unseeded('name'),
-  'POST /knowledge-bases/{name}/documents': unseeded('name'),
-  'DELETE /knowledge-bases/{name}/documents/{id}': unseeded('name', 'id'),
+  'GET /knowledge-bases/{name}': probe(),
+  'DELETE /knowledge-bases/{name}': probe(),
+  'GET /knowledge-bases/{name}/documents': probe(),
+  'POST /knowledge-bases/{name}/documents': probe(),
+  'DELETE /knowledge-bases/{name}/documents/{id}': probe(),
   'GET /ai/eval-suites': list(),
-  'GET /ai/eval-suites/{name}': unseeded('name'),
-  'POST /ai/eval-suites/{name}': unseeded('name'),
-  'GET /ai/eval-suites/{name}/versions': unseeded('name'),
-  'GET /ai/eval-suites/{name}/versions/{version}': unseeded('name', 'version'),
-  'POST /ai/eval-suites/{name}/runs': unseeded('name'),
-  'GET /ai/eval-suites/{name}/schedule': unseeded('name'),
-  'PUT /ai/eval-suites/{name}/schedule': unseeded('name'),
-  'DELETE /ai/eval-suites/{name}/schedule': unseeded('name'),
+  'GET /ai/eval-suites/{name}': probe(),
+  'POST /ai/eval-suites/{name}': upsert({
+    body: {
+      expectedVersion: 0,
+      output_schema: {
+        type: 'object',
+        properties: { label: { type: 'string', enum: ['a'] } },
+        required: ['label'],
+      },
+      cases: [{ id: 'c1', input: {}, expected: { label: 'a' } }],
+    },
+  }),
+  'GET /ai/eval-suites/{name}/versions': probe(),
+  'GET /ai/eval-suites/{name}/versions/{version}': probe(),
+  'POST /ai/eval-suites/{name}/runs': probe(),
+  'GET /ai/eval-suites/{name}/schedule': probe(),
+  'PUT /ai/eval-suites/{name}/schedule': probe({ body: { cron: '0 3 * * *' } }),
+  'DELETE /ai/eval-suites/{name}/schedule': probe(),
   'GET /ai/eval-runs': list(),
-  'GET /ai/eval-runs/{id}': unseeded('id'),
-  'GET /ai/eval-runs/{id}/compare': unseeded('id'),
-  'POST /ai/eval-runs/{id}/cancel': unseeded('id'),
+  'GET /ai/eval-runs/{id}': probe(),
+  'GET /ai/eval-runs/{id}/compare': probe(),
+  'POST /ai/eval-runs/{id}/cancel': probe(),
   'GET /ai/insights': list(),
   'GET /ai/insights/digests': list(),
   'GET /ai/spend-anomalies': list(),
-  'POST /ai/spend-anomalies/{id}/acknowledge': unseeded('id'),
+  'POST /ai/spend-anomalies/{id}/acknowledge': probe(),
   'GET /runs/{runId}/rerun/preview': probe(),
   'POST /runs/{runId}/rerun': probe(),
   'POST /bulk-actions/cancel': write({ body: { filter: { workflowId: '{workflowId}' } } }),
   'POST /bulk-actions/rerun': write({ body: { filter: { workflowId: '{workflowId}' } } }),
-  'GET /bulk-actions/{bulkActionId}': unseeded('bulkActionId'),
-  'POST /bulk-actions/{bulkActionId}/stop': unseeded('bulkActionId'),
+  'GET /bulk-actions/{bulkActionId}': probe(),
+  'POST /bulk-actions/{bulkActionId}/stop': probe(),
   'GET /audit-events': list(),
   'GET /audit-events/verify': list(),
   'GET /audit-events/export': list(),
@@ -288,7 +354,7 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
     status: [404],
     reason: 'Refuses a warning code the posture page does not raise; stores nothing.',
   }),
-  'POST /security/acceptances/{acceptanceId}/revoke': unseeded('acceptanceId'),
+  'POST /security/acceptances/{acceptanceId}/revoke': probe(),
   'GET /workflows/{workflowId}/schedule': probe(),
   'POST /workflows/{workflowId}/schedule/pause': probe(),
   'POST /workflows/{workflowId}/schedule/resume': probe(),
@@ -309,10 +375,10 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
       'Simulates the definition in the body, naming no tenant; the sampled one fails validation.',
   }),
   'GET /templates': list(),
-  'GET /templates/{templateId}': unseeded('templateId'),
-  'GET /templates/{templateId}/thumbnail': unseeded('templateId'),
-  'POST /templates/{templateId}/simulate': unseeded('templateId'),
-  'POST /templates/{templateId}/instantiate': unseeded('templateId'),
+  'GET /templates/{templateId}': exempt(CATALOG),
+  'GET /templates/{templateId}/thumbnail': exempt(CATALOG),
+  'POST /templates/{templateId}/simulate': exempt(CATALOG),
+  'POST /templates/{templateId}/instantiate': exempt(CATALOG),
   'GET /examples': list(),
   'POST /examples': write(),
   'DELETE /examples': write(),
@@ -323,19 +389,19 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
     reason: "Names B's workflow as the template source, so it must not be found.",
     body: { workflow_id: '{workflowId}' },
   }),
-  'GET /workspace-templates/{templateId}': unseeded('templateId'),
-  'DELETE /workspace-templates/{templateId}': unseeded('templateId'),
+  'GET /workspace-templates/{templateId}': probe(),
+  'DELETE /workspace-templates/{templateId}': probe(),
   'GET /organization': list(),
   'PATCH /organization': write(),
   'GET /workspace': list(),
   'PATCH /workspace': write(),
   'GET /projects': list(),
   'POST /projects': write(),
-  'PATCH /projects/{projectId}': unseeded('projectId'),
-  'DELETE /projects/{projectId}': unseeded('projectId'),
-  'GET /projects/{projectId}/grants': unseeded('projectId'),
-  'PUT /projects/{projectId}/grants/{userId}': unseeded('projectId', 'userId'),
-  'DELETE /projects/{projectId}/grants/{userId}': unseeded('projectId', 'userId'),
+  'PATCH /projects/{projectId}': probe({ body: { name: 'renamed by A' } }),
+  'DELETE /projects/{projectId}': probe(),
+  'GET /projects/{projectId}/grants': probe(),
+  'PUT /projects/{projectId}/grants/{userId}': probe(),
+  'DELETE /projects/{projectId}/grants/{userId}': probe(),
   'PUT /workflows/{workflowId}/project': probe(),
   'GET /workflows': list(),
   'POST /workflows': write(),
@@ -350,20 +416,20 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /workflows/{workflowId}/retry-policies': probe(),
   'PUT /workflows/{workflowId}/retry-policies/{nodeId}': probe(),
   'GET /ai/prompts': list(),
-  'GET /ai/prompts/{name}': unseeded('name'),
-  'POST /ai/prompts/{name}': unseeded('name'),
+  'GET /ai/prompts/{name}': probe(),
+  'POST /ai/prompts/{name}': upsert(),
   'GET /workflows/{workflowId}/git-source': probe(),
   'PUT /workflows/{workflowId}/git-source': probe(),
   'DELETE /workflows/{workflowId}/git-source': probe(),
   'GET /workflows/{workflowId}/secret-bindings': probe(),
-  'PUT /workflows/{workflowId}/secret-bindings/{tenant}': unseeded('tenant'),
+  'PUT /workflows/{workflowId}/secret-bindings/{tenant}': probe(),
   'GET /workflows/{workflowId}/reviews': probe(),
   'POST /workflows/{workflowId}/reviews': probe(),
-  'POST /workflows/{workflowId}/reviews/{reviewId}/approve': unseeded('reviewId'),
-  'POST /workflows/{workflowId}/reviews/{reviewId}/request-changes': unseeded('reviewId'),
-  'POST /workflows/{workflowId}/reviews/{reviewId}/withdraw': unseeded('reviewId'),
-  'GET /workflows/{workflowId}/reviews/{reviewId}/comments': unseeded('reviewId'),
-  'POST /workflows/{workflowId}/reviews/{reviewId}/comments': unseeded('reviewId'),
+  'POST /workflows/{workflowId}/reviews/{reviewId}/approve': probe(),
+  'POST /workflows/{workflowId}/reviews/{reviewId}/request-changes': probe(),
+  'POST /workflows/{workflowId}/reviews/{reviewId}/withdraw': probe(),
+  'GET /workflows/{workflowId}/reviews/{reviewId}/comments': probe(),
+  'POST /workflows/{workflowId}/reviews/{reviewId}/comments': probe(),
   'GET /environment': list(),
   'POST /workflows/{workflowId}/versions/{version}/export': probe(),
   'POST /workflows/{workflowId}/promotions/preview': probe(promotion),
@@ -384,7 +450,7 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /runs/{runId}/recover': probe(),
   'GET /runs/{runId}/steps/{stepSeq}/retries': probe(),
   'POST /wait-events': write(),
-  'POST /waitpoints/{waitpointId}/complete': unseeded('waitpointId'),
+  'POST /waitpoints/{waitpointId}/complete': probe(),
   'GET /stats': list(),
   'POST /api-keys': write(),
   'GET /api-keys': list(),
@@ -393,7 +459,7 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'PUT /secrets/{name}': upsert(),
   'GET /secrets/{name}': probe(),
   'GET /secrets': list(),
-  'POST /secrets/{name}/versions/{version}/revoke': unseeded('version'),
+  'POST /secrets/{name}/versions/{version}/revoke': probe(),
   'POST /connections/{name}/consent': probe(),
   'GET /connections/oauth/callback': exempt(
     'OAuth redirect target authenticated by its state parameter (REQ-466).',
@@ -412,23 +478,39 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /slack/links/preview': write({ status: [422], reason: LINK_TOKEN }),
   'POST /slack/links': write({ status: [422], reason: LINK_TOKEN }),
   'GET /slack/links': list(),
-  'DELETE /slack/links/{teamId}/{slackUserId}': unseeded('teamId', 'slackUserId'),
+  'DELETE /slack/links/{teamId}/{slackUserId}': probe(),
   'POST /approvals/email-links/preview': write({ status: [422], reason: LINK_TOKEN }),
   'POST /approvals/email-links/confirm': write({ status: [422], reason: LINK_TOKEN }),
   'POST /teams/links/preview': write({ status: [422], reason: LINK_TOKEN }),
   'POST /teams/links': write({ status: [422], reason: LINK_TOKEN }),
   'GET /teams/links': list(),
-  'DELETE /teams/links/{tenantId}/{aadObjectId}': unseeded('tenantId', 'aadObjectId'),
+  'DELETE /teams/links/{tenantId}/{aadObjectId}': probe(),
   'GET /teams/conversations': list(),
-  'PUT /integrations/{name}': unseeded('name'),
-  'GET /integrations/{name}': unseeded('name'),
+  'PUT /integrations/{name}': upsert({
+    body: {
+      spec: JSON.stringify({
+        openapi: '3.1.0',
+        info: { title: 'A', version: '1' },
+        servers: [{ url: 'https://a.example.com' }],
+        paths: {
+          '/a': { get: { operationId: 'a_op', responses: { 200: { description: 'ok' } } } },
+        },
+      }),
+    },
+  }),
+  'GET /integrations/{name}': probe(),
   'GET /integrations': list(),
-  'GET /integrations/{name}/operations/{operation_id}': unseeded('name', 'operation_id'),
-  'GET /integrations/{name}/diff': unseeded('name'),
-  'PUT /integrations/{name}/mark': unseeded('name'),
-  'DELETE /integrations/{name}/mark': unseeded('name'),
-  'GET /integrations/{name}/mark/light.svg': unseeded('name'),
-  'GET /integrations/{name}/mark/dark.svg': unseeded('name'),
+  'GET /integrations/{name}/operations/{operation_id}': probe(),
+  'GET /integrations/{name}/diff': probe(),
+  'PUT /integrations/{name}/mark': probe({
+    body: {
+      light:
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>',
+    },
+  }),
+  'DELETE /integrations/{name}/mark': probe(),
+  'GET /integrations/{name}/mark/light.svg': probe(),
+  'GET /integrations/{name}/mark/dark.svg': probe(),
   'GET /ai/connections': exempt(GATEWAY),
   'POST /ai/connections': write({
     status: [400],
@@ -461,18 +543,15 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /ai/requests': exempt(GATEWAY),
   'GET /ai/capture': exempt(GATEWAY),
   'PUT /ai/capture': exempt(GATEWAY),
-  'GET /ai/requests/{requestId}/content': unseeded('requestId'),
+  'GET /ai/requests/{requestId}/content': exempt(GATEWAY),
   'POST /webhooks': write(),
   'GET /webhooks': list(),
-  'GET /webhooks/{webhookId}': unseeded('webhookId'),
-  'PATCH /webhooks/{webhookId}': unseeded('webhookId'),
-  'DELETE /webhooks/{webhookId}': unseeded('webhookId'),
-  'POST /webhooks/{webhookId}/rotate-secret': unseeded('webhookId'),
-  'GET /webhooks/{webhookId}/deliveries': unseeded('webhookId'),
-  'POST /webhooks/{webhookId}/deliveries/{deliveryId}/redeliver': unseeded(
-    'webhookId',
-    'deliveryId',
-  ),
-  'POST /webhooks/{webhookId}/test': unseeded('webhookId'),
+  'GET /webhooks/{webhookId}': probe(),
+  'PATCH /webhooks/{webhookId}': probe({ body: { description: 'changed by A' } }),
+  'DELETE /webhooks/{webhookId}': probe(),
+  'POST /webhooks/{webhookId}/rotate-secret': probe(),
+  'GET /webhooks/{webhookId}/deliveries': probe(),
+  'POST /webhooks/{webhookId}/deliveries/{deliveryId}/redeliver': probe(),
+  'POST /webhooks/{webhookId}/test': probe(),
   'GET /events': exempt('A long-lived stream; the side-channel suite (REQ-762) covers it.'),
 };
