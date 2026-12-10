@@ -269,9 +269,9 @@ describe('operator support reads (REQ-781)', () => {
     await user.click(screen.getByRole('button', { name: 'Read under support access' }));
     expect(await screen.findByText(/Support access until/)).toBeInTheDocument();
     expect(supportReads(view.calls)).toBe(2);
-    await user.click(await screen.findByRole('button', { name: /Ops \/ Alpha/ }));
-    await user.click(await screen.findByRole('menuitemradio', { name: /Bravo/ }));
-    expect(await screen.findByRole('button', { name: /Ops \/ Bravo/ })).toBeInTheDocument();
+    await user.click(await screen.findByRole('combobox', { name: /Ops \/ Alpha/ }));
+    await user.click(await screen.findByRole('option', { name: /Bravo/ }));
+    expect(await screen.findByRole('combobox', { name: /Ops \/ Bravo/ })).toBeInTheDocument();
     // Back on the org, the lists read before the switch are still there, unread.
     window.location.hash = '#/operator/orgs/org_acme';
     await pageHeading('Acme');
