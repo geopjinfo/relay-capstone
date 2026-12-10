@@ -168,11 +168,15 @@ export function SignInPage(props: {
       )}
       {props.methods.local && (
         <>
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm text-fg-muted">
-            <span className="border-t border-border" aria-hidden="true" />
-            <span>or with email</span>
-            <span className="border-t border-border" aria-hidden="true" />
-          </div>
+          {(props.methods.oidc ||
+            props.methods.saml === true ||
+            (extra !== null && extra.providers.length > 0)) && (
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm text-fg-muted">
+              <span className="border-t border-border" aria-hidden="true" />
+              <span>or with email</span>
+              <span className="border-t border-border" aria-hidden="true" />
+            </div>
+          )}
           <form className="grid gap-3" onSubmit={submit} aria-label="Sign in with email">
             {failure !== null && <p role="alert">{failure}</p>}
             {demoEmail !== undefined && (
@@ -234,13 +238,7 @@ export function SignInPage(props: {
         </p>
       )}
       <p>
-        <Button
-          variant="link"
-          onClick={() => {
-            markFreshSignIn(true);
-            props.onUseToken();
-          }}
-        >
+        <Button variant="link" onClick={props.onUseToken}>
           Use an API token instead
         </Button>
       </p>

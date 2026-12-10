@@ -156,6 +156,16 @@ describe('console sign-in', () => {
     expect(primaryElements).toEqual([screen.getByRole('button', { name: 'Sign in' })]);
   });
 
+  it('REQ-722: the "or with email" line shows only when another way in sits above the form', async () => {
+    renderSignIn({
+      'GET /auth/methods': () => json(200, { local: true, oidc: false }),
+      'GET /auth/options': () => json(200, { ...V3_OPTIONS, providers: [] }),
+      'GET /auth/session': () => apiError(401, 'unauthorized', 'No active session'),
+    });
+    await screen.findByRole('form', { name: 'Sign in with email' });
+    expect(screen.queryByText('or with email')).not.toBeInTheDocument();
+  });
+
   it('REQ-723: the forgot-password link sits with the password field', async () => {
     renderSignIn({
       ...SIGNED_OUT,

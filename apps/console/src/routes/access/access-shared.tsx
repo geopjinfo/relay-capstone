@@ -39,26 +39,20 @@ export function FailureLine(props: { text: string | null }): JSX.Element | null 
   );
 }
 
-function resetStepLabel(step: number, currentStep: number, currentLabel: string): string {
-  if (step === currentStep) return currentLabel;
-  if (step === 1) return 'Email';
-  if (step === 2) return 'Check your inbox';
-  return 'New password';
-}
+const RESET_STEPS = ['Email', 'Check your inbox', 'New password'] as const;
 
-export function StepStrip(props: { step: 1 | 2 | 3; of: 3; label: string }): JSX.Element {
+/** The reset flow's three steps as bars; an ordered list, since the steps are discrete. */
+export function StepStrip(props: { step: 1 | 2 | 3 }): JSX.Element {
   return (
-    <ol aria-label="Reset progress" className="grid grid-cols-3 gap-1 p-0">
-      {[1, 2, 3].map((step) => (
+    <ol aria-label="Reset progress" className="m-0 grid list-none grid-cols-3 gap-1 p-0">
+      {RESET_STEPS.map((name, index) => (
         <li
-          key={step}
-          aria-current={step === props.step ? 'step' : undefined}
-          className={`block h-[3px] rounded-full ${
-            step <= props.step ? 'bg-accent' : 'bg-border'
-          }`}
+          key={name}
+          aria-current={index + 1 === props.step ? 'step' : undefined}
+          className={`block h-[3px] rounded-full ${index < props.step ? 'bg-accent' : 'bg-border'}`}
         >
           <span className="sr-only">
-            Step {step} of {props.of}: {resetStepLabel(step, props.step, props.label)}
+            Step {index + 1} of 3: {name}
           </span>
         </li>
       ))}

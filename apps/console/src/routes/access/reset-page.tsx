@@ -50,7 +50,7 @@ export function ResetRequestPage(): JSX.Element {
   if (sent) {
     return (
       <AccessLayout title="Check your inbox">
-        <StepStrip step={2} of={3} label="Check your inbox" />
+        <StepStrip step={2} />
         <p role="status">
           If {email.trim()} has a Relay account, a reset link is on its way. It works once and lasts
           an hour.
@@ -63,7 +63,7 @@ export function ResetRequestPage(): JSX.Element {
   }
   return (
     <AccessLayout title="Reset your password">
-      <StepStrip step={1} of={3} label="Email" />
+      <StepStrip step={1} />
       <form className="grid gap-3" noValidate onSubmit={submit} aria-label="Reset password">
         <FailureLine text={failure} />
         <Field label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} />
@@ -139,7 +139,7 @@ export function ResetConfirmPage(props: { token: string }): JSX.Element {
   }
   return (
     <AccessLayout title="Choose a new password">
-      <StepStrip step={3} of={3} label="New password" />
+      <StepStrip step={3} />
       <form className="grid gap-3" noValidate onSubmit={submit} aria-label="Set a new password">
         <FailureLine text={failure} />
         <Field

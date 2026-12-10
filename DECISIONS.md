@@ -7606,7 +7606,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Trade-off:** one more stats read per range visit. Keeping "Overview" as the h1 keeps the page's name stable for navigation, titles and every test that finds the page by it; the sentence still leads the page visually. Changes stay off Duration, Approvals waiting and AI tokens, which have no fair earlier window in `/stats` (approvals are a right-now count).
 
 ## D-2293 Sign-in leads with providers and reset shows its steps
-- Providers come first because most hosted users have Google or GitHub.
-- SSO stays one click but secondary since only orgs with an IdP use it.
-- Reset step strip is an ordered list with aria-current, not a progressbar, because the steps are discrete.
-- Mismatch error sits on the field it is about.
+- **Date:** 2026-12-10
+- **Decision:** the sign-in page lists Google and GitHub first, then company SSO and SAML as secondary buttons, then the email form under an "or with email" line, with the reset link beside the Password label. Password reset shows a three-bar step strip (an ordered list with `aria-current="step"`), and a mismatched repeat is shown under the repeat field.
+- **Why:** the App Preview audit (v3 sign-in and reset rows). Most hosted people sign in with a provider; only orgs with their own identity provider use SSO, and those still get it in one click.
+- **Trade-off:** single-mode installs that only offer SSO now show it as a secondary button. The step strip is not a progressbar, because the steps are discrete pages, not a fill.
