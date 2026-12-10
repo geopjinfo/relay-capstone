@@ -37,7 +37,6 @@ export function getOrgUsage(
   return orNull(client.request<OrgUsage>(`/orgs/${encodeURIComponent(orgSlug)}/usage`, { signal }));
 }
 
-/** Single mode's install-wide policy (REQ-729); multi mode reads the org's instead. */
 /** Single mode's policy is the install's; in multi mode each org has its own (REQ-729, D-2441). */
 const accessPath = (orgSlug: string | null): string =>
   orgSlug === null ? '/settings/access' : `/orgs/${encodeURIComponent(orgSlug)}/access`;

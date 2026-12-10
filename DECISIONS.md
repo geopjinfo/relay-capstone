@@ -7830,6 +7830,24 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** E-039 measured the gap between the two claims' best times at 200 orgs as -1.75 to 3.07 ms quiet and 0.36 to 1.13 ms under load. GitHub CI failed it at 2.74 ms. The bound measured runner noise, not the claim. What it stood for was D-2024's choice to read the caps once per claim rather than once per candidate org, and the plan shows that directly. A cap read as a correlated subquery per org fails the new check.
 - **Trade-off:** a change that keeps one call but makes that call slow (say, a scan of a large table) isn't caught by the call count. Only the 10 ms budget catches it, at a coarser grain than the old gap.
 
+## D-2354 Lay the workflows list and page out as the app preview does
+- **Date:** 2026-12-10
+- **Context:** the list had text-link actions, project chips above a loose filter and table, and an "All projects" eyebrow; the workflow page showed its graph and nodes as bare sections with the description above the facts. The preview (wave6 app-preview, workflows and workflow pages) frames them as panels with a project tree beside the list.
+- **Decision:** reuse the Runs port's parts: a container query switches the project folders to a column at 64rem of page, and Panel holds the filter, table and Load more with an "N shown" count. The eyebrow counts loaded workflows and published ones, with "+" while pages remain. From a template links the templates page whatever its flag, since the nav rule (D-2350) gives an off feature a page that says how to turn it on. On the workflow page the graph and nodes move into Panels; v1's token page keeps its bare markup through a split NodesTable/NodesGrid.
+- **Trade-off:** the preview's per-workflow 24-hour bars, p95, owner avatars, version numbers and the Recent runs and Trigger panels need data the list and detail reads do not return, so they are left out. The count covers loaded pages only, which the "+" says.
+
+## D-2445 The org access policy stays with owners and admins, one org at a time
+- **Date:** 2026-12-10
+- **Decision:** in multi mode, Admin > Sign-in and access answers an org member with the reason and never reads `/orgs/{slug}/access`. The policy view is keyed on the org id. An org whose stored mode is `anyone` starts on invite only, with a note, so Save sends a mode the api accepts.
+- **Why:** cold review of #1128 (D-2441): a member saw the disabled form, the domains and the DNS challenges whenever the api answered 200; a draft could outlive an org change; and a legacy `anyone` left no radio checked and saved into a 400.
+- **Trade-off:** picking a workspace in the switcher already navigates home, so the key is a guard for other ways the shown org can change, not a fix seen today.
+
+## D-2442 The SSO page shows break-glass owners from the api
+- **Date:** 2026-12-10
+- **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
+- **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
+- **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
+
 ## D-2407 Export my data is built at once, kept 7 days and served only to the person's session
 - **Date:** 2026-12-10
 - **Decision:** REQ-726 part three. `POST /account/export` calls an owner's function, `relay_create_account_export`, which gathers the person's account, links, terms acceptances, memberships, key metadata, sessions and up to 5,000 approval decisions into one jsonb document in the same transaction, stores it in `account_exports` for 7 days, and answers. The api role holds no grant on the table; `relay_account_exports` and `relay_account_export_document` return only the caller's own, unexpired rows. One export per person per hour, serialised by a per-user advisory lock taken before the user row (KEY SHARE); each create also deletes up to 100 lapsed exports, and the api's 10-minute account sweep deletes the rest through `relay_purge_account_exports`. Each download is audited (`account_data_downloaded`); the list is not. The outbox template CHECK is re-added `NOT VALID`, since it only adds a value, so the deploy doesn't scan every settled email under the table lock. It stays NOT VALID by design: every row written since is checked, and the rows before it hold only the older values. The ready email goes through the existing outbox in the same transaction, as a new `data_export` template whose link is the account page with the export id: no token, so the link alone downloads nothing.
