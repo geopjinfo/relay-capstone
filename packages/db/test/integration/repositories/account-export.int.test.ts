@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -343,5 +344,32 @@ describe('export my data (REQ-726 part three, D-2407)', () => {
     }
     const listed = await exports.list(me);
     expect(listed.map((e) => e.id)).toEqual(ids.slice(2).reverse());
+  });
+  it("REQ-726: the RUNBOOK's undo of 0200 runs cleanly, dry-run in a rolled-back transaction", async () => {
+    const runbook = readFileSync(
+      new URL('../../../../../docs/RUNBOOK.md', import.meta.url),
+      'utf8',
+    );
+    const section = runbook.slice(runbook.indexOf('### Undoing 0200'));
+    const undo = /```sql\n([\s\S]*?)```/.exec(section)?.[1] ?? '';
+    expect(undo).toContain('DROP TABLE account_exports;');
+    const me = await newUser();
+    expect(await exports.create(me, newId())).toBe('created');
+    await db.pool.query(
+      `INSERT INTO email_outbox (id, template, to_address, subject, body_text)
+       VALUES ($1, 'data_export', 'b@example.com', 's', 't')`,
+      [`eml_${randomUUID()}`],
+    );
+    const client = await db.pool.connect();
+    try {
+      await client.query(undo.replace(/^COMMIT;\s*$/m, ''));
+      const left = await client.query(`SELECT to_regclass('account_exports') AS t`);
+      expect(left.rows[0]).toEqual({ t: null });
+      await client.query('ROLLBACK');
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release(true);
+    }
+    expect((await exports.list(me)).length).toBe(1);
   });
 });

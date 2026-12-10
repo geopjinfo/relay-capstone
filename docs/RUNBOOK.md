@@ -1316,6 +1316,32 @@ Sign-up verification, password reset and invitations (REQ-728, D-2052) go throug
 - **Bodies aren't kept.** A sent or failed row has no subject or body, because the body carried a live link. Settled rows are deleted after 7 days.
 - **Duplicate over SMTP.** A worker killed between the server accepting the email and the row settling sends it again on the retry. Both carry the outbox id in the Message-ID. A duplicate link is harmless: only the newest verify or reset link for a person works.
 
+## Data exports
+
+A signed-in person can export their data from the account page (REQ-726, D-2407). The api builds the JSON file in the request, keeps it 7 days in `account_exports`, and in multi mode emails a `data_export` notice through the outbox above.
+
+- **Someone asks how big exports get.** `SELECT count(*), sum(bytes) FROM account_exports`. The approval decisions are capped at 5,000 per file, so a file stays in the low megabytes.
+- **Lapsed files.** The api's account sweep deletes them every 10 minutes (with the TOTP set-up sweep), and each new export deletes up to 100. A sweep failure logs `could not sweep lapsed TOTP set-ups or data exports`; lapsed files are already hidden from the list and download.
+- **429 on export.** One per person per hour, by design; the answer's `Retry-After` says when.
+
+### Undoing 0200
+
+Forward-only like the others, and the previous release ignores the table. If it must go, stop the apis first (a running one would still serve the routes), then run this as the schema owner. Queued `data_export` emails are dropped, since the older check can't hold them.
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+DROP FUNCTION relay_create_account_export(text, text);
+DROP FUNCTION relay_purge_account_exports(integer);
+DROP FUNCTION relay_account_exports(text);
+DROP FUNCTION relay_account_export_document(text, text);
+DROP TABLE account_exports;
+DELETE FROM email_outbox WHERE template = 'data_export';
+ALTER TABLE email_outbox DROP CONSTRAINT email_outbox_template_check;
+ALTER TABLE email_outbox ADD CONSTRAINT email_outbox_template_check CHECK (template IN ('verify_email', 'reset_password', 'invite'));
+DELETE FROM pgmigrations WHERE name = '0200_account_exports';
+COMMIT;
+```
+
 ## Inbound email
 
 With `RELAY_INBOUND_EMAIL=true` on the api (production only), a workflow with a webhook trigger can be started by email through Postmark (REQ-468, D-1498).
