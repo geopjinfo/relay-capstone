@@ -2126,7 +2126,7 @@ export function wireApi(w: Wiring): WiredApi {
               local: localOn,
               oidc: oidcOn,
               providers: [...(providerSignIn?.providers ?? [])],
-              // TODO: true once POST /signup lands with personal-org provisioning (REQ-720).
+              // TODO(REQ-720): true once POST /signup lands with personal-org provisioning.
               signup: false,
               password_reset: accountEmail !== null && localOn,
               captcha_site_key: null,
