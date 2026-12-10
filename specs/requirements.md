@@ -1603,10 +1603,10 @@ Part two, spend roll-ups (D-1351):
 - Helm refuses to render when `worker.terminationGracePeriodSeconds` is at or below `worker.env.WORKER_DRAIN_MS` (default 30000) converted to seconds plus 5 s. The error gives the grace period and drain interval.
 
 ### REQ-643 Due-work gauge and saturation alert (v2 Should, G5)
-- The worker exposes `relay_jobs_due_or_leased` as a gauge whose help names the KEDA query.
+- The worker exposes `relay_jobs_due_or_leased` as a gauge whose help names the KEDA query and says multi mode leaves out suspended orgs' work, unlike the PostgreSQL trigger (REQ-780).
 - The gauge refreshes on every scrape alongside `relay_queue_depth`.
 - A count error is logged and the scrape omits that sample.
-- The repository and KEDA PostgreSQL trigger use the same predicate and cap of 100,000 jobs.
+- In single mode the gauge reads the repository's unfiltered count, which uses the same statement, predicate and cap of 100,000 jobs as the KEDA PostgreSQL trigger. In multi mode it reads the filtered count instead, which takes a suspended org's due jobs and expired leases off that count (REQ-780, D-2269).
 - The count includes every leased job and every ready job due on the database clock after restoring its priority credit.
 - `RelayWorkersSaturated` fires after 15 minutes with Deployment replicas equal to the KEDA HPA maximum and a positive 15-minute derivative of the due-work gauge for that Deployment.
 - `keda.prometheusRule.enabled` defaults to false and enables the saturation PrometheusRule when KEDA is on.

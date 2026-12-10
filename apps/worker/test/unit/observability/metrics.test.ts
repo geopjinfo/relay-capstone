@@ -147,6 +147,14 @@ describe('worker metrics', () => {
     expect(count).toHaveBeenCalledTimes(3);
   });
 
+  it("REQ-780: the due-work gauge's help says multi mode leaves out suspended orgs, unlike the PostgreSQL trigger", async () => {
+    const help = (await metrics().registry.metrics())
+      .split('\n')
+      .find((l) => l.startsWith('# HELP relay_jobs_due_or_leased '));
+    expect(help).toContain("the KEDA query's count");
+    expect(help).toMatch(/multi mode leaves out suspended orgs'.+PostgreSQL trigger counts/);
+  });
+
   it('REQ-061: two registries never share samples', async () => {
     const a = metrics();
     const b = metrics();
