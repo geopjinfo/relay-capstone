@@ -368,6 +368,30 @@ describe('database roles', () => {
     }
   });
 
+  it('REQ-752: only the api role may run the plan member and anchor workspace functions, definer functions with a pinned path', async () => {
+    for (const fn of [
+      'relay_plan_member_counted(text)',
+      'relay_org_anchor_workspace(text, text)',
+    ]) {
+      const res = await db.pool.query<{ role: string; ok: boolean }>(
+        `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok
+         FROM unnest($1::text[]) r ORDER BY 1`,
+        [[...ROLES, 'public'], fn],
+      );
+      for (const row of res.rows)
+        expect(row.ok, `${row.role} ${fn}`).toBe(row.role === 'relay_api');
+      const def = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+        `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE oid = $1::regprocedure`,
+        [fn],
+      );
+      expect(def.rows[0]?.definer, fn).toBe(true);
+      expect(
+        def.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog')),
+        fn,
+      ).toBe(true);
+    }
+  });
+
   it('REQ-385: only the api role may run relay_intake_holds_exist, a definer function with a pinned path', async () => {
     const res = await db.pool.query<{ role: string; ok: boolean }>(
       `SELECT r AS role, has_function_privilege(r, 'relay_intake_holds_exist()', 'EXECUTE') AS ok

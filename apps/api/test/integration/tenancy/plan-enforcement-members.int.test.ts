@@ -189,9 +189,12 @@ describe('plan limits on workspaces and members in multi mode (REQ-752)', () => 
   it('REQ-752: an invite is refused at the members limit and nothing is written', async () => {
     const made = await org('plan-invite-full', { members: 1 });
     const invites = () =>
-      count('SELECT count(*)::text AS n FROM workspace_invites WHERE workspace_id = $1', [
-        made.workspace,
-      ]);
+      count(
+        `SELECT ((SELECT count(*) FROM workspace_invites WHERE workspace_id = $1)
+           + (SELECT count(*) FROM audit_events WHERE workspace_id = $1
+                AND action = 'invite_issued'))::text AS n`,
+        [made.workspace],
+      );
     const res = await send(
       h,
       ana,
@@ -226,6 +229,16 @@ describe('plan limits on workspaces and members in multi mode (REQ-752)', () => 
     const cy = await person(owner, 'cy@plan.example', 'oidc');
     const boToken = await issue(bo.email);
     const cyToken = await issue(cy.email);
+    // Each issue is audited in the request's workspace, not the install's default one.
+    const issued = await owner.tdb.pool.query<{ workspace_id: string }>(
+      `SELECT workspace_id FROM audit_events WHERE action = 'invite_issued'
+          AND workspace_id IN (SELECT id FROM workspaces WHERE org_id = $1)`,
+      [made.id],
+    );
+    expect(issued.rows).toEqual([
+      { workspace_id: made.workspace },
+      { workspace_id: made.workspace },
+    ]);
     const accept = acceptIn(h, made.workspace);
 
     const joined = await accept(bo, boToken);

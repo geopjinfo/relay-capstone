@@ -208,8 +208,10 @@ export function createOrgService(deps: {
     }
     const { uow, log } = deps.planLimits;
     // Any workspace of the org will do: the plan and the count are the org's.
-    const anchor = (await deps.orgs.workspaces(user.id, orgId))[0]?.id;
-    if (anchor === undefined) return denied;
+    const anchor = await deps.orgs.anchorWorkspace(user.id, orgId);
+    // adminOf has passed and every org keeps a workspace, so none means a demotion raced this
+    // request or the data is broken: a server fault, not a caller to refuse.
+    if (anchor === null) return fail('internal_error', 'The org has no workspace to act in');
     return uow(anchor).transaction(async (repos) => {
       const planned = await planAdmits(repos, 'workspaces', log);
       if (!planned.ok) return planned;

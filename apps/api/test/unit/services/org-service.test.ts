@@ -37,6 +37,7 @@ function repo(
     },
     touchWorkspace: () => Promise.resolve(),
     workspaces: () => Promise.resolve([]),
+    anchorWorkspace: () => Promise.resolve(null),
     createOrg: (...args: unknown[]) => {
       calls.push(['createOrg', ...args]);
       return Promise.resolve(over.write ?? 'done');
@@ -367,22 +368,27 @@ describe('plan workspace limits (REQ-752)', () => {
     personal: false,
   };
   const log = pino({ level: 'silent' });
-  const ws = (id: string) => ({
-    id,
-    slug: id,
-    name: id,
-    members: 1,
-    runsThisPeriod: 0,
-    archived: false,
-    createdAt: new Date(0),
-  });
 
-  function planned(used: number, max: number | null, write: SpaceWrite = 'done') {
+  function planned(
+    used: number,
+    max: number | null,
+    write: SpaceWrite = 'done',
+    anchor: string | null = 'ws_one',
+  ) {
     const r = repo({ access: admin });
     const anchors: string[] = [];
     const created: unknown[][] = [];
     const reads: string[] = [];
-    const orgs: OrgRepository = { ...r.orgs, workspaces: () => Promise.resolve([ws('ws_one')]) };
+    const looked: unknown[][] = [];
+    const orgs: OrgRepository = {
+      ...r.orgs,
+      // The org's workspace list would aggregate runs and members; the create never reads it.
+      workspaces: () => Promise.reject(new Error('workspaces is not for the create')),
+      anchorWorkspace: (...args) => {
+        looked.push(args);
+        return Promise.resolve(anchor);
+      },
+    };
     const repos: PlannedWorkspaceRepos = {
       plans: {
         current: () =>
@@ -416,7 +422,7 @@ describe('plan workspace limits (REQ-752)', () => {
         },
       },
     });
-    return { service, anchors, created, reads, direct: r.calls };
+    return { service, anchors, created, reads, looked, direct: r.calls };
   }
   const create = (p: ReturnType<typeof planned>) =>
     p.service.createWorkspace(ANA, 'acme', { name: 'Ops', slug: 'ops' });
@@ -428,8 +434,18 @@ describe('plan workspace limits (REQ-752)', () => {
       code: 'plan_limit_reached',
       details: [{ path: 'plan.limits.workspaces', message: '2 of 2 used' }],
     });
+    expect(p.looked).toEqual([['usr_ana', 'org_a']]);
     expect(p.anchors).toEqual(['ws_one']);
     expect(p.reads).toEqual(['workspaces']);
+    expect(p.created).toEqual([]);
+  });
+
+  it('REQ-752: an org admin whose org gives no anchor workspace gets an internal error, not a 403, and nothing is read or written', async () => {
+    const p = planned(0, 4, 'done', null);
+    const res = await create(p);
+    expect(res.ok ? null : res.error.code).toBe('internal_error');
+    expect(p.anchors).toEqual([]);
+    expect(p.reads).toEqual([]);
     expect(p.created).toEqual([]);
   });
 

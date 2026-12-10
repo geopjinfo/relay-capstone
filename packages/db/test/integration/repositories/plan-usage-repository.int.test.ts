@@ -162,4 +162,36 @@ describe('plan usage (REQ-752)', () => {
       client.release();
     }
   });
+
+  it("REQ-752: the anchor workspace is one of the org's, live first, for its owners and admins only", async () => {
+    await db.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_s', 'S');
+      INSERT INTO workspaces (id, org_id, name, archived_at) VALUES ('ws_s0', 'org_s', 'S0', now());
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_s2', 'org_s', 'S2'), ('ws_s1', 'org_s', 'S1');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES ('usr_p1', 'org_s', 'admin'),
+        ('usr_p2', 'org_s', 'member');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_s1', 'usr_q1', 'owner')`);
+    const client = await db.pool.connect();
+    const anchor = async (user: string, org: string) =>
+      (
+        await client.query<{ id: string | null }>(
+          'SELECT relay_org_anchor_workspace($1, $2) AS id',
+          [user, org],
+        )
+      ).rows[0]?.id;
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_api');
+      expect(await anchor('usr_p1', 'org_s')).toBe('ws_s1');
+      expect(await anchor('usr_p1', 'org_p')).toBe('ws_p1');
+      // A plain member, someone with only a workspace role, and a stranger get nothing.
+      expect(await anchor('usr_p2', 'org_s')).toBeNull();
+      expect(await anchor('usr_q1', 'org_s')).toBeNull();
+      expect(await anchor('usr_q1', 'org_p')).toBeNull();
+      expect(await anchor('usr_p1', 'org_missing')).toBeNull();
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
 });
