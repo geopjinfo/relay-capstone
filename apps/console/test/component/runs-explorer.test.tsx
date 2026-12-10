@@ -208,6 +208,22 @@ describe('runs list v2', () => {
       'Trigger',
     ]);
     expect(screen.getByRole('heading', { level: 2, name: 'Matching runs' })).toBeInTheDocument();
+    expect(screen.getByText('2 shown')).toBeInTheDocument();
+  });
+
+  it('REQ-246: the eyebrow says one run in the last hour, and an empty list still shows 0 shown', async () => {
+    const HOUR_AGO = new Date(NOW.getTime() - 3_600_000).toISOString();
+    const one = stats(HOUR_AGO);
+    renderSignedIn({
+      hash: '#/runs?range=1h',
+      routes: {
+        [`GET /runs?createdFrom=${enc(HOUR_AGO)}`]: () => json(200, page([])),
+        [`GET /stats?from=${enc(HOUR_AGO)}`]: () =>
+          json(200, { ...one, runs: { ...one.runs, total: 1 } }),
+      },
+    });
+    expect(await screen.findByText('1 run in the last hour')).toBeInTheDocument();
+    expect(screen.getByText('0 shown')).toBeInTheDocument();
   });
 
   it('REQ-246: with no range, one press counts the last 24 hours (#662)', async () => {

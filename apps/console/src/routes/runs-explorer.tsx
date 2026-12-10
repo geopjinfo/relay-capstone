@@ -10,6 +10,7 @@ import {
   toRunSort,
   toTimeRange,
   type RunFilter,
+  type TimeRange,
 } from '../app/run-filter.js';
 import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
@@ -47,6 +48,13 @@ const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 const CELL =
   'max-md:flex max-md:gap-2 max-md:border-0 max-md:py-0.5 max-md:before:w-24 ' +
   'max-md:before:shrink-0 max-md:before:text-fg-muted max-md:before:content-[attr(data-label)]';
+
+const WINDOW_PHRASE: Readonly<Record<TimeRange, string>> = {
+  '1h': 'last hour',
+  '24h': 'last 24 hours',
+  '7d': 'last 7 days',
+  '30d': 'last 30 days',
+};
 
 function byDuration(rows: RunSummary[]): RunSummary[] {
   return [...rows].sort((a, b) => (b.duration_ms ?? -1) - (a.duration_ms ?? -1));
@@ -200,14 +208,15 @@ export function RunsExplorer(props: {
     });
   };
 
-  // The count of the window, as the app preview's eyebrow, once /stats has it (D-2351).
-  const total = filter.range === null ? undefined : counts.data?.runs.total;
+  // The count of the window, as the app preview's eyebrow, once /stats has it (D-2351). The
+  // page remounts per filter set, so the counts always belong to this window.
+  const total = filter.range === null || counts.isError ? undefined : counts.data?.runs.total;
   const eyebrow =
     filter.workflowId !== null
       ? 'One workflow'
       : total === undefined || filter.range === null
         ? 'Every workflow'
-        : `${String(total)} run${total === 1 ? '' : 's'} in the ${TIME_RANGES[filter.range].label.toLowerCase()}`;
+        : `${String(total)} run${total === 1 ? '' : 's'} in the ${WINDOW_PHRASE[filter.range]}`;
   return (
     <section aria-labelledby="runs-title" className="@container">
       <PageHeader
@@ -307,7 +316,7 @@ export function RunsExplorer(props: {
           title="Matching runs"
           flush
           actions={
-            rows.length > 0 && (
+            first.isSuccess && (
               <span className="font-mono text-xs text-fg-muted tabular-nums">
                 {`${String(held.visible.length)}${history.hasMore ? '+' : ''} shown`}
               </span>
