@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Sliding nav mark (REQ-241, D-2153): the current section's bar slides from the section you left to the one you opened; it just moves under reduced motion.
 - Signed-in request limit in multi mode (REQ-787, D-2111): with `RELAY_TENANCY=multi` and `RELAY_RATE_LIMITS` on, each signed-in user gets `RELAY_RATE_SESSION` (default 1200) platform requests per window across all their sessions, then 429 `rate_limited` with `Retry-After`. Migration 0146 adds the `session` scope to `rate_limit_buckets`. Single mode and the graded OpenAPI document are unchanged; ASVS V2.4.1 moves from Not met to Partial in multi mode.
 - Side-channel leak suite, part two (REQ-762, D-2171): every GET probe answers tenant B's id exactly as it answers an id nobody holds, every id-filtered list and export given B's value shows none of B, and B's lists show none of A after A has warmed every cache.
 - Side-channel leak suite, part one (REQ-762, D-2170): in multi mode, tenant A's SSE stream, its change-feed webhook deliveries and its request log lines carry none of tenant B's runs or ids while B runs alongside; filtered and resumed streams are checked too.
