@@ -5276,6 +5276,14 @@ Part two (D-1601) is the panel on the Try page.
 - With `multi`, the api refuses to start when `RELAY_DEMO_TOKEN` is set or `RELAY_HOSTED_DEMO` is on, and when its database role bypasses row-level security (a superuser, a `BYPASSRLS` role or the owner of the tenant tables). The worker refuses `multi` with `RELAY_SSRF_GUARD` off or `RELAY_EMAIL_TRANSPORT=none` (D-2001).
 - Single mode behaves exactly as before: no other setting reads the mode yet.
 
+### REQ-704 Two-tenant fixture (v3 Must, T0)
+- `seedTwoTenants(pool, options)` in `test/harness/two-tenant.ts` seeds tenant A and tenant B in one transaction through the owner pool and returns each tenant's ids: org, workspace, user and email, API key id and token, a published workflow, a run parked on its approval gate with its pending approval, a secret, a connection with its version, and a workspace-scope AI budget.
+- Tenant B always gets its own org and workspace. Tenant A defaults to `org_default`/`ws_default`, the workspace single mode serves; `a: 'fresh'` gives A its own org too.
+- Every call makes fresh ids, so a test file can seed more than once. A and B share no id.
+- API keys are made by the caller's `mintApiKey` when given, so api tests get tokens that authenticate; without it the stored key is one no api accepts.
+- As `relay_api` with A's workspace set, A's seeded rows are visible and none of B's are, including B's org membership and workspace.
+- Every leak and isolation suite (REQ-760, REQ-761, REQ-762) seeds from it rather than its own rows.
+
 ## v3 T1 tenant routing
 
 ### REQ-710 Tenant context resolver (v3 Must, T1)
@@ -5305,3 +5313,13 @@ Part one (D-2006): webhooks.
 - The `workspace_id` default on `workflows`, `runs`, `steps`, `approvals` and `jobs` follows the transaction's `relay.workspace_id` and falls back to `ws_default` where none is set, so a job enqueued for a webhook's run lands in the run's workspace. Single mode writes the same rows as before.
 - Part two covers Slack and Teams callbacks, inbound approval links, invite tokens and sample captures.
 
+## v3 T6 isolation and the leak suite
+
+### REQ-760 Cross-tenant API leak suite (v3 Must, T6)
+Part one (D-2032) builds the suite and the matrix and runs it in single mode; later gates turn unseeded and session-only entries into 404 probes.
+- `apps/api/test/leak/leak-matrix.ts` has one entry per operation in `apps/api/openapi.production.json`. A unit test fails when an operation has no entry or an entry names an operation the document no longer has, so a new route can't merge without saying how its isolation is checked.
+- Each entry is one of: `probe` (the path names tenant B's resource; the answer is 404), `list` (a read with no tenant id in the path; it may succeed but shows nothing of B), `write` (a write with no tenant id; whatever it answers, B's rows don't change), `upsert` (a create-or-replace by a per-workspace name; A may make its own row under B's name and B's row doesn't change; run last), `unseeded` (names a parameter the two-tenant fixture doesn't seed yet, listed exactly), or `exempt` (not reached with a tenant token, with the reason and what guards it).
+- A probe passes only on 404 with error code `not_found` from a registered route, so a disabled feature or a missing route can't pass for isolation. A list, write or upsert must answer 2xx. Any other answer is listed in the entry with a reason, and a probe may never answer 2xx. Today these are routes the demo token can't use (403, checked again with a signed-in tenant A in T1), promotion bundles whose hash is checked before the lookup (422), and writes that refuse the sampled body and store nothing.
+- `apps/api/test/integration/cross-tenant-leak.int.test.ts` starts the api with every production route on, seeds two tenants (REQ-704) with A in the workspace the demo token serves, and calls every probe, list, write and upsert as A with B's ids, in declaration order with upserts last. Required headers, query and a JSON body are sampled from the operation's schema, so the call reaches the lookup instead of stopping at validation; an entry can override a field.
+- No answer may contain B's org, workspace, user, email, key, workflow, run, approval, secret or connection id or name, other than one the request itself carried. After every call, B's rows in every table with a `workspace_id` (from the catalog), plus B's org, workspace, org memberships and user, are byte-for-byte what they were.
+- A canary test plants B's name in A's workflow list and shows the check catches it.
