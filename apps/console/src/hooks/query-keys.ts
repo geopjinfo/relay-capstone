@@ -1,4 +1,5 @@
 import type { RunStatus } from '@relay/contract';
+import type { Query } from '@tanstack/react-query';
 import type { RunListParams } from '../api/endpoints.js';
 
 export const ATTENTION_RUN_STATUSES = [
@@ -171,3 +172,11 @@ export const queryKeys = {
   supportRun: (orgId: string, workspaceId: string, runId: string) =>
     ['operator', 'support', orgId, 'run', workspaceId, runId] as const,
 };
+
+/**
+ * For cache-wide resets: the operator's reads belong to the install, not the workspace, and each
+ * support read writes audit rows in the tenant's workspaces, so a workspace switch leaves them be.
+ */
+export function outsideOperator(query: Query): boolean {
+  return query.queryKey[0] !== queryKeys.operator()[0];
+}

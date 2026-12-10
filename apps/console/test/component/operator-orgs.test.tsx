@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { ACME, BETA, multiTenant } from '../support/operator.js';
@@ -71,6 +71,33 @@ describe('operator orgs list (REQ-780)', () => {
     expect(single.calls.some((c) => c.path.startsWith('/operator/'))).toBe(false);
   });
 
+  it('REQ-780: the operator probe is asked once a session, even after the cache would collect it', async () => {
+    // Faked from the start, so the cache's five-minute collection timer is one of them.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      const view = open({}, '#/settings/admin');
+      expect(await screen.findByRole('link', { name: 'Operator' })).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6 * 60_000);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(screen.getByRole('link', { name: 'Operator' })).toBeInTheDocument();
+      expect(view.calls.filter((c) => c.path === '/operator/orgs?limit=1')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('REQ-780: an operator held by two-step sign-in (a 403 probe) still gets the link', async () => {
+    open({ [PROBE]: () => apiError(403, 'forbidden', 'Turn on two-step sign-in') }, '#/');
+    expect(await screen.findByRole('link', { name: 'Operator' })).toHaveAttribute(
+      'href',
+      '#/operator/orgs',
+    );
+  });
+
   it('REQ-780: a non-operator is told the page is not theirs; an operator without TOTP is told why', async () => {
     const view = open({ [LIST]: () => apiError(404, 'not_found', 'Route not found') });
     expect(await screen.findByText('Only platform operators can open this page.')).toBeVisible();
@@ -123,6 +150,45 @@ describe('operator orgs list (REQ-780)', () => {
     await user.type(dialog.getByLabelText('Reason'), 'Abuse');
     await user.click(dialog.getByRole('button', { name: 'Suspend organization' }));
     expect(await dialog.findByRole('alert')).toHaveTextContent('No such organization');
+  });
+
+  it('REQ-780: suspend is sent once, its button off while the first is on its way', async () => {
+    const user = userEvent.setup();
+    let answer: (r: Response) => void = () => undefined;
+    const view = open({
+      'POST /operator/orgs/org_acme/suspend': () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    await user.click(await screen.findByRole('button', { name: /^Suspend\s*Acme/ }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Suspend Acme?' }));
+    await user.type(dialog.getByLabelText('Reason'), 'Abuse');
+    const submit = dialog.getByRole('button', { name: 'Suspend organization' });
+    await user.click(submit);
+    await waitFor(() => {
+      expect(submit).toBeDisabled();
+    });
+    await user.click(submit);
+    answer(json(200, { ...ACME, suspended: true, suspended_reason: 'Abuse' }));
+    expect(await screen.findByText('Acme suspended.')).toBeInTheDocument();
+    expect(view.calls.filter((c) => c.path === '/operator/orgs/org_acme/suspend')).toHaveLength(1);
+  });
+
+  it('REQ-780: a refused unsuspend stays in its dialog with the api error', async () => {
+    const user = userEvent.setup();
+    open({
+      'POST /operator/orgs/org_beta/unsuspend': () =>
+        apiError(404, 'not_found', 'No such organization'),
+    });
+    await user.click(await screen.findByRole('button', { name: /Unsuspend\s*Beta/ }));
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Unsuspend Beta?' }));
+    await user.click(dialog.getByRole('button', { name: 'Unsuspend organization' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('No such organization');
+    expect(screen.getByRole('alertdialog', { name: 'Unsuspend Beta?' })).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('REQ-780: unsuspend asks first, and cancelling sends nothing', async () => {

@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { SupportRunDetail, SupportRunList, SupportWorkflowList } from '@relay/contract';
+import { focusManager } from '@tanstack/react-query';
+import type {
+  MyOrgs,
+  SupportRunDetail,
+  SupportRunList,
+  SupportWorkflowList,
+} from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
@@ -74,6 +80,27 @@ const withGrant: Record<string, Responder> = {
   [`GET ${SUPPORT}runs`]: () => json(200, RUNS),
   [`GET ${SUPPORT}workspaces/ws_1/runs/run_1`]: () => json(200, DETAIL),
 };
+
+const MY_ORGS: MyOrgs = {
+  orgs: [
+    {
+      id: 'org_ops',
+      slug: 'ops',
+      name: 'Ops',
+      role: 'owner',
+      personal: false,
+      workspaces: [
+        { id: 'ws_a', slug: 'a', name: 'Alpha', role: 'owner', archived: false },
+        { id: 'ws_b', slug: 'b', name: 'Bravo', role: 'owner', archived: false },
+      ],
+    },
+  ],
+  last_used: { org_id: 'org_ops', workspace_id: 'ws_a' },
+  can_create_org: true,
+};
+
+const supportReads = (calls: Recorded[]): number =>
+  calls.filter((c) => c.path.startsWith(SUPPORT)).length;
 
 const sent = (calls: Recorded[], method: string, path: string): unknown =>
   JSON.parse(calls.findLast((c) => c.method === method && c.path === path)?.body ?? 'null');
@@ -224,6 +251,76 @@ describe('operator support reads (REQ-781)', () => {
     );
     expect(
       await screen.findByText(/That run isn't in this organization, or support access has ended/),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-781: a workspace switch never reads support data again', async () => {
+    const user = userEvent.setup();
+    const view = open({ ...withGrant, 'GET /me/orgs': () => json(200, MY_ORGS) });
+    await pageHeading('Acme');
+    await user.click(screen.getByRole('button', { name: 'Read under support access' }));
+    expect(await screen.findByText(/Support access until/)).toBeInTheDocument();
+    expect(supportReads(view.calls)).toBe(2);
+    await user.click(await screen.findByRole('button', { name: /Ops \/ Alpha/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: /Bravo/ }));
+    expect(await screen.findByRole('button', { name: /Ops \/ Bravo/ })).toBeInTheDocument();
+    // Back on the org, the lists read before the switch are still there, unread.
+    window.location.hash = '#/operator/orgs/org_acme';
+    await pageHeading('Acme');
+    await user.click(screen.getByRole('button', { name: 'Read under support access' }));
+    expect(await screen.findByText(/Support access until/)).toBeInTheDocument();
+    expect(supportReads(view.calls)).toBe(2);
+  });
+
+  it('REQ-781: window focus and a limits change never read support data again', async () => {
+    const user = userEvent.setup();
+    const view = open({
+      ...withGrant,
+      'PUT /operator/orgs/org_acme/limits': () =>
+        json(200, { ...ACME, limits_override: { runs_per_month: 2000 } }),
+    });
+    await pageHeading('Acme');
+    await user.click(screen.getByRole('button', { name: 'Read under support access' }));
+    expect(await screen.findByText(/Support access until/)).toBeInTheDocument();
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    focusManager.setFocused(undefined);
+    await user.click(screen.getByRole('button', { name: 'Edit override' }));
+    const form = within(screen.getByRole('form', { name: 'Limits override' }));
+    await user.selectOptions(form.getByLabelText('Runs a month: source'), 'set');
+    await user.type(form.getByLabelText('Runs a month: value'), '2000');
+    await user.click(form.getByRole('button', { name: 'Save override' }));
+    expect(await screen.findByText('Limits saved.')).toBeInTheDocument();
+    expect(supportReads(view.calls)).toBe(2);
+    expect(screen.getByText(/Support access until/)).toBeInTheDocument();
+  });
+
+  it('REQ-781: Read again reads the lists and the open run again, only when pressed', async () => {
+    const user = userEvent.setup();
+    const view = open(withGrant, '#/operator/orgs/org_acme?ws=ws_1&run=run_1');
+    expect(await screen.findByRole('region', { name: 'Run steps' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(supportReads(view.calls)).toBe(3);
+    });
+    const again = screen.getByRole('button', { name: 'Read again' });
+    await user.click(again);
+    await waitFor(() => {
+      expect(supportReads(view.calls)).toBe(6);
+    });
+    await waitFor(() => {
+      expect(again).toBeEnabled();
+    });
+  });
+
+  it('REQ-781: with no grant, the operator is pointed to Admin > Access > Support access', async () => {
+    const user = userEvent.setup();
+    open();
+    await pageHeading('Acme');
+    await user.click(screen.getByRole('button', { name: 'Read under support access' }));
+    expect(
+      await screen.findByText(/grants it from Admin > Access > Support access\./),
     ).toBeInTheDocument();
   });
 });

@@ -3,7 +3,6 @@ import { useId, useState, type JSX } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
 import { hrefFor } from '../../app/router.js';
 import { Button } from '../../components/button.js';
-import { ConfirmDialog } from '../../components/confirm-dialog.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { FormDialog } from '../../components/form-dialog.js';
 import { useToast } from '../../components/toaster.js';
@@ -49,7 +48,9 @@ export function SuspendControl(props: { org: OperatorOrg }): JSX.Element {
   const problem = reasonProblem(reason);
   const shown = tried ? problem : null;
 
+  // Both questions keep their refusal inside, so backing out drops it with the dialog.
   const close = (): void => {
+    change.reset();
     setAsking(null);
     setReason('');
     setTried(false);
@@ -80,12 +81,12 @@ export function SuspendControl(props: { org: OperatorOrg }): JSX.Element {
           Suspend<span className="sr-only"> {org.name}</span>
         </Button>
       )}
-      {asking === null && change.error !== null && <ErrorBanner error={change.error} />}
       <FormDialog
         open={asking === 'suspend'}
         title={`Suspend ${org.name}?`}
         description="Its manual triggers, webhooks, schedules and re-runs are refused until you unsuspend it. Runs already going finish. The reason is recorded in its audit log."
         submit="Suspend organization"
+        submitDisabled={change.isPending}
         returnFocus
         onCancel={close}
         onSubmit={() => {
@@ -125,29 +126,29 @@ export function SuspendControl(props: { org: OperatorOrg }): JSX.Element {
         </div>
         {change.error !== null && <ErrorBanner error={change.error} />}
       </FormDialog>
-      <ConfirmDialog
-        copy={
-          asking === 'unsuspend'
-            ? {
-                title: `Unsuspend ${org.name}?`,
-                description: 'Its triggers, webhooks and schedules start runs again at once.',
-                confirm: 'Unsuspend organization',
-              }
-            : null
-        }
+      <FormDialog
+        open={asking === 'unsuspend'}
+        title={`Unsuspend ${org.name}?`}
+        description="Its triggers, webhooks and schedules start runs again at once."
+        submit="Unsuspend organization"
+        submitDisabled={change.isPending}
+        returnFocus
         onCancel={close}
-        onConfirm={() => {
-          close();
+        onSubmit={() => {
+          // Closed only once the api agrees, so a refusal stays beside the question.
           change.mutate(
             { kind: 'unsuspend' },
             {
               onSuccess: () => {
+                close();
                 toast({ title: `${org.name} unsuspended.`, tone: 'success' });
               },
             },
           );
         }}
-      />
+      >
+        {change.error !== null && <ErrorBanner error={change.error} />}
+      </FormDialog>
     </div>
   );
 }

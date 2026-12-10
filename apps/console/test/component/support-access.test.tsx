@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SupportGrant } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
@@ -131,5 +131,38 @@ describe('org support access (REQ-781)', () => {
     const admin = within(await screen.findByRole('navigation', { name: 'Admin' }));
     expect(await admin.findByRole('link', { name: 'Sign-in and access' })).toBeInTheDocument();
     expect(admin.queryByRole('link', { name: 'Support access' })).toBeNull();
+  });
+
+  it('REQ-781: a confirmed revoke moves focus to the grant list it left', async () => {
+    const user = userEvent.setup();
+    let revoked = false;
+    open({
+      'GET /support-access': () => json(200, { grants: revoked ? [] : [GRANT] }),
+      'POST /support-access/sgr_1/revoke': () => {
+        revoked = true;
+        return json(200, GRANT);
+      },
+    });
+    await pageHeading('Support access');
+    await user.click(await screen.findByRole('button', { name: /Revoke/ }));
+    const dialog = within(
+      await screen.findByRole('alertdialog', { name: 'Revoke support access?' }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Revoke access' }));
+    expect(await screen.findByRole('region', { name: 'No active grants' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Active grants' })).toHaveFocus();
+    });
+  });
+
+  it('REQ-781: a deep link on a single-mode production install says so without asking the api', async () => {
+    const view = renderSignedIn({ hash: '#/settings/admin/support-access' });
+    await pageHeading('Support access');
+    expect(
+      await screen.findByText(
+        'Support access needs a Relay install that hosts many organizations.',
+      ),
+    ).toBeInTheDocument();
+    expect(view.calls.some((c) => c.path.startsWith('/support-access'))).toBe(false);
   });
 });

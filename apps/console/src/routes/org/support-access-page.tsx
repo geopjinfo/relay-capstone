@@ -1,4 +1,4 @@
-import { useId, useState, type JSX } from 'react';
+import { useId, useRef, useState, type JSX } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
 import { Button } from '../../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../../components/confirm-dialog.js';
@@ -9,6 +9,9 @@ import { Time } from '../../components/time.js';
 import { useToast } from '../../components/toaster.js';
 import { useSupportAccess, type SupportAccessChange } from '../../hooks/use-support-access.js';
 import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from '../settings-controls.js';
+
+export const SUPPORT_ACCESS_SINGLE =
+  'Support access needs a Relay install that hosts many organizations.';
 
 /** The longest grant, as the contract's `SUPPORT_GRANT_MAX_HOURS` (D-2193): 7 days. */
 export const MAX_HOURS = 168;
@@ -35,6 +38,7 @@ export function SupportAccessPage(): JSX.Element {
   const { grants, change } = useSupportAccess();
   const toast = useToast();
   const hoursId = useId();
+  const grantsHeading = useRef<HTMLHeadingElement>(null);
   const [hours, setHours] = useState('24');
   const [tried, setTried] = useState(false);
   const [confirm, setConfirm] = useState<{ copy: ConfirmCopy; change: SupportAccessChange } | null>(
@@ -48,13 +52,14 @@ export function SupportAccessPage(): JSX.Element {
     return <p>Only organization owners and admins can grant support access.</p>;
   if (grants.isError)
     return <ErrorBanner error={grants.error} onRetry={() => void grants.refetch()} />;
-  if (grants.data === null)
-    return <p>Support access needs a Relay install that hosts many organizations.</p>;
+  if (grants.data === null) return <p>{SUPPORT_ACCESS_SINGLE}</p>;
 
   const run = (c: SupportAccessChange): void => {
     change.mutate(c, {
       onSuccess: () => {
         if (c.kind === 'grant') setTried(false);
+        // The revoked row and its button are gone, so focus lands on the list it left.
+        else grantsHeading.current?.focus();
         toast({
           title: c.kind === 'grant' ? 'Support access granted.' : 'Support access revoked.',
           tone: 'success',
@@ -121,7 +126,9 @@ export function SupportAccessPage(): JSX.Element {
         </div>
       </form>
       {change.error !== null && <ErrorBanner error={change.error} />}
-      <h2 className="m-0 text-base">Active grants</h2>
+      <h2 ref={grantsHeading} tabIndex={-1} className="m-0 text-base">
+        Active grants
+      </h2>
       {grants.data.grants.length === 0 ? (
         <EmptyState title="No active grants">
           <p>The platform operator can&apos;t read anything in this organization.</p>

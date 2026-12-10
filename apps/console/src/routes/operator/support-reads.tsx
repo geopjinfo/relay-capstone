@@ -1,6 +1,7 @@
 import type { SupportRunDetail, SupportRunList, SupportWorkflowList } from '@relay/contract';
 import { Link } from '@tanstack/react-router';
 import type { JSX } from 'react';
+import { Button } from '../../components/button.js';
 import { EmptyState } from '../../components/empty-state.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
@@ -18,7 +19,7 @@ const NO_GRANT = (
   <EmptyState title="No active support access">
     <p>
       This organization hasn&apos;t granted support access, or its grant has ended or been revoked.
-      An owner or admin grants it from Settings, Support access.
+      An owner or admin grants it from Admin &gt; Access &gt; Support access.
     </p>
   </EmptyState>
 );
@@ -215,6 +216,14 @@ function OpenRunSteps(props: { orgId: string; open: OpenRun }): JSX.Element {
  */
 export function SupportSection(props: { orgId: string; run: OpenRun | null }): JSX.Element {
   const { workflows, runs } = useSupportReads(props.orgId);
+  const run = useSupportRun(props.orgId, props.run);
+  const fetching = workflows.isFetching || runs.isFetching || run.isFetching;
+  // Only on this press: each read is audited again, so nothing re-reads in the background.
+  const readAgain = (): void => {
+    void workflows.refetch();
+    void runs.refetch();
+    if (props.run !== null) void run.refetch();
+  };
   let body: JSX.Element;
   if (workflows.isPending || runs.isPending) body = <Loading />;
   else if (workflows.isError)
@@ -238,9 +247,16 @@ export function SupportSection(props: { orgId: string; run: OpenRun | null }): J
     );
   return (
     <section aria-labelledby="operator-support-title" className="grid gap-2">
-      <h2 id="operator-support-title" className="m-0 text-base">
-        Support access
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="operator-support-title" className="m-0 text-base">
+          Support access
+        </h2>
+        {!workflows.isPending && !runs.isPending && (
+          <Button variant="secondary" disabled={fetching} onClick={readAgain}>
+            Read again
+          </Button>
+        )}
+      </div>
       {body}
     </section>
   );

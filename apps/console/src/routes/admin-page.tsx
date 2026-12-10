@@ -24,7 +24,7 @@ import { OrgMembersPage } from './org/org-members-page.js';
 import { WorkspacesPage } from './org/workspaces-page.js';
 import { UsagePage } from './org/usage-page.js';
 import { BillingPage } from './org/billing-page.js';
-import { SupportAccessPage } from './org/support-access-page.js';
+import { SUPPORT_ACCESS_SINGLE, SupportAccessPage } from './org/support-access-page.js';
 import { OrganizationPage } from './organization-page.js';
 import { ProjectsPage } from './projects-page.js';
 import { SystemHealthPanel } from './system-health.js';
@@ -314,6 +314,8 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         return <AccessPolicyPage writable={writable} />;
       case 'support-access':
         if (graded) return <p>Support access is available in production.</p>;
+        // A single-org install has no support access routes, so it isn't asked (REQ-781).
+        if (!multiTenancyEnabled(verified?.boot)) return <p>{SUPPORT_ACCESS_SINGLE}</p>;
         return <SupportAccessPage />;
       case 'members':
         if (graded) return <MemberRoleGuidance />;
