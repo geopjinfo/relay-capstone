@@ -763,6 +763,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - v3 sign-up, verify, reset and invite pages (REQ-720, 721, 723, 732, D-2120): focus moves to the new heading after each step and to the error after a failed submit, a gateway error no longer blames your connection, and accepting an invite refreshes the organization menu.
 - On a phone the console header is one row and the main nav one scrolling strip, so content starts near the top instead of under five rows of chrome (D-1987, REQ-241).
 - The overview runs chart shows empty hours as a baseline tick and names the hour with the most failures, so a quiet day no longer looks broken (D-1988, REQ-248).
+- A failed gateway key revoke always returns focus to its Revoke button, even on a busy machine where the next frame came before the button was enabled again (REQ-423, #996).
 - The builder uses the whole window: the nav column steps aside and the title and way back sit in the builder's own bar, so the canvas, Steps and form fit side by side from 1280 px (D-1984, REQ-315).
 - The core console pages open with a page header as in the app preview: a mono caps eyebrow, the title and the page's actions on one line (D-1986, REQ-302).
 - Dunning holds read the request's org in multi mode, with a two-tenant test that one org's overdue invoice never holds another org's triggers (REQ-773, REQ-711).

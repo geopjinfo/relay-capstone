@@ -314,6 +314,14 @@ export function GatewayKeys(): JSX.Element {
   const [status, setStatus] = useState('');
   const statusId = useId();
   const returnTo = useRef<HTMLButtonElement | null>(null);
+  // After a failed revoke, focus waits for the render that enables the button again: a
+  // disabled button ignores focus(), and on a busy machine a frame can come first (#996).
+  const refocus = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (revoke.isPending || refocus.current === null) return;
+    refocus.current.focus();
+    refocus.current = null;
+  }, [revoke.isPending, status]);
   if (isForbidden(keys.error) || keys.data === undefined)
     return (
       <SettingsReadState
@@ -404,9 +412,7 @@ export function GatewayKeys(): JSX.Element {
                 return;
               }
               setStatus(`Could not revoke ${label}. ${refusal(error, 'Try again.')}`);
-              requestAnimationFrame(() => {
-                button?.focus();
-              });
+              refocus.current = button;
             },
           });
         }}
