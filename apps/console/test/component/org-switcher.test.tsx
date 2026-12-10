@@ -36,10 +36,24 @@ const MY_ORGS: MyOrgs = {
   can_create_org: true,
 };
 
+const multiTenant = () =>
+  json(200, {
+    profile: 'production',
+    flags: [
+      {
+        name: 'RELAY_TENANCY',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'Multi-tenant mode',
+      },
+    ],
+  });
+
 function open(routes: Record<string, Responder> = {}) {
   return renderSignedIn({
     hash: '#/',
-    routes: { 'GET /me/orgs': () => json(200, MY_ORGS), ...routes },
+    routes: { 'GET /ops/flags': multiTenant, 'GET /me/orgs': () => json(200, MY_ORGS), ...routes },
   });
 }
 
@@ -114,8 +128,16 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     );
   });
 
-  it('REQ-731: hidden when the api has no organizations', async () => {
-    renderSignedIn({ hash: '#/' });
+  it('REQ-731: hidden, and never asked for, outside multi-tenant mode or without organizations', async () => {
+    const single = renderSignedIn({
+      hash: '#/',
+      routes: { 'GET /me/orgs': () => json(200, MY_ORGS) },
+    });
+    await pageHeading(/./);
+    expect(screen.queryByRole('button', { name: /Organization and workspace/ })).toBeNull();
+    expect(single.calls.some((c) => c.path === '/me/orgs')).toBe(false);
+    single.unmount();
+    renderSignedIn({ hash: '#/', routes: { 'GET /ops/flags': multiTenant } });
     await pageHeading(/./);
     expect(screen.queryByRole('button', { name: /Organization and workspace/ })).toBeNull();
   });
