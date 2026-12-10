@@ -1,4 +1,4 @@
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type { Lease } from '@relay/engine';
 import { z } from 'zod';
 import { RepositoryError } from '../errors.js';
@@ -315,7 +315,7 @@ const countedUnlessSuspended = sql<boolean>`(org_id <> ALL ((SELECT relay_suspen
 export const dueOrLeasedLessSuspended = (caps: {
   readonly count: number;
   readonly suspended: number;
-}) => {
+}): RawBuilder<{ count: string }> => {
   const count = sql.lit(caps.count);
   const scan = sql.lit(caps.count + caps.suspended);
   const suspended = sql.lit(caps.suspended);
