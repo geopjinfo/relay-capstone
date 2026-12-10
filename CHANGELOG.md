@@ -884,6 +884,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - Admin > Single sign-on (REQ-736, D-2443): switching between OIDC and SAML clears a typed client secret, and the secret field asks password managers for a new value instead of filling a saved password.
+- The REQ-355 canvas motion test reads the settled canvas as one state: React Flow drops a card's and its links' arrival classes one commit after the canvas ends its glide, which the old check raced under load.
 - The REQ-215 audit role test passes the worker sealer again while another test file's open transaction holds the cluster-wide snapshot xmin back, as the other seal tests already do; it failed in CI with zero events sealed.
 - Switcher and org admin review follow-ups (REQ-730, REQ-731, D-2299): New workspace and New organization open their dialog only after the switcher list has closed, the list no longer runs the built-in filter on ids, and the slug suggestion counts long numbers exactly and hides itself when no valid slug fits.
 - A suspended org's eval runs and backlog no longer run or count in multi mode (REQ-780, D-2268, D-2269): the eval claim passes over its queued runs and expired leases, which wait untouched until the suspension is lifted, and `/ops/health`'s leases check, `relay_queue_depth`, `relay_jobs_due_or_leased` (the Prometheus KEDA trigger) and `relay_org_jobs_due` leave out its work except a lease a worker still holds. Migrations 0190 and 0191; single mode is unchanged.
