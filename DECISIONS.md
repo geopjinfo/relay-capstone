@@ -7830,3 +7830,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** E-039 measured the gap between the two claims' best times at 200 orgs as -1.75 to 3.07 ms quiet and 0.36 to 1.13 ms under load. GitHub CI failed it at 2.74 ms. The bound measured runner noise, not the claim. What it stood for was D-2024's choice to read the caps once per claim rather than once per candidate org, and the plan shows that directly. A cap read as a correlated subquery per org fails the new check.
 - **Trade-off:** a change that keeps one call but makes that call slow (say, a scan of a large table) isn't caught by the call count. Only the 10 ms budget catches it, at a coarser grain than the old gap.
 
+## D-2385 The proof page leads with the duplicate count
+- **Date:** 2026-12-10
+- **Decision:** The generated proof page and markdown proof open with the graded gate's duplicate-count result from `gate-duplicates`, including the command, date, commit and record link before the claim list.
+- **Why:** App Preview audit: the strongest proof point should be visible before readers scan the full evidence table.
+- **Trade-off:** the lead is selected by one measured proof id, so a future graded-gate replacement must update that id instead of relying on wording.
+
