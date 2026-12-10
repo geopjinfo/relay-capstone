@@ -5891,6 +5891,7 @@ D-2290.
 - The console's api client sends the tab's picked workspace as `X-Relay-Workspace` (REQ-710, REQ-731); with no pick it sends none and the api serves its last used workspace.
 - Every query's cache identity includes that workspace: the same query key read in two workspaces is two cache entries. The operator's reads (REQ-781) are install-wide and keep one identity.
 - Switching moves every shown page onto its entry in the new workspace and reads it there, one read per page; nothing is re-read under the old workspace. The old workspace's entries are dropped, so a read that answers after the switch never shows, and coming back reads afresh.
+- An answer from the old workspace never lands in the new one: a save that answers after a switch doesn't write the cache, a page that keeps its previous answer while the next loads never keeps one from the old workspace, and the switcher leaves the page it was on before the cache moves.
 - Switching closes the run event stream and opens one for the new workspace (D-2099). Signing out drops the pick and the cache.
 
 ### REQ-716 Per-tenant in-memory state (v3 Must, T1)
