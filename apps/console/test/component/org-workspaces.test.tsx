@@ -100,6 +100,11 @@ describe('v3 organization workspaces (REQ-730)', () => {
     await user.type(address, 'login');
     expect(dialog.getByText('That word is reserved. Try another.')).toBeInTheDocument();
     await user.clear(address);
+    await user.type(address, '-x');
+    expect(dialog.getByText(/Use 3 to 40 lower-case letters/)).toBeInTheDocument();
+    expect(address).toHaveAttribute('aria-invalid', 'true');
+    expect(dialog.getByRole('button', { name: 'Create workspace' })).toBeDisabled();
+    await user.clear(address);
     await user.type(address, 'staging-eu');
     expect(await dialog.findByText('Available.')).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Create workspace' }));
@@ -139,6 +144,8 @@ describe('v3 organization workspaces (REQ-730)', () => {
     await user.type(field, 'Live');
     await user.click(screen.getByRole('button', { name: 'Save name' }));
     expect(await screen.findByText('Workspace renamed.')).toBeInTheDocument();
+    // Focus goes back to the row's Rename button, not the page body.
+    expect(screen.getByRole('button', { name: /Rename\s*Production/ })).toHaveFocus();
     expect(sent(view.calls, 'PATCH', '/orgs/acme/workspaces/prod')).toEqual({ name: 'Live' });
   });
 
