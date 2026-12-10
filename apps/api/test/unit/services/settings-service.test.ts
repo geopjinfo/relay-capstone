@@ -38,7 +38,11 @@ function versioned(rows: Map<string, StoredSetting>) {
   };
 }
 
-function fixture(profile: RelayProfile = 'production', overrides = {}) {
+function fixture(
+  profile: RelayProfile = 'production',
+  overrides = {},
+  workspaceId: string | (() => string) = 'home',
+) {
   const rows = new Map<string, StoredSetting>();
   const orgRows = new Map<string, StoredSetting>();
   const orgAdmins = new Set(['admin']);
@@ -92,7 +96,7 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
   let lockHeld = Promise.resolve();
   const service = createSettingsService({
     profile,
-    workspaceId: 'home',
+    workspaceId,
     env: { overrides, profileFromEnv: true },
     windowSeconds: 60,
     limits: { rateLimitsOn: true, admissionOn: true, maxReadyJobs: 10_000, maxBodyBytes: 1 },
@@ -150,6 +154,18 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
 }
 
 describe('runtime settings', () => {
+  it('REQ-711: the settings cache is keyed by the workspace read at each call', async () => {
+    let ws = 'ws_a';
+    const f = fixture('production', {}, () => ws);
+    await f.service.runtime('session_idle_minutes');
+    await f.service.runtime('session_idle_minutes');
+    expect(f.list).toHaveBeenCalledTimes(1);
+    // Another request's workspace must not be answered from the first one's cache.
+    ws = 'ws_b';
+    await f.service.runtime('session_idle_minutes');
+    expect(f.list).toHaveBeenCalledTimes(2);
+  });
+
   it('REQ-436: validates inherited limits on org writes and when a workspace clears its override', async () => {
     const f = fixture();
     await expect(f.putLimit('session_idle_minutes', 0, 90)).resolves.toMatchObject({ ok: true });

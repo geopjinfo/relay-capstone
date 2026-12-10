@@ -8,6 +8,7 @@ import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { StatusChip } from '../../components/status-chip.js';
+import { AddonsPanel } from '../addons/addons-panel.js';
 import { ChaosCounters, EmailOutage, KillWorker } from './chaos-panel.js';
 import { TrialRecover } from './trial-recover.js';
 import {
@@ -408,6 +409,8 @@ function Trial(props: { client: ApiClient }): JSX.Element {
       {chaos.data?.email_down_until !== undefined && (
         <EmailOutage client={client} downUntil={chaos.data.email_down_until} />
       )}
+      {/* Only where the server offers them (REQ-653); a 404 leaves the panel out. */}
+      <AddonsPanel client={client} base="/demo/addons" />
     </div>
   );
 }

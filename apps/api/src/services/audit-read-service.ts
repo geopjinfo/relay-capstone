@@ -11,6 +11,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 /** What controllers see; they never import the db package. */
 export type AuditEventView = AuditEventRecord;
@@ -47,7 +48,7 @@ const CURSOR_LIST = 'audit';
  */
 export function createAuditReadService(deps: {
   readonly uow: UnitOfWork<AuditReadRepositories>;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   readonly pageKey: (occurredAt: string, id: string) => AuditPageKey | null;
   readonly exportMax: number;
   readonly verifyMax: number;
@@ -93,7 +94,7 @@ export function createAuditReadService(deps: {
           area: 'data',
           action: 'audit_exported',
           targetType: 'workspace',
-          targetId: deps.workspaceId,
+          targetId: workspaceOf(deps.workspaceId),
           summary: { format, rows: rows.length, filter: { ...filter } },
         });
         return ok(rows);

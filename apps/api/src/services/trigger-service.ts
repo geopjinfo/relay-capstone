@@ -9,6 +9,7 @@ import {
 import type {
   ApiKeyRepository,
   AuditRepository,
+  BillingHoldRepository,
   IntakeHoldRepository,
   JobRepository,
   RunRepository,
@@ -46,6 +47,7 @@ import { recordAudit } from './audit.js';
 import { undoContext } from './undo-context.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
 import { jobQueueRules } from './concurrency-key.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 export interface QueuedRun {
   readonly runId: string;
@@ -285,6 +287,8 @@ export interface TriggerRepositories {
   readonly apiKeys?: Pick<ApiKeyRepository, 'tenantOf'>;
   /** Needed only with RELAY_SECRET_BINDINGS on (REQ-384): each tenant's bindings. */
   readonly secretBindings?: Pick<WorkflowSecretBindingRepository, 'list'>;
+  /** Needed only with RELAY_BILLING on (REQ-773). */
+  readonly billingHolds?: Pick<BillingHoldRepository, 'readOnlySince'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
 
@@ -335,7 +339,7 @@ export function createTriggerService(deps: {
   /** Opens signing secrets (REQ-224); given with RELAY_SECRETS on. */
   readonly cipher?: SecretCipher;
   /** The workspace whose secrets sign its webhooks; required with `cipher`. */
-  readonly workspaceId?: string;
+  readonly workspaceId?: WorkspaceRef;
   /** Unix seconds, for the signature timestamp; injectable for tests. */
   readonly nowSeconds?: () => number;
   /** RELAY_WORKFLOW_USAGE: check the body against the serving version's input_schema (REQ-622). */
@@ -366,6 +370,11 @@ export function createTriggerService(deps: {
    * gate, and the job insert is v1's.
    */
   readonly intakeHold?: IntakeHoldGate;
+  /**
+   * RELAY_BILLING dunning (REQ-773, D-2076): once an org's payment has failed for `graceDays`,
+   * its new runs are refused with 403 until Stripe reports it paid. Absent: never read.
+   */
+  readonly billingHold?: { readonly graceDays: number };
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -440,16 +449,18 @@ export function createTriggerService(deps: {
     name: string,
     log: Logger,
   ): Promise<Result<string[]>> {
-    const { cipher, workspaceId: ws } = deps;
+    const { cipher, workspaceId } = deps;
     if (
       deps.secrets !== true ||
       cipher === undefined ||
-      ws === undefined ||
+      workspaceId === undefined ||
       repos.secrets === undefined
     ) {
       log.error({ signing_secret: name }, 'signed webhook while the secrets store is off');
       return fail('secrets_unavailable', 'webhook signing is unavailable');
     }
+    // Read now, so each request opens its own workspace's secrets (REQ-711).
+    const ws = workspaceOf(workspaceId);
     const key = await repos.secrets.readKey();
     const versions = await repos.secrets.activeVersions(name, SIGNING_VERSIONS);
     if (key === null || versions.length === 0) {
@@ -642,6 +653,34 @@ export function createTriggerService(deps: {
   }
 
   /**
+   * Dunning (REQ-773): an org past its grace gets no new runs from a caller, a schedule or a
+   * re-run. A failure handler or a call_workflow child belongs to a run already going, so it
+   * still starts and that run can finish.
+   */
+  async function billingHeld(
+    repos: TriggerRepositories,
+    triggerType: TriggerType,
+    log: Logger,
+  ): Promise<ServiceFailure | null> {
+    const hold = deps.billingHold;
+    if (hold === undefined || triggerType === FAILURE_TRIGGER || triggerType === 'call_workflow') {
+      return null;
+    }
+    if (repos.billingHolds === undefined)
+      throw new Error('the billing hold repository is not wired');
+    const since = await repos.billingHolds.readOnlySince(hold.graceDays);
+    if (since === null) return null;
+    log.warn(
+      { trigger_type: triggerType, past_due_since: since.toISOString() },
+      'trigger refused: payment overdue',
+    );
+    return {
+      code: 'forbidden',
+      message: `payment for this organization has been overdue since ${since.toISOString()}; new runs start again once it is paid`,
+    };
+  }
+
+  /**
    * The intake hold gate (REQ-385, D-1760 C1), before the run insert so a refusal commits
    * nothing: KEY SHARE on the workflow row, then the hold and, for a caller that can retry, the
    * held count. A schedule occurrence, a failure handler and a call_workflow child are never
@@ -722,6 +761,8 @@ export function createTriggerService(deps: {
     if (!connectionPins.ok) return connectionPins;
     // Operator re-runs still go through admission even when they carry handler provenance.
     const admissionTrigger = extra.rerunOf === undefined ? triggerType : 'manual';
+    const overdue = await billingHeld(repos, admissionTrigger, log);
+    if (overdue !== null) return { ok: false, error: overdue };
     const full = await queueFull(repos, wf.id, admissionTrigger, log);
     if (full !== null) return { ok: false, error: full };
     const held = await intakeGate(repos, wf.id, admissionTrigger, log);

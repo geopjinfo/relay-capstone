@@ -18,6 +18,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import { codeChallenge, newConsentFlow, type ConsentFlow } from '../lib/oauth-consent-flow.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 export interface ConsentRepositories {
   readonly connections: ConnectionRepository;
@@ -89,12 +90,14 @@ const CONSENT_TYPE = 'oauth2_authorization_code';
 export function createConnectionConsentService(deps: {
   readonly uow: UnitOfWork<ConsentRepositories>;
   readonly cipher: SecretCipher;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   /** RELAY_PUBLIC_URL without a trailing slash; null refuses every consent. */
   readonly publicUrl: string | null;
   readonly exchange: CodeExchange;
 }): ConnectionConsentService {
-  const { cipher, workspaceId: ws } = deps;
+  const { cipher } = deps;
+  // Read when used, so each request acts in its own workspace (REQ-711).
+  const ws = (): string => workspaceOf(deps.workspaceId);
   const redirectUri = (base: string) => `${base}/connections/oauth/callback`;
 
   /** The current version of a consent connection that may be consented to, or why not. */
@@ -170,15 +173,15 @@ export function createConnectionConsentService(deps: {
       const current = found.value;
       if (current.version !== flow.version)
         return refused('consent_version_changed', 'the connection has a newer version');
-      if (key === null) throw new Error(`workspace ${ws} has a connection but no key`);
+      if (key === null) throw new Error(`workspace ${ws()} has a connection but no key`);
 
       let dataKey: Buffer | null = null;
       try {
-        dataKey = await cipher.unwrap(ws, key);
+        dataKey = await cipher.unwrap(ws(), key);
         const secrets = parseCredentials(
           cipher.open(
             dataKey,
-            connectionSecretRef(ws, flow.name, current.sealedVersion),
+            connectionSecretRef(ws(), flow.name, current.sealedVersion),
             current.ciphertext,
           ),
         );
@@ -193,13 +196,17 @@ export function createConnectionConsentService(deps: {
         if (got.kind === 'failed') return refused('consent_exchange_failed', `token: ${got.error}`);
         const access = cipher.seal(
           dataKey,
-          connectionGrantRef(ws, flow.name, 'access'),
+          connectionGrantRef(ws(), flow.name, 'access'),
           got.accessToken,
         );
         const refresh =
           got.refreshToken === null
             ? null
-            : cipher.seal(dataKey, connectionGrantRef(ws, flow.name, 'refresh'), got.refreshToken);
+            : cipher.seal(
+                dataKey,
+                connectionGrantRef(ws(), flow.name, 'refresh'),
+                got.refreshToken,
+              );
         const clientId = current.config['client_id'];
         const tokenUrl = current.config['token_url'];
         if (clientId === undefined || tokenUrl === undefined)
@@ -215,7 +222,7 @@ export function createConnectionConsentService(deps: {
                 ok: true,
                 value: refused('consent_version_changed', 'changed during the exchange'),
               };
-            await grants.grant(ws, {
+            await grants.grant(ws(), {
               name: flow.name,
               clientId,
               tokenUrl,
@@ -258,7 +265,7 @@ export function createConnectionConsentService(deps: {
             'connection_consent_refused',
             `connection ${name} is a ${summary.type} connection, which takes no consent`,
           );
-        const disconnected = await grants.disconnect(ws, name);
+        const disconnected = await grants.disconnect(ws(), name);
         if (disconnected) {
           await recordAudit(audit, source, {
             area: 'secrets',

@@ -22,6 +22,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 import { workspaceDataKey } from './workspace-key.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 export type ConnectionSummaryView = ConnectionSummary;
 export type ConnectionVersionView = ConnectionVersion;
@@ -136,14 +137,16 @@ export const CONNECTION_USAGE_MAX = 200;
 export function createConnectionService(deps: {
   readonly uow: UnitOfWork<ConnectionRepositories>;
   readonly cipher: SecretCipher;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   readonly probe?: ConnectionProbe;
   readonly tokenProbe?: ConnectionTokenProbe;
   /** RELAY_MCP_CLIENT: whether `mcp` connections may be stored (REQ-470). */
   readonly mcp?: boolean;
   readonly mcpProbe?: McpToolsProbe;
 }): ConnectionService {
-  const { cipher, workspaceId: ws } = deps;
+  const { cipher } = deps;
+  // Read when used, so each request acts in its own workspace (REQ-711).
+  const ws = (): string => workspaceOf(deps.workspaceId);
   const notFound = (name: string) => fail('not_found', `connection ${name} not found`);
 
   /** A put without secrets needs an earlier version of the same type to keep them from. */
@@ -170,7 +173,7 @@ export function createConnectionService(deps: {
     if (summary === null) return null;
     const versions = await connections.versions(name);
     return summary.type === 'oauth2_authorization_code'
-      ? { summary, versions, consent: await grants.consent(ws, name) }
+      ? { summary, versions, consent: await grants.consent(ws(), name) }
       : { summary, versions };
   }
 
@@ -187,7 +190,7 @@ export function createConnectionService(deps: {
           // service; checked again under the lock, as a concurrent write may change the type.
           const missing = secretsRequired(name, body, await connections.get(name));
           if (missing !== null) return missing;
-          const { key, keyChange } = await workspaceDataKey(secrets, cipher, ws);
+          const { key, keyChange } = await workspaceDataKey(secrets, cipher, ws());
           let added: ConnectionVersionView;
           let consentRevoked = false;
           try {
@@ -224,7 +227,7 @@ export function createConnectionService(deps: {
                       kind: 'own',
                       ciphertext: cipher.seal(
                         key,
-                        connectionSecretRef(ws, name, version),
+                        connectionSecretRef(ws(), name, version),
                         JSON.stringify(body.secrets),
                       ),
                     }
@@ -233,7 +236,7 @@ export function createConnectionService(deps: {
             // REQ-466: a type change away from consent drops the tokens, so none outlives the
             // only route (disconnect) that could drop them.
             if (current?.type === 'oauth2_authorization_code' && body.type !== current.type)
-              consentRevoked = await grants.disconnect(ws, name);
+              consentRevoked = await grants.disconnect(ws(), name);
           } finally {
             key.fill(0);
           }
@@ -320,7 +323,7 @@ export function createConnectionService(deps: {
         return refused(
           `connection ${name} is a ${current.type} connection, which a check can't send`,
         );
-      if (read.key === null) throw new Error(`workspace ${ws} has a connection but no key`);
+      if (read.key === null) throw new Error(`workspace ${ws()} has a connection but no key`);
       // Bytes that don't open are recorded as a failing check, the way the admin can see it.
       let value: string | null = null;
       let httpStatus: number | null = null;
@@ -329,11 +332,11 @@ export function createConnectionService(deps: {
       let clientSecret: string | null = null;
       let mcpAuthorization: string | undefined;
       try {
-        dataKey = await cipher.unwrap(ws, read.key);
+        dataKey = await cipher.unwrap(ws(), read.key);
         const secrets = parseCredentials(
           cipher.open(
             dataKey,
-            connectionSecretRef(ws, name, current.sealedVersion),
+            connectionSecretRef(ws(), name, current.sealedVersion),
             current.ciphertext,
           ),
         );

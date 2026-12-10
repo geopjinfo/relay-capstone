@@ -49,6 +49,9 @@ export interface WakeSession {
 export type JobWake = (hooks: WakeHooks) => WakeSession;
 
 export type RateScope = 'hook_ip' | 'hook_workflow' | 'api_key';
+/** Sign-up attempts per address and per network (REQ-724); counted over an hour, not a minute. */
+export type SignupRateScope = 'signup_ip' | 'signup_net';
+export type BucketScope = RateScope | SignupRateScope;
 
 export type RateVerdict =
   { readonly allowed: true } | { readonly allowed: false; readonly retryAfterSeconds: number };
@@ -65,7 +68,7 @@ export interface RateHit {
 
 export interface RateLimitBuckets {
   /** Counts the hit and resets an expired window atomically across replicas. */
-  hit(scope: RateScope, id: string, windowSeconds: number): Promise<RateHit>;
+  hit(scope: BucketScope, id: string, windowSeconds: number): Promise<RateHit>;
   /** Deletes up to the given number of buckets idle past the cutoff. */
   sweep(olderThanSeconds: number, limit: number): Promise<number>;
 }

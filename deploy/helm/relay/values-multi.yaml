@@ -1,0 +1,30 @@
+# Multi-tenant mode (REQ-782, D-2105; RUNBOOK "Multi mode"), on top of values.yaml:
+#   helm upgrade --install relay deploy/helm/relay -f deploy/helm/relay/values-multi.yaml -f my-values.yaml
+# RELAY_TENANCY=multi refuses to start without the production profile, a database role that RLS
+# holds, the SSRF guard and an email sender, or with a shared token set. Secret values stay in
+# the existing Secrets named under `secrets`:
+#   api:    DATABASE_URL as relay_api_login (never the owner), RELAY_SECRETS_KEK, and no
+#           RELAY_DEMO_TOKEN or RELAY_RUN_TOKEN.
+#   worker: DATABASE_URL as relay_worker_login, RELAY_SECRETS_KEK, RELAY_SMTP_URL (no password
+#           in it), RELAY_EMAIL_CHANNEL_CREDENTIAL (the SMTP password) and RELAY_EMAIL_FROM,
+#           plus the AI settings values.yaml lists.
+profile: production
+
+api:
+  env:
+    RELAY_TENANCY: multi
+    RELAY_DEMO_TOKEN_DISABLED: "true"
+    RELAY_SECRETS: "true"
+
+worker:
+  env:
+    RELAY_TENANCY: multi
+    # Tenants' steps never reach the cluster's own network: no allowlist, and the addresses
+    # below are refused even where DNS says they are public. Set them to your ingress and node
+    # addresses.
+    RELAY_SSRF_GUARD: "true"
+    RELAY_SSRF_ALLOWLIST: ""
+    RELAY_SSRF_DENY: ""
+    RELAY_SECRETS: "true"
+    # Sign-up and invite mail must go out; the URL and sender live in the worker Secret.
+    RELAY_EMAIL_TRANSPORT: smtp

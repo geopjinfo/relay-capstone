@@ -80,6 +80,8 @@
 
   /* Elevation and dimming (REQ-303): a hairline ring plus a soft shadow in light, ring only in dark. */
   --elevation-popover: 0 0 0 1px var(--border), 0 8px 24px rgb(10 11 14 / 0.12);
+  /* Cards on a canvas and KPI tiles: a lift you notice only beside a flat panel. */
+  --elevation-card: 0 1px 2px rgb(10 11 14 / 0.06), 0 2px 6px rgb(10 11 14 / 0.04);
   --scrim: rgb(10 11 14 / 0.4);
 
   /*
@@ -170,6 +172,7 @@
     --cat-end-bg: #2d1b16;
 
     --elevation-popover: 0 0 0 1px var(--border);
+    --elevation-card: none;
     --scrim: rgb(0 0 0 / 0.6);
 
     color-scheme: dark;
@@ -244,6 +247,7 @@
   --cat-end-bg: #2d1b16;
 
   --elevation-popover: 0 0 0 1px var(--border);
+  --elevation-card: none;
   --scrim: rgb(0 0 0 / 0.6);
 
   color-scheme: dark;

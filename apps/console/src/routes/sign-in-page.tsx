@@ -46,6 +46,9 @@ export function SignInPage(props: {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const notice = props.ended ? 'Your session ended. Sign in again.' : providerError(props.error);
+  // The hosted trial's shared account signs in without a code (REQ-652).
+  const demoEmail = props.methods.demo_account?.email;
+  const demo = demoEmail !== undefined && form.email.trim().toLowerCase() === demoEmail;
 
   const submit = (event: SyntheticEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -55,7 +58,7 @@ export function SignInPage(props: {
     const body: LoginRequest = {
       email: form.email.trim(),
       password: form.password,
-      code: form.code.trim(),
+      ...(demo ? {} : { code: form.code.trim() }),
     };
     signIn(body)
       .then(({ session, runEventSession }) => {
@@ -101,6 +104,12 @@ export function SignInPage(props: {
       {props.methods.local && (
         <form onSubmit={submit} aria-label="Sign in with email">
           {failure !== null && <p role="alert">{failure}</p>}
+          {demoEmail !== undefined && (
+            <p>
+              Demo account: <strong>{demoEmail}</strong>. It signs in with its password alone, and
+              its workflows and runs are reset every night.
+            </p>
+          )}
           <label htmlFor={ids.email}>Email</label>
           <input
             id={ids.email}
@@ -119,18 +128,22 @@ export function SignInPage(props: {
             required
             {...field('password')}
           />
-          <label htmlFor={ids.code}>Authenticator code</label>
-          <input
-            id={ids.code}
-            name="code"
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6}"
-            maxLength={6}
-            required
-            {...field('code')}
-          />
+          {!demo && (
+            <>
+              <label htmlFor={ids.code}>Authenticator code</label>
+              <input
+                id={ids.code}
+                name="code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                {...field('code')}
+              />
+            </>
+          )}
           <button type="submit" disabled={busy}>
             {busy ? 'Signing in...' : 'Sign in'}
           </button>
