@@ -230,6 +230,7 @@ describe('initial migration', () => {
       '0191_suspended_workspace_ids',
       '0192_org_usage',
       '0194_org_invites',
+      '0195_org_invite_accept',
     ]);
   });
 

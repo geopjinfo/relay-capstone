@@ -160,6 +160,12 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
     "Inbound trigger authenticated by the workflow's own secret, not a tenant token (REQ-713).",
   ),
   'POST /workspace/invites/accept': exempt('Acts on an invite token the caller holds (REQ-435).'),
+  'GET /invites/{token}': exempt(
+    'Reads the invite its own link names; the token is the secret (REQ-732).',
+  ),
+  'POST /invites/{token}/accept': exempt(
+    'Joins the org its own link names, as the signed-in invited address (REQ-732).',
+  ),
   'POST /demo/visitors': exempt(
     'Hosted-trial visitor routes, authenticated by a visitor token, not a tenant token (REQ-486).',
   ),

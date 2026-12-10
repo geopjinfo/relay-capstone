@@ -53,6 +53,51 @@ export interface OrgInviteRepository {
   /** Open, unexpired invites, newest first, for the org's owners and admins; empty otherwise. */
   pending(userId: string, orgId: string): Promise<OrgInviteRow[]>;
   revoke(userId: string, orgId: string, inviteId: string): Promise<'done' | 'denied' | 'not_found'>;
+  /** An open, unexpired invite as its link shows it (REQ-732 part two); null otherwise. */
+  preview(inviteId: string): Promise<InvitePreviewRow | null>;
+  /**
+   * Joins the user to the invite's org with its roles; with `join` false only takes the locks and
+   * checks (`ok`), so a plan check can run before the write. The caller holds `lockFor` first;
+   * see `relay_accept_org_invite` (0195) for the answers.
+   */
+  accept(userId: string, inviteId: string, join: boolean): Promise<InviteAccept>;
+}
+
+/** What an invite link shows before anyone signs in; the inviter never by email. */
+export interface InvitePreviewRow {
+  readonly orgId: string;
+  readonly orgName: string;
+  readonly invitedBy: string;
+  readonly email: string;
+  readonly orgRole: 'admin' | 'member';
+  readonly workspaces: readonly { readonly name: string; readonly role: WorkspaceRoleColumn }[];
+  readonly expiresAt: Date;
+  /** The org's oldest active workspace, which an accept's plan check reads the org through. */
+  readonly anchorWorkspaceId: string | null;
+}
+
+export type InviteAccept = 'ok' | 'done' | 'gone' | 'unverified' | 'email_mismatch' | 'member';
+const ACCEPTS: readonly InviteAccept[] = [
+  'ok',
+  'done',
+  'gone',
+  'unverified',
+  'email_mismatch',
+  'member',
+];
+
+function namedGrants(value: unknown): InvitePreviewRow['workspaces'] {
+  if (!Array.isArray(value)) throw new Error('invite preview workspaces are not an array');
+  return value.map((g: unknown) => {
+    if (typeof g !== 'object' || g === null || !('name' in g) || !('role' in g)) {
+      throw new Error('invite preview workspace is not {name, role}');
+    }
+    const { name, role } = g;
+    if (typeof name !== 'string' || typeof role !== 'string') {
+      throw new Error('invite preview workspace fields are not strings');
+    }
+    return { name, role: oneOf(ROLES, role) };
+  });
 }
 
 const WRITES: readonly InviteWrite[] = [
@@ -126,6 +171,36 @@ export function createOrgInviteRepository(db: Kysely<Database>): OrgInviteReposi
         createdAt: r.created_at,
         expiresAt: r.expires_at,
       }));
+    },
+    async preview(inviteId) {
+      const res = await sql<{
+        org_id: string;
+        org_name: string;
+        invited_by: string;
+        email: string;
+        org_role: string;
+        workspaces: unknown;
+        expires_at: Date;
+        anchor_workspace_id: string | null;
+      }>`SELECT * FROM relay_invite_preview(${inviteId})`.execute(db);
+      const r = res.rows[0];
+      if (r === undefined) return null;
+      return {
+        orgId: r.org_id,
+        orgName: r.org_name,
+        invitedBy: r.invited_by,
+        email: r.email,
+        orgRole: oneOf(['admin', 'member'] as const, r.org_role),
+        workspaces: namedGrants(r.workspaces),
+        expiresAt: r.expires_at,
+        anchorWorkspaceId: r.anchor_workspace_id,
+      };
+    },
+    async accept(userId, inviteId, join) {
+      const res = await sql<{
+        result: string;
+      }>`SELECT relay_accept_org_invite(${userId}, ${inviteId}, ${join}) AS result`.execute(db);
+      return oneOf(ACCEPTS, res.rows[0]?.result);
     },
     async revoke(userId, orgId, inviteId) {
       const res = await sql<{
