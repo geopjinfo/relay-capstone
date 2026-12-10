@@ -1,7 +1,8 @@
 -- Up Migration
 -- REQ-741, contract. Fill org_id on jobs rows written before 0134, then validate. The UPDATE holds
 -- each row's lock until this file commits: a claim skips those rows and a heartbeat on one waits.
--- On a large jobs table, follow RUNBOOK "Backfills on a large table".
+-- Without a prebuilt index, the CREATE INDEX below takes a SHARE lock on jobs until commit and
+-- every claim, heartbeat and enqueue waits: follow RUNBOOK "Backfills on a large table".
 -- VALIDATE takes SHARE UPDATE EXCLUSIVE, so claims and checkpoints go on while it scans.
 SET lock_timeout = '5s';
 

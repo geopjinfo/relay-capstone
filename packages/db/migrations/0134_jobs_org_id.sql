@@ -1,7 +1,9 @@
 -- Up Migration
 -- REQ-741, expand. The fair claim (REQ-742) picks work org by org, so each job carries its org.
--- A nullable column with no default is a catalog change only. A trigger fills it on insert from
--- the job's workspace, so the api and every tool that enqueues need no change; it runs as the
+-- A nullable column with no default is a catalog change only. A trigger sets it from the job's
+-- workspace on every insert, and on any update that names workspace_id or org_id, ignoring what
+-- the writer sent: a caller must not charge its jobs to another org. Heartbeats and fences never
+-- name those columns, so they don't fire it. No writer changes; the trigger runs as the
 -- migrating owner because the worker and api roles may not read every workspace. The checks go in
 -- NOT VALID here and are validated in 0135, each step in its own short transaction.
 SET lock_timeout = '5s';
@@ -15,9 +17,7 @@ BEGIN
       LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
     BEGIN
-      IF NEW.org_id IS NULL THEN
-        SELECT w.org_id INTO NEW.org_id FROM workspaces w WHERE w.id = NEW.workspace_id;
-      END IF;
+      SELECT w.org_id INTO NEW.org_id FROM workspaces w WHERE w.id = NEW.workspace_id;
       RETURN NEW;
     END
     $body$
@@ -25,7 +25,7 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION relay_job_org_default() FROM PUBLIC;
-CREATE TRIGGER jobs_org_default BEFORE INSERT ON jobs
+CREATE TRIGGER jobs_org_default BEFORE INSERT OR UPDATE OF workspace_id, org_id ON jobs
   FOR EACH ROW EXECUTE FUNCTION relay_job_org_default();
 
 ALTER TABLE jobs ADD CONSTRAINT jobs_org_id_present CHECK (org_id IS NOT NULL) NOT VALID;

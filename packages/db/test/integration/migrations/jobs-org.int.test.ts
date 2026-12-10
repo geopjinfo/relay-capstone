@@ -35,8 +35,16 @@ async function queue(pool: pg.Pool, wf: string, ws: string): Promise<string> {
   return id;
 }
 
-/** Enqueues a run for `wf` as `role`, acting in `ws`, and returns the job's org; rolled back. */
-async function enqueueAs(role: string, ws: string, wf: string): Promise<string | null> {
+/**
+ * Enqueues a run for `wf` as `role`, acting in `ws` and leaving the job's workspace to its
+ * default, optionally naming an org; returns the stored org. Rolled back.
+ */
+async function enqueueAs(
+  role: string,
+  ws: string,
+  wf: string,
+  org: string | null = null,
+): Promise<string | null> {
   const client: pg.PoolClient = await db.pool.connect();
   try {
     await client.query('BEGIN');
@@ -49,8 +57,8 @@ async function enqueueAs(role: string, ws: string, wf: string): Promise<string |
       [runId, wf],
     );
     const res = await client.query<{ org_id: string | null }>(
-      `INSERT INTO jobs (run_id, state) VALUES ($1, 'ready') RETURNING org_id`,
-      [runId],
+      `INSERT INTO jobs (run_id, state, org_id) VALUES ($1, 'ready', $2) RETURNING org_id`,
+      [runId, org],
     );
     return res.rows[0]?.org_id ?? null;
   } finally {
@@ -97,11 +105,26 @@ describe('jobs org_id (0134, 0135)', () => {
     expect(idx.rows[0]?.def).toMatch(/\(org_id, run_at\) WHERE \(state = 'ready'/);
   });
 
+  it("REQ-741: an org the writer names is replaced by the workspace's, on insert and update", async () => {
+    const run = await queue(db.pool, wfB, 'ws_jo');
+    const { rows } = await db.pool.query<{ org_id: string }>(
+      `UPDATE jobs SET org_id = 'org_default' WHERE run_id = $1 RETURNING org_id`,
+      [run],
+    );
+    expect(rows).toEqual([{ org_id: 'org_jo' }]);
+    await expect(enqueueAs('relay_api', 'ws_jo', wfB, 'org_default')).resolves.toBe('org_jo');
+  });
+
   it('REQ-741: a job with no org is refused', async () => {
     const run = await queue(db.pool, wfB, 'ws_jo');
-    await expect(
-      db.pool.query('UPDATE jobs SET org_id = NULL WHERE run_id = $1', [run]),
-    ).rejects.toThrow(/jobs_org_id_present/);
+    await db.pool.query('ALTER TABLE jobs DISABLE TRIGGER jobs_org_default');
+    try {
+      await expect(
+        db.pool.query('UPDATE jobs SET org_id = NULL WHERE run_id = $1', [run]),
+      ).rejects.toThrow(/jobs_org_id_present/);
+    } finally {
+      await db.pool.query('ALTER TABLE jobs ENABLE TRIGGER jobs_org_default');
+    }
   });
 });
 
