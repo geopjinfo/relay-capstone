@@ -1,6 +1,6 @@
 import type { EmailTokenError } from '@relay/contract';
 import { MIN_PASSWORD_LENGTH } from '@relay/contract/tenancy-rules';
-import { useEffect, useId, useRef, type JSX, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type JSX, type ReactNode, type Ref } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
 
 /**
@@ -39,7 +39,10 @@ export function FailureLine(props: { text: string | null }): JSX.Element | null 
   );
 }
 
-export function Field(props: {
+export function Field({
+  ref,
+  ...props
+}: {
   label: string;
   hint?: string;
   value: string;
@@ -47,29 +50,52 @@ export function Field(props: {
   type?: 'email' | 'password' | 'text';
   autoComplete: string;
   minLength?: number;
+  /** Why this field would be refused, shown under it once a submit was tried (REQ-720). */
+  error?: string | null;
+  ref?: Ref<HTMLInputElement>;
+  /** Another line read with the field, such as the password strength. */
+  describedBy?: string | undefined;
+  children?: ReactNode;
 }): JSX.Element {
   const id = useId();
   const hintId = useId();
+  const errorId = useId();
+  const error = props.error ?? null;
+  const describedBy = [
+    error === null ? null : errorId,
+    props.hint === undefined ? null : hintId,
+    props.describedBy ?? null,
+  ]
+    .filter((part) => part !== null)
+    .join(' ');
   return (
     <div className="grid gap-1">
       <label htmlFor={id}>{props.label}</label>
       <input
+        ref={ref}
         id={id}
         type={props.type ?? 'text'}
         autoComplete={props.autoComplete}
         required
         minLength={props.minLength}
-        aria-describedby={props.hint === undefined ? undefined : hintId}
+        aria-invalid={error === null ? undefined : true}
+        aria-describedby={describedBy === '' ? undefined : describedBy}
         value={props.value}
         onChange={(event) => {
           props.onChange(event.target.value);
         }}
       />
+      {error !== null && (
+        <p id={errorId} className="m-0 text-sm text-danger-text">
+          {error}
+        </p>
+      )}
       {props.hint !== undefined && (
         <p id={hintId} className="text-sm text-fg-muted">
           {props.hint}
         </p>
       )}
+      {props.children}
     </div>
   );
 }
