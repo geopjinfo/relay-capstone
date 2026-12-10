@@ -27,6 +27,9 @@ function setup(opts: {
   };
   const repos = {
     account: {
+      markEmailVerified: vi.fn(() => Promise.resolve(true)),
+      endAllSessions: vi.fn(() => Promise.resolve(0)),
+      deleteAccount: vi.fn(() => Promise.resolve('deleted' as const)),
       profile: vi.fn(() => Promise.resolve(profile)),
       identities: vi.fn(() =>
         Promise.resolve([
@@ -42,6 +45,7 @@ function setup(opts: {
       rename: vi.fn(() => Promise.resolve(true)),
       setPassword: vi.fn(() => Promise.resolve(opts.setPassword ?? true)),
       endOtherSessions: vi.fn(() => Promise.resolve(0)),
+      unlinkIdentity: vi.fn(() => Promise.resolve('unlinked' as const)),
     },
     totp: { inSharedOrg: vi.fn(() => Promise.resolve(false)) },
     throttle: {

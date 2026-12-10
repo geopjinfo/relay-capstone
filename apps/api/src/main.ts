@@ -27,6 +27,7 @@ import {
 import type { EventBus } from '@relay/platform';
 import { flagOn } from '@relay/contract';
 import { intakeHoldRefusal } from './lib/intake-hold-check.js';
+import { githubClient, googleClient } from './adapters/sign-in-clients.js';
 import { loadCatalogs } from '@relay/engine';
 import { buildApi } from './app.js';
 import { runEventCodec } from './adapters/run-event-codec.js';
@@ -54,7 +55,7 @@ import {
   embedderFor,
 } from '@relay/clients';
 import { DEFAULT_TENANT, runAsTenant, setTenancyMode } from './tenancy/request-tenant.js';
-import { perWorkspaceLoops, type LoopSpec } from './tenancy/background-loops.js';
+import { loopWorkspaces, perWorkspaceLoops, type LoopSpec } from './tenancy/background-loops.js';
 import { perWorkspace } from './tenancy/per-workspace.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
@@ -325,6 +326,14 @@ const wired = wireApi({
   ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
   instance: { ...config.instance, telemetry: config.telemetry },
   errors,
+  signInProviders: [
+    ...(config.signInProviders.google === null
+      ? []
+      : [googleClient(config.signInProviders.google)]),
+    ...(config.signInProviders.github === null
+      ? []
+      : [githubClient(config.signInProviders.github)]),
+  ],
   ...(config.oidc === null
     ? {}
     : {
@@ -354,6 +363,7 @@ const wired = wireApi({
         },
       }),
   publicUrl: config.publicUrl,
+  termsVersion: config.termsVersion,
   environment: config.environment,
   ...(config.secrets === null
     ? {}
@@ -542,7 +552,11 @@ await runAsTenant(DEFAULT_TENANT, async () => {
     // Each loop visits every workspace in turn as its tenant (REQ-715, D-2012).
     const workspaces = createTenantLookupRepository(db);
     const visit = (l: LoopSpec) =>
-      perWorkspace({ ...l, workspaces: () => workspaces.workspaceIds(), log: logger });
+      perWorkspace({
+        ...l,
+        workspaces: loopWorkspaces(l, workspaces),
+        log: logger,
+      });
     if (wired.scheduler !== undefined) {
       const { scheduler } = wired;
       await visit({

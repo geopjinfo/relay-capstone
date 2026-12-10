@@ -58,6 +58,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   comment_limit_reached: 409,
   test_case_limit_reached: 409,
   template_exists: 409,
+  slug_taken: 409,
   template_limit_reached: 409,
   template_preview_stale: 409,
   template_needs_sample: 409,
@@ -134,6 +135,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   password_required: 409,
   password_incorrect: 400,
   totp_enrolment_required: 403,
+  last_sign_in_method: 409,
+  sole_org_owner: 409,
 };
 
 /** One line per code for the OpenAPI description and the README catalogue. */
@@ -202,6 +205,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Adding a review comment to a workflow that already has 1,000 comments (production profile)',
   template_exists:
     'Saving a workspace template under an id that a checked-in or saved template already has (production profile)',
+  slug_taken:
+    'Creating or renaming an org or workspace with an address another one already has; pick another (production profile)',
   template_limit_reached:
     'Saving a workspace template when the workspace already keeps 100; delete one first (production profile)',
   template_preview_stale:
@@ -354,6 +359,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   password_incorrect: 'The current password given to confirm an account change is wrong',
   totp_enrolment_required:
     'Someone else shares one of your orgs, so turn on TOTP at #/settings/account first',
+  last_sign_in_method:
+    'This provider is the only way to sign in to the account; add a password or link another first',
+  sole_org_owner:
+    'The account is the only owner of an org or workspace; make someone else an owner, then delete the account',
 };
 
 /**

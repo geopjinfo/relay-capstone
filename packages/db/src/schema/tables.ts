@@ -92,6 +92,8 @@ export interface RunsTable {
   ai_node_models: ColumnType<unknown, string | null | undefined, string | null>;
   /** The tenant and the names its bindings replaced (REQ-384); null for every other run. */
   secret_binding: ColumnType<unknown, string | null | undefined, string | null>;
+  /** Stamped by the insert trigger from the org plan (REQ-765, 0143); never written by code. */
+  runtime_limits: ColumnType<unknown, never, never>;
   /** A child run's parent and the call_workflow step that started it (REQ-285); null otherwise. */
   parent_run_id: Defaulted<string | null>;
   parent_step_seq: Defaulted<number | null>;
@@ -223,6 +225,9 @@ export interface WorkflowIntakeHoldsTable {
 export interface OrganizationsTable {
   id: string;
   name: string;
+  /** Install-wide; generated when an insert names none (REQ-730). */
+  slug: Defaulted<string>;
+  personal: Defaulted<boolean>;
   created_at: CreatedAt;
 }
 
@@ -230,6 +235,9 @@ export interface WorkspacesTable {
   id: string;
   org_id: string;
   name: string;
+  /** Unique within the org; generated when an insert names none (REQ-730). */
+  slug: Defaulted<string>;
+  archived_at: Timestamp | null;
   created_at: CreatedAt;
 }
 
@@ -251,6 +259,8 @@ export interface UsersTable {
   disabled_at: Timestamp | null;
   /** When the email was proved (REQ-721, D-2132); null until a sign-up verifies it. */
   email_verified_at: Defaulted<Date | null>;
+  /** The api role can't update users; only relay_touch_workspace writes this (REQ-731). */
+  last_workspace_id: Generated<string | null>;
 }
 
 export interface OrgMembershipsTable {

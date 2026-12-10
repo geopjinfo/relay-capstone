@@ -441,6 +441,11 @@ export {
   type PlanLimits,
 } from './plans/plan-limits.js';
 export {
+  extensionRefusal,
+  runRuntimeLimitsSchema,
+  type RunRuntimeLimits,
+} from './plans/runtime-limits.js';
+export {
   catalogPlan,
   PLAN_CATALOG,
   SELF_SERVE_PLAN_KEYS,

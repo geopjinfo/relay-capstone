@@ -3,6 +3,7 @@ import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { AiRoute } from '../ports/ai-provider.js';
 import type { StepResult } from '../types.js';
 import type { ModelPin } from './node-models.js';
+import type { RunRuntimeLimits } from '../plans/runtime-limits.js';
 
 export interface ExecutionContext {
   /** 1-based; a re-send of a dispatching row keeps its attempt (SAD section 8). */
@@ -20,6 +21,8 @@ export interface ExecutionContext {
   readonly nodeModels?: ModelPin;
   /** The run's created_at in epoch ms: a seeded code step's fixed clock, the same on every attempt (REQ-497). */
   readonly runCreatedAtMs?: number;
+  /** The org plan's runtime limits the run was created with (REQ-765); absent means none. */
+  readonly runtimeLimits?: RunRuntimeLimits;
   /**
    * An hmac connection's signing key for this call only (REQ-465). Set by the worker after it
    * opened the pinned version; never stored, logged or traced.
