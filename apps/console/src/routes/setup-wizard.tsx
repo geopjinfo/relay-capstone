@@ -151,8 +151,8 @@ function Wizard({
       </h1>
       {progress.step !== 'complete' && <StepStrip step={progress.step} />}
       {error !== null && <ErrorBanner error={error} />}
-      {/* The wizard remounts per step, so each step slides in from where setup is heading. */}
-      <div className="step-slide grid gap-4">
+      {/* Keyed by step, as the wizard itself is, so each step slides in on its own. */}
+      <div key={progress.step} className="step-slide grid gap-4">
         {progress.step === 'name' && (
           <form
             className="grid gap-3"
