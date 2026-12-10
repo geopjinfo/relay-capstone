@@ -198,6 +198,10 @@ it('REQ-744: with plan caps and 500 due orgs on plans the fair claim stays withi
      INSERT INTO jobs (run_id, state, workspace_id) SELECT id, 'ready', workspace_id FROM r`,
     [wfIds],
   );
+  // Every org gets a cap, org_default's plan included; the finally puts it back.
+  const saved = await db.pool.query<{ org_id: string; limits: unknown }>(
+    'SELECT org_id, limits FROM org_plans',
+  );
   await db.pool.query(
     `INSERT INTO org_plans (org_id, plan_key, limits)
      SELECT id, 'free', '{"running_jobs": 2}' FROM organizations
@@ -223,5 +227,14 @@ it('REQ-744: with plan caps and 500 due orgs on plans the fair claim stays withi
   } finally {
     await db.pool.query(`DELETE FROM jobs WHERE run_id LIKE 'run_c%'`);
     await db.pool.query(`DELETE FROM runs WHERE id LIKE 'run_c%'`);
+    await db.pool.query(`DELETE FROM org_plans WHERE org_id <> ALL ($1::text[])`, [
+      saved.rows.map((r) => r.org_id),
+    ]);
+    for (const r of saved.rows) {
+      await db.pool.query('UPDATE org_plans SET limits = $2 WHERE org_id = $1', [
+        r.org_id,
+        r.limits,
+      ]);
+    }
   }
 });
