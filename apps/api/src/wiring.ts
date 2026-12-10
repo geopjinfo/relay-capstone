@@ -401,7 +401,7 @@ import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js
 import { createMembersService } from './services/members-service.js';
 import { createOrgService } from './services/org-service.js';
 import { createOrgSsoService } from './services/org-sso-service.js';
-import { createTxtResolver } from './lib/dns-txt.js';
+import { createTxtResolver, type TxtLookup } from './lib/dns-txt.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
 import { createHierarchyService } from './services/hierarchy-service.js';
@@ -664,6 +664,8 @@ export interface Wiring {
   readonly oidcRequireMfa?: boolean;
   /** The Google Workspace domain and group roles from RELAY_OIDC_* (REQ-472). */
   readonly oidcPolicy?: { readonly hostedDomain?: string; readonly groupRoles?: GroupRoles };
+  /** TXT lookups for org domain proof (REQ-736); the system resolver unless a test passes one. */
+  readonly orgSsoDns?: TxtLookup;
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
   /** Chat through a workspace route on the gateway, for worded digests (REQ-599 part three). */
@@ -2770,7 +2772,7 @@ export function wireApi(w: Wiring): WiredApi {
                   multi: () => tenancyMode() === 'multi',
                   sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
                   sealer: w.totpSealer,
-                  dns: createTxtResolver({ timeoutMs: 3_000 }),
+                  dns: w.orgSsoDns ?? createTxtResolver({ timeoutMs: 3_000 }),
                   newChallenge: () => randomBytes(24).toString('base64url'),
                 }),
               }),

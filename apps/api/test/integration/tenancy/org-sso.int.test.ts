@@ -42,6 +42,9 @@ async function person(email: string): Promise<Person> {
   return { id, headers: { cookie, 'x-relay-csrf': '1' } };
 }
 
+// TXT records the test publishes, answered in place of DNS.
+const published = new Map<string, string[]>();
+
 const send = (
   who: Person,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
@@ -97,6 +100,7 @@ beforeAll(async () => {
   url.username = login;
   url.password = password;
   h = await startApi({
+    orgSsoDns: { txt: (name) => Promise.resolve(published.get(name) ?? []) },
     database: owner.tdb,
     purgeLogin: false,
     env: { ...ENV, DATABASE_URL: url.toString() },
@@ -111,6 +115,17 @@ afterAll(async () => {
 describe('org SSO settings (REQ-736)', () => {
   it('REQ-736: the owner sets the provider; the secret is sealed and never shown; admins read it', async () => {
     await team('sso-one');
+    const noSecret = await send(ana, 'PUT', '/orgs/sso-one/sso', {
+      issuer: 'https://idp.example.com',
+      client_id: 'relay-app',
+    });
+    expect(noSecret.statusCode).toBe(400);
+    const loud = await send(ana, 'PUT', '/orgs/sso-one/sso', {
+      issuer: 'HTTPS://idp.example.com/a b',
+      client_id: 'relay-app',
+      client_secret: 'x',
+    });
+    expect(loud.statusCode).toBe(400);
     const put = await send(ana, 'PUT', '/orgs/sso-one/sso', {
       issuer: 'https://idp.example.com',
       client_id: 'relay-app',
@@ -125,6 +140,7 @@ describe('org SSO settings (REQ-736)', () => {
       provider: 'oidc',
       issuer: 'https://idp.example.com',
       client_id: 'relay-app',
+      secret_set: true,
       join_role: 'viewer',
       enforced: false,
     });
@@ -160,18 +176,18 @@ describe('org SSO settings (REQ-736)', () => {
       txt_name: '_relay-challenge.sso-two.example',
     });
     expect(domain.txt_value).toMatch(/^relay-domain-verification=[A-Za-z0-9_-]{32}$/);
-    // Nothing publishes the record here, so DNS has no such name (or doesn't answer).
-    const verify = await send(ana, 'POST', '/orgs/sso-two/sso/domains/sso-two.example/verify');
-    expect(verify.statusCode, verify.body).toBe(400);
+    // Nothing is published yet, then a wrong value, then the challenge.
+    const verifyPath = '/orgs/sso-two/sso/domains/sso-two.example./verify';
+    expect((await send(ana, 'POST', verifyPath)).statusCode).toBe(400);
     expect((await send(ana, 'PATCH', '/orgs/sso-two/sso', { enforced: true })).statusCode).toBe(
       400,
     );
-    // Another org that proved the domain keeps it.
-    await owner.db
-      .updateTable('org_domains')
-      .set({ verified_at: new Date() })
-      .where('org_id', '=', orgId)
-      .execute();
+    published.set(domain.txt_name, ['relay-domain-verification=wrong']);
+    expect((await send(ana, 'POST', verifyPath)).statusCode).toBe(400);
+    published.set(domain.txt_name, ['v=spf1 -all', domain.txt_value]);
+    const verify = await send(ana, 'POST', verifyPath);
+    expect(verify.statusCode, verify.body).toBe(200);
+    expect(OrgDomain.parse(JSON.parse(verify.body))).toMatchObject({ verified: true });
     const enforce = await send(ana, 'PATCH', '/orgs/sso-two/sso', { enforced: true });
     expect(enforce.statusCode, enforce.body).toBe(200);
     expect(OrgSso.parse(JSON.parse(enforce.body)).enforced).toBe(true);

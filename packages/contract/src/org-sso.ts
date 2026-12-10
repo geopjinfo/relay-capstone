@@ -30,6 +30,8 @@ export const OrgSso = z.strictObject({
   provider: z.enum(['none', 'oidc']),
   issuer: z.string().nullable(),
   client_id: z.string().nullable(),
+  /** A client secret is stored (it is never returned). */
+  secret_set: z.boolean(),
   join_role: SsoJoinRole,
   enforced: z.boolean(),
   domains: z.array(OrgDomain),
@@ -37,10 +39,12 @@ export const OrgSso = z.strictObject({
 });
 export type OrgSso = z.infer<typeof OrgSso>;
 
+// Checked as typed, not as the URL parser normalises it, so the stored value passes the table's check.
 const Issuer = z
-  .url({ protocol: /^https$/, error: 'must be an https URL' })
+  .string()
   .max(500)
-  .refine((u) => !u.includes('#') && !u.includes('?'), 'must not carry a query or fragment');
+  .regex(/^https:\/\/[^\s?#]+$/, 'must be an https URL with no query, fragment or spaces')
+  .pipe(z.url({ protocol: /^https$/, error: 'must be an https URL' }));
 
 /**
  * `PUT /orgs/{slug}/sso`. The secret is write-only: send it on first setup and to rotate it;
@@ -49,7 +53,11 @@ const Issuer = z
 export const OrgSsoWrite = z.strictObject({
   issuer: Issuer,
   client_id: z.string().trim().min(1).max(500),
-  client_secret: z.string().min(1).max(1_000).optional(),
+  client_secret: z
+    .string()
+    .min(1)
+    .refine((s) => new TextEncoder().encode(s).length <= 1_000, 'must be at most 1000 bytes')
+    .optional(),
   join_role: SsoJoinRole.default('viewer'),
 });
 export type OrgSsoWrite = z.infer<typeof OrgSsoWrite>;

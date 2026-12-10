@@ -100,7 +100,7 @@ describe('org SSO service (REQ-736)', () => {
     const admin = setup({ role: 'admin' });
     expect(await admin.service.get(ANA, 'acme')).toMatchObject({
       ok: true,
-      value: { provider: 'none', enforced: false, domains: [] },
+      value: { provider: 'none', secret_set: false, enforced: false, domains: [] },
     });
     expect(
       await admin.service.put(ANA, 'acme', {

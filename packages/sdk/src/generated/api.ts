@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 7d186ea6fb89abb1af220a11c118332ad4afb97dc30b6ed64a8cfd46736becb2, body 235210f12c6b14fcdc7c99e5ebd303bf5bb3bc069e6b257bf670254cfdd9133e.
+// Stamp: source 98e17b0a8509a639119f7a1108d6891d064ff8d4f42a4fa6e7f3d546b1061e0e, body d1cf7beedcd1cfa88741edcc7db6cf4398f70c2fa695c96bec3adf14e12e942f.
 
 export interface paths {
   '/addons': {
@@ -154177,6 +154177,7 @@ export interface paths {
               join_role: 'editor' | 'approver' | 'viewer';
               /** @enum {string} */
               provider: 'none' | 'oidc';
+              secret_set: boolean;
               updated_at: string | null;
             };
           };
@@ -154922,7 +154923,6 @@ export interface paths {
           'application/json': {
             client_id: string;
             client_secret?: string;
-            /** Format: uri */
             issuer: string;
             /**
              * @default viewer
@@ -154954,6 +154954,7 @@ export interface paths {
               join_role: 'editor' | 'approver' | 'viewer';
               /** @enum {string} */
               provider: 'none' | 'oidc';
+              secret_set: boolean;
               updated_at: string | null;
             };
           };
@@ -157633,6 +157634,7 @@ export interface paths {
               join_role: 'editor' | 'approver' | 'viewer';
               /** @enum {string} */
               provider: 'none' | 'oidc';
+              secret_set: boolean;
               updated_at: string | null;
             };
           };

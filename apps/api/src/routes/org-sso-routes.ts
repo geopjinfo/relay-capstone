@@ -22,6 +22,8 @@ import { sendResult } from './send-result.js';
 const reads = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 404: ErrorBody, 500: ErrorBody };
 const writes = { ...reads, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody, 503: ErrorBody };
 const OrgParams = z.strictObject({ slug: z.string().min(1).max(100) });
+// Domains are stored lower-case with no trailing dot, as the create body's check leaves them.
+const domainOf = (raw: string): string => raw.toLowerCase().replace(/\.$/, '');
 
 /**
  * Per-org SSO settings (REQ-736 part one): production, multi mode, RELAY_ORG_SSO. Like the other
@@ -127,7 +129,7 @@ export function orgSsoRoutes(
             await controller.verifyDomain(
               token(req.headers.cookie),
               req.params.slug,
-              req.params.domain.toLowerCase(),
+              domainOf(req.params.domain),
             ),
           ),
       );
@@ -143,7 +145,7 @@ export function orgSsoRoutes(
             await controller.removeDomain(
               token(req.headers.cookie),
               req.params.slug,
-              req.params.domain.toLowerCase(),
+              domainOf(req.params.domain),
             ),
           ),
       );

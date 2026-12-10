@@ -30076,6 +30076,7 @@
                     "provider": { "type": "string", "enum": ["none", "oidc"] },
                     "issuer": { "type": ["string", "null"] },
                     "client_id": { "type": ["string", "null"] },
+                    "secret_set": { "type": "boolean" },
                     "join_role": { "type": "string", "enum": ["editor", "approver", "viewer"] },
                     "enforced": { "type": "boolean" },
                     "domains": {
@@ -30117,6 +30118,7 @@
                     "provider",
                     "issuer",
                     "client_id",
+                    "secret_set",
                     "join_role",
                     "enforced",
                     "domains",
@@ -30963,9 +30965,13 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "issuer": { "type": "string", "maxLength": 500, "format": "uri" },
+                  "issuer": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "pattern": "^https:\\/\\/[^\\s?#]+$"
+                  },
                   "client_id": { "type": "string", "minLength": 1, "maxLength": 500 },
-                  "client_secret": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                  "client_secret": { "type": "string", "minLength": 1 },
                   "join_role": {
                     "default": "viewer",
                     "type": "string",
@@ -30998,6 +31004,7 @@
                     "provider": { "type": "string", "enum": ["none", "oidc"] },
                     "issuer": { "type": ["string", "null"] },
                     "client_id": { "type": ["string", "null"] },
+                    "secret_set": { "type": "boolean" },
                     "join_role": { "type": "string", "enum": ["editor", "approver", "viewer"] },
                     "enforced": { "type": "boolean" },
                     "domains": {
@@ -31039,6 +31046,7 @@
                     "provider",
                     "issuer",
                     "client_id",
+                    "secret_set",
                     "join_role",
                     "enforced",
                     "domains",
@@ -32571,6 +32579,7 @@
                     "provider": { "type": "string", "enum": ["none", "oidc"] },
                     "issuer": { "type": ["string", "null"] },
                     "client_id": { "type": ["string", "null"] },
+                    "secret_set": { "type": "boolean" },
                     "join_role": { "type": "string", "enum": ["editor", "approver", "viewer"] },
                     "enforced": { "type": "boolean" },
                     "domains": {
@@ -32612,6 +32621,7 @@
                     "provider",
                     "issuer",
                     "client_id",
+                    "secret_set",
                     "join_role",
                     "enforced",
                     "domains",

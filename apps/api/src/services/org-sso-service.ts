@@ -115,6 +115,7 @@ export function createOrgSsoService(deps: {
       provider: sso === null ? 'none' : 'oidc',
       issuer: sso?.issuer ?? null,
       client_id: sso?.clientId ?? null,
+      secret_set: sso !== null,
       join_role: sso?.joinRole ?? 'viewer',
       enforced: sso?.enforced ?? false,
       domains: domains.map(domainOut),
