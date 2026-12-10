@@ -22,12 +22,14 @@ const METRIC_NAMES: Record<UsageMetric, string> = {
   storage_bytes: 'Storage',
 };
 
+// What the api does at 100% of each limit (REQ-752), said before anyone gets there.
 const AT_LIMIT: Record<UsageMetric, string> = {
   runs: 'At the limit, new runs are refused until the next UTC month. Runs already going finish.',
-  steps: 'Counted for the plan; steps of runs already going still run.',
+  steps: "Shown for reference; steps aren't held to the limit yet.",
   ai_spend_micros:
     "At the limit, AI steps on Relay's key fail until the next UTC month. Steps on your own key keep running.",
-  members: "At the limit, invites can't be sent or accepted until someone leaves or the plan grows.",
+  members:
+    "At the limit, invites can't be sent or accepted until someone is removed or the plan grows.",
   workspaces: 'At the limit, no new workspace can be made. Archived ones still count.',
   workflows: 'At the limit, no new workflow can be made.',
   storage_bytes: "Shown for reference; storage isn't held to the limit yet.",

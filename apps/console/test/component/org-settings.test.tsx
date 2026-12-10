@@ -108,7 +108,7 @@ describe('v3 usage and limits (REQ-755)', () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Counted for the plan; steps of runs already going still run.'),
+      screen.getByText("Shown for reference; steps aren't held to the limit yet."),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -117,7 +117,7 @@ describe('v3 usage and limits (REQ-755)', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "At the limit, invites can't be sent or accepted until someone leaves or the plan grows.",
+        "At the limit, invites can't be sent or accepted until someone is removed or the plan grows.",
       ),
     ).toBeInTheDocument();
     expect(

@@ -135,8 +135,7 @@ describe('v3 organization workspaces (REQ-730)', () => {
     expect(
       view.calls.some(
         (call) =>
-          call.method === 'GET' &&
-          call.path === '/slugs/check?kind=workspace&slug=acme-2&org=acme',
+          call.method === 'GET' && call.path === '/slugs/check?kind=workspace&slug=acme-2&org=acme',
       ),
     ).toBe(true);
   });

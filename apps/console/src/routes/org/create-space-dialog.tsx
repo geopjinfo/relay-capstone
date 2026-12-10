@@ -20,7 +20,7 @@ export function nextSlug(slug: string): string {
   const numbered = /^(.*)-([1-9]\d*)$/u.exec(slug);
   const base = numbered?.[1] ?? slug;
   const number = numbered?.[2];
-  const suffix = number === undefined ? '-2' : `-${Number(number) + 1}`;
+  const suffix = number === undefined ? '-2' : `-${String(Number(number) + 1)}`;
   const room = Math.max(0, 40 - suffix.length);
   const trimmed = base.slice(0, room).replace(/-+$/u, '');
   return `${trimmed}${suffix}`;

@@ -7607,6 +7607,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 
 ## D-2296 Usage says what each limit does before it is reached
 - **Date:** 2026-12-10
-- **Decision:** the Usage and limits page always shows per-metric at-limit copy for limited usage lines, matching the api's refusal or worker failure behaviour.
+- **Decision:** every usage line with a limit always carries one line saying what the api does at 100% for that metric (runs refused until the next UTC month, AI steps on Relay's key fail, no new workflows or workspaces, invites held; steps and storage shown for reference). The create dialogs offer "Use {slug}-2" (or the next number) when a slug is taken, and the who-may-join modes are radio cards with the allowed domains as chips.
 - **Why:** the App Preview audit asked to say runs are held, but the api refuses new runs with 409 plan_limit_reached and fails AI steps; the copy follows the api, per metric.
 - **Trade-off:** the slug suggestion is a guess checked live, not a server-picked free slug; no api change.
