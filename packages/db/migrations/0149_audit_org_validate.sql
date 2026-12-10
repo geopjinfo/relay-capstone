@@ -31,3 +31,10 @@ BEGIN
   END IF;
 END
 $$;
+
+-- With every row filled, the api is held to its org as well as its workspace (REQ-703). Not in
+-- 0148: a restrictive policy there would hide every unfilled row from the api's audit list and
+-- make verify report the sealed batches as broken until the backfill finished.
+CREATE POLICY audit_events_api_org ON audit_events AS RESTRICTIVE FOR ALL TO relay_api
+  USING (org_id IN (SELECT org_id FROM workspaces WHERE id = current_setting('relay.workspace_id', true)))
+  WITH CHECK (org_id IN (SELECT org_id FROM workspaces WHERE id = current_setting('relay.workspace_id', true)));

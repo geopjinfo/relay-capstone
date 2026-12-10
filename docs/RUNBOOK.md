@@ -246,11 +246,11 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 - Prebuild the migration's index whenever the queue is live (Indexes on a large table). Otherwise its `CREATE INDEX` holds a `SHARE` lock on `jobs` until commit and every claim, heartbeat and enqueue waits.
 - Count the rows: `SELECT count(*) FROM jobs WHERE org_id IS NULL;`. 0144 took 2.1 s for 100,000 rows and 10.2 s for 500,000, index included (D-2013).
 - If that estimate is well under `WORKER_LEASE_MS`, deploy as usual. Otherwise scale the worker to zero, run the migration, then scale it back. Runs wait in the queue and nothing is lost.
-- Migration 0149 (REQ-767) fills `org_id` on `audit_events`. Writers only insert, so its row locks hold up no request; only a retention purge waits for it. On a large trail, deploy 0148 first, then fill in batches until none is left, so 0149 finds nothing to do:
+- Migration 0149 (REQ-767) fills `org_id` on `audit_events`. Writers only insert, so its row locks hold up no request; only a retention purge waits for it. On a large trail, deploy 0148 first, then fill one monthly partition per transaction, oldest first, so 0149 finds nothing to do. The api's reads see every row throughout, since its org policy only arrives with 0149:
   ```sql
-  UPDATE audit_events e SET org_id = w.org_id FROM workspaces w
-   WHERE w.id = e.workspace_id AND (e.occurred_at, e.id) IN (
-     SELECT occurred_at, id FROM audit_events WHERE org_id IS NULL LIMIT 10000);
+  -- For each partition listed by: SELECT inhrelid::regclass FROM pg_inherits WHERE inhparent = 'audit_events'::regclass;
+  UPDATE <partition> e SET org_id = w.org_id FROM workspaces w
+   WHERE w.id = e.workspace_id AND e.org_id IS NULL;
   ```
 
 ## Indexes on a large table

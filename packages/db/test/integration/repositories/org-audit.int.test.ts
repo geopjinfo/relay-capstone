@@ -258,6 +258,20 @@ it('REQ-767: events written before the column get their org on upgrade, and thei
       if (left.rows[0]?.n === 0) break;
       await new Promise((r) => setTimeout(r, 25));
     }
+    // Between expand and contract the api still sees the unfilled rows, and they still verify.
+    await migrate({ databaseUrl: old.url, count: 1 });
+    const applied = await old.pool.query<{ name: string }>(
+      'SELECT name FROM pgmigrations ORDER BY id DESC LIMIT 1',
+    );
+    expect(applied.rows[0]?.name).toMatch(/_audit_org_id$/);
+    const apiView = await odb.transaction().execute(async (trx) => {
+      await sql`SET LOCAL ROLE relay_api`.execute(trx);
+      await sql`SELECT set_config('relay.workspace_id', 'ws_up', true)`.execute(trx);
+      const repo = createAuditReadRepository(trx, { workspaceId: 'ws_up' });
+      return { page: await repo.page({}, 10), report: await repo.verify({}, 1000) };
+    });
+    expect(apiView.page.events.map((e) => e.action)).toEqual(['before_upgrade', 'before_upgrade']);
+    expect(apiView.report).toMatchObject({ status: 'verified' });
     await migrate({ databaseUrl: old.url });
     const rows = await old.pool.query<{ workspace_id: string; org_id: string; n: number }>(
       `SELECT workspace_id, org_id, count(*)::int AS n FROM audit_events

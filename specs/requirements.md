@@ -5492,7 +5492,7 @@ Part one (D-2174) is the data: the org column, its backfill and the org read and
 - The api role stays held to its workspace on `audit_events`, and to its org as well (REQ-703 org rule).
 - `relay_org_audit_page` reads one page of the org of the transaction's workspace, newest first, across every workspace in it and no other org; the caller can't name an org. It takes the workspace list's filters plus one workspace, applies them before the limit, pages by (time, id), and says per event whether that workspace's chain has sealed it. Only the api role may call it; unknown filter keys, a half cursor or a limit outside 1..50001 (the export cap plus one) are refused. Times without an offset read as UTC.
 - Seal hashes don't cover `org_id`, so seals written before the upgrade still verify after it.
-- The column comes in two steps (0148 adds it with a trigger and an unvalidated check; 0149 backfills, validates and indexes), so the upgrade never holds the table's exclusive lock through a scan, and the index can be prebuilt per partition.
+- The column comes in two steps (0148 adds it with a trigger and an unvalidated check; 0149 backfills, validates, indexes and adds the api's org policy), so the upgrade never holds the table's exclusive lock through a scan, the index can be prebuilt per partition, and between the two the api still reads every row.
 
 ### REQ-700 ADR-0012 tenancy model (v3 Must, T0)
 - `docs/adr/0012-tenancy-model.md` records the modes, the org and workspace boundaries, the shared database with RLS, generated ids in multi mode, fair share, BYOK for hosted AI, the request flow and the alternatives rejected (D-2000).

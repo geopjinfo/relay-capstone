@@ -27,16 +27,10 @@ REVOKE ALL ON FUNCTION relay_audit_org_default() FROM PUBLIC;
 CREATE TRIGGER audit_events_org_default BEFORE INSERT ON audit_events
   FOR EACH ROW EXECUTE FUNCTION relay_audit_org_default();
 
--- Expand only: the backfill, validation and index are 0149, each step in its own transaction,
+-- Expand only: the backfill, validation, index and api org policy are 0149, each step in its own transaction,
 -- so this file holds the table's ACCESS EXCLUSIVE lock for a catalog change and nothing more.
 ALTER TABLE audit_events ADD CONSTRAINT audit_events_org_id_present
   CHECK (org_id IS NOT NULL) NOT VALID;
-
--- The api stays held to its workspace for every ordinary read (REQ-703 org rule too); the org
--- read below goes through a definer function instead of a looser policy.
-CREATE POLICY audit_events_api_org ON audit_events AS RESTRICTIVE FOR ALL TO relay_api
-  USING (org_id IN (SELECT org_id FROM workspaces WHERE id = current_setting('relay.workspace_id', true)))
-  WITH CHECK (org_id IN (SELECT org_id FROM workspaces WHERE id = current_setting('relay.workspace_id', true)));
 
 -- One page of the org's audit, newest first, for the org of the transaction's workspace and no
 -- other: the caller can't name an org. Who may call it (an org owner or admin) is the api's
