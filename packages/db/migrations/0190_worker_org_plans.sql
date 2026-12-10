@@ -9,17 +9,24 @@ DO $$
 BEGIN
   -- The override wins key by key (REQ-780). Plan limits allow up to 2^53 - 1, so the cap is
   -- numeric, and anything but a JSON number (no row, null, a string) is no cap: null.
-  -- Only the claim, which runs across workspaces ('*'), gets an answer.
+  -- Only the claim, which runs across workspaces ('*'), may ask: a scoped call is refused, so a
+  -- claim path that forgot the scope fails loudly instead of running every org uncapped.
   EXECUTE format($f$
     CREATE FUNCTION relay_org_running_cap(p_org text)
       RETURNS numeric
-      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
+      LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
-      SELECT CASE WHEN jsonb_typeof(x.cap) = 'number' THEN (x.cap #>> '{}')::numeric END
-        FROM (SELECT (p.limits || coalesce(p.limits_override, '{}'::jsonb)) -> 'running_jobs' AS cap
-                FROM org_plans p
-               WHERE p.org_id = p_org
-                 AND current_setting('relay.workspace_id', true) = '*') x
+    DECLARE
+      v jsonb;
+    BEGIN
+      IF current_setting('relay.workspace_id', true) IS DISTINCT FROM '*' THEN
+        RAISE EXCEPTION 'relay_org_running_cap runs only across workspaces'
+          USING ERRCODE = '42501';
+      END IF;
+      SELECT (p.limits || coalesce(p.limits_override, '{}'::jsonb)) -> 'running_jobs'
+        INTO v FROM org_plans p WHERE p.org_id = p_org;
+      RETURN CASE WHEN jsonb_typeof(v) = 'number' THEN (v #>> '{}')::numeric END;
+    END
     $body$
   $f$, current_schema());
 END

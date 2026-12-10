@@ -242,7 +242,7 @@ describe('fair claim', () => {
     }
   });
 
-  it('REQ-744: the worker gets an org cap only across workspaces, and never reads the plans', async () => {
+  it('REQ-744: the worker gets an org cap only across workspaces, a scoped call is refused, and it never reads the plans', async () => {
     await db.pool.query(
       `INSERT INTO org_plans (org_id, plan_key, limits) VALUES ('org_fc_a', 'free', '{"running_jobs": 3}')
        ON CONFLICT (org_id) DO UPDATE SET limits = EXCLUDED.limits`,
@@ -258,7 +258,7 @@ describe('fair claim', () => {
           return rows[0]?.cap ?? null;
         });
       expect(await capOf('*')).toBe('3');
-      expect(await capOf('ws_fc_a')).toBeNull();
+      await expect(capOf('ws_fc_a')).rejects.toMatchObject({ code: '42501' });
       await expect(
         kdb.transaction().execute(async (trx) => {
           await sql`SET LOCAL ROLE relay_worker`.execute(trx);
@@ -271,7 +271,7 @@ describe('fair claim', () => {
     }
   });
 
-  it('REQ-744: an expired lease of a capped org is still reclaimed', async () => {
+  it('REQ-744: an expired lease of an org at both caps is still reclaimed', async () => {
     await db.pool.query(
       `INSERT INTO org_plans (org_id, plan_key, limits) VALUES ('org_fc_a', 'free', '{"running_jobs": 1}')
        ON CONFLICT (org_id) DO UPDATE SET limits = EXCLUDED.limits`,
@@ -289,7 +289,8 @@ describe('fair claim', () => {
                 lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
         [a2],
       );
-      expect((await claim(null, [], '5s', true))?.lease).toMatchObject({
+      // Both caps bind (env 1, plan 1) and the expired lease is still reclaimed.
+      expect((await claim(1, [], '5s', true))?.lease).toMatchObject({
         runId: a2,
         reclaimed: true,
       });
