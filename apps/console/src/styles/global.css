@@ -779,6 +779,18 @@
 }
 
 /*
+ * A failure group's body fades up 4 px as it opens (D-2275), the row entrance's motion; height
+ * isn't animated (ADR-0005 rule 3). Cut motion opens it at once.
+ */
+.failure-group[open] > :not(summary) {
+  animation: row-enter var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+/*
  * An empty state's drawing plots itself once when it mounts (ADR-0013, D-2157): every shape in
  * the files has pathLength 1, so a dash of 1 runs out each line. Ink first, then the accent, in
  * the pen steps of the Trace. Both properties inherit through `<use>` into the file's shapes.
