@@ -28,7 +28,10 @@ function errorFor(env: Record<string, string>): ConfigError {
 describe('worker config', () => {
   it('REQ-701: tenancy is single by default; multi needs production, the SSRF guard, a mail sender', () => {
     expect(loadWorkerConfig(BASE).tenancy).toBe('single');
-    expect(errorFor({ ...BASE, RELAY_TENANCY: 'multi' }).variables).toEqual(['RELAY_TENANCY']);
+    expect(errorFor({ ...BASE, RELAY_TENANCY: 'multi' }).variables).toEqual([
+      'RELAY_TENANCY',
+      'RELAY_SSRF_GUARD',
+    ]);
     const prod = { ...BASE, RELAY_PROFILE: 'production', RELAY_TENANCY: 'multi' };
     const err = errorFor({ ...prod, RELAY_SSRF_GUARD: 'false' });
     expect(err.variables).toEqual(['RELAY_SSRF_GUARD', 'RELAY_EMAIL_TRANSPORT']);
@@ -546,6 +549,9 @@ describe('worker config', () => {
       WORKER_LOOPBACK_TARGET: 'mock-world:9210',
       OTEL_EXPORTER_OTLP_ENDPOINT: 'http://jaeger:4318',
       RELAY_SSRF_DENY: '203.0.113.9',
+      RELAY_EMAIL_TRANSPORT: 'smtp',
+      RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
+      RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
     });
     expect(c.ssrf.enabled).toBe(true);
     // Every service URL counts, a multi-host libpq URL host by host, and a public metrics bind too.
@@ -555,6 +561,8 @@ describe('worker config', () => {
       DATABASE_LISTEN_URL: 'postgres://relay:relay@pg-direct:5432/relay',
       RELAY_PROFILE: 'production',
       RELAY_TENANCY: 'multi',
+      RELAY_EMAIL_TRANSPORT: 'smtp',
+      RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
       RELAY_SMTP_URL: 'smtp://mail.internal:25',
       METRICS_HOST: '198.51.7.4',
     }).ssrf.deny;
@@ -569,6 +577,7 @@ describe('worker config', () => {
       'instance-data',
       'instance-data.ec2.internal',
       'jaeger',
+      'mail.example.com',
       'metadata',
       'metadata.goog',
       'metadata.google.internal',
@@ -579,7 +588,14 @@ describe('worker config', () => {
   });
 
   it('REQ-764: multi mode refuses the guard off and any private-target allowlist', () => {
-    const multi = { ...BASE, RELAY_PROFILE: 'production', RELAY_TENANCY: 'multi' };
+    const multi = {
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      RELAY_TENANCY: 'multi',
+      RELAY_EMAIL_TRANSPORT: 'smtp',
+      RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
+      RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
+    };
     expect(errorFor({ ...multi, RELAY_SSRF_GUARD: 'false' }).variables).toContain(
       'RELAY_SSRF_GUARD',
     );

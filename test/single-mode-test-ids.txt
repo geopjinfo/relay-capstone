@@ -6758,7 +6758,7 @@ packages/db/test/integration/migrations/workspace-rls.int.test.ts > REQ-376: the
 packages/db/test/integration/migrations/workspace-rls.int.test.ts > REQ-435: the API database role cannot mutate members or read invites in another workspace
 packages/db/test/integration/migrations/workspace-rls.int.test.ts > REQ-598: the API database role deletes only rollups past the kept window
 packages/db/test/integration/migrations/workspace-rls.int.test.ts > workspace row-level security > REQ-219: a repository that forgets its workspace filter still sees only its workspace
-packages/db/test/integration/migrations/workspace-rls.int.test.ts > workspace row-level security > REQ-219: every table with a workspace_id has RLS on and a restrictive workspace policy for the api
+packages/db/test/integration/migrations/workspace-rls.int.test.ts > workspace row-level security > REQ-219: every table with a workspace_id passes the RLS coverage lint
 packages/db/test/integration/migrations/workspace-rls.int.test.ts > workspace row-level security > REQ-219: in one workspace, the api can't read, change or write another's rows
 packages/db/test/integration/migrations/workspace-rls.int.test.ts > workspace row-level security > REQ-219: key lookup and use stamping work before the workspace is known, and only for the api
 packages/db/test/integration/migrations/workspace-rls.int.test.ts > workspace row-level security > REQ-219: the worker and purge are not held to a workspace
