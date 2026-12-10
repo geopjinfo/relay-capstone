@@ -253,7 +253,7 @@ export interface UsersTable {
   display_name: string | null;
   created_at: CreatedAt;
   disabled_at: Timestamp | null;
-  /** Set through relay_touch_workspace only (REQ-731). */
+  /** The api role can't update users; only relay_touch_workspace writes this (REQ-731). */
   last_workspace_id: Generated<string | null>;
 }
 

@@ -132,7 +132,7 @@ it('REQ-448: the upgrade backfills every workspace, retains assignments and vali
       '0140_workflow_slugs',
       '0141_workspace_list',
       '0142_role_statement_timeouts',
-      '0150_org_slugs',
+      '0143_org_slugs',
     ]);
     expect(await migrate({ databaseUrl: old.url })).toEqual([]);
     expect((await old.pool.query(constraint)).rows).toEqual([{ convalidated: true }]);

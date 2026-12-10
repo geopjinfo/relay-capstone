@@ -35,16 +35,19 @@ export interface OrgAccess {
 /**
  * Org-level reads for a signed-in user. They cross workspaces, which the api role's row policies
  * don't allow, so each goes through an owner's function that returns only that user's own orgs
- * (0150). Not workspace-scoped: the caller passes the session's user id.
+ * (0143). Not workspace-scoped: the caller passes the session's user id.
  */
 export interface OrgRepository {
   /** Every org the user belongs to, by name, each with their workspaces in it by name. */
   myOrgs(userId: string): Promise<MyOrg[]>;
   /** The org `slug` names when the user is an org member of it, else null. */
   orgBySlug(userId: string, slug: string): Promise<OrgAccess | null>;
-  /** Whether an org slug (install-wide) or a workspace slug (within `orgId`) is in use. */
-  slugTaken(kind: 'org', slug: string): Promise<boolean>;
-  slugTaken(kind: 'workspace', slug: string, orgId: string): Promise<boolean>;
+  /**
+   * Whether an org slug (install-wide) or a workspace slug (within `orgId`) is in use. A
+   * workspace slug is answered only to the org's owners and admins; anyone else hears false.
+   */
+  slugTaken(userId: string, kind: 'org', slug: string): Promise<boolean>;
+  slugTaken(userId: string, kind: 'workspace', slug: string, orgId: string): Promise<boolean>;
   /** Remembers the workspace a member last acted in; a non-member's is ignored. */
   touchWorkspace(userId: string, workspaceId: string): Promise<void>;
 }
@@ -122,11 +125,19 @@ function groupOrgs(rows: readonly MyOrgRow[]): MyOrg[] {
 }
 
 export function createOrgRepository(db: Kysely<Database>): OrgRepository {
-  async function slugTaken(kind: 'org' | 'workspace', slug: string, orgId?: string) {
+  async function slugTaken(
+    userId: string,
+    kind: 'org' | 'workspace',
+    slug: string,
+    orgId?: string,
+  ): Promise<boolean> {
     const res = await sql<{
       taken: boolean | null;
-    }>`SELECT relay_slug_taken(${kind}, ${slug}, ${orgId ?? null}) AS taken`.execute(db);
-    return res.rows[0]?.taken === true;
+    }>`SELECT relay_slug_taken(${userId}, ${kind}, ${slug}, ${orgId ?? null}) AS taken`.execute(db);
+    const taken = res.rows[0]?.taken;
+    // NULL means the function didn't know the kind; reading it as free would be a guess.
+    if (taken === null || taken === undefined) throw new Error(`no slug answer for kind ${kind}`);
+    return taken;
   }
   return {
     async myOrgs(userId) {

@@ -18,14 +18,15 @@ beforeAll(async () => {
     INSERT INTO users (id, email) VALUES ('${ANA}', 'ana@example.com'), ('${BEN}', 'ben@example.com');
     INSERT INTO organizations (id, name, slug, personal) VALUES
       ('org_acme', 'Acme', 'acme', false), ('org_ana', 'Ana', 'ana-home', true),
-      ('org_ben', 'Ben', 'ben-home', true), ('org_v2', 'Legacy', 'legacy', false);
+      ('org_ben', 'Ben', 'ben-home', true), ('org_v2', 'Legacy', 'legacy', false),
+      ('org_bare', 'Bare', 'bare', false);
     INSERT INTO workspaces (id, org_id, name, slug) VALUES
       ('ws_acme_ops', 'org_acme', 'Ops', 'ops'), ('ws_acme_dev', 'org_acme', 'Dev', 'dev'),
       ('ws_acme_hr', 'org_acme', 'HR', 'people'), ('ws_ana', 'org_ana', 'Home', 'home'),
       ('ws_ben', 'org_ben', 'Home', 'home'), ('ws_v2', 'org_v2', 'Main', 'main');
     INSERT INTO org_memberships (user_id, org_id, role) VALUES
       ('${ANA}', 'org_acme', 'admin'), ('${ANA}', 'org_ana', 'owner'), ('${BEN}', 'org_ben', 'owner'),
-      ('${BEN}', 'org_acme', 'owner');
+      ('${BEN}', 'org_acme', 'owner'), ('${ANA}', 'org_bare', 'member');
     INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
       ('ws_acme_ops', '${ANA}', 'editor'), ('ws_acme_dev', '${ANA}', 'owner'),
       ('ws_ana', '${ANA}', 'owner'), ('ws_ben', '${BEN}', 'owner'), ('ws_acme_hr', '${BEN}', 'owner'),
@@ -53,6 +54,8 @@ describe('org repository (REQ-730, REQ-731)', () => {
     expect(mine.map((o) => [o.slug, o.role, o.personal])).toEqual([
       ['acme', 'admin', false],
       ['ana-home', 'owner', true],
+      // An org role with no workspace role in it still lists the org, with no workspaces.
+      ['bare', 'member', false],
       // A v2 workspace invite made no org membership; that org reads as a plain membership.
       ['legacy', 'member', false],
     ]);
@@ -64,12 +67,15 @@ describe('org repository (REQ-730, REQ-731)', () => {
     // Ben's own org and the workspace Ana holds no role in never show.
     expect(JSON.stringify(mine)).not.toContain('ben-home');
     expect(JSON.stringify(mine)).not.toContain('ws_acme_hr');
+    expect(mine.find((o) => o.slug === 'bare')?.workspaces).toEqual([]);
   });
 
   it('REQ-731: remembers the last workspace a member acted in, and ignores one they are not in', async () => {
     await orgs.touchWorkspace(ANA, 'ws_acme_ops');
     await orgs.touchWorkspace(ANA, 'ws_acme_hr');
     await orgs.touchWorkspace(ANA, 'ws_ben');
+    // An archived workspace is never the current one.
+    await orgs.touchWorkspace(ANA, 'ws_acme_dev');
     const last = (await orgs.myOrgs(ANA))
       .flatMap((o) => o.workspaces)
       .filter((w) => w.lastUsed)
@@ -92,10 +98,21 @@ describe('org repository (REQ-730, REQ-731)', () => {
   });
 
   it('REQ-730: an org slug is taken install-wide and a workspace slug only within its org', async () => {
-    expect(await orgs.slugTaken('org', 'acme')).toBe(true);
-    expect(await orgs.slugTaken('org', 'fresh-name')).toBe(false);
-    expect(await orgs.slugTaken('workspace', 'home', 'org_ana')).toBe(true);
-    expect(await orgs.slugTaken('workspace', 'ops', 'org_ana')).toBe(false);
+    expect(await orgs.slugTaken(BEN, 'org', 'acme')).toBe(true);
+    expect(await orgs.slugTaken(ANA, 'org', 'fresh-name')).toBe(false);
+    expect(await orgs.slugTaken(ANA, 'workspace', 'home', 'org_ana')).toBe(true);
+    expect(await orgs.slugTaken(ANA, 'workspace', 'ops', 'org_ana')).toBe(false);
+    expect(await orgs.slugTaken(ANA, 'workspace', 'ops', 'org_acme')).toBe(true);
+  });
+
+  it("REQ-730: another org's workspace slugs are never confirmed to someone who can't create there", async () => {
+    // Ana is in neither org as an owner or admin: Ben's home org, and Bare as a plain member.
+    expect(await orgs.slugTaken(ANA, 'workspace', 'home', 'org_ben')).toBe(false);
+    await db.pool.query(
+      `INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_bare', 'org_bare', 'B', 'secret')`,
+    );
+    expect(await orgs.slugTaken(ANA, 'workspace', 'secret', 'org_bare')).toBe(false);
+    expect(await orgs.slugTaken(BEN, 'workspace', 'home', 'org_ben')).toBe(true);
   });
 
   it('REQ-730: the api role still reads only the org of the workspace it acts in', async () => {
@@ -112,10 +129,20 @@ describe('org repository (REQ-730, REQ-731)', () => {
   });
 
   it('REQ-730: slugs keep their shape and stay unique; an insert without one gets a valid slug', async () => {
-    const bad = db.pool.query(
-      `INSERT INTO organizations (id, name, slug) VALUES ('org_bad', 'Bad', 'Not A Slug')`,
+    const tooShort = 'ab';
+    const tooLong = 'a'.repeat(41);
+    for (const slug of ['Not A Slug', tooShort, tooLong, 'a--b', '-ab', 'ab-', 'ABC', 'a_b']) {
+      const bad = db.pool.query(
+        `INSERT INTO organizations (id, name, slug) VALUES ('org_bad', 'Bad', $1)`,
+        [slug],
+      );
+      await expect(bad, slug).rejects.toThrow(/organizations_slug_check/);
+    }
+    const ok = await db.pool.query<{ slug: string }>(
+      `INSERT INTO organizations (id, name, slug) VALUES ('org_edge', 'Edge', $1) RETURNING slug`,
+      ['a'.repeat(40)],
     );
-    await expect(bad).rejects.toThrow(/organizations_slug_check/);
+    expect(ok.rowCount).toBe(1);
     const dup = db.pool.query(
       `INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_dup', 'org_acme', 'Dup', 'ops')`,
     );
@@ -124,6 +151,10 @@ describe('org repository (REQ-730, REQ-731)', () => {
       `INSERT INTO organizations (id, name) VALUES ('org_auto', 'Auto') RETURNING slug`,
     );
     expect(made.rows[0]?.slug).toMatch(/^o-[0-9a-f]{12}$/);
+    const ws = await db.pool.query<{ slug: string }>(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_auto', 'org_auto', 'A') RETURNING slug`,
+    );
+    expect(ws.rows[0]?.slug).toMatch(/^w-[0-9a-f]{12}$/);
     const fixed = await db.pool.query<{ o: string; w: string }>(
       `SELECT (SELECT slug FROM organizations WHERE id = 'org_default') AS o,
               (SELECT slug FROM workspaces WHERE id = 'ws_default') AS w`,

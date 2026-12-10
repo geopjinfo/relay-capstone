@@ -6,6 +6,11 @@
 -- else, as 0135's lookups do.
 SET lock_timeout = '5s';
 
+-- All three up front, in the order requests take them (a session reads users, then the row
+-- policies read workspaces before organizations), so a deploy under traffic waits instead of
+-- deadlocking. It runs in one transaction, so a timed-out attempt changes nothing and can rerun.
+LOCK TABLE users, workspaces, organizations IN ACCESS EXCLUSIVE MODE;
+
 -- A generated default keeps every existing insert working; the create routes pass a chosen slug.
 ALTER TABLE organizations
   ADD COLUMN slug text NOT NULL
@@ -51,7 +56,7 @@ BEGIN
       )
       SELECT o.id, o.slug, o.name, mine.role, o.personal,
              w.id, w.slug, w.name, wm.role, w.archived_at IS NOT NULL,
-             w.id IS NOT NULL AND w.id = u.last_workspace_id
+             w.id IS NOT NULL AND w.archived_at IS NULL AND w.id = u.last_workspace_id
         FROM mine
         JOIN organizations o ON o.id = mine.org_id
         JOIN users u ON u.id = p_user
@@ -76,10 +81,12 @@ BEGIN
     $body$
   $f$, current_schema());
 
-  -- Whether a slug is in use: an org slug install-wide, a workspace slug within its org. It
-  -- answers only yes or no, so it can't list what exists.
+  -- Whether a slug is in use: an org slug install-wide (it must be unique there, so that much is
+  -- public), a workspace slug within its org, answered only to that org's owners and admins,
+  -- the people who create workspaces; anyone else hears false. Yes or no only, so it can't list
+  -- what exists, and an unknown kind is NULL rather than a guess.
   EXECUTE format($f$
-    CREATE FUNCTION relay_slug_taken(p_kind text, p_slug text, p_org_id text)
+    CREATE FUNCTION relay_slug_taken(p_user text, p_kind text, p_slug text, p_org_id text)
       RETURNS boolean
       LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
@@ -87,12 +94,16 @@ BEGIN
         WHEN 'org' THEN EXISTS (SELECT 1 FROM organizations WHERE slug = p_slug)
         WHEN 'workspace' THEN EXISTS (
           SELECT 1 FROM workspaces WHERE org_id = p_org_id AND slug = p_slug)
+          AND EXISTS (
+            SELECT 1 FROM org_memberships
+             WHERE user_id = p_user AND org_id = p_org_id AND role IN ('owner', 'admin'))
       END
     $body$
   $f$, current_schema());
 
-  -- Remembers the workspace a user last acted in, only one they are a member of, and writes
-  -- nothing when it is already the one remembered.
+  -- Remembers the workspace a user last acted in, only an active one they are a member of, and
+  -- writes nothing when it is already the one remembered. A later removal or archive leaves the
+  -- id behind; relay_my_orgs then marks nothing and the console falls back to the first active.
   EXECUTE format($f$
     CREATE FUNCTION relay_touch_workspace(p_user text, p_workspace text)
       RETURNS void
@@ -102,17 +113,18 @@ BEGIN
        WHERE id = p_user
          AND last_workspace_id IS DISTINCT FROM p_workspace
          AND EXISTS (
-           SELECT 1 FROM workspace_memberships
-            WHERE user_id = p_user AND workspace_id = p_workspace)
+           SELECT 1 FROM workspace_memberships m
+             JOIN workspaces w ON w.id = m.workspace_id AND w.archived_at IS NULL
+            WHERE m.user_id = p_user AND m.workspace_id = p_workspace)
     $body$
   $f$, current_schema());
 END
 $$;
 REVOKE ALL ON FUNCTION relay_my_orgs(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION relay_org_access(text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION relay_slug_taken(text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION relay_slug_taken(text, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION relay_touch_workspace(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION relay_my_orgs(text) TO relay_api;
 GRANT EXECUTE ON FUNCTION relay_org_access(text, text) TO relay_api;
-GRANT EXECUTE ON FUNCTION relay_slug_taken(text, text, text) TO relay_api;
+GRANT EXECUTE ON FUNCTION relay_slug_taken(text, text, text, text) TO relay_api;
 GRANT EXECUTE ON FUNCTION relay_touch_workspace(text, text) TO relay_api;
