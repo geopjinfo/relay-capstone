@@ -11,7 +11,8 @@ export type GlobalKeyKind =
   | 'account'
   | 'external_id'
   | 'operator'
-  | 'workflow_id';
+  | 'workflow_id'
+  | 'org_slug';
 
 export const GLOBAL_KEY_KINDS: Readonly<Record<GlobalKeyKind, string>> = {
   server_id: 'the server picks the value (a prefix and a UUID, or an identity column)',
@@ -22,6 +23,8 @@ export const GLOBAL_KEY_KINDS: Readonly<Record<GlobalKeyKind, string>> = {
   operator: 'only the install itself writes it, never a tenant request',
   workflow_id:
     'single mode keeps the pack contract’s client id; multi mode picks wf_<ulid> ids (REQ-705)',
+  org_slug:
+    'an org’s address is global like a user handle, used for display and routes, never authorization (REQ-707)',
 };
 
 /** Every unique index allowed to leave out `workspace_id` and `org_id`, by index name. */
