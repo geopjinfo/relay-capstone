@@ -14,6 +14,7 @@ import {
   countingStorage,
   planAdmitsStorage,
   storageBusy,
+  storageOrgToDrop,
   type PlanWarning,
   type StorageAdded,
   type StorageGate,
@@ -202,13 +203,18 @@ export function createSampleService(deps: {
       ).catch((err: unknown) => storageBusy<SavedSample>(err)),
 
     remove: (workflowId, sampleId) =>
-      uow.transaction(async (repos) => {
-        if ((await repos.workflows.get(workflowId)) === null) return workflowNotFound(workflowId);
-        await repos.samples.purgeExpired(workflowId);
-        return (await repos.samples.remove(workflowId, sampleId))
-          ? ok(null)
-          : sampleNotFound(workflowId, sampleId);
-      }),
+      countingStorage(planStorage, (admitted) =>
+        uow.transaction(async (repos): Promise<Result<null>> => {
+          if ((await repos.workflows.get(workflowId)) === null) return workflowNotFound(workflowId);
+          await repos.samples.purgeExpired(workflowId);
+          if (!(await repos.samples.remove(workflowId, sampleId))) {
+            return sampleNotFound(workflowId, sampleId);
+          }
+          const orgId = await storageOrgToDrop(repos, planStorage);
+          if (orgId !== undefined) admitted({ orgId, bytes: -1 });
+          return ok(null);
+        }),
+      ),
 
     putPin: (workflowId, nodeId, data, source) =>
       countingStorage(planStorage, (admitted) =>
@@ -243,12 +249,17 @@ export function createSampleService(deps: {
       ).catch((err: unknown) => storageBusy<SavedSample>(err)),
 
     removePin: (workflowId, nodeId) =>
-      uow.transaction(async (repos) => {
-        if ((await repos.workflows.get(workflowId)) === null) return workflowNotFound(workflowId);
-        await repos.samples.purgeExpired(workflowId);
-        return (await repos.samples.removePin(workflowId, nodeId))
-          ? ok(null)
-          : fail<null>('not_found', `Step ${nodeId} of ${workflowId} has no pin`);
-      }),
+      countingStorage(planStorage, (admitted) =>
+        uow.transaction(async (repos): Promise<Result<null>> => {
+          if ((await repos.workflows.get(workflowId)) === null) return workflowNotFound(workflowId);
+          await repos.samples.purgeExpired(workflowId);
+          if (!(await repos.samples.removePin(workflowId, nodeId))) {
+            return fail<null>('not_found', `Step ${nodeId} of ${workflowId} has no pin`);
+          }
+          const orgId = await storageOrgToDrop(repos, planStorage);
+          if (orgId !== undefined) admitted({ orgId, bytes: -1 });
+          return ok(null);
+        }),
+      ),
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createMemoryCache } from '../../../src/adapters/memory-cache.js';
 import {
   createOrgStorageTotals,
+  ORG_STORAGE_FAILED_MS,
   ORG_STORAGE_TTL_MS,
   type OrgStorageTotal,
 } from '../../../src/lib/org-storage-totals.js';
@@ -65,6 +66,18 @@ describe('org storage totals (REQ-752 part four)', () => {
     expect(t.reads).toEqual(['org_a', 'org_a', 'org_b']);
   });
 
+  it('REQ-752: invalidate drops only that org, so the next check reads it afresh', async () => {
+    const t = totals({ org_a: 1_000, org_b: 70 });
+    await t.service.used('org_a', t.read('org_a'));
+    await t.service.used('org_b', t.read('org_b'));
+    t.stored.org_a = 400;
+    t.service.invalidate('org_a');
+    t.service.invalidate('org_missing');
+    expect(await t.service.used('org_a', t.read('org_a'))).toBe(400);
+    expect(await t.service.used('org_b', t.read('org_b'))).toBe(70);
+    expect(t.reads).toEqual(['org_a', 'org_b', 'org_a']);
+  });
+
   it('REQ-752: past the 60 s TTL the total is read again', async () => {
     const t = totals({ org_a: 1_000 });
     expect(ORG_STORAGE_TTL_MS).toBe(60_000);
@@ -76,11 +89,38 @@ describe('org storage totals (REQ-752 part four)', () => {
     expect(t.reads).toEqual(['org_a', 'org_a']);
   });
 
-  it('REQ-752: a failed read is not kept, so the next check reads again', async () => {
+  it('REQ-752: a failed read is answered again for 30 s without a scan, then read afresh', async () => {
     const t = totals({});
     const boom = new Error('timeout');
-    await expect(t.service.used('org_a', () => Promise.reject(boom))).rejects.toBe(boom);
+    let scans = 0;
+    const failing = () => {
+      scans += 1;
+      return Promise.reject(boom);
+    };
+    await expect(t.service.used('org_a', failing)).rejects.toBe(boom);
+    await expect(t.service.used('org_a', failing)).rejects.toBe(boom);
+    expect(scans).toBe(1);
+    // Another org isn't held back by org_a's failure.
+    expect(await t.service.used('org_b', t.read('org_b'))).toBe(0);
+    t.advance(ORG_STORAGE_FAILED_MS);
     expect(await t.service.used('org_a', t.read('org_a'))).toBe(0);
+    expect(t.reads).toEqual(['org_b', 'org_a']);
+  });
+
+  it('REQ-752: concurrent misses for one org share one read', async () => {
+    const t = totals({ org_a: 7 });
+    const both = await Promise.all([
+      t.service.used('org_a', t.read('org_a')),
+      t.service.used('org_a', t.read('org_a')),
+    ]);
+    expect(both).toEqual([7, 7]);
     expect(t.reads).toEqual(['org_a']);
+  });
+
+  it('REQ-752: invalidate also clears a remembered failure', async () => {
+    const t = totals({});
+    await expect(t.service.used('org_a', () => Promise.reject(new Error('x')))).rejects.toThrow();
+    t.service.invalidate('org_a');
+    expect(await t.service.used('org_a', t.read('org_a'))).toBe(0);
   });
 });

@@ -117,6 +117,7 @@ export interface StorageGate {
 /** What an admitted write adds to its org's storage, counted in the cache once it commits. */
 export interface StorageAdded {
   readonly orgId: string;
+  /** Negative: the write shrank storage, so the cached total is dropped rather than added to. */
   readonly bytes: number;
 }
 
@@ -134,9 +135,27 @@ export async function countingStorage<T>(
     pending.added = added;
   });
   if (res.ok && gate !== undefined && pending.added !== undefined) {
-    gate.totals.add(pending.added.orgId, pending.added.bytes);
+    const { orgId, bytes } = pending.added;
+    if (bytes < 0) gate.totals.invalidate(orgId);
+    else gate.totals.add(orgId, bytes);
   }
   return res;
+}
+
+/**
+ * The org whose cached storage total a delete should drop, or undefined when there is nothing to
+ * drop: no gate (single mode), no plan row or no storage limit, as nothing was cached then. Reads
+ * only the plan's limits, in the caller's transaction.
+ */
+export async function storageOrgToDrop(
+  repos: Pick<StorageRepositories, 'plans'>,
+  gate: StorageGate | undefined,
+): Promise<string | undefined> {
+  if (gate === undefined) return undefined;
+  if (repos.plans === undefined) throw new Error('the plan repositories are not wired');
+  const found = await repos.plans.orgLimits();
+  if (found === null || found.limits === null) return undefined;
+  return (strictLimits(found.limits).storage_bytes ?? null) === null ? undefined : found.orgId;
 }
 
 /** A busy storage read: the scan won't be quicker in a second, so this waits as the usage page does. */
@@ -171,6 +190,7 @@ export async function planAdmitsStorage(
   const max = strictLimits(found.limits)[key] ?? null;
   if (max === null) return ok(null);
   const bytes = await adding();
+  if (bytes < 0) admitted?.({ orgId: found.orgId, bytes });
   if (bytes <= 0) return ok(null);
   const used = await gate.totals.used(found.orgId, () => planUsage.storage());
   if (used + bytes > max) {

@@ -20,6 +20,7 @@ import { AiKeyRequiredError, aiKeyRequired, type OperatorKeyGate } from './opera
 import {
   countingStorage,
   planAdmitsStorage,
+  storageOrgToDrop,
   storageBusy,
   type PlanWarning,
   type StorageAdded,
@@ -272,18 +273,23 @@ export function createKnowledgeBaseService(deps: {
     },
 
     async removeDocument(name, id, source) {
-      return deps.uow.transaction(async ({ knowledgeBases, audit }): Promise<Result<null>> => {
-        if (!(await knowledgeBases.removeDocument(name, id)))
-          return fail('not_found', `document ${id} not found in knowledge base ${name}`);
-        await recordAudit(audit, source, {
-          area: 'platform',
-          action: 'knowledge_base_document_deleted',
-          targetType: 'knowledge_base',
-          targetId: name,
-          summary: { name, document_id: id },
-        });
-        return ok(null);
-      });
+      // The cached total is dropped once the delete commits, so room shows at once here.
+      return countingStorage(planStorage, (admitted) =>
+        deps.uow.transaction(async (repos): Promise<Result<null>> => {
+          if (!(await repos.knowledgeBases.removeDocument(name, id)))
+            return fail('not_found', `document ${id} not found in knowledge base ${name}`);
+          await recordAudit(repos.audit, source, {
+            area: 'platform',
+            action: 'knowledge_base_document_deleted',
+            targetType: 'knowledge_base',
+            targetId: name,
+            summary: { name, document_id: id },
+          });
+          const orgId = await storageOrgToDrop(repos, planStorage);
+          if (orgId !== undefined) admitted({ orgId, bytes: -1 });
+          return ok(null);
+        }),
+      );
     },
   };
 }

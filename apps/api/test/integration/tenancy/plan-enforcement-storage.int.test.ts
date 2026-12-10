@@ -42,14 +42,18 @@ let owner: ApiHarness;
 let h: ApiHarness;
 let seq = 0;
 
-async function key(on: ApiHarness, workspaceId: string) {
+async function key(
+  on: ApiHarness,
+  workspaceId: string,
+  scopes: readonly string[] = ['workflows:read', 'workflows:write', 'runs:read'],
+) {
   const minted = mintApiKey('test');
   await createApiKeyRepository(on.db, { workspaceId }).create({
     id: `key_store${String(++seq).padStart(5, '0')}`,
     name: 'storage',
     prefix: minted.prefix,
     secretSha256: minted.secretSha256,
-    scopes: ['workflows:read', 'workflows:write', 'runs:read'],
+    scopes: [...scopes],
     createdByUserId: null,
     expiresAt: null,
   });
@@ -362,15 +366,89 @@ describe('storage limits in multi mode (REQ-752 part four)', () => {
     expect(smaller.statusCode, smaller.body).toBe(200);
 
     // The refused capture rolled its token back, so it works once there is room; the public
-    // answer carries no warning header. Within the cache's 60 s the gate still counts the
-    // shrunk sample at its old size (D-2322), so room is counted from the refused total.
-    await setLimit(org, spent + 200);
+    // answer carries no warning header. The shrinking save dropped this process's cached total,
+    // so the gate counts room from what is stored now (D-2322).
+    await setLimit(org, (await stored(ws)) + 200);
     const later = await send();
     expect(later.statusCode, later.body).toBe(202);
     expect(later.headers['relay-plan-warning']).toBeUndefined();
-    const fresh = await addSample(h, full, wf, { order: 2 });
+    // Room for one more sample that lands past 80%, so it carries the warning.
+    await setLimit(org, (await stored(ws)) + 300);
+    const fresh = await addSample(h, full, wf, { order: 2, pad: noise(250) });
     expect(fresh.statusCode, fresh.body).toBe(201);
     expect(String(fresh.headers['relay-plan-warning'])).toMatch(WARNING);
+  });
+
+  it('REQ-752: at the limit, deleting a document makes room at once and the retried upload is admitted', async () => {
+    const { org, ws } = await freshOrg();
+    const k = await key(owner, ws);
+    await base(h, k, 'kb_del');
+    const first = await upload(h, k, 'kb_del', 'Refunds take five days.');
+    expect(first.statusCode, first.body).toBe(201);
+    const docId = z.object({ id: z.string() }).parse(JSON.parse(first.body)).id;
+    // Room for less than one more document: the upload's estimate runs a little over what it stores.
+    await setLimit(org, (await stored(ws)) + 100);
+    // The refusal caches the org's total, so the retry below would see it for 60 s.
+    expect((await upload(h, k, 'kb_del', 'Refunds take nine days.')).statusCode).toBe(409);
+    const gone = await h.app.inject({
+      method: 'DELETE',
+      url: `/knowledge-bases/kb_del/documents/${docId}`,
+      headers: k,
+    });
+    expect(gone.statusCode, gone.body).toBe(200);
+    const retry = await upload(h, k, 'kb_del', 'Refunds take nine days.');
+    expect(retry.statusCode, retry.body).toBe(201);
+  });
+
+  it('REQ-752: at the limit, deleting a sample or a pin makes room at once', async () => {
+    const { org, ws } = await freshOrg();
+    const k = await key(owner, ws);
+    const wf = await workflow(h, k, 'store_del');
+    const made = await addSample(h, k, wf, { big: noise(2_000) });
+    expect(made.statusCode, made.body).toBe(201);
+    const sampleId = z.object({ id: z.string() }).parse(JSON.parse(made.body)).id;
+    expect((await putPin(k, wf, { pinned: noise(2_000) })).statusCode).toBe(200);
+    await setLimit(org, await stored(ws));
+    expect((await addSample(h, k, wf, { order: 1 })).statusCode).toBe(409);
+    const delSample = await h.app.inject({
+      method: 'DELETE',
+      url: `/workflows/${wf}/samples/${sampleId}`,
+      headers: k,
+    });
+    expect(delSample.statusCode, delSample.body).toBe(204);
+    expect((await addSample(h, k, wf, { order: 1 })).statusCode).toBe(201);
+    // Back at the limit, so the pin's removal is what makes the next room.
+    await setLimit(org, await stored(ws));
+    expect((await addSample(h, k, wf, { big: noise(1_500) })).statusCode).toBe(409);
+    const delPin = await h.app.inject({
+      method: 'DELETE',
+      url: `/workflows/${wf}/pins/done`,
+      headers: k,
+    });
+    expect(delPin.statusCode, delPin.body).toBe(204);
+    expect((await addSample(h, k, wf, { big: noise(1_500) })).statusCode).toBe(201);
+  });
+
+  it('REQ-752: a run trigger at a spent storage limit still starts', async () => {
+    const { org, ws } = await freshOrg();
+    const k = await key(owner, ws, [
+      'workflows:read',
+      'workflows:write',
+      'runs:read',
+      'runs:write',
+    ]);
+    const wf = await workflow(h, k, 'store_trigger');
+    const pub = await h.app.inject({ method: 'POST', url: `/workflows/${wf}/publish`, headers: k });
+    expect(pub.statusCode, pub.body).toBe(200);
+    await setLimit(org, await stored(ws));
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/workflows/${wf}/trigger`,
+      headers: { ...k, ...JSON_TYPE },
+      payload: JSON.stringify({ input: {} }),
+    });
+    expect(res.statusCode, res.body).toBe(202);
+    expect(String(res.headers['relay-plan-warning'] ?? '')).not.toContain('storage_bytes');
   });
 
   it('REQ-752: a plan with no storage limit, or an org with no plan row, reads no storage', async () => {
@@ -403,7 +481,8 @@ describe('storage limits in multi mode (REQ-752 part four)', () => {
   }, 20_000);
 
   it('REQ-752: a sample save, a pin or a capture whose storage read times out answers 503 and stores nothing', async () => {
-    // A new org, never read: every check below misses the cache, and a failed read isn't kept.
+    // A new org, never read: the first check reads and times out, and the next two get the
+    // remembered failure without scanning again (D-2322).
     const { org, ws } = await freshOrg();
     const k = await key(owner, ws);
     const wf = await workflow(h, k, 'store_busy');
@@ -421,8 +500,15 @@ describe('storage limits in multi mode (REQ-752 part four)', () => {
       expect(res.headers['retry-after']).toBe('30');
     }
     expect(await counts(ws)).toEqual(before);
-    // The 503 rolled the capture's spend back too, so the address still works.
-    const later = await capture(path, { order: 8 });
+    // The 503 rolled the capture's spend back too, so the address still works. This process
+    // answers the org 503 for 30 s after a failed read, so the retry goes to another api process.
+    const later = await owner.app.inject({
+      method: 'POST',
+      url: path,
+      remoteAddress: '192.0.2.82',
+      headers: JSON_TYPE,
+      payload: JSON.stringify({ order: 8 }),
+    });
     expect(later.statusCode, later.body).toBe(202);
   }, 40_000);
 
