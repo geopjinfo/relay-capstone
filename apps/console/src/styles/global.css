@@ -411,6 +411,11 @@
    * gradient, the chart's SVG with a pattern whose parts use these fills. Forced colours keep
    * both series in system ink, still told apart by the hatch.
    */
+  /* An empty bucket's baseline tick (D-1988): structure, so the hairline colour, not a series. */
+  .chart-empty {
+    fill: var(--border-strong);
+  }
+
   .chart-other {
     fill: var(--chart-other);
     background: var(--chart-other);

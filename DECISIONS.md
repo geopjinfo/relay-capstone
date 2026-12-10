@@ -6670,3 +6670,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the audit table sits in a named scroll region with a 48rem minimum width from md up (Actor, Action and Target at least 8, 9 and 10rem), its header row, time, channel and outcome cells don't wrap, and the Audit log page gives the event detail its own 24rem column only while an event is open and the content slot is 64rem or wider (a container query, not the viewport).
 - **Why:** from `xl:` the page kept an empty 24rem detail column even with no event open, so at 1280 px the table got about 400 px for six columns and Action and Target fell to one character a line (caught in the demo video re-cut). The slot, not the window, decides whether two columns fit, because the nav and filters take a fixed share.
 - **Trade-off:** on a 1280 px screen the detail opens below the table rather than beside it.
+
+## D-1988 The runs chart marks empty buckets and its peak failure, and keeps two series
+- **Date:** 2026-12-10
+- **Decision:** the overview chart draws a 1 px baseline tick in `--border-strong` for each empty bucket and, when any bucket has failures, names the worst one in the caption and marks it with "N failed" above its column (the earliest on a tie). It keeps D-412's two series, failed (hatched) against every other run, rather than stacking all statuses in their dot colours as the design audit suggested.
+- **Why:** the audit found a 24-hour chart with one bar at the edge reading as broken: empty hours looked like missing data, and nothing pointed at the failure spike. Stacking by status colour is the reason D-412 went to two series: the status dots fail a colour-vision check (failed against succeeded under red-green deficiency), and the two chart tokens are held to 3:1 and to that check by tests. Every status stays in the tooltip and the table.
+- **Trade-off:** waiting and cancelled runs still share the "other" colour on the chart itself.
