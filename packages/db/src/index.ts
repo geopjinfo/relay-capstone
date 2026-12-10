@@ -476,8 +476,11 @@ export {
   type OrgRepository,
   type OrgRoleColumn,
   type OrgWorkspaceRow,
+  type RemovalBlock,
+  type RemovalImpactRow,
   type SpaceChange,
   type SpaceWrite,
+  type UndoRemoval,
 } from './repositories/org-repository.js';
 export {
   createOrgInviteRepository,
