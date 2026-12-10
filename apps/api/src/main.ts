@@ -331,6 +331,7 @@ const wired = wireApi({
         oidc: createOidcProvider(config.oidc),
         oidcRequireMfa: config.oidc.mfa === 'amr',
         oidcPolicy: {
+          issuer: config.oidc.issuer.href,
           ...(config.oidc.hostedDomain === undefined
             ? {}
             : { hostedDomain: config.oidc.hostedDomain }),
@@ -586,6 +587,6 @@ await runAsTenant(DEFAULT_TENANT, async () => {
     // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.
     demoSweep?.start();
   }
-  // Usage metering (REQ-751): one rollup across orgs, in both modes.
+  // Usage metering rolls up every org in one pass (REQ-751), so it runs once in either mode.
   usageRollup?.start();
 });
