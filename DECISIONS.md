@@ -7369,6 +7369,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the app preview audit's P1 for the runs list asks new runs to arrive at the top with a one-second highlight while the list never jumps. The hold (REQ-352) already keeps the list still; without a mark, the revealed rows were hard to pick out among the rest. CSS rather than `animate.ts` because the rows are new mounts, so the animation plays once with no effect and no cleanup.
 - **Trade-off:** the mark lasts until the next reveal or remount rather than fading out in its own time under cut motion; a static mark is the ADR-0005 rule 9 pattern (the "updated" mark works the same way).
 
+## D-2220 The org audit page reuses the audit table and facets, and keeps its filters in page state
+- **Date:** 2026-12-10
+- **Decision:** REQ-735 adds Admin > Org audit (`org-audit`, in the Access group, shown only on a multi-tenant install to a session that passes the workspace audit access check). `AuditTable` takes an optional Workspace column and an optional detail link, and the four audit facets move to a shared `AuditFacets`; the page's list, paging and export links are the workspace page's with the `/org` paths and a `workspaceId`. Workspace names come from the cached `GET /me/orgs` for the current org, and fall back to the id. Filters live in component state, not the URL, and the page has no detail panel.
+- **Why:** the admin sections share one route with no search params, and the org page's job is to read and export across workspaces; the workspace audit page already carries the event detail and the chain check for one workspace. Sharing the table and facets keeps the two pages' columns and wording from drifting.
+- **Trade-off:** an org audit view can't be linked with its filters or to one event, and the chain check isn't shown, since the chains are per workspace. A 403 from the api is shown as the owners and admins message even though the same status can mean the feature is off.
+
 ## D-2168 Run now fills its input from the first saved trigger sample
 - **Date:** 2026-12-10
 - **Decision:** opening Run now lists the workflow's trigger samples (REQ-334) and, while the input is still the untouched `{}` and nothing was picked, fills it from the first sample in the store's order (oldest first) that holds no personal data, else the first, with a status line naming it and warning about personal data. A Start from select offers every trigger sample and Empty input; picking there stops the automatic fill. Typing cancels a read in flight, Start run is disabled while a read runs, and a failed read leaves the input and choice unchanged. The list is cached under `testData`, so a sample saved in the builder shows up; a sample's data is read with a plain call and not cached. Pins are left out.
@@ -7478,3 +7484,38 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Trade-off:** a leaked data key still needs the full re-seal, which this doesn't do. TOTP secrets stay under the install KEK, so `--org` leaves them alone. A workspace moved to another org keeps its old org's KEK until a write or a rewrap moves it. An org id in the file that no org has is accepted, so a typo leaves that org on the install KEK; the RUNBOOK check query shows where each org's keys are.
 - **Review:** one cold round, no blockers, SQL signed off. Its should-fixes added a test on the api's own login (the org read under row-level security) and stopped the boot error from echoing a bad JSON key.
 
+## D-2278 Lists load as a skeleton of their own table
+- **Date:** 2026-12-10
+- **Decision:** `TableSkeleton` renders an `aria-hidden` table with the list's column heads and six rows of pulsing bars inside one `role=status` "Loading...", using the global table styles, so it lines up with the table that replaces it. The runs and workflows lists use it in place of `Loading`.
+- **Why:** the app preview audit's Runs list row asks for skeleton rows on first load. Three short bars and then a full table made the page jump; the same heads and row height keep the layout still.
+- **Trade-off:** the column names live twice (the skeleton list and the real `<th>`s); a test pins both lists so a renamed column shows up.
+
+## D-2279 Status chips cross-fade on a status change
+- **Date:** 2026-12-10
+- **Decision:** `.status-badge` transitions `color` and `background-color` over `--dur-watch`, and `StatusChip` keys its icon and label by status, fading them in with `chip-swap` only when the status changed after the chip first rendered (derived state during render, no effect). Cut motion drops both.
+- **Why:** the app preview audit's Runs list row asks the chip to cross-fade when a run finishes. The row flash (REQ-352) says something changed; the chip easing to its new colour says what.
+- **Trade-off:** the chip gains one inner span; tests that read its text are unaffected. A chip remounted by its list (a new page) draws still, which is the point: only a change seen in place fades.
+
+## D-2291 The billing screen reads the api's billing contract
+- **Date:** 2026-12-10
+- **Decision:** REQ-774's screen (built in D-2097 and D-2098 before the routes existed) now types `GET /billing`, `POST /billing/checkout` and `POST /billing/portal` with `BillingState`, `BillingCheckoutRequest` and `BillingRedirect` from `@relay/contract` (types only), and its read uses `queryKeys.billing()` instead of a literal key. With REQ-771's routes on main, the screen's acceptance criteria are all met and the trace row moves to done.
+- **Why:** the console's own copy of the shapes could drift from the api without a type error; a type-only import costs no bundle bytes. One key table keeps invalidation by prefix honest (REQ-036).
+- **Trade-off:** the plan's `#/org/:slug/billing` address waits for workspace slugs in the URL (T1); the screen stays at Admin > Limits > Plan and billing.
+
+## D-2280 Tab underlines slide between tabs
+- **Date:** 2026-12-10
+- **Decision:** tab lists share `tab-parts.tsx`: tabs lose their own `border-accent` underline and the list holds one Base UI `Tabs.Indicator`, placed by Tailwind classes that read Base UI's `--active-tab-*` variables, with `.tab-indicator` easing `translate` over `--dur-base` (none under cut motion). The width follows at once.
+- **Why:** the app preview audit's Workflow detail row asks the tab underline to slide; the console's tabs are the step inspector's and the Fields/JSON switch. One moving mark reads as one control, the way the nav's sliding bar does (D-2153).
+- **Trade-off:** animating width would break ADR-0005 rule 3, so a jump in width rides along with the slide; the tabs are close in width, so it reads as one move. The variables come from Base UI at runtime, so they live in component classes, not global.css (whose tokens test allows only declared tokens).
+
+## D-2290 The console's cache identity carries the workspace through the query hash
+- **Date:** 2026-12-10
+- **Decision:** REQ-718's "every query key includes the workspace" is done in the hash, not the keys. `createQueryClient(workspace)` sets a `queryKeyHashFn` that hashes `[{ workspace }, ...key]` (the operator's `['operator', ...]` keys hash bare). `moveCacheToWorkspace(client, id)` changes that workspace, moves each subscribed observer to its entry under the new hash with `setOptions` (dropping its placeholder), and removes the old entries. Three guards keep an answer from the old workspace out of the new one: a mutation that started before a move loses its own callbacks, stripped from the mutation cache's callbacks that run just before them (`INSTALL_WIDE` meta exempts the operator's); a write held across a call outside a mutation checks `staysInWorkspace`; and each `placeholderData` keeps a previous answer only `fromThisWorkspace`, which a source test enforces. The switcher opens the overview first and moves the cache once it has, so the old page's ids aren't read in the new workspace. The settle hook, sign-out and the single-mode cleanup also move the cache; pinning a tab to the workspace the api already served doesn't, so it costs no re-read.
+- **Why:** about 130 hooks build keys through `queryKeys` plus a dozen literal keys; a hash scope covers all of them, and any key added later, with no edits. Observers are moved directly because `resetQueries` re-reads under the old identity first, and a plain reset only re-renders pages whose watched fields changed, so a page still loading would stay on the old entry. Mutation callbacks are stripped centrally because about 20 hooks write the cache in `onSuccess`, and the page's hook puts its options back on every render.
+- **Trade-off:** a mutation's own callbacks (a toast, an invalidation) don't run when the workspace moved under it; `mutateAsync` still answers, and the new workspace's pages are read afresh anyway. Filters by key still match across workspaces, which is harmless because only the current workspace's entries survive a move. The move uses `Query.observers`, `QueryObserver.setOptions` and `Mutation.setOptions`, public in TanStack Query 5 but low level; the unit tests pin the behaviour.
+
+## D-2281 Fields rows stack in a narrow column
+- **Date:** 2026-12-10
+- **Decision:** the Fields view's root and every value cell are size containers; each `<dl>` is one column by default and takes the label/value grid only from 22rem of its own container. A group nested two levels deep in the step inspector stacks its labels over its values.
+- **Why:** a screenshot of the run page showed a nested body in the inspector with its values one letter per line: every level reserved its 6rem to 12rem label column, so the third level had no width left. A viewport breakpoint can't see that; the column's own width can.
+- **Trade-off:** stacked rows take more height in narrow panes; wide panes keep the side-by-side grid.

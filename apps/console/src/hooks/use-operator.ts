@@ -1,6 +1,7 @@
 import type { OperatorLimitsOverride, OperatorOrg } from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../api/api-context.js';
+import { INSTALL_WIDE } from '../app/query-client.js';
 import {
   getOperatorOrg,
   getOperatorOrgs,
@@ -42,6 +43,7 @@ export function useOperatorChange(orgId: string) {
   const { client } = useApi();
   const cache = useQueryClient();
   return useMutation({
+    meta: INSTALL_WIDE,
     mutationFn: (c: OperatorChange): Promise<OperatorOrg> => {
       if (c.kind === 'limits') return putOperatorLimits(client, orgId, c.limits);
       if (c.kind === 'suspend') return suspendOrg(client, orgId, c.reason);
