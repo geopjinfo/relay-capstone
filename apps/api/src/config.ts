@@ -71,6 +71,8 @@ const PLACEHOLDER_TOKEN = 'change-me';
 
 // The api's rows of the SAD section 13 env schema. Nothing else reads process.env.
 // An uncommented `NAME=` in .env means unset, as on the worker.
+// The same shape the contract's add-on requests accept.
+const BYOK_MODEL = /^[A-Za-z0-9_.-]{1,40}\/[A-Za-z0-9_.:/-]{1,100}$/;
 const blankIsUnset = (v: unknown): unknown =>
   typeof v === 'string' && v.trim() === '' ? undefined : v;
 
@@ -241,6 +243,41 @@ export const API_ENV_SCHEMA = z
       .optional(),
     AI_GATEWAY_ADMIN_TOKEN: z.string().min(32).optional(),
     AI_GATEWAY_TIMEOUT_MS: int(100, 60_000).default(5_000),
+    // The trial's add-ons on the caller's own key (REQ-653, D-1972); read only with RELAY_BYOK on.
+    // The gateway's OpenAI-compatible base (…/v1) and its byok virtual key; the caller's key rides
+    // each call in a header and is kept nowhere.
+    RELAY_BYOK_GATEWAY_URL: z.preprocess(
+      blankIsUnset,
+      z
+        .url({ protocol: /^https?$/ })
+        .refine((v) => {
+          const u = URL.parse(v);
+          return u !== null && u.username === '' && u.password === '';
+        }, 'must not carry a user or password')
+        .optional(),
+    ),
+    RELAY_BYOK_GATEWAY_KEY: z.preprocess(blankIsUnset, z.string().min(32).max(256).optional()),
+    // `provider/model` as the gateway's PRISM_BYOK_ALLOWLIST names them; the first is the default.
+    RELAY_BYOK_MODELS: z.preprocess(
+      blankIsUnset,
+      z
+        .string()
+        .transform((v) => [
+          ...new Set(
+            v
+              .split(',')
+              .map((m) => m.trim())
+              .filter((m) => m !== ''),
+          ),
+        ])
+        .refine((ms) => ms.length > 0 && ms.length <= 20, 'must name 1 to 20 models')
+        .refine((ms) => ms.every((m) => BYOK_MODEL.test(m)), 'each model must be provider/model')
+        .optional(),
+    ),
+    RELAY_BYOK_CALLS_PER_HOUR: int(1, 1_000).default(20),
+    RELAY_BYOK_CONCURRENCY: int(1, 64).default(4),
+    RELAY_BYOK_TIMEOUT_MS: int(1_000, 120_000).default(60_000),
+    RELAY_BYOK_MAX_TOKENS: int(64, 16_000).default(4_000),
     // Where rate limit buckets and the run feed's fan-out live (REQ-587, REQ-587a). Postgres is the
     // default and graded's only choice; redis needs RELAY_REDIS_URL and falls back to Postgres.
     RELAY_ADAPTERS: z.enum(['postgres', 'redis']).default('postgres'),
@@ -291,6 +328,8 @@ export const API_ENV_SCHEMA = z
     RELAY_DEMO_VISITOR_HOURS: int(1, 168).default(24),
     // How often the trial sweep clears expired visitors' runs (REQ-486 part three, D-1457).
     RELAY_DEMO_SWEEP_SECONDS: int(10, 86_400).default(300),
+    // The hosted trial's shared demo account (REQ-652); read only with RELAY_DEMO_ACCOUNT on.
+    RELAY_DEMO_ACCOUNT_EMAIL: z.preprocess(blankIsUnset, z.email().max(254).optional()),
     // Limits enforcement (REQ-234, D-381); read only with RELAY_ENFORCE_LIMITS on. A queued run
     // never started this long after it was created is cancelled; 0 turns that off.
     RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
@@ -511,6 +550,10 @@ export interface ApiConfig {
   };
   /** The hosted trial (REQ-486); null unless RELAY_HOSTED_DEMO is on, so always under graded. */
   readonly demo: DemoSettings | null;
+  /** The add-ons on the caller's own key (REQ-653); null unless RELAY_BYOK is on. The key is never logged. */
+  readonly byok: ByokConfig | null;
+  /** The demo account's email, lowercased (REQ-652); null unless RELAY_DEMO_ACCOUNT is on. */
+  readonly demoAccountEmail: string | null;
   /** RELAY_ENVIRONMENT (REQ-590); null when unset, and always under graded. */
   readonly environment: Environment | null;
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
@@ -616,6 +659,7 @@ export const API_SECRET_FILES = [
   'AI_API_KEY',
   'EMBEDDINGS_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
+  'RELAY_BYOK_GATEWAY_KEY',
   'RELAY_SLACK_SIGNING_SECRET',
   'STRIPE_WEBHOOK_SECRET',
   'STRIPE_SECRET_KEY',
@@ -865,6 +909,9 @@ export function loadApiConfig(
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS')
       ? emailApprovalIssues(parsed.data, profile.flags)
       : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_DEMO_ACCOUNT')
+      ? demoAccountIssues(parsed.data, profile.flags)
+      : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS')
       ? teamsIssues(parsed.data, profile.flags, flagOn(profile.flags, 'RELAY_SLACK_APPROVALS'))
       : []),
@@ -923,6 +970,11 @@ export function loadApiConfig(
       ? (['AI_GATEWAY_ADMIN_URL', 'AI_GATEWAY_ADMIN_TOKEN'] as const)
           .filter((name) => parsed.data[name] === undefined)
           .map((name) => ({ path: name, message: 'is required with RELAY_AI_GATEWAY=true' }))
+      : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_BYOK')
+      ? (['RELAY_BYOK_GATEWAY_URL', 'RELAY_BYOK_GATEWAY_KEY', 'RELAY_BYOK_MODELS'] as const)
+          .filter((name) => parsed.data[name] === undefined)
+          .map((name) => ({ path: name, message: 'is required with RELAY_BYOK=true' }))
       : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
@@ -1091,6 +1143,11 @@ export function loadApiConfig(
       maxStreams: e.RELAY_EVENTS_MAX_STREAMS,
     },
     environment: profile.profile === 'production' ? (e.RELAY_ENVIRONMENT ?? null) : null,
+    byok: flagOn(profile.flags, 'RELAY_BYOK') ? byokOf(e) : null,
+    demoAccountEmail:
+      flagOn(profile.flags, 'RELAY_DEMO_ACCOUNT') && e.RELAY_DEMO_ACCOUNT_EMAIL !== undefined
+        ? e.RELAY_DEMO_ACCOUNT_EMAIL.toLowerCase()
+        : null,
     demo: flagOn(profile.flags, 'RELAY_HOSTED_DEMO')
       ? {
           workflowIds: e.RELAY_DEMO_WORKFLOWS,
@@ -1150,6 +1207,36 @@ export function loadApiConfig(
 }
 
 type ApiEnv = z.infer<typeof API_ENV_SCHEMA>;
+
+export interface ByokConfig {
+  readonly gatewayUrl: string;
+  readonly gatewayKey: string;
+  readonly models: readonly string[];
+  readonly callsPerHour: number;
+  readonly concurrency: number;
+  readonly timeoutMs: number;
+  readonly maxTokens: number;
+}
+
+/** Load refused RELAY_BYOK without its three variables, so this is null only with the flag off. */
+function byokOf(e: ApiEnv): ByokConfig | null {
+  if (
+    e.RELAY_BYOK_GATEWAY_URL === undefined ||
+    e.RELAY_BYOK_GATEWAY_KEY === undefined ||
+    e.RELAY_BYOK_MODELS === undefined
+  ) {
+    return null;
+  }
+  return {
+    gatewayUrl: e.RELAY_BYOK_GATEWAY_URL.replace(/\/+$/, ''),
+    gatewayKey: e.RELAY_BYOK_GATEWAY_KEY,
+    models: e.RELAY_BYOK_MODELS,
+    callsPerHour: e.RELAY_BYOK_CALLS_PER_HOUR,
+    concurrency: e.RELAY_BYOK_CONCURRENCY,
+    timeoutMs: e.RELAY_BYOK_TIMEOUT_MS,
+    maxTokens: e.RELAY_BYOK_MAX_TOKENS,
+  };
+}
 
 /** Knowledge base embeddings (REQ-475): checked only with the flag on, so stray values are inert. */
 function embeddingIssuesOf(e: ApiEnv): { path: string; message: string }[] {
@@ -1263,6 +1350,24 @@ function secureOrLoopback(url: URL): boolean {
 }
 
 /** Email approval links (REQ-464) are confirmed by a signed-in person, checked by a shared secret. */
+/** The demo account needs its email and the local login it signs in through (REQ-652). */
+function demoAccountIssues(
+  e: ApiEnv,
+  flags: readonly ResolvedFlag[],
+): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = [];
+  if (e.RELAY_DEMO_ACCOUNT_EMAIL === undefined) {
+    issues.push({
+      path: 'RELAY_DEMO_ACCOUNT_EMAIL',
+      message: 'is required when RELAY_DEMO_ACCOUNT=true',
+    });
+  }
+  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN')) {
+    issues.push({ path: 'RELAY_DEMO_ACCOUNT', message: 'needs RELAY_LOCAL_LOGIN=true' });
+  }
+  return issues;
+}
+
 function emailApprovalIssues(
   e: ApiEnv,
   flags: readonly ResolvedFlag[],

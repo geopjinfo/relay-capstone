@@ -35,6 +35,7 @@ import { catalogFilesFor, omittedNodeTypes } from './lib/catalog-files.js';
 import { loadTemplates } from './lib/template-store.js';
 import { CONSOLE_DIST } from './console.js';
 import { compilerProviderFor, recordedLabelOf } from './compiler-provider.js';
+import { byokServiceFor } from './byok-provider.js';
 import {
   ConfigError,
   demoSweepProblem,
@@ -273,6 +274,7 @@ const wired = wireApi({
     absoluteSeconds: config.auth.sessionAbsoluteSeconds,
   },
   loginThrottle: config.auth.loginThrottle,
+  demoAccountEmail: config.demoAccountEmail,
   rateLimits: config.rateLimits,
   ...(redis === null || config.rateLimits === null
     ? {}
@@ -347,6 +349,7 @@ const wired = wireApi({
     : {}),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
   ...compiler,
+  ...(config.byok === null ? {} : { byok: byokServiceFor(config.byok, catalogs) }),
 });
 const app = buildApi(config, {
   ...wired,

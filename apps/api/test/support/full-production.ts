@@ -50,6 +50,10 @@ export const FULL_PRODUCTION = {
   RELAY_SAMPLE_CAPTURE: 'true',
   RELAY_SANDBOX_LIVE_AI: 'true',
   RELAY_CONCURRENCY_KEYS: 'true',
+  RELAY_BYOK: 'true',
+  RELAY_BYOK_GATEWAY_URL: 'http://127.0.0.1:9/v1',
+  RELAY_BYOK_GATEWAY_KEY: 'b'.repeat(32),
+  RELAY_BYOK_MODELS: 'openai/gpt-4o-mini',
   AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
   AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };

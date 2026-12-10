@@ -139,6 +139,7 @@ import {
 import { createTemplateController } from './controllers/template-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
+import { createAddonController, type AddonController } from './controllers/addon-controller.js';
 import {
   createClientErrorController,
   createHealthController,
@@ -183,6 +184,7 @@ import { mapDatabaseFailures } from './adapters/rate-limit-buckets.js';
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
+import { addonPlatformRoutes } from './routes/addon-platform-routes.js';
 import {
   opsClientErrorRoutes,
   opsFlagsRoutes,
@@ -324,6 +326,7 @@ import {
   type ApprovalReminderSweeper,
 } from './services/approval-reminder-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
+import type { ByokService } from './services/byok-service.js';
 import { createDescribeDraftService } from './services/describe-draft-service.js';
 import { createSandboxLiveService } from './services/sandbox-live-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
@@ -580,6 +583,8 @@ export interface Wiring {
   };
   /** The hosted trial's limits (REQ-486), from the config; set only with RELAY_HOSTED_DEMO on. */
   readonly demo?: DemoSettings | null;
+  /** The add-ons on the caller's own key (REQ-653); main.ts builds it only with RELAY_BYOK on. */
+  readonly byok?: ByokService;
   /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
   readonly specImporter?: SpecImporter;
   /** How PUT /integrations fetches a spec URL; defaults to the SSRF guard with no allowlist. */
@@ -613,6 +618,8 @@ export interface Wiring {
   readonly providerConnectionAudit?: ProviderConnectionAudit;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
+  /** The hosted trial's demo account email, lowercased (REQ-652); absent or null, none. */
+  readonly demoAccountEmail?: string | null;
   /**
    * Queue admission's cap (REQ-261), used only with RELAY_QUEUE_ADMISSION on; main.ts passes the
    * config's, and the default (10,000) applies when absent.
@@ -1863,6 +1870,18 @@ export function wireApi(w: Wiring): WiredApi {
     log: w.logger,
     inFlight: refusals,
     totp: createTotpVault(w.totpSealer ?? null),
+    ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
+      ? {}
+      : {
+          demoAccount: {
+            email: w.demoAccountEmail,
+            // Editor at most: the password-only path must never reach admin or owner powers.
+            mayUsePasswordOnly: async (userId: string) => {
+              const role = (await access.accessOf(userId))?.role;
+              return role === 'editor' || role === 'approver' || role === 'viewer';
+            },
+          },
+        }),
   });
   const loginRoutes =
     localOn || oidcOn
@@ -1870,7 +1889,13 @@ export function wireApi(w: Wiring): WiredApi {
           authRoutes(
             createAuthController(
               loginService,
-              { local: localOn, oidc: oidcOn },
+              {
+                local: localOn,
+                oidc: oidcOn,
+                ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
+                  ? {}
+                  : { demo_account: { email: w.demoAccountEmail } }),
+              },
               {
                 ...eventsDep,
                 log: w.logger,
@@ -2605,11 +2630,16 @@ export function wireApi(w: Wiring): WiredApi {
         })
       : null;
   const demoOn = flagOn(flags.flags, 'RELAY_HOSTED_DEMO');
+  if (flagOn(flags.flags, 'RELAY_BYOK') && w.byok === undefined) {
+    throw new Error('RELAY_BYOK is on but the api was wired without its add-on service');
+  }
+  const addons = w.byok === undefined ? undefined : createAddonController(w.byok);
   const demo = demoRoutesFor(w, hooks, {
     on: demoOn,
     triggers: triggerService,
     approvals: approvalService,
     recovery,
+    addons,
   });
   return {
     logger: w.logger,
@@ -2667,6 +2697,7 @@ export function wireApi(w: Wiring): WiredApi {
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
+      ...(addons === undefined ? [] : [addonPlatformRoutes(addons)]),
       ...(production && flagOn(flags.flags, 'RELAY_SETUP_WIZARD')
         ? [
             setupRoutes(
@@ -3118,6 +3149,7 @@ function demoRoutesFor(
     readonly triggers: TriggerService;
     readonly approvals: ApprovalService;
     readonly recovery: RecoveryService | null;
+    readonly addons: AddonController | undefined;
   },
 ): RouteRegistrar[] {
   if (!deps.on) return [];
@@ -3151,7 +3183,12 @@ function demoRoutesFor(
     recovery: deps.recovery,
     settings: w.demo,
   });
-  return [demoRoutes(createDemoController(service), { recovery: deps.recovery !== null })];
+  return [
+    demoRoutes(createDemoController(service), {
+      recovery: deps.recovery !== null,
+      ...(deps.addons === undefined ? {} : { addons: deps.addons }),
+    }),
+  ];
 }
 
 /**
