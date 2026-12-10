@@ -48,6 +48,11 @@ export interface PlatformAuthOptions {
    * user's (REQ-787); null is no limit.
    */
   readonly rateLimiter?: RateLimiter | null;
+  /**
+   * The org of the request's workspace, for the org bucket every session and key request of the
+   * org shares in multi mode (REQ-756); null or absent counts no org.
+   */
+  readonly orgOf?: (() => Promise<string | null>) | null;
   /** Metadata for registered routes. Access checks still use the current actor. */
   readonly routePermissions?: Cache<RoutePermission>;
 }
@@ -141,6 +146,18 @@ export function createPlatformAuth(
   const access = opts.access ?? null;
   const events = opts.events ?? null;
   const rateLimiter = opts.rateLimiter ?? null;
+  const orgOf = opts.orgOf ?? null;
+  // Multi mode only (REQ-756): single mode's one org is the install, and its pins stay still.
+  const countOrg = async (req: FastifyRequest, reply: FastifyReply): Promise<boolean> => {
+    if (rateLimiter === null || orgOf === null || tenancyMode() !== 'multi') return true;
+    const orgId = await orgOf();
+    if (orgId === null) return true;
+    const rate = await rateLimiter.check('org', orgId);
+    if (rate.allowed) return true;
+    events?.record(req, 'rate_limited', { reason: 'org' });
+    await sendRateLimited(reply, rate.retryAfterSeconds);
+    return false;
+  };
   if (sessions !== null && access === null) {
     throw new Error('sessions need an access resolver to check roles (REQ-213)');
   }
@@ -149,7 +166,14 @@ export function createPlatformAuth(
     // A bearer credential wins over a cookie; without one, the session cookie is tried.
     if (header === undefined && sessions !== null && access !== null) {
       return sessionAuth(
-        { sessions, access, events, rateLimiter, routePermissions: opts.routePermissions },
+        {
+          sessions,
+          access,
+          events,
+          rateLimiter,
+          countOrg,
+          routePermissions: opts.routePermissions,
+        },
         req,
         reply,
       );
@@ -207,6 +231,9 @@ export function createPlatformAuth(
         return sendRateLimited(reply, rate.retryAfterSeconds);
       }
     }
+    // Then the org's shared bucket: only requests the key's own limit let through, so one runaway
+    // key can't spend the allowance of the org's other keys and members.
+    if (!(await countOrg(req, reply))) return;
     const actor: Actor = { kind: 'api_key', keyId: key.id, workspaceId: key.workspaceId, scopes };
     // req.log already carries api_key_id.
     const denied = (reason: string): void => {
@@ -252,12 +279,13 @@ async function sessionAuth(
     readonly access: AccessResolver;
     readonly events: SecurityEventSink | null;
     readonly rateLimiter: RateLimiter | null;
+    readonly countOrg: (req: FastifyRequest, reply: FastifyReply) => Promise<boolean>;
     readonly routePermissions: Cache<RoutePermission> | undefined;
   },
   req: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
-  const { sessions, access, events, rateLimiter, routePermissions } = deps;
+  const { sessions, access, events, rateLimiter, countOrg, routePermissions } = deps;
   const token = sessionTokenFrom(req.headers.cookie);
   if (token === null) {
     if (sessionCookieSent(req.headers.cookie)) {
@@ -312,6 +340,9 @@ async function sessionAuth(
     if (multi) return notFound(reply);
     return forbidden(reply, 'You are not a member of this workspace');
   }
+  // Only a member's requests count against the org (REQ-756): a header naming someone else's
+  // workspace must not spend that org's allowance.
+  if (!(await countOrg(req, reply))) return;
   const enrol = await sessions.requiresTotpEnrolment?.(found.userId, member.role);
   if (enrol !== undefined && enrol !== false) {
     events?.record(req, 'session_forbidden', { reason: 'totp_enrolment_required' });

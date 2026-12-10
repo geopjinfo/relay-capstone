@@ -216,6 +216,7 @@ export type {
 export {
   aiExecutor,
   aiMessages,
+  boundedName,
   PROMPT_VERSION,
   routeVersionOf,
   type AiExecutorDeps,
@@ -425,6 +426,7 @@ export {
   type SecretRef,
   SecretIntegrityError,
   SecretsUnavailableError,
+  WorkspaceKeyShreddedError,
   type WrappedKey,
 } from './ports/secret-cipher.js';
 export { EMBEDDING_DIMS, isUsableEmbedding, type Embedder } from './ports/embedder.js';
@@ -434,20 +436,26 @@ export {
   PLAN_LIMIT_KEYS,
   parsePlanLimits,
   planLimitsSchema,
+  REQUEST_LIMIT_KEYS,
   UNLIMITED_PLAN,
   UNLIMITED_PLAN_KEY,
   type OrgPlan,
   type PlanLimitKey,
   type PlanLimits,
+  type RequestLimitKey,
 } from './plans/plan-limits.js';
 export {
   extensionRefusal,
   runRuntimeLimitsSchema,
+  typesOutsidePlan,
   type RunRuntimeLimits,
 } from './plans/runtime-limits.js';
 export {
   catalogPlan,
   PLAN_CATALOG,
   SELF_SERVE_PLAN_KEYS,
+  TRIAL_LIMITS_OVERRIDE,
+  TRIAL_PLAN_KEY,
+  trialOrgLimits,
   type CatalogPlan,
 } from './plans/plan-catalog.js';

@@ -1,7 +1,8 @@
 import { useRef, useState, type JSX } from 'react';
-import type { Workflow } from '@relay/contract';
+import type { SampleSummary, Workflow } from '@relay/contract';
 import { parseJsonObject } from '../app/json-input.js';
 import { useFocusRequest } from '../hooks/use-focus-request.js';
+import { useRunNowSamples } from '../hooks/use-run-now-samples.js';
 import { useTriggerRun } from '../hooks/use-run-actions.js';
 import { Button } from './button.js';
 import { ErrorBanner } from './error-banner.js';
@@ -14,6 +15,9 @@ import { RunStarted, SIDE_EFFECTS } from './run-started.js';
  * until a run is confirmed started: a send that failed (a timeout after the api committed, say)
  * and is sent again with the same input reuses it, so the api answers with the first run rather
  * than start a second; changed input gets a new key, as the api requires. A draft can't run.
+ * Where the workflow has saved trigger samples, the dialog opens filled from the first one without
+ * personal data (else the first) and offers all of them under "Start from" (D-2168); a sample's data is read with a plain call, never
+ * cached, since samples copy real inputs.
  */
 export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
   const { workflow } = props;
@@ -28,6 +32,76 @@ export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
   const button = useRef<HTMLButtonElement>(null);
   const focus = useFocusRequest(!trigger.isPending);
   const draft = workflow.status !== 'published';
+  const samples = useRunNowSamples(workflow.id, open && !draft);
+  // The sample the input was last filled from ('' for none), the one being read, and whether
+  // the person has picked in Start from or typed: either one stops any automatic fill.
+  const [source, setSource] = useState('');
+  const [reading, setReading] = useState<SampleSummary | null>(null);
+  const [filled, setFilled] = useState<SampleSummary | null>(null);
+  const [sampleError, setSampleError] = useState<unknown>(null);
+  const typed = useRef(false);
+  const chosen = useRef(false);
+  const wanted = useRef<string | null>(null);
+
+  const fill = (sample: SampleSummary | null): void => {
+    setSampleError(null);
+    setError(null);
+    if (sample === null) {
+      wanted.current = null;
+      setReading(null);
+      setFilled(null);
+      setSource('');
+      setText('{}');
+      return;
+    }
+    wanted.current = sample.id;
+    setReading(sample);
+    samples.readData(sample.id).then(
+      (data) => {
+        // A newer pick, or typing (which clears `wanted`), wins over a read that comes back late.
+        if (wanted.current !== sample.id) return;
+        wanted.current = null;
+        setReading(null);
+        setText(JSON.stringify(data, null, 2));
+        setSource(sample.id);
+        setFilled(sample);
+      },
+      (e: unknown) => {
+        if (wanted.current !== sample.id) return;
+        wanted.current = null;
+        setReading(null);
+        setSampleError(e);
+      },
+    );
+  };
+
+  // Opening fills once, while the input is still the untouched `{}` and nothing was picked. The
+  // first sample without personal data goes first; the note says when there was none.
+  const autoFill = (): void => {
+    if (typed.current || chosen.current || source !== '' || text !== '{}') return;
+    samples.fetchList().then(
+      (list) => {
+        const pick = list.find((s) => !s.contains_personal_data) ?? list[0];
+        if (pick === undefined || typed.current || chosen.current || wanted.current !== null) {
+          return;
+        }
+        fill(pick);
+      },
+      // The list's own query shows the error in the dialog.
+      () => undefined,
+    );
+  };
+
+  const filledNote =
+    reading !== null
+      ? `Reading the sample "${reading.name}"...`
+      : filled === null
+        ? ''
+        : `Filled from the sample "${filled.name}".${
+            filled.contains_personal_data
+              ? ' It holds personal data: check it before you start a run.'
+              : ''
+          }`;
 
   const submit = (): void => {
     const parsed = parseJsonObject(text);
@@ -67,7 +141,9 @@ export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
           onClick={() => {
             setError(null);
             setSubmitted(false);
+            setSampleError(null);
             setOpen(true);
+            if (!draft) autoFill();
           }}
         >
           {trigger.isPending ? 'Starting...' : 'Run now'}
@@ -86,11 +162,40 @@ export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
         title={`Run ${workflow.name} now?`}
         description={`Starts a new run of the version that serves now, with this input. ${SIDE_EFFECTS}`}
         submit="Start run"
+        submitDisabled={reading !== null}
+        submitHint="Wait for the sample to load."
         onCancel={() => {
           setOpen(false);
         }}
         onSubmit={submit}
       >
+        {samples.list.data !== undefined && samples.list.data.length > 0 && (
+          <label className="grid gap-1 text-sm">
+            Start from
+            <select
+              value={reading?.id ?? source}
+              onChange={(e) => {
+                const id = e.currentTarget.value;
+                chosen.current = true;
+                fill(samples.list.data?.find((s) => s.id === id) ?? null);
+              }}
+            >
+              <option value="">Empty input</option>
+              {samples.list.data.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                  {s.contains_personal_data ? ' (personal data)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {samples.list.isError && <ErrorBanner error={samples.list.error} />}
+        {/* Always rendered, so a fill that lands later is announced. */}
+        <p role="status" className="m-0 text-xs text-fg-muted empty:sr-only">
+          {filledNote}
+        </p>
+        {sampleError !== null && <ErrorBanner error={sampleError} />}
         <JsonField
           id="trigger-input"
           label="Trigger input (a JSON object)"
@@ -98,6 +203,10 @@ export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
           error={error}
           onChange={(t) => {
             setText(t);
+            typed.current = true;
+            // A read still in flight must not land over what was typed.
+            wanted.current = null;
+            setReading(null);
             setError(null);
           }}
         />

@@ -27,3 +27,8 @@ export function newWorkflowId(now: number = Date.now(), random: Buffer = randomB
   }
   return `wf_${time}${rand}`;
 }
+
+/** A new org or workspace id: the prefix and a ULID, as workflow ids are (REQ-730). */
+export function newTenantId(prefix: 'org' | 'ws'): string {
+  return `${prefix}_${newWorkflowId().slice('wf_'.length)}`;
+}

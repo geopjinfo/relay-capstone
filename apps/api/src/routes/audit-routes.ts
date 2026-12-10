@@ -6,6 +6,9 @@ import {
   AuditVerifyQuery,
   AuditVerifyResult,
   ErrorBody,
+  OrgAuditEventList,
+  OrgAuditEventListQuery,
+  OrgAuditExportQuery,
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { AuditController } from '../controllers/audit-controller.js';
@@ -69,6 +72,44 @@ export function auditRoutes(controller: AuditController): RouteRegistrar {
       async (req, reply) => {
         const res = await controller.export(req.query, auditSourceFor(req));
         // The text goes out as it is; an error body is still JSON through the route's schema.
+        if (typeof res.body === 'string')
+          void reply.serializer((payload: unknown) => String(payload));
+        return sendResult(reply, res);
+      },
+    );
+    // REQ-767: the org of the request's workspace, across its workspaces. The route scope is the
+    // workspace's audit:read; the service then needs the person to be an org owner or admin.
+    app.get(
+      '/org/audit-events',
+      {
+        schema: {
+          tags: ['audit'],
+          description:
+            "The organization's audit events across its workspaces, newest first, filtered and paged by cursor. Org owners and admins only.",
+          querystring: OrgAuditEventListQuery,
+          response: { 200: OrgAuditEventList, ...errors },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.orgList(req.query, auditSourceFor(req))),
+    );
+    app.get(
+      '/org/audit-events/export',
+      {
+        schema: {
+          tags: ['audit'],
+          description:
+            "The organization's filtered events as JSON Lines or CSV, as a file. Org owners and admins only; the export is itself audited.",
+          querystring: OrgAuditExportQuery,
+          response: {
+            200: z.string().describe('JSON Lines (application/x-ndjson) or CSV (text/csv)'),
+            422: ErrorBody,
+            ...errors,
+          },
+        },
+      },
+      async (req, reply) => {
+        const res = await controller.orgExport(req.query, auditSourceFor(req));
         if (typeof res.body === 'string')
           void reply.serializer((payload: unknown) => String(payload));
         return sendResult(reply, res);

@@ -663,6 +663,8 @@ it('REQ-494: publish compiles nothing inside its transaction even after other pu
     };
     const repositories = createRepositories(db);
     vi.spyOn(repositories.workflows, 'get').mockResolvedValue(record);
+    // The definition holds an extension step, so publish reads the org plan's list (REQ-765).
+    vi.spyOn(repositories.orgPlans, 'extensionNodes').mockResolvedValue(null);
     const publish = vi
       .spyOn(repositories.workflows, 'publish')
       .mockResolvedValue({ kind: 'changed' });

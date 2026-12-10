@@ -10,7 +10,8 @@ import {
 import { withLogFields } from '../observability/log-context.js';
 import type { Logger } from '../observability/logger.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
-import type { LeaseService } from '../services/lease-service.js';
+import type { ClaimedLease, LeaseService } from '../services/lease-service.js';
+import { inWorkspace } from '../tenancy/worker-scope.js';
 import { startHeartbeat } from './heartbeat.js';
 import type { RunHandler } from '../services/run-handler.js';
 
@@ -247,12 +248,14 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
     }
   }
 
-  function track(lease: Lease): void {
+  function track(lease: ClaimedLease): void {
     // Keyed by version too: this worker can reclaim its own lapsed run while the old handler
     // is still unwinding, and that handler's exit must not free the new claim's slot.
     const key = `${lease.runId}:${String(lease.leaseVersion)}`;
     const controller = new AbortController();
-    const done = runOne(lease, controller).finally(() => {
+    // Every transaction under the lease, heartbeats and releases included, acts in the run's
+    // workspace (REQ-714 part two); the timers runOne starts carry the scope with them.
+    const done = inWorkspace(lease.workspaceId, () => runOne(lease, controller)).finally(() => {
       held.delete(key);
       wake.abort();
     });
@@ -278,7 +281,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
         await idle(settings.pollMs);
         continue;
       }
-      let claimed: readonly Lease[];
+      let claimed: readonly ClaimedLease[];
       woken = false;
       try {
         if (claimBatch > 1) {
@@ -304,7 +307,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
         // Concurrently: one slow release mustn't let the others' leases expire into reclaims.
         await Promise.all(
           claimed.map((lease) =>
-            leases.release(lease, 0).catch((err: unknown) => {
+            inWorkspace(lease.workspaceId, () => leases.release(lease, 0)).catch((err: unknown) => {
               logger.warn({ err, run_id: lease.runId }, 'release on stop failed');
             }),
           ),

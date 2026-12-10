@@ -20,7 +20,7 @@ export function createSetupController(service: ReturnType<typeof createSetupServ
     },
     async put(write: SetupWrite, actor: Actor | undefined, source: AuditSource, log: Logger) {
       if (actor?.kind !== 'session' || actor.role !== 'owner') return denied;
-      const result = await service.put(write, actor.userId, source);
+      const result = await service.put(write, actor.userId, source, log);
       if (!result.ok) return toErrorResult(result.error);
       log.info(
         {

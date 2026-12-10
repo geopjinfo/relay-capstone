@@ -31,6 +31,8 @@ export const PLAN_CATALOG: readonly CatalogPlan[] = Object.freeze([
       retention_days: 7,
       running_jobs: 2,
       queued_jobs: 100,
+      requests_per_window: 1_200,
+      api_key_requests_per_window: 300,
     }),
   },
   {
@@ -47,6 +49,8 @@ export const PLAN_CATALOG: readonly CatalogPlan[] = Object.freeze([
       retention_days: 90,
       running_jobs: 20,
       queued_jobs: 5_000,
+      requests_per_window: 6_000,
+      api_key_requests_per_window: 600,
     }),
   },
   {
@@ -69,4 +73,29 @@ export function catalogPlan(key: string): OrgPlan {
     throw new DomainError('invalid_argument', `no plan '${key.slice(0, 40)}' in the catalog`);
   // A copy: an operator override starts from it without touching the catalog.
   return { planKey: plan.key, limits: { ...plan.limits } };
+}
+
+const MIB = 1024 ** 2;
+
+/**
+ * The hosted trial's demo org (REQ-719, D-2195): the free plan with this operator override, so
+ * the operator console shows and edits it like any other org's. Each key's source is in D-2195.
+ */
+export const TRIAL_PLAN_KEY = 'free';
+export const TRIAL_LIMITS_OVERRIDE: Readonly<Partial<PlanLimits>> = Object.freeze({
+  runs_per_month: 500,
+  steps_per_month: 5_000,
+  ai_spend_micros_per_month: 0,
+  members: 1,
+  workspaces: 1,
+  workflows: 10,
+  storage_bytes: 100 * MIB,
+  retention_days: 1,
+  running_jobs: 2,
+  queued_jobs: 50,
+});
+
+/** The limits in force for the trial org: the plan's, then the override key by key. */
+export function trialOrgLimits(): PlanLimits {
+  return parsePlanLimits({ ...catalogPlan(TRIAL_PLAN_KEY).limits, ...TRIAL_LIMITS_OVERRIDE });
 }

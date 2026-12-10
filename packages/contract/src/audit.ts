@@ -75,6 +75,32 @@ export const AuditExportQuery = z.strictObject({
 });
 export type AuditExportQuery = z.infer<typeof AuditExportQuery>;
 
+/** REQ-767: the org-wide filters narrow to one of the org's workspaces too. */
+const OrgAuditFilterShape = {
+  ...AuditFilterShape,
+  workspaceId: z
+    .string()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe("Only events in this workspace of the org; another org's workspace matches nothing"),
+};
+
+/** `GET /org/audit-events` query (REQ-767): the org's events across its workspaces. */
+export const OrgAuditEventListQuery = z.strictObject({
+  ...OrgAuditFilterShape,
+  limit: AuditEventListQuery.shape.limit,
+  cursor: AuditEventListQuery.shape.cursor,
+});
+export type OrgAuditEventListQuery = z.infer<typeof OrgAuditEventListQuery>;
+
+/** `GET /org/audit-events/export` query (REQ-767). */
+export const OrgAuditExportQuery = z.strictObject({
+  ...OrgAuditFilterShape,
+  format: AuditExportQuery.shape.format,
+});
+export type OrgAuditExportQuery = z.infer<typeof OrgAuditExportQuery>;
+
 /** `GET /audit-events/verify` query: the time range whose events are checked. */
 export const AuditVerifyQuery = z.strictObject({
   from: BoundTime.optional().describe('Check events at or after this time'),
@@ -101,6 +127,18 @@ export const AuditEvent = z.strictObject({
   sealed: z.boolean().describe('True once the sealer has hashed it into the chain'),
 });
 export type AuditEvent = z.infer<typeof AuditEvent>;
+
+/** One event of the org's audit (REQ-767): an audit event and the workspace it belongs to. */
+export const OrgAuditEvent = AuditEvent.extend({
+  workspace_id: z.string().describe('The workspace of the org the event belongs to'),
+});
+export type OrgAuditEvent = z.infer<typeof OrgAuditEvent>;
+
+export const OrgAuditEventList = z.strictObject({
+  events: z.array(OrgAuditEvent).describe('Newest first, across the org'),
+  next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
+});
+export type OrgAuditEventList = z.infer<typeof OrgAuditEventList>;
 
 export const AuditEventList = z.strictObject({
   events: z.array(AuditEvent).describe('Newest first'),

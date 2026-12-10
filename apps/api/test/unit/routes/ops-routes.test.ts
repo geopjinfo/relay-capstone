@@ -92,6 +92,7 @@ describe('ops routes', () => {
       'RELAY_DEMO_TOKEN_DISABLED',
       'RELAY_LOCAL_LOGIN',
       'RELAY_OIDC_LOGIN',
+      'RELAY_SAML_LOGIN',
       'RELAY_LIVE_EDIT',
       'RELAY_SECRETS',
       'RELAY_SCHEDULES',

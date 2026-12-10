@@ -99,6 +99,7 @@ interface Plan {
   stepsExecuted?: number;
   openStep?: OpenStep | null;
   toolApproval?: GateRow | null;
+  agentTurnCap?: number;
 }
 
 function plan(p: Plan = {}): PlanOutcome {
@@ -116,6 +117,7 @@ function plan(p: Plan = {}): PlanOutcome {
     lastSensitiveStepSeq: null,
     history: p.history ?? [],
     ...(p.toolApproval === undefined ? {} : { toolApproval: p.toolApproval }),
+    ...(p.agentTurnCap === undefined ? {} : { agentTurnCap: p.agentTurnCap }),
   });
 }
 
@@ -544,6 +546,13 @@ describe('agent node', () => {
     // One repair, as the ai node allows, then the step fails.
     expect(provider.requests).toHaveLength(3);
     expect(provider.requests[1]?.messages[0]?.content).toContain('This is your last turn');
+  });
+
+  it("REQ-765: the org plan's agent_turns lowers an agent's turn cap, and never raises it", () => {
+    const def = definition({ max_turns: 5 });
+    expect(step({ def, agentTurnCap: 2 }).agentTurn?.maxTurns).toBe(2);
+    expect(step({ def, agentTurnCap: 10 }).agentTurn?.maxTurns).toBe(5);
+    expect(step({ def }).agentTurn?.maxTurns).toBe(5);
   });
 
   it('REQ-286: the run step cap still counts every turn and call', () => {

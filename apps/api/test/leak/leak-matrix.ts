@@ -141,6 +141,8 @@ export function paramValue(path: string, param: string, b: LeakTenant): string |
       return under('/orgs/') ? b.orgSlug : undefined;
     case 'workspaceSlug':
       return b.workspaceSlug;
+    case 'domain':
+      return under('/orgs/') ? b.ssoDomain : undefined;
     default:
       return undefined;
   }
@@ -165,6 +167,12 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   ),
   'GET /auth/methods': exempt(
     'Sign-in and session routes act on the caller, not on a tenant resource.',
+  ),
+  'GET /auth/sso/start': exempt(
+    'Sign-in redirect before any session; it names an org only by the email domain it verified (REQ-736).',
+  ),
+  'GET /auth/sso/callback': exempt(
+    'Sign-in callback before any session, bound to its flow cookie (REQ-736).',
   ),
   'GET /auth/session': exempt(
     'Sign-in and session routes act on the caller, not on a tenant resource.',
@@ -264,6 +272,15 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'PATCH /orgs/{slug}/members/{userId}': probe({ body: { org_role: 'member' } }),
   'DELETE /orgs/{slug}/members/{userId}': probe(),
   'POST /orgs/{slug}/transfer': probe({ body: { user_id: 'usr_leak_probe' } }),
+  'GET /orgs/{slug}/sso': probe(),
+  'PUT /orgs/{slug}/sso': probe({
+    body: { issuer: 'https://idp.leak.example', client_id: 'leak', client_secret: 'leak-probe' },
+  }),
+  'PATCH /orgs/{slug}/sso': probe({ body: { enforced: false } }),
+  'DELETE /orgs/{slug}/sso': probe(),
+  'POST /orgs/{slug}/sso/domains': probe({ body: { domain: 'leak-probe.example' } }),
+  'POST /orgs/{slug}/sso/domains/{domain}/verify': probe(),
+  'DELETE /orgs/{slug}/sso/domains/{domain}': probe(),
   'POST /billing/checkout': exempt(
     "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
   ),
@@ -388,6 +405,8 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /audit-events': list(),
   'GET /audit-events/verify': list(),
   'GET /audit-events/export': list(),
+  'GET /org/audit-events': list(),
+  'GET /org/audit-events/export': list(),
   'GET /approvals/decisions': list(),
   'GET /approvals/decisions/export': list(),
   'GET /approvals/sla': list(),

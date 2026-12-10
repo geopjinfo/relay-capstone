@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { ORG_DUE_CAP } from '@relay/db';
 import { describe, expect, it } from 'vitest';
 
 const read = (path: string): string =>
@@ -148,5 +149,77 @@ describe('observability config (REQ-273)', () => {
     const labels = /stage\.labels \{\s*values = \{([^}]*)\}/.exec(alloy)?.[1] ?? '';
     expect(labels).toContain('service');
     expect(labels).not.toMatch(/run_id|trace_id|request_id/);
+  });
+});
+
+describe('noisy-neighbour alert and fair-share view (REQ-785)', () => {
+  const alerts = read('ops/observability/prometheus/rules/relay-alerts.rules.yml');
+  const block = alerts.split('- alert: RelayNoisyNeighbour\n')[1]?.split('- alert:')[0] ?? '';
+
+  it('REQ-785: RelayNoisyNeighbour takes each org across workers, leaves out `other`, and needs a slow queue wait', () => {
+    const org = 'max by (org_id) (max_over_time(relay_org_jobs_due{org_id!="other"}[2m]))';
+    const total = 'scalar(sum(max by (org_id) (max_over_time(relay_org_jobs_due[2m]))))';
+    const expr = /expr: >-\n([\s\S]*?)\n\s+for:/.exec(block)?.[1]?.replace(/\s+/g, ' ').trim();
+    expect(expr).toBe(
+      `( ${org} > 0.5 * ${total} or ${org} >= ${String(ORG_DUE_CAP)} ) and ${org} < ${total}` +
+        ' and on () histogram_quantile(0.95, sum by (le) (rate(relay_queue_wait_seconds_bucket[5m]))) > 30',
+    );
+    expect(block).toMatch(/for: 10m\n\s+labels: \{ severity: ticket \}/);
+  });
+
+  it('REQ-785: the cap branch reads the per-org count cap the worker exports (ORG_DUE_CAP)', () => {
+    expect(ORG_DUE_CAP).toBe(10_000);
+    expect(block).toContain(`>= ${String(ORG_DUE_CAP)}\n`);
+    expect(block).toContain(`at the ${String(ORG_DUE_CAP)} count cap`);
+  });
+
+  it('REQ-785: the alert names the org it fires for and the RUNBOOK section', () => {
+    expect(block).toContain(
+      "summary: 'Org {{ $labels.org_id }} has {{ $value }} due jobs, over 50% of all due work",
+    );
+    expect(block).toContain('RUNBOOK: Noisy neighbour.');
+    expect(read('docs/RUNBOOK.md')).toMatch(/^## Noisy neighbour$/m);
+  });
+
+  it('REQ-785: the dashboard shows queue-wait p50, p95 and p99, total due work and the top orgs', () => {
+    const exprs = dashboardExprs();
+    for (const q of ['0.5', '0.95', '0.99']) {
+      expect(exprs).toContain(
+        `histogram_quantile(${q}, sum by (le) (rate(relay_queue_wait_seconds_bucket[5m])))`,
+      );
+    }
+    expect(exprs).toContain('sum(max by (org_id) (max_over_time(relay_org_jobs_due[2m])))');
+    expect(exprs).toContain('max(relay_jobs_due_or_leased)');
+    expect(exprs).toContain('sort_desc(max by (org_id) (max_over_time(relay_org_jobs_due[2m])))');
+    const titles = [...read(DASHBOARD).matchAll(/"title": "([^"]+)"/g)].map((m) => m[1]);
+    expect(titles).toEqual(
+      expect.arrayContaining(['Fair share (multi mode)', 'Top orgs by due work']),
+    );
+  });
+
+  it('REQ-785: no two dashboard panels overlap', () => {
+    const grid = (v: unknown, k: string): number => {
+      const n: unknown = typeof v === 'object' && v !== null ? Reflect.get(v, k) : undefined;
+      return typeof n === 'number' ? n : Number.NaN;
+    };
+    const parsed: unknown = JSON.parse(read(DASHBOARD));
+    const panels: unknown =
+      typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'panels') : [];
+    const boxes = (Array.isArray(panels) ? panels : []).map((p: unknown) => {
+      const g: unknown =
+        typeof p === 'object' && p !== null ? Reflect.get(p, 'gridPos') : undefined;
+      return { x: grid(g, 'x'), y: grid(g, 'y'), w: grid(g, 'w'), h: grid(g, 'h') };
+    });
+    expect(boxes.length).toBeGreaterThan(20);
+    expect(boxes.filter((b) => Object.values(b).some(Number.isNaN))).toEqual([]);
+    const cells = new Set<string>();
+    for (const g of boxes) {
+      for (let x = g.x; x < g.x + g.w; x++) {
+        for (let y = g.y; y < g.y + g.h; y++) {
+          expect(cells.has(`${String(x)},${String(y)}`)).toBe(false);
+          cells.add(`${String(x)},${String(y)}`);
+        }
+      }
+    }
   });
 });

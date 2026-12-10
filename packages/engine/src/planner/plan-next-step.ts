@@ -51,6 +51,8 @@ export interface PlanInput {
    * the worker may pass null otherwise, since the planner ignores it there.
    */
   readonly latestGate: GateRow | null;
+  /** The org plan's `agent_turns` stamped on the run (REQ-765): an agent's cap is the lower of it and its own. */
+  readonly agentTurnCap?: number;
   /** ENGINE_MAX_STEPS_CEILING: the cap is min(limits.max_steps, this), so no definition runs unbounded (D-082). */
   readonly stepCeiling: number;
   /** latestSensitiveStepBefore(runId, steps_executed + 1), under the same rule as latestGate (D-081). */
@@ -360,8 +362,12 @@ function planAgent(
   spec: NodeSpec<StepType>,
   stepSeq: number,
 ): PlanOutcome {
-  const { agent } = readAgentParams(node.params ?? {});
-  if (agent === null) return mismatch(`agent "${node.id}" has tools publish would refuse`);
+  const { agent: own } = readAgentParams(node.params ?? {});
+  if (own === null) return mismatch(`agent "${node.id}" has tools publish would refuse`);
+  const agent =
+    input.agentTurnCap === undefined
+      ? own
+      : { ...own, maxTurns: Math.min(own.maxTurns, input.agentTurnCap) };
   const state = agentLoopState(input.history ?? [], node.id);
   if (state.kind === 'corrupt') return mismatch(`agent "${node.id}": ${state.message}`);
   if (state.kind === 'turn') {

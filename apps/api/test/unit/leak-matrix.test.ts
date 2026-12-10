@@ -45,6 +45,7 @@ const B: LeakTenant = {
   deliveryId: 'msg_b',
   orgSlug: 'b-org',
   workspaceSlug: 'b-ws',
+  ssoDomain: 'b.example',
   settingValue: 1,
   orgSettingValue: 2,
 };

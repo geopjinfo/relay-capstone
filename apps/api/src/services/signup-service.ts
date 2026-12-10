@@ -8,7 +8,6 @@ import type {
   UserRepository,
 } from '@relay/db';
 import { passwordContextWord, type PasswordHasher } from '../lib/password.js';
-import { newTenantId } from '../lib/tenant-id.js';
 import {
   queueAccountLink,
   queueFollowUpLink,
@@ -70,6 +69,8 @@ export function createSignupService(deps: {
   readonly product?: string;
   readonly resendPolicy?: ResendPolicy;
   readonly newUserId?: () => string;
+  /** `org_` or `ws_` plus a ULID (REQ-730); wiring passes @relay/db's newTenantId. */
+  readonly newTenantId: (prefix: 'org' | 'ws') => string;
 }): SignupService {
   const links = { publicUrl: deps.publicUrl, product: deps.product ?? 'Relay' };
   const newUserId = deps.newUserId ?? (() => `usr_${randomUUID()}`);
@@ -140,7 +141,7 @@ export function createSignupService(deps: {
         let outcome: Awaited<ReturnType<typeof account.signUp>> = 'slug_taken';
         let orgId: string | null = null;
         for (let i = 0; i < SLUG_TRIES && outcome === 'slug_taken'; i++) {
-          orgId = fromInvite ? null : newTenantId('org');
+          orgId = fromInvite ? null : deps.newTenantId('org');
           outcome = await account.signUp({
             userId,
             email,
@@ -153,7 +154,7 @@ export function createSignupService(deps: {
                     id: orgId,
                     name: displayName,
                     slug: personalOrgSlug(displayName, email),
-                    workspaceId: newTenantId('ws'),
+                    workspaceId: deps.newTenantId('ws'),
                   },
           });
         }

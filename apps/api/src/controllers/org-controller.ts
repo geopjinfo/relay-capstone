@@ -16,6 +16,7 @@ import type {
 } from '@relay/contract';
 import type { LoginService } from '../services/login-service.js';
 import type { OrgService, OrgUser } from '../services/org-service.js';
+import { planWarningHeader } from '../services/plan-gate.js';
 import type { Result } from '../services/result.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
@@ -124,10 +125,15 @@ export function createOrgController(deps: {
     async createWorkspace(token, orgSlug, body) {
       const who = await signedIn(token);
       if (!who.ok) return who.result;
-      return answer(
-        SUCCESS_STATUS.createWorkspace,
-        await deps.orgs.createWorkspace(who.user, orgSlug, body),
-      );
+      const res = await deps.orgs.createWorkspace(who.user, orgSlug, body);
+      if (!res.ok) return toErrorResult(res.error);
+      const { planWarning, ...workspace } = res.value;
+      return {
+        status: SUCCESS_STATUS.createWorkspace,
+        body: workspace,
+        headers:
+          planWarning === undefined ? PRIVATE : { ...PRIVATE, ...planWarningHeader(planWarning) },
+      };
     },
     async updateWorkspace(token, orgSlug, workspaceSlug, body) {
       const who = await signedIn(token);

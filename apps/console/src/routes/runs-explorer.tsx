@@ -30,6 +30,7 @@ import { LiveStatusChip } from '../components/live-status-chip.js';
 import { Time } from '../components/time.js';
 import { useRunCounts, useRunHistory } from '../hooks/use-runs.js';
 import { useSavedViews } from '../hooks/use-saved-views.js';
+import { useRowEntrance } from '../motion/use-row-entrance.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
 import { ContextualHint } from '../components/contextual-hint.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
@@ -50,7 +51,13 @@ function byDuration(rows: RunSummary[]): RunSummary[] {
 }
 
 /** One run; a poll that changes its status flashes the row once (REQ-352). */
-function RunRow(props: { run: RunSummary; now: number }): JSX.Element {
+function RunRow(props: {
+  run: RunSummary;
+  now: number;
+  entering: boolean;
+  /** Shown by "Show N new runs": tints once as it lands (D-2270). */
+  arrived: boolean;
+}): JSX.Element {
   const { run } = props;
   const { ref, updated } = useChangeFlash<HTMLTableRowElement>(run.status);
   const retry = retryOf(run);
@@ -60,7 +67,8 @@ function RunRow(props: { run: RunSummary; now: number }): JSX.Element {
     <tr
       role="row"
       ref={ref}
-      className="max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2"
+      data-arrived={props.arrived ? '' : undefined}
+      className={`max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2 ${props.entering ? 'row-enter' : ''} ${props.arrived ? 'row-arrive' : ''}`}
     >
       <td role="cell" data-label="Run" className={`${CELL} md:whitespace-nowrap`}>
         <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
@@ -77,6 +85,10 @@ function RunRow(props: { run: RunSummary; now: number }): JSX.Element {
         <span className="grid justify-items-start gap-0.5">
           <LiveStatusChip status={run.status} labelled />
           {updated && <span className="text-xs text-fg-muted">updated</span>}
+          {/* With motion cut the tint doesn't play, so the row says it is new instead. */}
+          {props.arrived && (
+            <span className="hidden text-xs text-fg-muted motion-cut:inline">new</span>
+          )}
           {run.error !== null &&
             (simple ? (
               // The Simple view (REQ-359) reads the error's plain title; the code is Developer.
@@ -154,6 +166,13 @@ export function RunsExplorer(props: {
   );
   const rows = filter.sort === 'longest' ? byDuration(history.rows) : history.rows;
   const held = useHeldRows(rows, first.data?.runs, filter.sort);
+  const entering = useRowEntrance(held.visible.map((r) => r.run_id));
+  const [arrived, setArrived] = useState<ReadonlySet<string>>(() => new Set());
+  const showNew = (): void => {
+    const shown = new Set(held.visible.map((r) => r.run_id));
+    setArrived(new Set(rows.filter((r) => !shown.has(r.run_id)).map((r) => r.run_id)));
+    held.reveal();
+  };
   const byStatus = counts.data?.runs.by_status;
   const byTrigger: Partial<Record<string, number>> | undefined = counts.data?.runs.by_trigger;
 
@@ -187,9 +206,14 @@ export function RunsExplorer(props: {
           <a href={hrefFor({ name: 'runs', workflowId: null })}>Show runs of every workflow</a>
         </p>
       )}
-      <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
-        <aside aria-label="Filters" className="grid content-start gap-5">
+      {/* A filter bar above the list (D-2163): facets as chip rows, so the list keeps the width. */}
+      <div className="grid gap-4">
+        <aside
+          aria-label="Filters"
+          className="grid content-start gap-2 border-b border-border pb-3"
+        >
           <FacetGroup
+            layout="bar"
             legend="Status"
             options={RUN_STATUS_FILTERS.map((s) => ({
               value: s,
@@ -202,6 +226,7 @@ export function RunsExplorer(props: {
             }}
           />
           <FacetGroup
+            layout="bar"
             legend="Trigger"
             single
             anyLabel="Any"
@@ -217,6 +242,7 @@ export function RunsExplorer(props: {
           />
           {production && (
             <FacetGroup
+              layout="bar"
               legend="Retries"
               options={[{ value: 'retrying', label: 'Has a step retrying' }]}
               selected={filter.retrying ? ['retrying'] : []}
@@ -358,7 +384,7 @@ export function RunsExplorer(props: {
             </EmptyState>
           )}
           {held.fresh > 0 && (
-            <Button variant="secondary" className="justify-self-start" onClick={held.reveal}>
+            <Button variant="secondary" className="justify-self-start" onClick={showNew}>
               {`Show ${String(held.fresh)} new run${held.fresh === 1 ? '' : 's'}`}
             </Button>
           )}
@@ -397,7 +423,13 @@ export function RunsExplorer(props: {
                 </thead>
                 <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
                   {held.visible.map((run) => (
-                    <RunRow key={run.run_id} run={run} now={history.first.dataUpdatedAt} />
+                    <RunRow
+                      key={run.run_id}
+                      run={run}
+                      now={history.first.dataUpdatedAt}
+                      entering={entering.has(run.run_id)}
+                      arrived={arrived.has(run.run_id)}
+                    />
                   ))}
                 </tbody>
               </table>

@@ -1,0 +1,60 @@
+# The shared multi-mode stack with the demo org on the trial's VPS (REQ-719, D-2196; RUNBOOK
+# "Demo account as an org"). Load it last, over compose.multi.yaml and compose.trial-org.yaml:
+#   docker compose -p relay-multi -f compose.yaml -f compose.multi.yaml \
+#     -f deploy/hosted-trial/compose.trial-org.yaml \
+#     -f deploy/hosted-trial/vps/compose.vps-org-stack.yaml --env-file <env file> up -d --wait --no-build
+# As compose.vps.yaml does for the trial: no host port, since the host's own services may use
+# them and the trial's edge reaches the api on relay-trial-org; and the GHCR images CI built
+# (D-1845), never a build on the VPS's one CPU. RELAY_TRIAL_IMAGES and RELAY_TRIAL_TAG name them;
+# deploy.sh's deployed-images file holds the pair the trial runs.
+x-vps: &vps
+  restart: unless-stopped
+  # A Traefik that reads Docker labels would otherwise route here; the trial's edge is the way in.
+  labels:
+    traefik.enable: "false"
+
+services:
+  postgres:
+    <<: *vps
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 768M }
+
+  mock-world:
+    <<: *vps
+    ports: !reset []
+
+  mock-llm:
+    <<: *vps
+    ports: !reset []
+
+  migrate:
+    image: ${RELAY_TRIAL_IMAGES:?source deploy.sh's deployed-images file}-worker:${RELAY_TRIAL_TAG:?source deploy.sh's deployed-images file}
+    build: !reset null
+    restart: "no"
+    labels:
+      traefik.enable: "false"
+
+  trial-org:
+    image: ${RELAY_TRIAL_IMAGES:?source deploy.sh's deployed-images file}-worker:${RELAY_TRIAL_TAG:?source deploy.sh's deployed-images file}
+    build: !reset null
+    labels:
+      traefik.enable: "false"
+
+  api:
+    <<: *vps
+    image: ${RELAY_TRIAL_IMAGES:?source deploy.sh's deployed-images file}-api:${RELAY_TRIAL_TAG:?source deploy.sh's deployed-images file}
+    build: !reset null
+    ports: !reset []
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  worker:
+    <<: *vps
+    image: ${RELAY_TRIAL_IMAGES:?source deploy.sh's deployed-images file}-worker:${RELAY_TRIAL_TAG:?source deploy.sh's deployed-images file}
+    build: !reset null
+    deploy:
+      resources:
+        limits: { cpus: "0.75", memory: 384M }

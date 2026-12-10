@@ -94,6 +94,7 @@ describe('multi mode tenant routing (REQ-710)', () => {
         RELAY_DEMO_TOKEN: '',
         RELAY_DEMO_TOKEN_DISABLED: 'true',
         RELAY_LOCAL_LOGIN: 'true',
+        RELAY_SAMPLE_CAPTURE: 'true',
       },
     });
     await h.db.insertInto('organizations').values({ id: 'org_tb', name: 'B' }).execute();
@@ -263,5 +264,93 @@ describe('multi mode tenant routing (REQ-710)', () => {
     expect(await read(a)).toMatchObject({ value: beforeB.value + 7, source: 'workspace' });
     expect(await read(a)).toMatchObject({ value: beforeB.value + 7 });
     expect(await read(b)).toEqual(beforeB);
+  });
+
+  it("REQ-713: an invitation is accepted in its own workspace by someone who isn't a member yet", async () => {
+    const admin = await member(B);
+    const email = `invitee-${randomUUID()}@example.com`;
+    const issued = await h.app.inject({
+      method: 'POST',
+      url: '/workspace/invites',
+      headers: { ...admin, [WORKSPACE_HEADER]: B, 'content-type': 'application/json' },
+      payload: JSON.stringify({ email, role: 'viewer' }),
+    });
+    expect(issued.statusCode, issued.body).toBe(201);
+    const token: unknown = issued.json<{ token: unknown }>().token;
+    const userId = `usr_${randomUUID()}`;
+    await h.db.insertInto('users').values({ id: userId, email }).execute();
+    const minted = mintSessionToken();
+    await createSessionRepository(h.db).create({
+      id: `ses_${randomUUID()}`,
+      tokenSha256: minted.tokenSha256,
+      userId,
+      method: 'oidc',
+      verifiedEmail: email,
+      expiresAt: new Date(Date.now() + 60_000),
+      userAgent: null,
+    });
+    const [cookie] = sessionCookie(minted.token, 60).split(';');
+    const accept = (t: unknown) =>
+      h.app.inject({
+        method: 'POST',
+        url: '/workspace/invites/accept',
+        headers: { cookie: cookie ?? '', 'x-relay-csrf': '1', 'content-type': 'application/json' },
+        payload: JSON.stringify({ token: t }),
+      });
+    const real = String(token);
+    const wrong = `${real.slice(0, -1)}${real.endsWith('A') ? 'B' : 'A'}`;
+    expect((await accept(wrong)).statusCode).toBe(404);
+    const accepted = await accept(token);
+    expect(accepted.statusCode, accepted.body).toBe(201);
+    const rows = await h.db
+      .selectFrom('workspace_memberships')
+      .select(['workspace_id', 'role'])
+      .where('user_id', '=', userId)
+      .execute();
+    expect(rows).toEqual([{ workspace_id: B, role: 'viewer' }]);
+  });
+  it('REQ-713: a capture URL lands in its own workspace with no session, and an unknown token is a 404', async () => {
+    const admin = {
+      ...(await member(B)),
+      [WORKSPACE_HEADER]: B,
+      'content-type': 'application/json',
+    };
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/workflows',
+      headers: admin,
+      payload: JSON.stringify(definition('wf_tenant_b_capture')),
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    // Multi mode picks the workflow id itself (REQ-705), so use the one it answered.
+    const workflowId = z.object({ id: z.string() }).parse(created.json()).id;
+    const opened = await h.app.inject({
+      method: 'POST',
+      url: `/workflows/${workflowId}/sample-captures`,
+      headers: admin,
+      payload: JSON.stringify({ name: 'From B' }),
+    });
+    expect(opened.statusCode, opened.body).toBe(201);
+    const { path, id } = opened.json<{ path: string; id: string }>();
+    const send = (url: string) =>
+      h.app.inject({
+        method: 'POST',
+        url,
+        remoteAddress: '192.0.2.71',
+        headers: { 'content-type': 'application/json' },
+        payload: JSON.stringify({ order: 7 }),
+      });
+    const wrong = `${path.slice(0, -1)}${path.endsWith('A') ? 'B' : 'A'}`;
+    const miss = await send(wrong);
+    expect(miss.statusCode, miss.body).toBe(404);
+    const sent = await send(path);
+    expect(sent.statusCode, sent.body).toBe(202);
+    const rows = await h.db
+      .selectFrom('sample_captures')
+      .select(['workspace_id'])
+      .where('id', '=', id)
+      .where('used_at', 'is not', null)
+      .execute();
+    expect(rows).toEqual([{ workspace_id: B }]);
   });
 });

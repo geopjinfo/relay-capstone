@@ -21,7 +21,6 @@ import { recordAudit } from './audit.js';
 import { authSource, NO_TRAIL, recordSignIn, type AuthTrail } from './auth-audit.js';
 import { openSession, type SessionLifetimes, type SignedIn } from './login-service.js';
 import { fail, ok, type Result } from './result.js';
-import { newTenantId } from '../lib/tenant-id.js';
 import type { SignupGuard } from './signup-guard.js';
 import { personalOrgSlug, SLUG_TRIES } from './signup-service.js';
 import { termsAcceptance } from './terms-service.js';
@@ -148,6 +147,8 @@ export function createProviderSignInService(deps: {
     /** Built without a captcha, which only the email form can answer. */
     readonly guard: SignupGuard;
     readonly newUserId?: () => string;
+    /** `org_` or `ws_` plus a ULID (REQ-730); wiring passes @relay/db's newTenantId. */
+    readonly newTenantId: (prefix: 'org' | 'ws') => string;
   };
 }): ProviderSignInService {
   const now = deps.now ?? Date.now;
@@ -236,7 +237,7 @@ export function createProviderSignInService(deps: {
     let outcome: Awaited<ReturnType<typeof repos.account.signUpWithProvider>> = 'slug_taken';
     let orgId: string | null = null;
     for (let i = 0; i < SLUG_TRIES && outcome === 'slug_taken'; i++) {
-      orgId = fromInvite ? null : newTenantId('org');
+      orgId = fromInvite ? null : signup.newTenantId('org');
       outcome = await repos.account.signUpWithProvider({
         userId,
         email,
@@ -250,7 +251,7 @@ export function createProviderSignInService(deps: {
                 id: orgId,
                 name: displayName,
                 slug: personalOrgSlug(displayName, email),
-                workspaceId: newTenantId('ws'),
+                workspaceId: signup.newTenantId('ws'),
               },
       });
     }

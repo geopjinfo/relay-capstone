@@ -49,7 +49,7 @@ describe('rate limiter', () => {
       repo,
       policy: {
         windowSeconds: 60,
-        limits: { hook_ip: 2, hook_workflow: 5, api_key: 1, session: 3 },
+        limits: { hook_ip: 2, hook_workflow: 5, api_key: 1, session: 3, org: 4 },
       },
       onLimited: (s) => limited.push(s),
       sweepEvery: 0,
@@ -118,7 +118,7 @@ describe('rate limiter', () => {
   it('REQ-260: the defaults are a one-minute window with hooks per address under hooks per workflow', () => {
     expect(DEFAULT_RATE_LIMITS).toEqual({
       windowSeconds: 60,
-      limits: { hook_ip: 300, hook_workflow: 600, api_key: 600, session: 1_200 },
+      limits: { hook_ip: 300, hook_workflow: 600, api_key: 600, session: 1_200, org: 6_000 },
     });
   });
 

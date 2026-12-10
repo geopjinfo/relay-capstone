@@ -57,3 +57,53 @@ export function flowFrom(cookieHeader: string | undefined, nowMs: number): OidcF
   if (!(age >= -60 && age <= OIDC_FLOW_SECONDS)) return null;
   return { state, nonceSeed, codeVerifier, maxAgeSeconds };
 }
+
+/** An org's own provider (REQ-736): the same flow, in its own cookie, with the org it began for. */
+export const SSO_FLOW_COOKIE = '__Host-relay_sso';
+const orgIdPart = z.string().regex(/^org_[A-Za-z0-9_-]{1,100}$/);
+
+export function ssoFlowCookie(orgId: string, flow: OidcFlow, nowMs: number): string {
+  const value = flowCookie(flow, nowMs).slice(OIDC_FLOW_COOKIE.length + 1);
+  return `${SSO_FLOW_COOKIE}=${orgId}.${value}`;
+}
+
+export function clearedSsoFlowCookie(): string {
+  return `${SSO_FLOW_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax`;
+}
+
+/** The org and flow an SSO cookie carries, checked as flowFrom checks the OIDC one. */
+export function ssoFlowFrom(
+  cookieHeader: string | undefined,
+  nowMs: number,
+): { readonly orgId: string; readonly flow: OidcFlow } | null {
+  const raw = cookieFrom(cookieHeader, SSO_FLOW_COOKIE);
+  const dot = raw?.indexOf('.') ?? -1;
+  if (raw === null || dot === -1) return null;
+  const orgId = orgIdPart.safeParse(raw.slice(0, dot));
+  if (!orgId.success) return null;
+  const flow = flowFrom(`${OIDC_FLOW_COOKIE}=${raw.slice(dot + 1)}`, nowMs);
+  return flow === null ? null : { orgId: orgId.data, flow };
+}
+
+/**
+ * SAML sign-in (REQ-737): the same flow in its own cookie. The IdP returns by a cross-site form
+ * POST, which a SameSite=Lax cookie would miss, so this one is SameSite=None; the RelayState and
+ * the assertion's InResponseTo must both match it, which a cross-site page can't arrange.
+ */
+export const SAML_FLOW_COOKIE = '__Host-relay_saml';
+
+export function samlFlowCookie(flow: OidcFlow, nowMs: number): string {
+  const value = flowCookie(flow, nowMs)
+    .slice(OIDC_FLOW_COOKIE.length + 1)
+    .replace('SameSite=Lax', 'SameSite=None');
+  return `${SAML_FLOW_COOKIE}=${value}`;
+}
+
+export function clearedSamlFlowCookie(): string {
+  return `${SAML_FLOW_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=None`;
+}
+
+export function samlFlowFrom(cookieHeader: string | undefined, nowMs: number): OidcFlow | null {
+  const raw = cookieFrom(cookieHeader, SAML_FLOW_COOKIE);
+  return raw === null ? null : flowFrom(`${OIDC_FLOW_COOKIE}=${raw}`, nowMs);
+}

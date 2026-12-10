@@ -124,6 +124,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_SAML_LOGIN',
+    description:
+      'Console sign-in through a SAML 2.0 identity provider, install-wide, with session cookies on platform routes (REQ-737)',
+    graded: 'forced_off',
+    // Off until an operator configures an IdP; it needs RELAY_SAML_ENTRY_POINT, the issuer and cert.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_SSRF_GUARD',
     description:
       'Outbound http_request, notify and order_action calls resolve DNS once, refuse private, loopback and link-local addresses unless allowlisted, and connect only to the checked address (REQ-268)',
@@ -279,6 +288,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     name: 'RELAY_USAGE_METERING',
     description:
       'Usage metering per org: the api rolls runs, steps and AI spend into daily counters and recounts them from source rows (REQ-751)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_ORG_SSO',
+    description:
+      'Per-org SSO in multi mode: an org brings its own OIDC provider and proves its email domains in DNS (REQ-736)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
@@ -687,6 +705,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_FAIR_CLAIM',
+    description:
+      'Multi-tenant fair share: the worker claims the oldest due job of the org with the fewest live leases, then the one served longest ago, under RELAY_FAIR_ORG_CAP when set (REQ-742); not with RELAY_CONCURRENCY_KEYS or RELAY_CLAIM_BATCH above 1',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_THROTTLE_KEYS',
     description:
       'A trigger may set throttle: { key, limit, period_seconds }, and at most limit runs of one key start per window while the rest wait in the queue (REQ-266); needs RELAY_CONCURRENCY_KEYS',
@@ -719,6 +746,7 @@ export const FLAG_NAMES = [
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
   'RELAY_OIDC_LOGIN',
+  'RELAY_SAML_LOGIN',
   'RELAY_SSRF_GUARD',
   'RELAY_LIVE_EDIT',
   'RELAY_BUILDER_PRESENCE',
@@ -738,6 +766,7 @@ export const FLAG_NAMES = [
   'RELAY_PRIORITY',
   'RELAY_RETENTION',
   'RELAY_USAGE_METERING',
+  'RELAY_ORG_SSO',
   'RELAY_BILLING',
   'RELAY_NOTIFY_WAKE',
   'RELAY_WEBHOOKS',
@@ -783,6 +812,7 @@ export const FLAG_NAMES = [
   'RELAY_WORKSPACE_TEMPLATES',
   'RELAY_AI_INSIGHTS_WORDING',
   'RELAY_CONCURRENCY_KEYS',
+  'RELAY_FAIR_CLAIM',
   'RELAY_THROTTLE_KEYS',
   'RELAY_BYOK',
 ] as const;

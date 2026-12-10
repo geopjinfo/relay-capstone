@@ -279,6 +279,58 @@ describe('console router', () => {
     expect(sectionOf(route)).toBe('workflows');
   });
 
+  it('REQ-780: #/operator/orgs is the operator orgs list for a session and not found for a token tab', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const route = { name: 'operator_orgs' } as const;
+    expect(hrefFor(route)).toBe('#/operator/orgs');
+    expect(at('/operator/orgs', true)).toEqual(route);
+    expect(at('/operator/orgs?cursor=org_9', true)).toEqual(route);
+    expect(at('/operator/orgs', false)).toEqual({ name: 'not_found', hash: '#/operator/orgs' });
+    expect(parseHash('#/operator/orgs').name).toBe('not_found');
+    expect(at('/operator', true).name).toBe('not_found');
+    expect(titleFor(route)).toBe('Organizations · Operator · Relay');
+    expect(sectionOf(route)).toBe('operator');
+    const page = createConsoleRouter(
+      createMemoryHistory({ initialEntries: ['/operator/orgs?cursor='] }),
+    );
+    expect(page.state.matches.at(-1)?.search).toEqual({ cursor: undefined });
+  });
+
+  it('REQ-781: #/operator/orgs/{id} is one org for a session, its open run in the address', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const route = { name: 'operator_org', orgId: 'org a/b' } as const;
+    expect(hrefFor(route)).toBe('#/operator/orgs/org%20a%2Fb');
+    expect(at('/operator/orgs/org%20a%2Fb', true)).toEqual(route);
+    expect(at('/operator/orgs/org_1?ws=ws_1&run=run_1', true)).toEqual({
+      name: 'operator_org',
+      orgId: 'org_1',
+    });
+    expect(at('/operator/orgs/org_1', false).name).toBe('not_found');
+    expect(at('/operator/orgs/org_1/x', true).name).toBe('not_found');
+    expect(titleFor(route)).toBe('org a/b · Operator · Relay');
+    expect(sectionOf(route)).toBe('operator');
+    const page = createConsoleRouter(
+      createMemoryHistory({ initialEntries: ['/operator/orgs/org_1?ws=ws_1&run=run_1'] }),
+    );
+    expect(page.state.matches.at(-1)?.search).toEqual({ ws: 'ws_1', run: 'run_1' });
+  });
+
+  it('REQ-781: the Support access Admin page agrees with the shell route', () => {
+    const route = { name: 'settings', page: 'support-access' } as const;
+    expect(hrefFor(route)).toBe('#/settings/admin/support-access');
+    expect(resolve(hrefFor(route))).toEqual(route);
+    expect(resolve('#/settings/admin/support-access')).toEqual(
+      parseHash('#/settings/admin/support-access'),
+    );
+    expect(titleFor(route)).toBe('Support access · Relay');
+  });
+
   it('REQ-243: search params stay plain text, never JSON', () => {
     expect(parseSearch('?workflowId=123&x=true')).toEqual({ workflowId: '123', x: 'true' });
     expect(stringifySearch({ workflowId: '123', skip: undefined, n: 4 })).toBe('?workflowId=123');

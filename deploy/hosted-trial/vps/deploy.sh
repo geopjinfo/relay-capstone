@@ -10,6 +10,8 @@
 # (compose.vps-account.yaml, D-1974):
 #   bash deploy/hosted-trial/vps/deploy.sh reset-account   recreate the demo account's workspace
 #   bash deploy/hosted-trial/vps/deploy.sh install-reset   run reset-account nightly from cron
+# The separate account stack is deprecated (REQ-719): RELAY_VPS_ORG_NETWORK instead sends the
+# account's paths to the demo org on the shared multi-mode stack (compose.vps-org.yaml).
 # The secrets live in one file outside the repository, made on the first run and kept after:
 # RELAY_VPS_ENV, default ~/.config/relay-trial/env. Set RELAY_VPS_SITE_URL and RELAY_VPS_TRY_URL
 # there to also serve the landing page. Images come from GHCR (D-1845): the trial-images workflow
@@ -182,6 +184,12 @@ if [ "${RELAY_VPS_ACCOUNT:-}" = true ]; then
 elif [ -n "${RELAY_VPS_ACCOUNT:-}" ]; then
   die "RELAY_VPS_ACCOUNT in $ENV_FILE must be true or empty"
 fi
+# One account behind the edge: the old stack or the demo org, never both (REQ-719).
+if [ -n "${RELAY_VPS_ORG_NETWORK:-}" ]; then
+  [ "$account" = false ] || die "set RELAY_VPS_ACCOUNT or RELAY_VPS_ORG_NETWORK in $ENV_FILE, not both"
+  [[ "$RELAY_VPS_ORG_NETWORK" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ ]] ||
+    die "RELAY_VPS_ORG_NETWORK in $ENV_FILE is not a Docker network name"
+fi
 
 profiles=(--profile demo)
 [ -n "${RELAY_VPS_SITE_URL:-}" ] && profiles+=(--profile site)
@@ -190,6 +198,7 @@ files=(-f compose.yaml -f compose.demo.yaml -f deploy/hosted-trial/vps/compose.v
 # A reverse proxy in a container reaches the edge on its own network, not on the host's loopback.
 [ -n "${RELAY_VPS_PROXY_NETWORK:-}" ] && files+=(-f deploy/hosted-trial/vps/compose.vps-proxy-network.yaml)
 [ "$account" = true ] && files+=(-f deploy/hosted-trial/vps/compose.vps-account.yaml)
+[ -n "${RELAY_VPS_ORG_NETWORK:-}" ] && files+=(-f deploy/hosted-trial/vps/compose.vps-org.yaml)
 
 # The images the last pulling up ran, so a later reset-account (from cron, say) starts the same.
 DEPLOYED=$(dirname "$ENV_FILE")/deployed-images

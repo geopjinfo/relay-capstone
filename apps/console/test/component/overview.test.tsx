@@ -454,4 +454,23 @@ describe('overview (signed in, REQ-248)', () => {
     await within(screen.getByRole('region', { name: 'Recent runs' })).findAllByRole('listitem');
     expect(await axeViolations(container)).toEqual([]);
   });
+  it('REQ-302: the chart and Needs attention share a row; Getting started and recent runs follow', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    const chart = await screen.findByRole('list', { name: /Runs created/ });
+    const attention = screen.getByRole('heading', { level: 2, name: 'Needs attention' });
+    const recent = screen.getByRole('region', { name: 'Recent runs' });
+    const row = attention.closest('section')?.parentElement;
+    expect(row?.className).toMatch(/xl:grid-cols-/);
+    expect(row?.contains(chart)).toBe(true);
+    expect(row?.contains(recent)).toBe(false);
+    const after = (a: Element, b: Element) =>
+      (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(after(chart, attention)).toBe(true);
+    expect(after(attention, recent)).toBe(true);
+    const getting = screen.queryByRole('region', { name: 'Getting started' });
+    if (getting !== null) {
+      expect(after(attention, getting)).toBe(true);
+      expect(after(getting, recent)).toBe(true);
+    }
+  });
 });

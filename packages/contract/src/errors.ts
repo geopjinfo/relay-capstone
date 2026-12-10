@@ -60,6 +60,8 @@ export const API_ERROR_CODES = [
   'test_case_limit_reached',
   'template_exists',
   'slug_taken',
+  'domain_taken',
+  'sso_required',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
@@ -79,6 +81,7 @@ export const API_ERROR_CODES = [
   'compile_upstream_failed',
   'provider_key_required',
   'model_upstream_failed',
+  'ai_key_required',
   'secrets_unavailable',
   'secret_missing',
   'connection_secrets_required',
@@ -122,6 +125,8 @@ export const API_ERROR_CODES = [
   'environment_not_set',
   'promotion_refused',
   'approval_context_mismatch',
+  // A plan limit of the caller's org is used up (REQ-752).
+  'plan_limit_reached',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -228,6 +233,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   // Workspace templates are production-only (REQ-345), so graded routes never send these.
   'template_exists',
   'slug_taken',
+  'domain_taken',
+  'sso_required',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
@@ -251,6 +258,10 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   // The add-ons on the caller's own key are production-only (REQ-653).
   'provider_key_required',
   'model_upstream_failed',
+  // Plan limits hold only in multi mode (REQ-752); single mode's plan is unlimited.
+  'plan_limit_reached',
+  // Only multi mode refuses the operator's key (REQ-754), and graded installs are single mode.
+  'ai_key_required',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

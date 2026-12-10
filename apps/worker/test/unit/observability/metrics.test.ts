@@ -155,6 +155,70 @@ describe('worker metrics', () => {
   });
 });
 
+/** A multi-tenant worker's metrics (REQ-745). */
+function fairShareMetrics() {
+  return createWorkerMetrics(
+    {
+      queueDepth: () => Promise.resolve({ ready: 0, leased: 0, parked: 0 }),
+      jobsDueOrLeased: () => Promise.resolve(0),
+      pool: () => ({ total: 1, idle: 1, waiting: 0 }),
+      log,
+    },
+    { queueWait: true, orgDue: true },
+  );
+}
+
+describe('fair-share metrics (REQ-745)', () => {
+  it('REQ-745: a single-mode worker registers neither the queue-wait histogram nor the org gauge', async () => {
+    const m = metrics();
+    m.claimed({ reclaimed: false, waitedMs: 3_000 });
+    m.orgDue({ top: [{ orgId: 'org_a', due: 4 }], other: 1 });
+    const text = await m.registry.metrics();
+    expect(text).not.toContain('relay_queue_wait_seconds');
+    expect(text).not.toContain('relay_org_jobs_due');
+  });
+
+  it('REQ-745: the queue-wait histogram observes each ready claim in minute-wide buckets, without labels or reclaims', async () => {
+    const m = fairShareMetrics();
+    m.claimed({ reclaimed: false, waitedMs: 2_000 });
+    m.claimed({ reclaimed: false, waitedMs: 150_000 });
+    // A reclaim waited on the old lease's expiry, not the queue.
+    m.claimed({ reclaimed: true, waitedMs: 900_000 });
+    expect(await sample(m, 'relay_queue_wait_seconds_count')).toBe(2);
+    expect(await sample(m, 'relay_queue_wait_seconds_sum')).toBe(152);
+    expect(await sample(m, 'relay_queue_wait_seconds_bucket{le="120"}')).toBe(1);
+    expect(await sample(m, 'relay_queue_wait_seconds_bucket{le="300"}')).toBe(2);
+    expect(await sample(m, 'relay_queue_wait_seconds_bucket{le="1800"}')).toBe(2);
+    const text = await m.registry.metrics();
+    expect(
+      text.split('\n').filter((l) => l.startsWith('relay_queue_wait_seconds')),
+    ).not.toContainEqual(expect.stringMatching(/org_id|workspace_id/));
+    // The existing schedule-to-start histogram is unchanged: it still counts all three.
+    expect(await sample(m, 'relay_step_schedule_to_start_seconds_count')).toBe(3);
+  });
+
+  it('REQ-745: the org gauge holds the top orgs by id plus other, and drops orgs that leave the top', async () => {
+    const m = fairShareMetrics();
+    m.orgDue({
+      top: [
+        { orgId: 'org_a', due: 40 },
+        { orgId: 'org_b', due: 3 },
+      ],
+      other: 5,
+    });
+    expect(await sample(m, 'relay_org_jobs_due{org_id="org_a"}')).toBe(40);
+    expect(await sample(m, 'relay_org_jobs_due{org_id="org_b"}')).toBe(3);
+    expect(await sample(m, 'relay_org_jobs_due{org_id="other"}')).toBe(5);
+    m.orgDue({ top: [{ orgId: 'org_c', due: 7 }], other: 0 });
+    expect(await sample(m, 'relay_org_jobs_due{org_id="org_a"}')).toBeUndefined();
+    expect(await sample(m, 'relay_org_jobs_due{org_id="org_c"}')).toBe(7);
+    expect(await sample(m, 'relay_org_jobs_due{org_id="other"}')).toBe(0);
+    // A failed read clears it rather than leave a stale ranking.
+    m.orgDue(null);
+    expect(await m.registry.metrics()).not.toContain('relay_org_jobs_due{');
+  });
+});
+
 describe('worker metrics server', () => {
   it('REQ-061: serves GET /metrics on its own port in the Prometheus text format', async () => {
     const m = metrics();

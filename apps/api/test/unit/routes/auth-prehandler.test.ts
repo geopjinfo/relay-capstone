@@ -17,7 +17,7 @@ import type {
   SecurityEventFields,
   SecurityEventSink,
 } from '../../../src/observability/security-events.js';
-import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
+import { currentWorkspaceId, setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 
 const TOKEN = 't'.repeat(43);
 const BASE = {
@@ -639,7 +639,7 @@ describe('signed-in request limit in multi mode (REQ-787)', () => {
       repo,
       policy: {
         windowSeconds: 60,
-        limits: { hook_ip: 100, hook_workflow: 100, api_key: 100, session: limit },
+        limits: { hook_ip: 100, hook_workflow: 100, api_key: 100, session: limit, org: 100 },
       },
       sweepEvery: 0,
     });
@@ -783,5 +783,195 @@ describe('signed-in request limit in multi mode (REQ-787)', () => {
       const res = await api.inject({ method: 'GET', url: '/runs', headers: headers(ALICE) });
       expect(res.statusCode).toBe(200);
     }
+  });
+});
+
+describe('org request limit in multi mode (REQ-756)', () => {
+  const ALICE = 'd'.repeat(43);
+  const BOB = 'e'.repeat(43);
+  const ORG_OF: Record<string, string> = { ws_a: 'org_a', ws_a2: 'org_a', ws_b: 'org_b' };
+  const owners = new Map([
+    [hashSessionToken(ALICE).toString('hex'), { sessionId: 'ses_a', userId: 'usr_alice' }],
+    [hashSessionToken(BOB).toString('hex'), { sessionId: 'ses_b', userId: 'usr_bob' }],
+  ]);
+  const sessions: SessionVerifier = {
+    find: (hash) => Promise.resolve(owners.get(hash.toString('hex')) ?? null),
+    touch: () => undefined,
+  };
+  // Alice is a member of org A's workspace; Bob of none.
+  const access: AccessResolver = {
+    workspaceId: 'ws_a',
+    accessOf: (userId) =>
+      Promise.resolve(
+        userId === 'usr_alice' ? { role: 'viewer', grants: new Map(), caps: new Map() } : null,
+      ),
+    workflowOf: () => Promise.resolve(null),
+  };
+  const cookie = (token: string, workspace = 'ws_a') => ({
+    cookie: `__Host-relay_session=${token}`,
+    'x-relay-workspace': workspace,
+  });
+
+  function keyring() {
+    const minted = ['key_a1', 'key_a2', 'key_b'].map((id) => ({ id, ...mintApiKey('test') }));
+    const homes: Record<string, string> = { key_a1: 'ws_a', key_a2: 'ws_a2', key_b: 'ws_b' };
+    const verifier = store(
+      new Map(
+        minted.map((m) => [
+          m.secretSha256.toString('hex'),
+          { id: m.id, workspaceId: homes[m.id] ?? '', scopes: ['runs:read'] },
+        ]),
+      ),
+    );
+    const key = (id: string) => bearer(minted.find((m) => m.id === id)?.key ?? '');
+    return { verifier, key };
+  }
+
+  /** The real limiter over an in-memory window, recording each bucket it counts. */
+  function limiter(limits: { api_key: number; session: number; org: number }) {
+    const hits = new Map<string, number>();
+    const checked: string[] = [];
+    const inner = createRateLimiter({
+      repo: {
+        hit(scope, id): Promise<RateHit> {
+          const n = (hits.get(`${scope}:${id}`) ?? 0) + 1;
+          hits.set(`${scope}:${id}`, n);
+          return Promise.resolve({ hits: n, windowLeftSeconds: 17 });
+        },
+        sweep: () => Promise.resolve(0),
+      },
+      policy: { windowSeconds: 60, limits: { hook_ip: 100, hook_workflow: 100, ...limits } },
+      sweepEvery: 0,
+    });
+    const wrapped: RateLimiter & { checked: string[] } = {
+      checked,
+      check(scope: RateScope, id: string) {
+        checked.push(`${scope}:${id}`);
+        return inner.check(scope, id);
+      },
+    };
+    return wrapped;
+  }
+
+  function buildOrg(
+    rateLimiter: RateLimiter,
+    apiKeys: ApiKeyVerifier,
+    securityEvents?: SecurityEventSink,
+  ): RelayFastify {
+    app = buildApi(
+      loadApiConfig({
+        ...BASE,
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_DEMO_TOKEN_DISABLED: 'true',
+      }),
+      {
+        logger: pino({ level: 'silent' }),
+        platformRoutes: [routes],
+        publicRoutes: [],
+        apiKeys,
+        sessions,
+        access,
+        rateLimiter,
+        orgOf: () => Promise.resolve(ORG_OF[currentWorkspaceId()] ?? null),
+        ...(securityEvents === undefined ? {} : { securityEvents }),
+      },
+    );
+    return app;
+  }
+
+  afterEach(() => {
+    setTenancyMode('single');
+  });
+
+  it("REQ-756: an org's keys and members share one org bucket, and over it is 429 with Retry-After", async () => {
+    setTenancyMode('multi');
+    const limits = limiter({ api_key: 100, session: 100, org: 3 });
+    const events: { event: SecurityEvent; reason?: string }[] = [];
+    const { verifier, key } = keyring();
+    const api = buildOrg(limits, verifier, {
+      record: (_req, event, fields) => {
+        events.push({ event, ...fields });
+      },
+    });
+    const get = (headers: Record<string, string>) =>
+      api.inject({ method: 'GET', url: '/runs', headers });
+    expect((await get(key('key_a1'))).statusCode).toBe(200);
+    expect((await get(key('key_a2'))).statusCode).toBe(200);
+    expect((await get(cookie(ALICE))).statusCode).toBe(200);
+    const res = await get(key('key_a1'));
+    expect(res.statusCode).toBe(429);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('rate_limited');
+    expect(res.headers['retry-after']).toBe('17');
+    expect(events).toEqual([{ event: 'rate_limited', reason: 'org' }]);
+    expect((await get(cookie(ALICE))).statusCode).toBe(429);
+    // Another org has its own bucket.
+    expect((await get(key('key_b'))).statusCode).toBe(200);
+    expect(limits.checked).toEqual([
+      'api_key:key_a1',
+      'org:org_a',
+      'api_key:key_a2',
+      'org:org_a',
+      'session:usr_alice',
+      'org:org_a',
+      'api_key:key_a1',
+      'org:org_a',
+      'session:usr_alice',
+      'org:org_a',
+      'api_key:key_b',
+      'org:org_b',
+    ]);
+  });
+
+  it("REQ-756: a request its key's or user's own limit refuses doesn't spend the org's allowance", async () => {
+    setTenancyMode('multi');
+    const limits = limiter({ api_key: 1, session: 1, org: 3 });
+    const { verifier, key } = keyring();
+    const api = buildOrg(limits, verifier);
+    const get = (headers: Record<string, string>) =>
+      api.inject({ method: 'GET', url: '/runs', headers });
+    expect((await get(key('key_a1'))).statusCode).toBe(200);
+    for (let i = 0; i < 3; i++) expect((await get(key('key_a1'))).statusCode).toBe(429);
+    expect((await get(cookie(ALICE))).statusCode).toBe(200);
+    expect((await get(cookie(ALICE))).statusCode).toBe(429);
+    expect((await get(key('key_a2'))).statusCode).toBe(200);
+    expect(limits.checked.filter((c) => c.startsWith('org:'))).toEqual(
+      Array<string>(3).fill('org:org_a'),
+    );
+  });
+
+  it("REQ-756: a signed-in non-member naming an org's workspace never counts against that org", async () => {
+    setTenancyMode('multi');
+    const limits = limiter({ api_key: 100, session: 100, org: 1 });
+    const { verifier } = keyring();
+    const api = buildOrg(limits, verifier);
+    for (let i = 0; i < 3; i++) {
+      const res = await api.inject({ method: 'GET', url: '/runs', headers: cookie(BOB) });
+      expect(res.statusCode).toBe(404);
+    }
+    expect(limits.checked).toEqual(Array<string>(3).fill('session:usr_bob'));
+    const alice = await api.inject({ method: 'GET', url: '/runs', headers: cookie(ALICE) });
+    expect(alice.statusCode).toBe(200);
+  });
+
+  it('REQ-756: single mode counts no org bucket, for keys or sessions', async () => {
+    const limits = limiter({ api_key: 100, session: 100, org: 1 });
+    const minted = mintApiKey('test');
+    const single = store(
+      new Map([
+        [
+          minted.secretSha256.toString('hex'),
+          { id: 'key_one', workspaceId: 'ws_default', scopes: ['runs:read'] },
+        ],
+      ]),
+    );
+    const api = buildOrg(limits, single);
+    for (let i = 0; i < 3; i++) {
+      const res = await api.inject({ method: 'GET', url: '/runs', headers: bearer(minted.key) });
+      expect(res.statusCode).toBe(200);
+      const signedIn = await api.inject({ method: 'GET', url: '/runs', headers: cookie(ALICE) });
+      expect(signedIn.statusCode).toBe(200);
+    }
+    expect(limits.checked).toEqual(Array<string>(3).fill('api_key:key_one'));
   });
 });

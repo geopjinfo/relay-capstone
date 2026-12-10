@@ -203,7 +203,11 @@ export {
 export {
   createJobRepository,
   type ClaimContended,
+  type ClaimFilter,
   type ClaimOutcome,
+  type DueByOrg,
+  ORG_DUE_BUDGET,
+  ORG_DUE_CAP,
   type JobConcurrency,
   type JobThrottle,
   type JobRepository,
@@ -278,6 +282,9 @@ export {
   type AuditPageKey,
   type AuditReadRepository,
   type AuditVerifyReport,
+  type OrgAuditEventRecord,
+  type OrgAuditFilter,
+  type OrgAuditPage,
 } from './repositories/audit-read-repository.js';
 export {
   createWorkerPresenceRepository,
@@ -442,6 +449,7 @@ export {
   USAGE_METERS,
   type UsageDrift,
   type UsageMeter,
+  type StripeUsageMeter,
   type UsageRepository,
   createMeterReportRepository,
   type MeterReportRepository,
@@ -461,9 +469,56 @@ export {
   type SpaceWrite,
 } from './repositories/org-repository.js';
 export {
+  createOrgSsoRepository,
+  type OrgDomainRow,
+  type OrgSsoRepository,
+  type OrgSsoRow,
+  type OrgSsoSecret,
+  type SsoJoinRole,
+  type SsoMfa,
+  type SsoWrite,
+} from './repositories/org-sso-repository.js';
+export {
+  createOrgSsoSignInRepository,
+  type OrgSsoSignInRepository,
+  type SsoCreateOutcome,
+  type SsoJoinOutcome,
+  type SsoProviderRow,
+} from './repositories/org-sso-signin-repository.js';
+export {
+  createSamlReplayRepository,
+  type SamlReplayRepository,
+} from './repositories/saml-replay-repository.js';
+export {
   createOrgPlanRepository,
+  createPlanUsageRepository,
+  PLAN_USAGE_METRICS,
+  createOperatorAiKeyGrants,
+  type OperatorAiKeyGrants,
   type OrgPlanRepository,
+  type PlanUsageMetric,
+  type PlanUsageRepository,
 } from './repositories/org-plan-repository.js';
+export {
+  createOperatorRepository,
+  createOrgSuspensionRepository,
+  type OperatorActor,
+  type OperatorActiveGrant,
+  type OperatorOrg,
+  type OperatorOrgDetail,
+  type OperatorRepository,
+  type OrgSuspensionRepository,
+  type SetLimitsOutcome,
+  type SuspendOutcome,
+} from './repositories/operator-repository.js';
+export {
+  createSupportAccessLookup,
+  createSupportGrantRepository,
+  type SupportAccess,
+  type SupportAccessLookup,
+  type SupportGrant,
+  type SupportGrantRepository,
+} from './repositories/support-access-repository.js';
 export {
   createRetentionRepository,
   type RetentionRepository,
@@ -605,6 +660,8 @@ export {
   type BudgetShortfall,
   type HoldOutcome,
   type HoldRequest,
+  type HoldScope,
+  type PlanShortfall,
 } from './repositories/ai-budget-hold-repository.js';
 export {
   createCostLedgerRepository,
@@ -617,6 +674,12 @@ export {
   type SimulationShortfall,
   type SimulationSpendRepository,
 } from './repositories/simulation-spend-repository.js';
+export {
+  createOperatorUsageRepository,
+  type OperatorUsage,
+  type OperatorUsageOrigin,
+  type OperatorUsageRepository,
+} from './repositories/operator-usage-repository.js';
 export {
   createSecretReader,
   createSecretRepository,
@@ -787,6 +850,13 @@ export { needsReindex, reindexAfterLibcChange, type DatabaseCollation } from './
 export type { Database } from './schema/tables.js';
 export { CANCEL_REASON_ERRORS, CANCEL_REASONS, type CancelReason } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';
+export { newTenantId, newWorkflowId } from './seed/workflow-id.js';
+export {
+  orgOfWorkspace,
+  provisionOrg,
+  type ProvisionOrgInput,
+  type ProvisionOrgResult,
+} from './seed/provision-org.js';
 export {
   createSettingsRepository,
   type SettingsRepository,

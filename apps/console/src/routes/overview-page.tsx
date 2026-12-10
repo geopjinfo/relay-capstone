@@ -463,11 +463,6 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
           ? 'The numbers for this range couldn’t load, so the tiles and chart are blank. The lists below still work.'
           : null}
       </p>
-      <GettingStartedPanel
-        onHidden={() => {
-          title.current?.focus();
-        }}
-      />
       <Tiles
         key={`${range}:${String(lost.times)}`}
         stats={known?.stats}
@@ -475,31 +470,41 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
         clock={{ stamp, since: armed.range === range ? armed.at : stamp }}
         countUp={entrance?.range === range && entrance.kind === 'grow'}
       />
-      {known === undefined ? (
-        stats.isPending && <Loading />
-      ) : (
-        <Suspense fallback={<Loading />}>
-          <RunsChart
-            key={range}
-            entrance={entrance?.range === range ? entrance.kind : 'grow'}
-            label={chartLabel}
-            bucket={bucket}
-            // The last column holds whichever is later, the api's window end or this clock, so
-            // runs a slower client clock hasn't reached yet still have a column.
-            columns={fillColumns(
-              known.stats.series,
-              known.stats.from,
-              Math.max(known.now, Date.parse(known.stats.to) - 1),
-              bucket,
-            )}
-          />
-        </Suspense>
-      )}
-      {showSpend && <ForecastSummary />}
-      <div className="grid gap-4 md:grid-cols-2">
+      {/* The chart and what needs attention side by side on a wide screen (D-2164): the list
+          says which runs the chart's failures are. */}
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="grid min-w-0 gap-4">
+          {known === undefined ? (
+            stats.isPending && <Loading />
+          ) : (
+            <Suspense fallback={<Loading />}>
+              <RunsChart
+                key={range}
+                entrance={entrance?.range === range ? entrance.kind : 'grow'}
+                label={chartLabel}
+                bucket={bucket}
+                // The last column holds whichever is later, the api's window end or this clock, so
+                // runs a slower client clock hasn't reached yet still have a column.
+                columns={fillColumns(
+                  known.stats.series,
+                  known.stats.from,
+                  Math.max(known.now, Date.parse(known.stats.to) - 1),
+                  bucket,
+                )}
+              />
+            </Suspense>
+          )}
+        </div>
         <Attention range={range} />
-        <RecentRuns />
       </div>
+      {/* Below the numbers, so a returning team sees its runs first (D-2164). */}
+      <GettingStartedPanel
+        onHidden={() => {
+          title.current?.focus();
+        }}
+      />
+      {showSpend && <ForecastSummary />}
+      <RecentRuns />
     </section>
   );
 }

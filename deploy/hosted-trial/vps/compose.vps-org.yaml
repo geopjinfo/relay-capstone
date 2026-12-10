@@ -1,0 +1,16 @@
+# Cut-over from the demo account's own stack to the demo org on the shared multi-mode stack
+# (REQ-719, D-2196). deploy.sh loads it when the env file names RELAY_VPS_ORG_NETWORK, the Docker
+# network compose.trial-org.yaml puts the multi stack's api on as relay-org-api. The edge then
+# sends /demo/* and /chaos/* to the trial as before and everything else to that api, exactly as
+# edge-account.Caddyfile does for the old account. Empty the variable and run up to roll back.
+services:
+  demo-edge:
+    environment:
+      RELAY_ACCOUNT_HOST: relay-org-api
+    volumes: !override ["./deploy/hosted-trial/vps/edge-account.Caddyfile:/etc/caddy/Caddyfile:ro"]
+    networks: [default, org]
+
+networks:
+  org:
+    external: true
+    name: ${RELAY_VPS_ORG_NETWORK:?set RELAY_VPS_ORG_NETWORK}
