@@ -416,6 +416,46 @@ describe('v3 password reset (REQ-723)', () => {
     expect(view.calls).toHaveLength(1);
   });
 
+  it('REQ-723: reset shows a three-step progress with the current step marked', async () => {
+    const user = userEvent.setup();
+    const view = await open('#/reset', { 'POST /auth/reset': () => json(202, null) });
+    expect(await screen.findByLabelText('Reset progress')).toHaveTextContent('Step 1 of 3: Email');
+    expect(screen.getByText('Step 1 of 3: Email').parentElement).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+    await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+    expect(await screen.findByLabelText('Reset progress')).toHaveTextContent(
+      'Step 2 of 3: Check your inbox',
+    );
+    expect(screen.getByText('Step 2 of 3: Check your inbox').parentElement).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+    view.unmount();
+    await open(`#/reset?token=${TOKEN}`, {});
+    expect(await screen.findByLabelText('Reset progress')).toHaveTextContent(
+      'Step 3 of 3: New password',
+    );
+    expect(screen.getByText('Step 3 of 3: New password').parentElement).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+  });
+
+  it('REQ-723: a mismatched repeat is shown under the second field', async () => {
+    const user = userEvent.setup();
+    await open(`#/reset?token=${TOKEN}`, {});
+    await user.type(await screen.findByLabelText('New password'), 'a brand new phrase');
+    await user.type(screen.getByLabelText('Repeat the new password'), 'a brand new phrasE');
+    await user.click(screen.getByRole('button', { name: 'Set password' }));
+    const repeat = screen.getByLabelText('Repeat the new password');
+    expect(repeat).toHaveFocus();
+    expect(repeat).toHaveAccessibleDescription("The two passwords don't match.");
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('REQ-723: a new password must match and be long enough, then signs out everywhere', async () => {
     const user = userEvent.setup();
     const view = await open(`#/reset?token=${TOKEN}`, {
@@ -426,7 +466,9 @@ describe('v3 password reset (REQ-723)', () => {
     await user.type(screen.getByLabelText('New password'), 'a brand new phrase');
     await user.type(screen.getByLabelText('Repeat the new password'), 'a brand new phrasE');
     await user.click(screen.getByRole('button', { name: 'Set password' }));
-    expect(screen.getByRole('alert')).toHaveTextContent("don't match");
+    expect(screen.getByLabelText('Repeat the new password')).toHaveAccessibleDescription(
+      "The two passwords don't match.",
+    );
     await user.clear(screen.getByLabelText('Repeat the new password'));
     await user.type(screen.getByLabelText('Repeat the new password'), 'a brand new phrase');
     await user.click(screen.getByRole('button', { name: 'Set password' }));
