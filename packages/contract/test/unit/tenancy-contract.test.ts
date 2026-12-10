@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SlugCheckQuery } from '../../src/orgs.js';
+import { SlugCheckQuery } from '../../src/index.js';
 import {
   AccessPolicy,
   AccessPolicyWrite,

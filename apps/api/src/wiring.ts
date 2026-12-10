@@ -1846,6 +1846,9 @@ export function wireApi(w: Wiring): WiredApi {
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
   const sessionStore = createSessionRepository(w.db);
+  // Org reads run outside a unit of work (owner's functions, no workspace), so an outage is
+  // mapped here as the session lookup's is: a 503, not a bare 500.
+  const orgStore = guardDatabase(createOrgRepository(w.db), 'org lookup failed');
   const sessions = createSessionAuth({
     lastTouch: createMemoryCache({ clearAtCapacity: 10_000 }),
     sessions: {
@@ -1866,7 +1869,7 @@ export function wireApi(w: Wiring): WiredApi {
       ? {
           rememberWorkspace: {
             store: (userId: string, workspaceId: string) =>
-              createOrgRepository(w.db).touchWorkspace(userId, workspaceId),
+              orgStore.touchWorkspace(userId, workspaceId),
             last: createMemoryCache<string>({ clearAtCapacity: 10_000 }),
           },
         }
@@ -2737,7 +2740,7 @@ export function wireApi(w: Wiring): WiredApi {
               createOrgController({
                 sessions: loginService,
                 orgs: createOrgService({
-                  orgs: createOrgRepository(w.db),
+                  orgs: orgStore,
                   multi: () => tenancyMode() === 'multi',
                 }),
               }),
@@ -3379,6 +3382,24 @@ function rateLimitBucketsFor(w: Wiring): RateLimitBuckets {
     onFallback: (err) => {
       w.logger.warn({ err }, 'rate limit check fell back to Postgres: Redis did not answer');
       w.metrics?.adapterFallback('rate_limit');
+    },
+  });
+}
+
+/** Wraps each method so a database failure surfaces as the api's 503, not a bare 500. */
+function guardDatabase<T extends object>(target: T, message: string): T {
+  return new Proxy(target, {
+    get(obj, key, receiver): unknown {
+      const value: unknown = Reflect.get(obj, key, receiver);
+      if (typeof value !== 'function') return value;
+      return async (...args: unknown[]): Promise<unknown> => {
+        try {
+          return await Reflect.apply(value, obj, args);
+        } catch (err) {
+          if (isDatabaseFailure(err)) throw new DatabaseFailureError(message, { cause: err });
+          throw err;
+        }
+      };
     },
   });
 }

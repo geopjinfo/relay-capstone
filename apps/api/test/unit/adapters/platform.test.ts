@@ -156,7 +156,8 @@ it('REQ-436: each session verification passes current idle and absolute limits t
   ]);
 });
 
-it('REQ-731: the last used workspace is stored once per change, and retried after a failed write', async () => {
+it('REQ-731: the last used workspace is written at most once a minute per user, whatever the tab', async () => {
+  let time = 0;
   const store = vi
     .fn<(userId: string, workspaceId: string) => Promise<void>>()
     .mockRejectedValueOnce(new Error('db down'))
@@ -167,18 +168,22 @@ it('REQ-731: the last used workspace is stored once per change, and retried afte
     lastTouch: createMemoryCache(),
     idleSeconds: 120,
     logger: { warn },
-    rememberWorkspace: { store, last: createMemoryCache<string>() },
+    rememberWorkspace: { store, last: createMemoryCache<string>({ now: () => time }) },
   });
   auth.rememberWorkspace?.('usr_a', 'ws_1');
   await vi.waitFor(() => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
+  // Two tabs on two workspaces inside the minute: nothing more is written, not even a retry.
+  auth.rememberWorkspace?.('usr_a', 'ws_2');
   auth.rememberWorkspace?.('usr_a', 'ws_1');
-  auth.rememberWorkspace?.('usr_a', 'ws_1');
+  auth.rememberWorkspace?.('usr_b', 'ws_9');
+  time = SESSION_TOUCH_DEBOUNCE_SECONDS * 1_000;
   auth.rememberWorkspace?.('usr_a', 'ws_2');
   expect(store.mock.calls).toEqual([
     ['usr_a', 'ws_1'],
-    ['usr_a', 'ws_1'],
+    ['usr_b', 'ws_9'],
     ['usr_a', 'ws_2'],
   ]);
+  expect(warn).toHaveBeenCalledTimes(1);
 });

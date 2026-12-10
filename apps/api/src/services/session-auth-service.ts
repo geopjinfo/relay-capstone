@@ -18,7 +18,7 @@ export interface SessionAuthDeps {
   /** Stores a user's last used workspace (REQ-731); multi mode only. */
   readonly rememberWorkspace?: {
     readonly store: (userId: string, workspaceId: string) => Promise<void>;
-    /** Process-local: the workspace last stored per user, so a busy tab writes once. */
+    /** Process-local: when each user's workspace was last stored, for the debounce. */
     readonly last: Cache<string>;
   };
   /** For tests; Date.now otherwise. */
@@ -42,11 +42,12 @@ export function createSessionAuth(deps: SessionAuthDeps): SessionVerifier {
       : {
           rememberWorkspace(userId: string, workspaceId: string) {
             const remember = deps.rememberWorkspace;
-            if (remember === undefined || remember.last.get(userId) === workspaceId) return;
-            remember.last.put(userId, workspaceId);
+            // At most one write per user a minute, whichever workspace: two tabs on two
+            // workspaces would otherwise write on every request, and the TTL also bounds how
+            // long another process's write can leave this one's view stale.
+            if (remember === undefined || remember.last.get(userId) !== undefined) return;
+            remember.last.put(userId, workspaceId, SESSION_TOUCH_DEBOUNCE_SECONDS * 1_000);
             remember.store(userId, workspaceId).catch((err: unknown) => {
-              // Forget it, so the next request tries again.
-              remember.last.invalidate(userId);
               deps.logger.warn({ err, user_id: userId }, 'could not remember the last workspace');
             });
           },

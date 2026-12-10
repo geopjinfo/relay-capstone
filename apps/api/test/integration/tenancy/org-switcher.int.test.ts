@@ -37,12 +37,14 @@ async function user(email: string) {
 
 let ana: Awaited<ReturnType<typeof user>>;
 let ben: Awaited<ReturnType<typeof user>>;
+let cam: Awaited<ReturnType<typeof user>>;
 
 beforeAll(async () => {
   setTenancyMode('multi');
   owner = await startApi({ env: ENV });
   ana = await user('ana@example.com');
   ben = await user('ben@example.com');
+  cam = await user('cam@example.com');
   await owner.db
     .insertInto('organizations')
     .values([
@@ -63,6 +65,7 @@ beforeAll(async () => {
     .values([
       { user_id: ana.id, org_id: 'org_sw_a', role: 'admin' },
       { user_id: ben.id, org_id: 'org_sw_b', role: 'owner' },
+      { user_id: cam.id, org_id: 'org_sw_a', role: 'member' },
     ])
     .execute();
   await owner.db
@@ -130,9 +133,15 @@ describe('org switcher routes (REQ-730, REQ-731)', () => {
       .toEqual({ org_id: 'org_sw_a', workspace_id: 'ws_sw_ops' });
   });
 
-  it('REQ-731: without a session the org routes are 401', async () => {
+  it('REQ-731: without a live session the org routes are 401', async () => {
     expect((await h.app.inject({ url: '/me/orgs' })).statusCode).toBe(401);
     expect((await h.app.inject({ url: '/slugs/check?kind=org&slug=abc' })).statusCode).toBe(401);
+    const forged = sessionCookie(mintSessionToken().token, 60).split(';')[0] ?? '';
+    const res = await h.app.inject({ url: '/me/orgs', headers: { cookie: forged } });
+    expect(res.statusCode).toBe(401);
+    const ended = await user('ended@example.com');
+    await owner.db.deleteFrom('sessions').where('user_id', '=', ended.id).execute();
+    expect((await h.app.inject({ url: '/me/orgs', headers: ended.headers })).statusCode).toBe(401);
   });
 
   it("REQ-730: /slugs/check says taken, free, reserved or invalid, and another org's names stay hidden", async () => {
@@ -143,6 +152,11 @@ describe('org switcher routes (REQ-730, REQ-731)', () => {
         body: res.statusCode === 200 ? SlugCheck.parse(JSON.parse(res.body)) : res.body,
       };
     };
+    const raw = await h.app.inject({
+      url: '/slugs/check?kind=org&slug=beta',
+      headers: ana.headers,
+    });
+    expect(raw.headers['cache-control']).toBe('private, no-store');
     expect(await check('kind=org&slug=beta')).toEqual({
       status: 200,
       body: { slug: 'beta', available: false, reason: 'taken' },
@@ -163,6 +177,8 @@ describe('org switcher routes (REQ-730, REQ-731)', () => {
     // Beta is Ben's: to Ana it is missing, whatever its workspaces are called.
     expect((await check('kind=workspace&slug=main&org=beta')).status).toBe(404);
     expect((await check('kind=workspace&slug=main')).status).toBe(400);
+    // A plain org member can't create workspaces, so isn't told which names are taken.
+    expect((await check('kind=workspace&slug=ops&org=acme', cam)).status).toBe(403);
     expect((await check('kind=workspace&slug=main&org=beta', ben)).body).toMatchObject({
       reason: 'taken',
     });
