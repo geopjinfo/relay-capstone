@@ -55,6 +55,9 @@ const occurrence = (step: RecoveryStep): Occurrence => ({
 /** The refusal reason dunning gives a recovery (REQ-773); the confirm answers 403 forbidden. */
 export const PAYMENT_OVERDUE = 'payment_overdue';
 
+/** The refusal reason a suspended org's recovery gets (REQ-780); the confirm answers 403. */
+export const ORG_SUSPENDED = 'org_suspended';
+
 export const recoveryRefusal = (reason: string): Refusal => ({ outcome: 'ineligible', reason });
 
 /**

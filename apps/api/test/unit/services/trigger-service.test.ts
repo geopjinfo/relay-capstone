@@ -1269,6 +1269,43 @@ describe('org suspension (REQ-780)', () => {
     expect(s.f.created).toHaveLength(0);
   });
 
+  it("REQ-780: a suspended org's failure handler and call_workflow child, of runs already going, still start", async () => {
+    const handler: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'on_failure' } },
+    };
+    const fh = suspendedOrg(SINCE, handler);
+    const routed = await fh.svc.failureIn(
+      {
+        ...fh.repos,
+        runs: { ...fh.repos.runs, findFailureHandlerRunId: () => Promise.resolve(null) },
+      },
+      {
+        runId: 'run_failed',
+        workflowId: 'wf_source',
+        handlerId: 'wf_a',
+        errorCode: 'timeout',
+        nodeId: null,
+        failedAt: new Date(0),
+        input: {},
+        succeeded: [],
+      },
+      log,
+    );
+    expect(routed.ok, JSON.stringify(routed)).toBe(true);
+    expect(fh.f.created).toHaveLength(1);
+
+    const c = suspendedOrg(SINCE);
+    const child = await c.svc.childIn(
+      { ...c.repos, runs: { ...c.repos.runs, findChildRunId: () => Promise.resolve(null) } },
+      { parentRunId: 'run_parent', stepSeq: 2, depth: 1, workflowId: 'wf_a', input: {} },
+      log,
+    );
+    expect(child.ok, JSON.stringify(child)).toBe(true);
+    expect(c.f.created).toHaveLength(1);
+    expect(fh.reads() + c.reads()).toBe(0);
+  });
+
   it('REQ-780: an org that is not suspended starts runs, and single mode never reads the suspension', async () => {
     const m = suspendedOrg(null);
     expect((await m.svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);

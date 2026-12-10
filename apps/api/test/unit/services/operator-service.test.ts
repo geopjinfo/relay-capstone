@@ -53,6 +53,28 @@ describe('operator service (REQ-780)', () => {
     expect(calls.since).toEqual(['2026-12-01', '2026-12-01']);
   });
 
+  it('REQ-780: a full page of 200 asks for 201 and keeps the cursor when the 201st exists', async () => {
+    const many = Array.from({ length: 201 }, (_, i) => org(`org_${String(i).padStart(3, '0')}`));
+    const asked: number[] = [];
+    const { r } = repo(many);
+    const svc = createOperatorService({
+      repo: {
+        ...r,
+        list: (after, limit, since) => {
+          asked.push(limit);
+          return r.list(after, limit, since);
+        },
+      },
+    });
+    const page = await svc.list(null, 200);
+    expect(asked).toEqual([201]);
+    expect(page.ok && page.value.orgs).toHaveLength(200);
+    expect(page.ok && page.value.nextCursor).toBe('org_199');
+    const last = await svc.list('org_199', 200);
+    expect(last.ok && last.value.orgs.map((o) => o.org.orgId)).toEqual(['org_200']);
+    expect(last.ok && last.value.nextCursor).toBeNull();
+  });
+
   it('REQ-780: effective limits are the plan with the override on top, and null for a malformed plan', async () => {
     const { r } = repo([
       org('org_a', { limitsOverride: { workflows: 50, members: null } }),

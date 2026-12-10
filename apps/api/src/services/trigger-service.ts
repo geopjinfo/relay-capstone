@@ -325,6 +325,12 @@ interface PreVerified {
   readonly signed: SignedKey;
 }
 
+/** A suspended org's refusal (REQ-780), the same for a trigger and a recovery confirm. */
+export const orgSuspendedFailure = (since: Date): ServiceFailure => ({
+  code: 'forbidden',
+  message: `this organization was suspended by the platform operator at ${since.toISOString()}; new runs start again once it is unsuspended`,
+});
+
 export function createTriggerService(deps: {
   readonly uow: UnitOfWork<TriggerRepositories>;
   readonly runId?: () => string;
@@ -712,10 +718,7 @@ export function createTriggerService(deps: {
       { trigger_type: triggerType, suspended_at: since.toISOString() },
       'trigger refused: org suspended',
     );
-    return {
-      code: 'forbidden',
-      message: `this organization was suspended by the platform operator at ${since.toISOString()}; new runs start again once it is unsuspended`,
-    };
+    return orgSuspendedFailure(since);
   }
 
   /**

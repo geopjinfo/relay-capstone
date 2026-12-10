@@ -2719,6 +2719,22 @@ export function wireApi(w: Wiring): WiredApi {
                 },
               }
             : {}),
+          // A recovered run is a new run, so a suspended org's is refused too (REQ-780).
+          ...(suspensionOn
+            ? {
+                suspendedSince: async () => {
+                  const read = await createUnitOfWork(
+                    w.db,
+                    (ex) => ({ orgSuspensions: createOrgSuspensionRepository(ex, currentScope()) }),
+                    hooks,
+                  ).transaction(async ({ orgSuspensions }) => ({
+                    ok: true,
+                    since: await orgSuspensions.suspendedSince(),
+                  }));
+                  return read.since;
+                },
+              }
+            : {}),
         })
       : null;
   const demoOn = flagOn(flags.flags, 'RELAY_HOSTED_DEMO');

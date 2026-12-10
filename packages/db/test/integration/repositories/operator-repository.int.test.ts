@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PLAN_LIMIT_KEYS, planLimitsSchema } from '@relay/engine';
 import {
   createDb,
   createOperatorRepository,
@@ -177,6 +178,85 @@ describe('platform operator repository (REQ-780)', () => {
       await client.query('ROLLBACK');
       client.release();
       await db.pool.query(`DELETE FROM org_suspensions WHERE org_id = 'org_op_b'`);
+    }
+  });
+
+  it('REQ-780: the set-limits function takes exactly the REQ-750 plan limit keys, each a whole number or null', async () => {
+    const def = await db.pool.query<{ def: string }>(
+      `SELECT pg_get_functiondef('relay_operator_set_limits(text, jsonb, text, text, text)'::regprocedure) AS def`,
+    );
+    const list = /allowed CONSTANT text\[\] := ARRAY\[([^\]]+)\]/.exec(def.rows[0]?.def ?? '')?.[1];
+    const sqlKeys = (list ?? '').split(',').map((k) => k.trim().replace(/^'|'$/g, ''));
+    expect(sqlKeys.sort()).toEqual([...PLAN_LIMIT_KEYS].sort());
+    // The function checks counts only; a boolean or other kind of limit needs it changed too.
+    for (const key of PLAN_LIMIT_KEYS) {
+      const shape = planLimitsSchema.shape[key];
+      expect(
+        [null, 1, true, 1.5].map((v) => shape.safeParse(v).success),
+        key,
+      ).toEqual([true, true, false, false]);
+    }
+    const repo = createOperatorRepository(createDb(db.pool));
+    const every = Object.fromEntries(
+      PLAN_LIMIT_KEYS.map((k) => [k, k === 'retention_days' ? 1 : 0]),
+    );
+    expect(await repo.setLimitsOverride('org_op_a', every, ACTOR)).toBe('set');
+    await repo.setLimitsOverride('org_op_a', null, ACTOR);
+  });
+
+  it('REQ-780: the definer functions refuse bad input with 22023 and change nothing', async () => {
+    const call = (override: unknown, actor = 'usr_operator', channel = 'console') =>
+      db.pool.query(`SELECT relay_operator_set_limits('org_op_a', $1::jsonb, $2, $3, 'req-bad')`, [
+        JSON.stringify(override),
+        actor,
+        channel,
+      ]);
+    const before = (await auditOf('org_limits_overridden')).length;
+    for (const bad of [
+      { runs: 1 },
+      { members: -1 },
+      { workflows: 1.5 },
+      { workflows: '5' },
+      { workflows: true },
+      { retention_days: 0 },
+      { retention_days: 3651 },
+      { storage_bytes: 9007199254740992 },
+      [1],
+    ]) {
+      await expect(call(bad), JSON.stringify(bad)).rejects.toMatchObject({ code: '22023' });
+    }
+    await expect(call({ workflows: 1 }, 'operator')).rejects.toMatchObject({ code: '22023' });
+    await expect(call({ workflows: 1 }, 'usr_op', 'system')).rejects.toMatchObject({
+      code: '22023',
+    });
+    await expect(
+      db.pool.query(
+        `SELECT relay_operator_suspend('org_op_a', true, 'x', 'key_1', 'console', 'req-bad')`,
+      ),
+    ).rejects.toMatchObject({ code: '22023' });
+    await expect(
+      db.pool.query(
+        `SELECT relay_operator_suspend('org_op_a', true, 'x', 'usr_op', 'scheduler', 'req-bad')`,
+      ),
+    ).rejects.toMatchObject({ code: '22023' });
+    expect((await auditOf('org_limits_overridden')).length).toBe(before);
+    const repo = createOperatorRepository(createDb(db.pool));
+    expect((await repo.get('org_op_a', SINCE))?.suspendedAt).toBeNull();
+  });
+
+  it('REQ-780: a page of 200 plus one more comes back whole, so the caller can tell another follows', async () => {
+    const ids = Array.from({ length: 205 }, (_, i) => `org_page_${String(i).padStart(3, '0')}`);
+    await db.pool.query(
+      `INSERT INTO organizations (id, name) SELECT id, id FROM unnest($1::text[]) id`,
+      [ids],
+    );
+    try {
+      const repo = createOperatorRepository(createDb(db.pool));
+      expect(await repo.list('org_page', 201, SINCE)).toHaveLength(201);
+      expect(await repo.list('org_page', 1000, SINCE)).toHaveLength(201);
+      expect(await repo.list('org_page', 0, SINCE)).toHaveLength(1);
+    } finally {
+      await db.pool.query(`DELETE FROM organizations WHERE id = ANY($1::text[])`, [ids]);
     }
   });
 });
