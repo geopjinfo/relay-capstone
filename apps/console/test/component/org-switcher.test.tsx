@@ -123,10 +123,66 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
     await user.click(trigger);
     const old = await screen.findByRole('option', { name: /Old \(archived\)/ });
     expect(old).toHaveAttribute('aria-disabled', 'true');
-    expect(old).toHaveClass('text-fg-muted');
+    expect(old).toHaveAttribute('data-disabled');
     await user.click(old);
     expect(await switcher(/Acme \/ Production/)).toBeInTheDocument();
     expect(window.sessionStorage.getItem('relay.workspace')).toBe('ws_1');
+  });
+
+  it('REQ-731: orgs keep the order the api sends, last used first, not sorted by name', async () => {
+    const user = userEvent.setup();
+    const reversed: MyOrgs = { ...MY_ORGS, orgs: [...MY_ORGS.orgs].reverse() };
+    open({ 'GET /me/orgs': () => json(200, reversed) });
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    const listbox = await screen.findByRole('listbox');
+    const labels = within(listbox)
+      .getAllByRole('group')
+      .map((group) => group.getAttribute('aria-labelledby'))
+      .map((id) => (id === null ? '' : (document.getElementById(id)?.textContent ?? '')));
+    expect(labels).toEqual(['Ada (personal)', 'Acme']);
+  });
+
+  it('REQ-731: the create entries are reached with Tab and open their dialog after the list closes', async () => {
+    const user = userEvent.setup();
+    open();
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    const search = await screen.findByRole('combobox', { name: 'Find a workspace' });
+    await waitFor(() => {
+      expect(search).toHaveFocus();
+    });
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'New workspace in Acme' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    const dialog = await screen.findByRole('alertdialog', {}, { timeout: 3_000 });
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    });
+  });
+
+  it('REQ-730: a taken org slug offers the next one in one click', async () => {
+    const user = userEvent.setup();
+    open({
+      'GET /slugs/check?kind=org&slug=globex': () =>
+        json(200, { slug: 'globex', available: false, reason: 'taken' }),
+      'GET /slugs/check?kind=org&slug=globex-2': () =>
+        json(200, { slug: 'globex-2', available: true, reason: null }),
+    });
+    await pageHeading(/./);
+    await user.click(await switcher(/Acme \/ Production/));
+    await user.click(await screen.findByRole('button', { name: 'New organization' }));
+    const dialog = within(
+      await screen.findByRole('alertdialog', { name: 'New organization' }, { timeout: 3_000 }),
+    );
+    await user.type(dialog.getByLabelText('Name'), 'Globex');
+    expect(await dialog.findByText('Already taken. Try another.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Use globex-2' }));
+    expect(dialog.getByLabelText('Address')).toHaveValue('globex-2');
+    expect(await dialog.findByText('Available.')).toBeInTheDocument();
   });
 
   it('REQ-731: arrow keys and Enter switch; Esc closes and returns focus to the button', async () => {
