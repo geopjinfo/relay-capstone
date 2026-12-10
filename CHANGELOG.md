@@ -17,6 +17,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Changed
 - Needs attention rows now say their next step and carry one action button: Review approvals, Acknowledge production failures or cancellations, and Open run elsewhere (REQ-248, D-2384).
+- Evals confusion matrices now fade non-zero counts in largest first, while zero cells and reduced-motion views show at once (REQ-283, D-2383).
 
 ### Added
 - Workflows list and page in the app preview's frame (REQ-250, D-2354): count eyebrow, template and new-workflow buttons, a projects column beside the list, one "Matching workflows" panel, and the workflow page's graph and nodes in titled panels.

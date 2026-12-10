@@ -7908,3 +7908,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** The audit found that rows named the object but not what to do next, and range switches could replace the chart with a loading skeleton.
 - **Trade-off:** During a range switch, the previous chart stays visible under the new range control until the new stats arrive, so the chart label follows the data rather than the selected control for that short interval.
 
+## D-2383 Fade eval confusion counts by value
+- **Date:** 2026-12-10
+- **Decision:** REQ-283's eval run confusion cells fade in by value rank within each matrix: non-zero cells get a capped rank, the largest count starts first, ties keep the earliest rank, and zero cells stay unanimated. Reduced-motion settings cut the animation.
+- **Why:** the diagonal of a healthy classifier should read before the off-diagonal noise without changing the table's text, headers or poll keys.
