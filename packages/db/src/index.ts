@@ -435,6 +435,15 @@ export {
   type SpaceWrite,
 } from './repositories/org-repository.js';
 export {
+  createOrgSsoRepository,
+  type OrgDomainRow,
+  type OrgSsoRepository,
+  type OrgSsoRow,
+  type OrgSsoSecret,
+  type SsoJoinRole,
+  type SsoWrite,
+} from './repositories/org-sso-repository.js';
+export {
   createOrgPlanRepository,
   type OrgPlanRepository,
 } from './repositories/org-plan-repository.js';
