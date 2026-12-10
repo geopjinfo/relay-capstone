@@ -143,4 +143,15 @@ describe('OpenAI-compatible embedder', () => {
     // The first batch as the provider charged it (3); the second, unsaid, as ceil(17 / 4).
     expect(seen).toEqual([3, 5]);
   });
+
+  it('REQ-754: a 2xx reply past the size limit was charged, so its tokens are still reported before it is refused', async () => {
+    const { pool, e } = embedder({ maxResponseBytes: 1024 });
+    pool.intercept({ path: '/v1/embeddings', method: 'POST' }).reply(200, answer(1), json);
+    const seen: number[] = [];
+    await expect(e.embed(['abcdefghi'], signal, (t) => seen.push(t))).rejects.toMatchObject({
+      code: 'response_too_large',
+    });
+    // Its body is never read, so it counts as ceil(9 / 4).
+    expect(seen).toEqual([3]);
+  });
 });

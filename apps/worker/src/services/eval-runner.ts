@@ -317,6 +317,42 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
     });
     const prices = new Map<string, ModelPrice | null>();
     const priceOf = (name: string): ModelPrice | null => prices.get(name) ?? null;
+    const loadPrices = async (calls: readonly AiCall[]): Promise<void> => {
+      for (const a of calls) {
+        for (const name of [a.modelReturned, a.modelRequested]) {
+          if (name.length > 0 && !prices.has(name)) prices.set(name, await deps.repo.price(name));
+        }
+      }
+    };
+    // A case answered on the operator's key is booked, even when the run stops right after: it
+    // was spent. A failed booking is logged and the run goes on, so a row the table refuses can't
+    // turn into a loop of paid reclaims (D-2236). A mock case is never booked (REQ-754).
+    const bookAnswered = async (
+      evalCase: ClaimedEvalRun['cases'][number],
+      index: number,
+      outcome: StepResult | null,
+    ): Promise<void> => {
+      if (!onOperatorKey || deps.operatorKey === undefined) return;
+      if (callsOf(outcome).length === 0) return;
+      try {
+        await loadPrices(callsOf(outcome));
+        const spent = resultOf(evalCase, outcome, priceOf);
+        await deps.operatorKey.book(run.workspaceId, {
+          origin: 'eval',
+          ref: run.id,
+          model: spent.modelReturned ?? model,
+          modelRequested: model,
+          promptTokens: spent.promptTokens,
+          completionTokens: spent.completionTokens,
+          costMicros: spent.costMicros,
+        });
+      } catch (err) {
+        deps.log.error(
+          { err, eval_run_id: run.id, case_index: index },
+          "eval case on the operator's key not booked",
+        );
+      }
+    };
 
     // Lost lease or cancel: the heartbeat aborts the case in flight and nothing more is stored.
     const lost = new AbortController();
@@ -386,7 +422,10 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
             outcome = null;
           }
           // An abort ends the call, not the case: the next holder runs it again.
-          if (stopped()) break;
+          if (stopped()) {
+            await bookAnswered(evalCase, index, outcome);
+            break;
+          }
           // The first version the gateway answers from is pinned before the case is stored,
           // so every later case, and a reclaim, calls the same one (REQ-500 part three).
           const answered = answeredVersion(outcome);
@@ -398,12 +437,7 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
             route = { ...route, version: answered };
           }
           const latencyMs = Math.max(0, Math.round(clock() - started));
-          for (const a of callsOf(outcome)) {
-            for (const name of [a.modelReturned, a.modelRequested]) {
-              if (name.length > 0 && !prices.has(name))
-                prices.set(name, await deps.repo.price(name));
-            }
-          }
+          await loadPrices(callsOf(outcome));
           result = {
             caseIndex: index,
             caseId: evalCase.id,
@@ -411,17 +445,8 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
             latencyMs,
           };
           // Booked before the result, so a case run again after a crash is booked again: it was
-          // spent again. A mock case is never booked (REQ-754).
-          if (onOperatorKey && deps.operatorKey !== undefined && callsOf(outcome).length > 0)
-            await deps.operatorKey.book(run.workspaceId, {
-              origin: 'eval',
-              ref: run.id,
-              model: result.modelReturned ?? model,
-              modelRequested: model,
-              promptTokens: result.promptTokens,
-              completionTokens: result.completionTokens,
-              costMicros: result.costMicros,
-            });
+          // spent again.
+          await bookAnswered(evalCase, index, outcome);
         }
         if (!(await recordStorable(run.id, result))) {
           lost.abort();

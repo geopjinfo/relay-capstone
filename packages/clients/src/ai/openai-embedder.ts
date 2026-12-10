@@ -82,13 +82,17 @@ export function createOpenAiEmbedder(config: OpenAiEmbedderConfig): Embedder {
         `embeddings provider answered ${String(res.status)}${message(res.body)}`,
         { status: res.status },
       );
-    if (res.tooLarge)
+    if (res.tooLarge) {
+      // A 2xx was charged, but its body is dropped unread, so its usage is counted as a silent
+      // provider's is (REQ-754).
+      onUsage?.(promptTokensOf(null, texts));
       throw new UpstreamError(
         'response_too_large',
         'permanent',
         `embeddings reply is over ${String(config.maxResponseBytes)} bytes`,
         { status: res.status },
       );
+    }
     // An answer is charged whether or not its vectors are usable.
     onUsage?.(promptTokensOf(res.body, texts));
     const parsed = answerSchema.safeParse(res.body);

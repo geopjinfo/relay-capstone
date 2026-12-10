@@ -69,11 +69,12 @@ function fakeRepo(claim: ClaimedEvalRun) {
   return { repo, recorded, finished };
 }
 
-function counting(model: string) {
+function counting(model: string, onAnswer?: () => void) {
   const calls = { n: 0 };
   const p: AiProvider = {
     complete: () => {
       calls.n += 1;
+      onAnswer?.();
       const answer: AiResponse = {
         text: '{"category":"billing"}',
         model,
@@ -92,8 +93,20 @@ function setup(opts: {
   claim?: ClaimedEvalRun;
   single?: boolean;
   runKeys?: EvalRunnerDeps['runKeys'];
+  /** The booking insert throws, as a row the table refuses would. */
+  failBooking?: boolean;
+  /** The worker shuts down while the case's answer comes back. */
+  stopOnAnswer?: boolean;
 }) {
-  const operator = counting('gpt-op');
+  const shutdown = new AbortController();
+  const operator = counting(
+    'gpt-op',
+    opts.stopOnAnswer === true
+      ? () => {
+          shutdown.abort();
+        }
+      : undefined,
+  );
   const { repo, recorded, finished } = fakeRepo(opts.claim ?? run());
   const booked: { workspaceId: string; usage: OperatorUsage }[] = [];
   const asked: string[] = [];
@@ -114,7 +127,7 @@ function setup(opts: {
     owner: 'worker-a',
     leaseSeconds: 60,
     heartbeatMs: 20_000,
-    shutdown: new AbortController().signal,
+    shutdown: shutdown.signal,
     log: pino({ level: 'silent' }),
     ...(opts.runKeys === undefined ? {} : { runKeys: opts.runKeys }),
     ...(opts.single === true
@@ -123,6 +136,8 @@ function setup(opts: {
           operatorKey: {
             policy,
             book: (workspaceId, usage) => {
+              if (opts.failBooking === true)
+                return Promise.reject(new Error('new row violates check constraint'));
               booked.push({ workspaceId, usage });
               return Promise.resolve();
             },
@@ -198,5 +213,25 @@ describe('eval runs and the operator key (REQ-754 part two)', () => {
     expect(t.asked).toEqual([]);
     expect(t.booked).toEqual([]);
     expect(t.finished).toEqual([{ state: 'succeeded' }]);
+  });
+
+  it('REQ-754: a booking that fails is logged and the case is still stored, so the run finishes instead of looping paid reclaims', async () => {
+    const t = setup({ granted: true, failBooking: true });
+    expect(await t.runner.pass()).toBe(1);
+    expect(t.operator.calls.n).toBe(1);
+    expect(t.recorded).toEqual([expect.objectContaining({ outcome: 'pass', costMicros: 120n })]);
+    expect(t.finished).toEqual([{ state: 'succeeded' }]);
+  });
+
+  it("REQ-754: a case answered on the operator's key is booked even when the worker stops right after the answer", async () => {
+    const t = setup({ granted: true, stopOnAnswer: true });
+    await t.runner.pass();
+    expect(t.operator.calls.n).toBe(1);
+    // Not stored: the next holder runs the case again, and that call is booked again.
+    expect(t.recorded).toEqual([]);
+    expect(t.finished).toEqual([]);
+    expect(t.booked.map((b) => [b.workspaceId, b.usage.promptTokens, b.usage.costMicros])).toEqual([
+      ['ws_tenant', 100, 120n],
+    ]);
   });
 });

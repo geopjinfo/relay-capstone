@@ -21,6 +21,8 @@ CREATE TABLE ai_operator_usage (
 
 -- The rollup reads one day at a time across orgs.
 CREATE INDEX ai_operator_usage_time_idx ON ai_operator_usage (created_at);
+-- One workspace's calls by time, as the ledger is read per workspace.
+CREATE INDEX ai_operator_usage_workspace_time_idx ON ai_operator_usage (workspace_id, created_at);
 
 -- Append-only, as the ledger is: both app roles insert, nothing updates or deletes a row.
 GRANT INSERT ON ai_operator_usage TO relay_worker, relay_api;

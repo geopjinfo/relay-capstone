@@ -1006,3 +1006,17 @@ it('REQ-435: the API database role cannot mutate members or read invites in anot
     ).toBe(0);
   });
 });
+
+it('REQ-754: the API database role books operator-key usage only in its own workspace', async () => {
+  const insert = (workspace: string) => (c: pg.PoolClient) =>
+    c.query(
+      `INSERT INTO ai_operator_usage (workspace_id, origin, ref, model, prompt_tokens,
+         completion_tokens)
+       VALUES ($1, 'compile', 'wf_nl_rls', 'm', 1, 1)`,
+      [workspace],
+    );
+  await expect(asApi('ws_default', insert('ws_default'))).resolves.toMatchObject({ rowCount: 1 });
+  await expectRlsDenied(asApi('ws_default', insert('ws_other')));
+  // With no workspace set, the restrictive check refuses every row.
+  await expectRlsDenied(asApi(null, insert('ws_default')));
+});

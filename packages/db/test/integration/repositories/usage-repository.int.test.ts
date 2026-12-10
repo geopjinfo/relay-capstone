@@ -285,4 +285,33 @@ describe('usage metering (REQ-751)', () => {
     ]);
     expect(await usage.recountDay(day)).toEqual([]);
   });
+  it('REQ-754: a model name past the 200-character column is cut by character, and an empty one is booked as unknown, so the booking never fails', async () => {
+    const kdb = createDb(db.pool);
+    const b2 = createOperatorUsageRepository(kdb, { workspaceId: 'ws_b2' });
+    const long = 'é'.repeat(150) + 'x'.repeat(150);
+    await b2.book({
+      origin: 'eval',
+      ref: 'evr_long',
+      model: long,
+      modelRequested: long,
+      promptTokens: 1,
+      completionTokens: 1,
+      costMicros: 1n,
+    });
+    await b2.book({
+      origin: 'eval',
+      ref: 'evr_empty',
+      model: '',
+      promptTokens: 1,
+      completionTokens: 0,
+    });
+    const rows = await db.pool.query<{ ref: string; model: string; n: number }>(
+      `SELECT ref, model, char_length(model) AS n FROM ai_operator_usage
+        WHERE ref IN ('evr_long', 'evr_empty') ORDER BY id`,
+    );
+    expect(rows.rows).toEqual([
+      { ref: 'evr_long', model: 'é'.repeat(150) + 'x'.repeat(50), n: 200 },
+      { ref: 'evr_empty', model: 'unknown', n: 7 },
+    ]);
+  });
 });

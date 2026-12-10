@@ -1,4 +1,5 @@
 import { sql, type Kysely } from 'kysely';
+import { boundedName } from '@relay/engine';
 import type { Database } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
@@ -35,12 +36,13 @@ export function createOperatorUsageRepository(
   return {
     async book(u) {
       const given = u.costMicros === undefined ? null : u.costMicros;
-      const requested = u.modelRequested ?? u.model;
+      const model = boundedName(u.model, u.modelRequested ?? '');
+      const requested = boundedName(u.modelRequested ?? model, model);
       // The newest price in force for the model, rounded up, as the ledger prices a run's call.
       await sql`
         INSERT INTO ai_operator_usage (workspace_id, origin, ref, model, prompt_tokens,
           completion_tokens, cost_micros)
-        SELECT ${scope.workspaceId}, ${u.origin}, ${u.ref.slice(0, 200)}, ${u.model},
+        SELECT ${scope.workspaceId}, ${u.origin}, ${boundedName(u.ref, u.origin)}, ${model},
           ${u.promptTokens}, ${u.completionTokens},
           CASE WHEN ${u.costMicros === undefined} THEN ceil(
             (${u.promptTokens}::numeric * p.input_per_million_micros
@@ -50,8 +52,8 @@ export function createOperatorUsageRepository(
         LEFT JOIN LATERAL (
           SELECT ap.input_per_million_micros, ap.output_per_million_micros
           FROM ai_prices ap
-          WHERE ap.model IN (${u.model}, ${requested}) AND ap.effective_from <= now()
-          ORDER BY ap.model = ${u.model} DESC, ap.effective_from DESC
+          WHERE ap.model IN (${model}, ${requested}) AND ap.effective_from <= now()
+          ORDER BY ap.model = ${model} DESC, ap.effective_from DESC
           LIMIT 1
         ) p ON true`.execute(db);
     },

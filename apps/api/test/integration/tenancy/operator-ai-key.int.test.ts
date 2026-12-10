@@ -135,8 +135,8 @@ const compileAs = (headers: Record<string, string>) =>
     payload: JSON.stringify({ description: 'Post a note in chat.' }),
   });
 
-// Uploads go through the owner-login api: an upload's share lock on its base needs a grant the
-// relay_api role doesn't hold on Postgres 16, which is outside this change.
+// Uploads go through the owner-login api: on a relay_api login the upload's FOR SHARE read of its
+// base (getForWrite) fails 42501 on knowledge_bases, where 0105 grants only SELECT, INSERT, DELETE.
 async function uploadAs(headers: Record<string, string>, base: string) {
   const made = await owner.app.inject({
     method: 'POST',
