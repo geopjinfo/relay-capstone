@@ -7830,3 +7830,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** E-039 measured the gap between the two claims' best times at 200 orgs as -1.75 to 3.07 ms quiet and 0.36 to 1.13 ms under load. GitHub CI failed it at 2.74 ms. The bound measured runner noise, not the claim. What it stood for was D-2024's choice to read the caps once per claim rather than once per candidate org, and the plan shows that directly. A cap read as a correlated subquery per org fails the new check.
 - **Trade-off:** a change that keeps one call but makes that call slow (say, a scan of a large table) isn't caught by the call count. Only the 10 ms budget catches it, at a coarser grain than the old gap.
 
+## D-2387 Chaos demo counters as flashing tiles
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit wants Kill worker to flash the worker tile red, slide it out and draw a reclaim arrow from the other worker, plus a Replay button. The demo api reports only totals (kills, side effects, repeats, duplicates), not which worker held the run or which one took it over, so there is no worker tile or arrow to draw from real data.
+- **Decision:** show the totals as KPI tiles and flash a tile once when its number changes (the existing change flash, cut under reduced motion), so a kill and the repeat it causes are seen as they land. The duplicates tile is green at 0 and red above it; its words and number carry the verdict too.
+- **Trade-off:** no per-worker picture and no Replay. Both need the demo api to report workers and their takeovers; a picture made up in the console would show something that did not happen.
