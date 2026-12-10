@@ -55,6 +55,13 @@ export {
   type RlsViolation,
 } from './datasource/rls-coverage.js';
 export {
+  checkNameScope,
+  GLOBAL_KEY_KINDS,
+  GLOBAL_KEYS,
+  type GlobalKeyKind,
+  type NameScopeViolation,
+} from './datasource/name-scope.js';
+export {
   isDatabaseFailure,
   RepositoryError,
   sqlState,

@@ -6786,3 +6786,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** ADR-0013. It adds a 420 ms reveal token and an entrance easing, allows springs for overlays only, staggered first-load lists (16 rows), in-view reveals, count-ups, drawn checks, and parallax on the landing and sign-in pages, and lets `src/motion/` import `spring`, `stagger`, `inView` and `scroll` from `motion` into mini `animate`. Everything stays behind REQ-348's setting and `prefers-reduced-motion`. ADR-0005 is left as written.
 - **Why:** George asked for more animation, motion and parallax with a reduce setting (2026-12-10), and the app preview's motion system shows the target. The named imports keep the bundle near the mini tier instead of the 27 KB hybrid build.
 - **Trade-off:** more effects to keep honest; each lands with a test that Reduced skips it, and each new import is measured against a 6 KB first-load budget.
+
+## D-2210 Global names are checked from the catalog, with a reviewed list of global keys
+- **Date:** 2026-12-10
+- **Decision:** REQ-706 is a `db:int` check over every unique index, like the REQ-703 RLS lint. A key passes if it holds `workspace_id` or `org_id`; otherwise it must be in `GLOBAL_KEYS` with a kind (server id, child key, secret hash, account, external id, operator, workflow id). Unreviewed and stale entries both fail. No migration: the audit found every tenant-written name already keyed by workspace once REQ-705 landed.
+- **Why:** a hand-written audit goes stale with the next migration. Reading the catalog makes each new global key a review decision in the PR that adds it.
+- **Trade-off:** the list is long (77 keys) and names indexes, so a rename touches it; the stale check makes that loud rather than silent. Email and SSO identities stay global, which per-org SSO (REQ-736) must revisit.
+

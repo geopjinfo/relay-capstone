@@ -5310,6 +5310,12 @@ Part two (D-1601) is the panel on the Try page.
 - As `relay_api` with A's workspace set, A's seeded rows are visible and none of B's are, including B's org membership and workspace.
 - Every leak and isolation suite (REQ-760, REQ-761, REQ-762) seeds from it rather than its own rows.
 
+### REQ-706 Global-name audit (v3 Must, T0)
+- `checkNameScope` in `@relay/db` reads every unique index in the migrated schema (primary keys included, partitions through their parent). Each key holds `workspace_id` or `org_id`, or is listed in `GLOBAL_KEYS` with one of seven kinds: server-picked id, child of a server-picked id, hash of a random secret, account identity, outside system's id, operator-only, or the workflow id (D-2210).
+- The audit at the time of writing found no tenant-written, client-picked name that is unique across the install. Connections, secrets, prompts, knowledge bases, integrations, eval suites, test cases, templates and workflow slugs are all keyed by workspace. The workflow id is the one client-picked global key, and only in single mode, where the pack contract keeps it; multi mode picks `wf_` ids (REQ-705).
+- Global by design: an account's email and sign-in identity (`users`, `user_identities`, credentials, TOTP, terms), since one person is one account across the install. Per-org SSO (REQ-736) has to revisit `user_identities (issuer, subject)`.
+- A new install-wide unique key fails the `db:int` check, named with its table and columns, until it is made per tenant or reviewed. A reviewed entry whose index is gone, or that now holds a tenant column, is reported as stale.
+
 ## v3 T2 sign-up primitives
 
 ### REQ-721 Single-use account tokens (v3 Must, T2)
