@@ -4,11 +4,15 @@
 -- Slugs stay names for routes and display: every lookup still checks the caller's membership.
 SET lock_timeout = '5s';
 
+-- The foreign keys below lock both tables; take them in the order requests do (0143).
+LOCK TABLE workspaces, organizations IN SHARE ROW EXCLUSIVE MODE;
+
 CREATE TABLE slug_redirects (
   org_id            text NOT NULL REFERENCES organizations (id) ON DELETE CASCADE,
   kind              text NOT NULL CHECK (kind IN ('org', 'workspace')),
   old_slug          text NOT NULL,
-  -- Named so it isn't a workspace-keyed table: only owner's functions read it, by org.
+  -- Not workspace_id: the api holds no grant here, only owner's functions read it, and they
+  -- find rows by org, so it is an org table to the REQ-703 lint (D-2211).
   target_workspace  text REFERENCES workspaces (id) ON DELETE CASCADE,
   expires_at        timestamptz NOT NULL,
   PRIMARY KEY (org_id, kind, old_slug),
@@ -208,7 +212,8 @@ BEGIN
   $f$, current_schema());
 
   -- As 0144's, with the workspace named by its slug or a live old slug, and a re-slug leaving a
-  -- 30-day redirect like an org's.
+  -- 30-day redirect like an org's. It clears only expired rows for the two slugs it has locked,
+  -- since renames of different workspaces in one org run side by side.
   EXECUTE format($f$
     CREATE OR REPLACE FUNCTION relay_update_workspace(
       p_user text, p_org_id text, p_workspace_slug text, p_name text, p_slug text,
@@ -262,6 +267,7 @@ BEGIN
         END LOOP;
         DELETE FROM slug_redirects
          WHERE org_id = p_org_id AND kind = 'workspace'
+           AND old_slug IN (v_old, p_slug)
            AND ((old_slug = p_slug AND target_workspace = v_id) OR expires_at <= now());
         PERFORM relay_check_slug_free('workspace', p_org_id, p_slug);
         INSERT INTO slug_redirects (org_id, kind, old_slug, target_workspace, expires_at)

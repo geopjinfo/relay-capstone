@@ -632,4 +632,23 @@ describe('slug redirects (REQ-707)', () => {
     );
     expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha', { name: 'A' })).toBe('done');
   });
+
+  it('REQ-707: an expired workspace redirect resolves nothing, frees the slug, and is cleared by a re-slug that touches it', async () => {
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'beta', { slug: 'beta-two' })).toBe('done');
+    await db.pool.query(
+      `UPDATE slug_redirects SET expires_at = now() WHERE org_id = 'org_moves' AND old_slug = 'beta'`,
+    );
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'beta', { name: 'X' })).toBe('denied');
+    expect(await orgs.slugTaken(CY, 'workspace', 'beta', 'org_moves')).toBe(false);
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha', { slug: 'beta' })).toBe('done');
+    const rows = await db.pool.query<{ old_slug: string; target_workspace: string }>(
+      `SELECT old_slug, target_workspace FROM slug_redirects
+        WHERE org_id = 'org_moves' AND kind = 'workspace' ORDER BY old_slug`,
+    );
+    // The expired 'beta' row is gone; the live ones from earlier renames stay.
+    expect(rows.rows).toEqual([
+      { old_slug: 'alpha', target_workspace: 'ws_moves_a' },
+      { old_slug: 'alpha-two', target_workspace: 'ws_moves_a' },
+    ]);
+  });
 });
