@@ -1941,6 +1941,7 @@ Part one is the switch, the shortcut and the run pages. Part two adds the role d
 - On the signed-in run page the step inspector's "Input and output" tab shows the resolved input and the output as fields; an `ai` step's output takes its titles from the node's `output_schema`. The trigger input shows fields titled by the workflow's `usage.input_schema`: a collapsed section in the Developer view, an open "Trigger input" section in the Simple view. In the Simple view the fields stay in plain sight, replacing REQ-359's hidden raw JSON there. A date-time's hover shows the value as sent.
 - The raw JSON is a Developer tab: the inspector gains a "JSON" tab (input, output and error), and the trigger input has Fields and JSON tabs. The Simple view has neither, and a switch to Simple while the inspector's JSON tab is open lands on "Input and output".
 - The v1 token pages keep their JSON markup.
+- Tab lists (Fields and JSON, a step's details) draw one underline that slides to the picked tab (D-2280): Base UI's tab indicator places it from the active tab's box, the move eases over the base step, and cut motion jumps.
 
 ### REQ-364 Inline help and glossary (v2 Should, G7f, size S)
 Decision D-1484.
@@ -5926,6 +5927,14 @@ Part one (D-2010): api log lines.
 - In multi mode every api log line written inside a request or a per-workspace task carries `workspace_id`, once: a value the logger binds or the call passes wins. Lines before authentication carry none.
 - Single mode's lines are unchanged.
 - Part two adds `org_id`, the worker's lines and span attributes; metrics keep no workspace label.
+
+### REQ-718 Console tenancy (v3 Must, T1)
+D-2290.
+- The console's api client sends the tab's picked workspace as `X-Relay-Workspace` (REQ-710, REQ-731); with no pick it sends none and the api serves its last used workspace.
+- Every query's cache identity includes that workspace: the same query key read in two workspaces is two cache entries. The operator's reads (REQ-781) are install-wide and keep one identity.
+- Switching moves every shown page onto its entry in the new workspace and reads it there, one read per page; nothing is re-read under the old workspace. The old workspace's entries are dropped, so a read that answers after the switch never shows, and coming back reads afresh.
+- An answer from the old workspace never lands in the new one: a save that answers after a switch doesn't write the cache, a page that keeps its previous answer while the next loads never keeps one from the old workspace, and the switcher leaves the page it was on before the cache moves.
+- Switching closes the run event stream and opens one for the new workspace (D-2099). Signing out drops the pick and the cache.
 
 ### REQ-716 Per-tenant in-memory state (v3 Must, T1)
 Part one (D-2011): the api's caches.

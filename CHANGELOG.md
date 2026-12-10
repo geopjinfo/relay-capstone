@@ -16,6 +16,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Operator override of request limits (REQ-780, D-2263, D-2264): `PUT /operator/orgs/{orgId}/limits` also takes an org's `requests_per_window` and `api_key_requests_per_window` (1 to 1,000,000 or null), audited like the other overrides; the REQ-756 limiter uses the override before the plan within 5 seconds. Migration 0183 lets `relay_operator_set_limits` take the two keys.
 - Runs and workflows lists load as a table skeleton with their column heads instead of three bars (REQ-242, D-2278).
 - Status chips cross-fade when a run's status changes while you watch (REQ-352, D-2279).
+- Tab underlines slide to the picked tab in the step inspector and the Fields and JSON switch (REQ-360, D-2280).
+- Workspace in every console cache entry (v3, REQ-718, D-2290): a query read in one workspace never answers in another, a late answer after a switch is dropped, and a switch reads each shown page once in the new workspace.
 - Run page fact strip (REQ-302, D-2167): the run's trigger, timing, steps, tokens, cost and tenant sit in the same hairline tiles as the workflow page instead of a loose line of labels.
 - New runs land with a tint (REQ-352, D-2270): runs shown by "Show N new runs" on the runs list tint once for about a second, or show a "new" mark when motion is cut.
 - Run now from a saved sample (REQ-251, D-2168): on a production api, Run now opens filled from the workflow's first trigger sample, with a Start from choice of the others or an empty input.
