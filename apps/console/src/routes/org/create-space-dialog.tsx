@@ -1,4 +1,4 @@
-import { slugify } from '@relay/contract/tenancy-rules';
+import { localSlugProblem, slugify } from '@relay/contract/tenancy-rules';
 import { useId, useState, type JSX } from 'react';
 import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
@@ -15,15 +15,21 @@ const SLUG_LINE: Record<SlugState, string> = {
   invalid: 'Use 3 to 40 lower-case letters, digits or single hyphens.',
 };
 
-/** A next free-looking slug guess; the live checker still decides whether it is free. */
-export function nextSlug(slug: string): string {
+/**
+ * A next free-looking slug guess, or null when none fits the slug rules (D-2299). Only a trailing
+ * `-<n>` without a leading zero counts as a number, so `acme-0` becomes `acme-0-2`. The number is
+ * counted as a BigInt, so a long one never turns into `1e+30`. The live check still decides.
+ */
+export function nextSlug(slug: string): string | null {
   const numbered = /^(.*)-([1-9]\d*)$/u.exec(slug);
   const base = numbered?.[1] ?? slug;
   const number = numbered?.[2];
-  const suffix = number === undefined ? '-2' : `-${String(Number(number) + 1)}`;
+  const suffix = number === undefined ? '-2' : `-${(BigInt(number) + 1n).toString()}`;
   const room = Math.max(0, 40 - suffix.length);
   const trimmed = base.slice(0, room).replace(/-+$/u, '');
-  return `${trimmed}${suffix}`;
+  if (trimmed === '') return null;
+  const guess = `${trimmed}${suffix}`;
+  return localSlugProblem(guess) === null ? guess : null;
 }
 
 /**

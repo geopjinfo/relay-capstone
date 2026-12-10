@@ -7642,6 +7642,54 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** George found the overview greyer than the preview, whose chart is the page's biggest block of colour. D-412 and D-1988 kept two series because the status dot colours fail colour-vision checks; picking chart-only values in that stack order clears the check, so the reason no longer holds.
 - **Trade-off:** this supersedes D-412's and D-1988's two-series choice. Running, queued and cancelled still share one grey, since a fifth hue fails the check; the tooltip and table split them. Forced colours draw every series in system ink, told apart by the hatch and the gaps.
 
+## D-2287 The frame shows an initials avatar; the approvals nav count waits
+- **Date:** 2026-12-10
+- **Decision:** the user button gets an accent square with up to two initials. The preview's amber count on the Approvals nav item is not built yet: it needs the pending list on every page, a second polled read where the inbox already reads it under its own key, and the console's tests pin each page's exact reads. It should come from the live event stream instead. Folded in from the D-2285 review: the previous-window query is keyed by the window and not cached on failure, a count from zero reads "from 0", and the success-rate trend starts at the first real rate.
+- **Why:** George found the frame greyer than the preview; the avatar is its spot of colour that costs nothing extra.
+- **Trade-off:** the preview's workspace card and queue mini-chart are left out: the console has no workspace name outside multi-tenancy (where the org switcher already shows it), and queue depth is admin-only (`/ops/health`), so a sidebar widget would be empty or wrong for most roles.
+
+## D-2350 Show every feature in the nav, mark the ones that are off
+- **Date:** 2026-12-10
+- **Context:** the nav hid each add-on page until its flag was on, so a member on a default install never learned Templates, the AI pages or Organization existed, and the demo shots showed a much shorter menu than the app preview.
+- **Decision:** every feature page keeps its nav link in the preview's groups and order. A page whose flag is off is marked Off (only once the flags are read, so nothing flashes) and opens a teaching state naming the flag, with a link to Settings > Features. Role-only pages stay hidden from roles the api would refuse (Builder below editor, Audit log below admin, Operator for non-operators), since showing a link that always fails teaches nothing. Settings and Organization show to every member because every member may read them. Labels follow the preview (Usage and cost, Request log, Evals); page titles keep their names. Builder links the new-workflow page, since the builder itself needs a workflow. AI add-ons is not in the preview but is a real page, so it joins the AI group.
+- **Trade-off:** a default install shows six Off items. That is the point: each one is a feature the operator can turn on.
+
+## D-2293 Sign-in leads with providers and reset shows its steps
+- **Date:** 2026-12-10
+- **Decision:** the sign-in page lists Google and GitHub first, then company SSO and SAML as secondary buttons, then the email form under an "or with email" line, with the reset link beside the Password label. Password reset shows a three-bar step strip (an ordered list with `aria-current="step"`), and a mismatched repeat is shown under the repeat field.
+- **Why:** the App Preview audit (v3 sign-in and reset rows). Most hosted people sign in with a provider; only orgs with their own identity provider use SSO, and those still get it in one click.
+- **Trade-off:** single-mode installs that only offer SSO now show it as a secondary button. The step strip is not a progressbar, because the steps are discrete pages, not a fill.
+
+## D-2294 The invite page explains each refused accept
+- **Date:** 2026-12-10
+- **Decision:** the invite page maps refused accepts by status and code: unverified email asks for verification and the resend page, the wrong signed-in account names the invited address and keeps the invite for sign-in, and an already-member 409 opens the joined-style page.
+- **Why:** the invite-accept API now distinguishes the cases people can fix, and the console needs to say the next action without exposing or storing the invite token.
+- **Trade-off:** status 409 is matched instead of the code until the contract carries it. The token is never stored, so a password sign-up asks for the link again after verifying.
+
+## D-2295 The workspace switcher is a searchable combobox
+- **Date:** 2026-12-10
+- **Decision:** The header workspace switcher uses a combobox popup with a search input and grouped workspace options, while keeping create actions below the list.
+- **Why:** Menu has typeahead but no free-text search; with many orgs a search is the fast way.
+- **Trade-off:** create entries are plain buttons after the list, reached with Tab, not arrow keys.
+
+## D-2296 Usage says what each limit does before it is reached
+- **Date:** 2026-12-10
+- **Decision:** every usage line with a limit always carries one line saying what the api does at 100% for that metric (runs refused until the next UTC month, AI steps on Relay's key fail, no new workflows or workspaces, invites held; steps and storage shown for reference). The create dialogs offer "Use {slug}-2" (or the next number) when a slug is taken, and the who-may-join modes are radio cards with the allowed domains as chips.
+- **Why:** the App Preview audit asked to say runs are held, but the api refuses new runs with 409 plan_limit_reached and fails AI steps; the copy follows the api, per metric.
+- **Trade-off:** the slug suggestion is a guess checked live, not a server-picked free slug; no api change.
+
+## D-2297 A pending invite's time left is a native meter
+- **Date:** 2026-12-10
+- **Decision:** each pending invite row on Admin > Organization members carries a `<meter>` of the time left between its `created_at` and `expires_at`, with `low` at a quarter and `optimum` at full, so the browser colours it amber near the end. The time is read once per mount, not ticked.
+- **Why:** App Preview audit (members row, P2): an admin should see at a glance which invites are about to lapse and need a resend.
+- **Trade-off:** no draining animation and no live tick; the console bans inline styles, and a native meter carries the state for assistive tech without one.
+
+## D-2351 Lay the runs list out as the app preview does
+- **Date:** 2026-12-10
+- **Context:** the runs page still had D-2163's chip bar over a small table, while the preview (wave6 app-preview, runTable) puts facets in a column beside a panelled list.
+- **Decision:** a container query on the page switches the facets from the bar to a column at 64rem of page width, so 1440 px gets the preview's column and 1280 px, phones and zoom keep the bar (a media query would also fire with the sidebar eating the width). FacetGroup gains a side layout and an optional colour swatch per option; statuses use their chip colours. The list moves into a Panel, the eyebrow counts the window from the /stats call the facets already make, and Status leads the columns.
+- **Trade-off:** the preview's steps bar and reclaimed pill need data the list api does not return, so they are left out; the 1h/24h/7d control stays the Created select, which the REQ-246 tests and saved links use. The eyebrow count is /stats' total, which (like the facet counts) leaves scheduled runs out, as the counts line under the facets already says.
+
 ## D-2324 One org's egress exception on the multi-mode SSRF guard, set by the operator
 - **Date:** 2026-12-10
 - **Decision:** REQ-719 part two. The worker reads `RELAY_ORG_EGRESS_ALLOW=org_<id>=host:port,...` (Zod at start): one org and the exact pairs its runs may reach past the multi-mode guard, private or on REQ-764's deny list. Multi mode only; refused under graded and in single mode, which keeps `RELAY_SSRF_ALLOWLIST`. No wildcards, CIDRs or default ports. A listed host that REQ-764 protects stops the worker: the hosts of the database URLs, `AI_BASE_URL`, `AI_TENANT_MOCK_URL`, SMTP, OTLP, the metrics bind and the forwarder, the metadata names, any metadata or link-local literal, and every `RELAY_SSRF_DENY` name or range. `MOCK_WORLD_URL` and `NOTIFY_EMAIL_URL` stay listable, since they are the stack's mocks. In the guard (`createOrgEgressDispatcher`), the excepted org gets its own undici agent: a listed pair skips the private ranges and deny names, but the guard resolves the name itself and refuses any metadata or link-local answer (`isMetadataAddress`) or a deny-network answer, then connects to the addresses it checked. Every other org, and every call outside a lease, goes to the plain agent. `compose.trial-org.yaml` sets `org_trial=mock-world:9210`, overridable from the env file.
@@ -7678,11 +7726,11 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** in `probeSession` any answer other than 200 or 401 falls through to `token_only`, so counting the check would show a user over the limit the API-token prompt with no word of the 429. Left out, the console opens and the first data call shows the refusal and its `Retry-After`. Optional top-level fields keep every client of the list working. A new `key` value would break a client that switches on the enum, and a changed `api_key` row would change what D-2190 documented. Reading the limiter's own cached reader means the list can't disagree with what is enforced, and it costs no extra plan read within the cache window. It also closes D-2189's and D-2190's gap (the list didn't show the org bucket or a key's plan default).
 - **Trade-off:** someone holding a live cookie can call `GET /auth/session` without limit. Each call reads the session and the user's role and writes nothing, so it costs less than the bucket's own upsert would. The `/operator` routes check their session in their own hook and aren't counted either; this decision doesn't change that. `org` doesn't say whether a value came from the override, the plan or the env default; the operator's org view (REQ-780) does. With rate limits off neither field is shown, though the plan still holds values.
 
-## D-2287 The frame shows an initials avatar; the approvals nav count waits
+## D-2299 Switcher and slug suggestion follow-ups
 - **Date:** 2026-12-10
-- **Decision:** the user button gets an accent square with up to two initials. The preview's amber count on the Approvals nav item is not built yet: it needs the pending list on every page, a second polled read where the inbox already reads it under its own key, and the console's tests pin each page's exact reads. It should come from the live event stream instead. Folded in from the D-2285 review: the previous-window query is keyed by the window and not cached on failure, a count from zero reads "from 0", and the success-rate trend starts at the first real rate.
-- **Why:** George found the frame greyer than the preview; the avatar is its spot of colour that costs nothing extra.
-- **Trade-off:** the preview's workspace card and queue mini-chart are left out: the console has no workspace name outside multi-tenancy (where the org switcher already shows it), and queue depth is admin-only (`/ops/health`), so a sidebar widget would be empty or wrong for most roles.
+- **Decision:** the switcher's create entries wait for the list's `onOpenChangeComplete(false)` before opening their dialog; the Combobox gets `filter={null}` (the list is filtered by name in the component) and `null` for no selected workspace. This also records two D-2295 changes its entry left out: archived workspaces, hidden before, are now listed and disabled, and the trigger is now a `combobox` named by `aria-label`. `nextSlug` counts with BigInt, treats only `-<n>` without a leading zero as a number, and returns null (no button) when no slug fits the rules.
+- **Why:** cold review of #1121 and #1123: the popup's focus return raced the dialog's focus, Base UI's default filter compares item values (workspace ids), and a long numeric suffix became `1e+30`.
+- **Trade-off:** a dialog opens one close-animation later than before. A suggestion is still a guess, one click and one check per number.
 
 ## D-2301 Batch 111 carries #1090's fair-claim plan cap as merged with the suspended-org claim
 - **Date:** 2026-12-10
@@ -7690,29 +7738,11 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the earlier three review rounds read the claim before the merge with #1099, so the statement as it lands on main had not been read; the gate doesn't resolve claim SQL itself.
 - **Trade-off:** until the follow-up lands, a plan whose stored limits object is itself malformed runs that org without a plan cap; a malformed `running_jobs` value inside a well-formed object still caps it at 0.
 
-## D-2350 Show every feature in the nav, mark the ones that are off
+## D-2353 Follow an arrow-key move at once and give the moved card its focus back
 - **Date:** 2026-12-10
 - **Context:** the nav hid each add-on page until its flag was on, so a member on a default install never learned Templates, the AI pages or Organization existed, and the demo shots showed a much shorter menu than the app preview.
 - **Decision:** every feature page keeps its nav link in the preview's groups and order. A page whose flag is off is marked Off (only once the flags are read, so nothing flashes) and opens a teaching state naming the flag, with a link to Settings > Features. Role-only pages stay hidden from roles the api would refuse (Builder below editor, Audit log below admin, Operator for non-operators), since showing a link that always fails teaches nothing. Settings and Organization show to every member because every member may read them. Labels follow the preview (Usage and cost, Request log, Evals); page titles keep their names. Builder links the new-workflow page, since the builder itself needs a workflow. AI add-ons is not in the preview but is a real page, so it joins the AI group.
 - **Trade-off:** a default install shows six Off items. That is the point: each one is a feature the operator can turn on.
-
-## D-2293 Sign-in leads with providers and reset shows its steps
-- **Date:** 2026-12-10
-- **Decision:** the sign-in page lists Google and GitHub first, then company SSO and SAML as secondary buttons, then the email form under an "or with email" line, with the reset link beside the Password label. Password reset shows a three-bar step strip (an ordered list with `aria-current="step"`), and a mismatched repeat is shown under the repeat field.
-- **Why:** the App Preview audit (v3 sign-in and reset rows). Most hosted people sign in with a provider; only orgs with their own identity provider use SSO, and those still get it in one click.
-- **Trade-off:** single-mode installs that only offer SSO now show it as a secondary button. The step strip is not a progressbar, because the steps are discrete pages, not a fill.
-
-## D-2294 The invite page explains each refused accept
-- **Date:** 2026-12-10
-- **Decision:** the invite page maps refused accepts by status and code: unverified email asks for verification and the resend page, the wrong signed-in account names the invited address and keeps the invite for sign-in, and an already-member 409 opens the joined-style page.
-- **Why:** the invite-accept API now distinguishes the cases people can fix, and the console needs to say the next action without exposing or storing the invite token.
-- **Trade-off:** status 409 is matched instead of the code until the contract carries it. The token is never stored, so a password sign-up asks for the link again after verifying.
-
-## D-2295 The workspace switcher is a searchable combobox
-- **Date:** 2026-12-10
-- **Decision:** The header workspace switcher uses a combobox popup with a search input and grouped workspace options, while keeping create actions below the list.
-- **Why:** Menu has typeahead but no free-text search; with many orgs a search is the fast way.
-- **Trade-off:** create entries are plain buttons after the list, reached with Tab, not arrow keys.
 
 ## D-2400 Access policy API: one row per org, with each domain's DNS state in the read
 - **Date:** 2026-12-10
@@ -7726,14 +7756,34 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** round one asked for the install setter's lock to drop from FOR NO KEY UPDATE to FOR KEY SHARE, for the org setter to refuse `anyone` itself, and for a stored `anyone` to read as invite only; all three are in.
 - **Trade-off:** the reviewer noted that an org delete taking `organizations` before its cascade into `org_memberships` could meet a concurrent setter in the other order and lose one side to a deadlock error; orgs are archived rather than deleted today, so this is left as a note.
 
-## D-2296 Usage says what each limit does before it is reached
+## D-2402 Enforced SSO keeps a break-glass owner
 - **Date:** 2026-12-10
-- **Decision:** every usage line with a limit always carries one line saying what the api does at 100% for that metric (runs refused until the next UTC month, AI steps on Relay's key fail, no new workflows or workspaces, invites held; steps and storage shown for reference). The create dialogs offer "Use {slug}-2" (or the next number) when a slug is taken, and the who-may-join modes are radio cards with the allowed domains as chips.
-- **Why:** the App Preview audit asked to say runs are held, but the api refuses new runs with 409 plan_limit_reached and fails AI steps; the copy follows the api, per metric.
-- **Trade-off:** the slug suggestion is a guess checked live, not a server-picked free slug; no api change.
+- **Decision:** REQ-736 part four. Migration 0198 adds `relay_break_glass_ready(user)` (a password row, a TOTP secret raw or sealed, a verified email, not disabled: what the multi-mode password login itself needs), `relay_org_break_glass(caller, org)` listing the org's owners with those facts as booleans for its owners and admins, and `relay_sso_break_glass(user, email)`, true only for a ready owner of the org that enforces SSO on that email. `relay_enforce_org_sso` turning enforcement on now also needs one ready owner (`no_break_glass`, 400). The password login, when the domain is enforced, no longer answers before the password check: it looks up the account, checks the password (a dummy hash for an unknown email, as before), and lets through only a break-glass owner, who must also give a TOTP code even where multi mode leaves TOTP optional. Every other outcome answers `sso_required` and goes through the lockout like any failed attempt (an unknown address, a wrong password, a right password that is no way in, and a break-glass owner's missing or wrong code), so no address locks differently from another and the answer never confirms a password without its code. Readiness also needs that no other org enforces SSO on the owner's own email, unless they own that org too, since that org's enforcement would refuse them first. A break-glass sign-in is audited with `break_glass: true`. `GET /orgs/{slug}/sso` returns `break_glass`, the owners ready first.
+- **Why:** with enforcement on and the provider down, misconfigured or its contract ended, nobody in the domain could sign in, the owner included, and only the owner can turn enforcement off. The App Preview audit asks the page to name the break-glass owner before enforcement can be turned on. Requiring a code keeps the bypass at two factors, so it is no weaker than the SSO it stands in for. Checking the password before answering replaces D-2215's "no hash before refusing": answering at once for everyone but break-glass owners would tell a caller, by answer or by time, which addresses are owners with a working password. The throttle admits the attempt first, so the extra hashing is bounded as on any other address.
+- **Trade-off:** readiness is checked when enforcement is turned on, without locking other owners' rows. An owner who later (or concurrently) loses their authenticator, is disabled or leaves the org can leave the org with none; the list shows it, and it is not blocked. Anyone who knows the break-glass owner's address can lock it with wrong passwords for the lockout window (5 failures, 15 minutes by default, as for every account); during an outage that leaves another ready owner or support access (REQ-781). Password reset stays refused under enforcement (D-2204), so a break-glass owner who forgets the password needs another owner or support access (REQ-781). Google and GitHub sign-in are not break-glass routes. Enforcement changes are still not audited, as before.
 
-## D-2297 A pending invite's time left is a native meter
+## D-2403 SQL and lock sign-off for migration 0198
 - **Date:** 2026-12-10
+- **Decision:** A separate cold reviewer signed off migration 0198 on the owner's behalf in its third round, under the standing delegation for SQL and lock changes. Checked: only function DDL under `lock_timeout`; `relay_enforce_org_sso` keeps 0163's order (the caller's users row and membership through `relay_org_role_locked`, then `org_sso` FOR NO KEY UPDATE, then the update) and its new readiness check takes no row locks; all three new functions are SECURITY DEFINER with a pinned `search_path`; `relay_break_glass_ready` is granted to no role and reached only through the two definer functions; `relay_org_break_glass` answers only an org's owners and admins and returns booleans, never credentials. Its two conditions hold: 0163 is the only earlier definition of `relay_enforce_org_sso`, and `relay_sso_enforced_org` (0175) lowercases the email itself, which a mixed-case fixture now tests.
+- **Why:** round one found the lockout told addresses apart and readiness ignored another org's enforcement; round two found nothing new in the SQL; round three found a wrong code answered differently from a wrong password. All are fixed.
+- **Trade-off:** the unlocked readiness read can race an owner change, as D-2402 records.
+
+- **Context:** the REQ-518 browser test failed in batch 112 (#1129): after 15 of 60 Shift+Down presses the card stopped moving. Pressing back to back reproduced it every time on main: each press restarted an eased pan from the current view, the pan fell behind the card, visible-only drawing (80 cards and up) took the card out of the page, focus fell to the page with no blur event, and every later press went nowhere. The test's 40 ms gaps only hid it on an unloaded machine.
+- **Decision:** a keyboard move pans with duration 0 (`goTo(id, true)`); other jumps keep the eased pan. The canvas also remembers the card the arrows move, and when it is drawn again while focus sits on the page, it takes focus back. A real blur (the element still in the page) ends that claim, so a click elsewhere is never undone. The test now sends its presses back to back.
+- **Trade-off:** the view jumps rather than glides while you nudge a card past the edge. With the refocus alone, 3 of 60 fast presses were still lost while the card was out of the page, so the instant pan is the fix and the refocus is the backstop.
+
+## D-2352 Frame the run page as the app preview does
+- **Date:** 2026-12-10
+- **Context:** the run page had the content the preview shows but loose: an h1 with the full id, a status row, separate fact tiles, bare h2 sections, the open step in a narrow right column and trigger input behind a disclosure.
+- **Decision:** the page uses PageHeader (eyebrow = workflow link, its id in the Developer view, and the run's version; status and wait-reason chips beside the h1). FactStrip becomes one hairline box split by 1 px gaps over the border colour, with cells that grow to fill each row (it also serves the workflow page). What happened, Timeline, Trigger input and Graph are Panels; StepInspector draws its own panel bar with a close link. The open step moves under the timeline and, from xl, stands beside Trigger input (3fr/2fr), as the preview pairs step and payload. Trigger input is open in both views. The waterfall's caption becomes screen-reader only, since the panel shows the title, and NodeTypeIcon gains a tile variant for its rows.
+- **Trade-off:** the preview's tick axis, worker hand-over marks, Replay button and duplicate-effects fact need data the run api does not send, so they are left out. Moving the open step below the timeline means it no longer sits beside the bars on wide screens; the inspector still takes focus when a step opens.
+
+## D-2440 The org SSO page warns before enforcement
+- **Date:** 2026-12-10
+- **Decision:** Admin gets an org Single sign-on page that shows provider setup, domain verification and a confirmation before enforcement is changed.
+- **Why:** App Preview audit: domain chips with verification and the DNS step; Enforce SSO explains the break-glass owner before it can be turned on; REQ-736 had no console.
+- **Trade-off:** the section hides unless RELAY_ORG_SSO is on, so installs without it never see a 404; the break-glass advice is copy, not a rule the api enforces. Saving a provider is a plain call, not a mutation, so a typed client secret never sits in the query cache (same rule as one-time API keys).
+
 - **Decision:** each pending invite row on Admin > Organization members carries a `<meter>` of the time left between its `created_at` and `expires_at`, with `low` at a quarter and `optimum` at full, so the browser colours it amber near the end. The time is read once per mount, not ticked.
 - **Why:** App Preview audit (members row, P2): an admin should see at a glance which invites are about to lapse and need a resend.
 - **Trade-off:** no draining animation and no live tick; the console bans inline styles, and a native meter carries the state for assistive tech without one.
@@ -7749,6 +7799,36 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** George delegated the hand read of SQL and lock changes (D-641), so this sign-off for `0199_member_removal_undo.sql` (REQ-733 part two, D-2404) is made on his behalf, not by him. A separate reviewer who didn't build it read every statement over three rounds. Round one found one blocker (an older removal could be undone after the member rejoined and left on their own); every removal now closes the person's open removals. Round two found none in the SQL and asked that the impact function return nothing to callers who may not ask, which it now does. Round three granted the sign-off: the undo takes the per-target advisory lock, the org's workspace member locks in id order, the users rows in id order, the org rows, the org, then the removal row, as every member change and account deletion do (D-2212); two concurrent undos serialize on the first lock and the second sees the removal closed; keys come back only in the org's workspaces and only if still revoked at the removal's time.
 - **Why:** the project rule is that a person reads every SQL statement and lock change; George handed that read to a cold reviewer rather than hold the work.
 - **Trade-off:** no person read this SQL. The impact function counts approvals with correlated subqueries over the org's pending gates, unmeasured on an org with thousands of waiting approvals.
+
+## D-2443 The SSO client secret field holds one provider's secret only
+- **Date:** 2026-12-10
+- **Decision:** switching the protocol radio clears a typed client secret, and the field sets `autoComplete="new-password"`.
+- **Why:** cold review of #1133: a secret typed for one OIDC client stayed in state across a SAML round trip and could be saved against a different issuer, and browsers offered the admin's own saved password for the field.
+- **Trade-off:** someone who flips the radio by mistake retypes the secret.
+
+## D-2298 v3 pages move only through the motion wrappers
+- **Date:** 2026-12-10
+- **Decision:** a confirmed email and a joined invite draw a check (`DrawnCheck`, stroke-dashoffset) and rise in (`useEntrance`); usage meters fill once from `scaleX(0)`; workspace member and run counts use `CountUp` on first mount. All of it goes through `animate`/`CountUp`, so the Motion setting, Reduced motion and a hidden tab cut every effect, and nothing about the text or state depends on it.
+- **Why:** App Preview audit P2 motion rows; George asked for more motion.
+- **Trade-off:** parallax art, the envelope flap and the switcher spring are left out: the art isn't in the console, and the switcher is being rebuilt in #1121.
+
+## D-2441 The access page follows the org in multi mode and shows domain proof
+- **Date:** 2026-12-10
+- **Decision:** in multi mode Admin > Sign-in and access reads and writes `/orgs/{slug}/access` for the shown workspace's org (query key `['orgs', slug, 'access']`), and only that org's owners and admins get the form. The "Anyone" card is left out for an org. Each domain chip carries its saved `domain_status`, and a "Domains not proved yet" panel gives a pending domain's TXT record and tells an unclaimed one to be claimed under Single sign-on. Single mode is unchanged.
+- **Why:** the multi-mode policy api (#1126) answers 400 for `anyone` on an org and only lets verified domains admit people. The App Preview audit asked for domain chips with their verification state and the DNS step.
+- **Trade-off:** verifying happens on the Single sign-on page (D-2440), not here, so a pending domain names the page rather than offering a Verify button. That keeps one place that writes domain claims.
+
+## D-2370 The retry policy test reads each stored delay against the clock around its write
+- **Date:** 2026-12-10
+- **Decision:** REQ-584 test fix. `retry-policy.int.test.ts` read each retry's delay as `next_attempt_at - now()` after the attempt committed, then checked it against a range (more than 200 ms and at most 400 ms for a 400 ms base). Now `drive` takes `clock_timestamp()` before the attempt and again after its commit, and keeps the window `[next_attempt_at - after, next_attempt_at - before]`. The tests check that the exact delay the pinned jitter gives (`random` is fixed at the top of the range: 399 ms, 499 ms, and v1's 1,999 ms) lies inside that window.
+- **Why:** the write's `now()` falls between the two clock reads, so the stored delay is always inside the window, however long the runner stalls between the commit and the read. The old read lost that stall from the delay. On GitHub CI it lost 330 ms and failed with 70 ms against "more than 200" (#1131 at d2e06cbff). A 600 ms sleep after each attempt fails the old test in two places and passes the new one. The check is also tighter than before: an exact delay instead of a 200 ms range.
+- **Trade-off:** a wrong delay only escapes when the runner stalls longer than the gap between the right and wrong values (over 1.5 s for v1's delay against a policy's), and then only in the passing direction for that one read. The engine is unchanged.
+
+## D-2371 The capped fair claim's depth test checks the caps are read once in the plan, not by timing
+- **Date:** 2026-12-10
+- **Decision:** REQ-744 test fix. In `claim-fair-depth.int.test.ts`, the capped claim test (200 due orgs on plans) dropped "at most 2 ms over the uncapped claim". Instead it checks, in each of its three `EXPLAIN ANALYZE` plans, that the plan holds exactly one call of `relay_org_running_caps` and that the call ran once (`Actual Loops` 1). The 10 ms claim budget and the check that the claim never scans `jobs` stay as they were. The test title says "reading the caps once".
+- **Why:** E-039 measured the gap between the two claims' best times at 200 orgs as -1.75 to 3.07 ms quiet and 0.36 to 1.13 ms under load. GitHub CI failed it at 2.74 ms. The bound measured runner noise, not the claim. What it stood for was D-2024's choice to read the caps once per claim rather than once per candidate org, and the plan shows that directly. A cap read as a correlated subquery per org fails the new check.
+- **Trade-off:** a change that keeps one call but makes that call slow (say, a scan of a large table) isn't caught by the call count. Only the 10 ms budget catches it, at a coarser grain than the old gap.
 
 ## D-2444 The remove confirm reads its impact from the api, and Undo stays on the page
 - **Date:** 2026-12-10

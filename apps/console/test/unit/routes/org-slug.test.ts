@@ -11,4 +11,12 @@ describe('organization slug helpers', () => {
     expect(nextSlug(`${'a'.repeat(37)}-99`)).toBe(`${'a'.repeat(36)}-100`);
     expect(nextSlug(`${'a'.repeat(37)}-9`)).toHaveLength(40);
   });
+
+  it('REQ-730: nextSlug counts long numbers exactly and offers nothing that breaks the rules', () => {
+    expect(nextSlug('acme-999999999999999999999999999999')).toBe(
+      'acme-1000000000000000000000000000000',
+    );
+    expect(nextSlug(`a-${'9'.repeat(38)}`)).toBeNull();
+    expect(nextSlug('ab')).toBe('ab-2');
+  });
 });

@@ -21,15 +21,16 @@ const verified = {
   broken: null,
 };
 
-function filtersBeforeList(): void {
+function filtersBeforeList(layout: 'bar' | 'side' = 'bar'): void {
   const filters = screen.getByRole('complementary', { name: 'Filters' });
   const search = screen.getByRole('search');
   // A bar above the list, not a side column: the search form follows it in the same column.
   expect(filters.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(filters.parentElement?.className).not.toMatch(/grid-cols/);
+  // Only a container query may add the side column; below it the facets sit above the list.
+  expect(filters.parentElement?.className.replaceAll(/@5xl:\S+/g, '')).not.toMatch(/grid-cols/);
   const groups = within(filters).getAllByRole('group');
   expect(groups.length).toBeGreaterThan(0);
-  for (const g of groups) expect(g).toHaveAttribute('data-facet-layout', 'bar');
+  for (const g of groups) expect(g).toHaveAttribute('data-facet-layout', layout);
 }
 
 describe('facet filter bar (REQ-302)', () => {
@@ -56,13 +57,37 @@ describe('facet filter bar (REQ-302)', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
-  it('REQ-302: the runs page puts its facets in a bar above the list', async () => {
+  it('REQ-302: the runs page puts its facets in a bar above the list, a column beside it from 64rem of page', async () => {
     renderSignedIn({
       hash: '#/runs',
       routes: { 'GET /runs': () => json(200, { runs: [], next_cursor: null }) },
     });
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
-    filtersBeforeList();
+    filtersBeforeList('side');
+    const page = screen.getByRole('region', { name: 'Runs' });
+    expect(page).toHaveClass('@container');
+    expect(screen.getByRole('complementary', { name: 'Filters' }).parentElement).toHaveClass(
+      '@5xl:grid-cols-[13rem_minmax(0,1fr)]',
+    );
+  });
+
+  it('REQ-302: a side facet is chips in a narrow container and rows in a wide one, each status with its colour', () => {
+    render(
+      <main className="@container">
+        <FacetGroup
+          legend="Status"
+          layout="side"
+          options={[{ value: 'failed', label: 'failed', count: 3, swatch: 'bg-status-failed-fg' }]}
+          selected={[]}
+          onChange={vi.fn()}
+        />
+      </main>,
+    );
+    const option = screen.getByRole('checkbox', { name: 'failed, 3' }).closest('label');
+    if (option === null) throw new Error('no label');
+    expect(option).toHaveClass('@max-5xl:border', '@5xl:flex');
+    const swatch = option.querySelector('[aria-hidden="true"].bg-status-failed-fg');
+    expect(swatch).not.toBeNull();
   });
 
   it('REQ-302: the audit log puts its facets in a bar above the list', async () => {

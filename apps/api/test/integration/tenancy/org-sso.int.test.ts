@@ -90,6 +90,20 @@ beforeAll(async () => {
   setTenancyMode('multi');
   owner = await startApi({ env: ENV });
   ana = await person('ana@example.com');
+  // Ana can sign in without the provider, so her orgs may enforce SSO (D-2402).
+  await owner.db
+    .updateTable('users')
+    .set({ email_verified_at: new Date() })
+    .where('id', '=', ana.id)
+    .execute();
+  await owner.db
+    .insertInto('user_credentials')
+    .values({
+      user_id: ana.id,
+      password_hash: '$argon2id$v=19$x',
+      totp_secret: Buffer.alloc(20, 1),
+    })
+    .execute();
   zed = await person('zed@example.com');
   mo = await person('mo@example.com');
   stranger = await person('stranger@example.com');

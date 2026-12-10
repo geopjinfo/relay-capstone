@@ -160,7 +160,8 @@ export function RunWaterfall(props: {
   const table = (
     <div className="table-scroll" role="region" aria-label="Run steps" tabIndex={0}>
       <table className="w-full text-sm">
-        <caption className="text-left font-medium">Step timeline</caption>
+        {/* The panel around it shows the title; the caption still names the table. */}
+        <caption className="sr-only">Step timeline</caption>
         <thead>
           {/* Cells stay on one line; beside the inspector the bars would squeeze them. */}
           <tr className="whitespace-nowrap">
@@ -168,7 +169,7 @@ export function RunWaterfall(props: {
             <th scope="col">Node</th>
             <th scope="col">Status</th>
             <th scope="col">Duration</th>
-            <th scope="col" className="w-2/5 max-md:hidden">
+            <th scope="col" className="w-1/2 max-md:hidden">
               <span className="visually-hidden">Timeline</span>
             </th>
           </tr>
@@ -190,9 +191,9 @@ export function RunWaterfall(props: {
                   </a>
                 </th>
                 <td className="whitespace-nowrap">
-                  <span className="font-mono text-xs">{step.node_id}</span>{' '}
-                  <span className="text-fg-muted">
-                    <NodeTypeIcon type={step.type} />
+                  <span className="flex items-center gap-2">
+                    <span className="font-mono text-xs">{step.node_id}</span>
+                    <NodeTypeIcon type={step.type} tile />
                   </span>
                 </td>
                 <td className="whitespace-nowrap">
@@ -205,7 +206,7 @@ export function RunWaterfall(props: {
                   <Duration ms={step.duration_ms} />
                 </td>
                 <td aria-hidden="true" className="max-md:hidden">
-                  <svg className="block h-3 w-full" preserveAspectRatio="none" focusable="false">
+                  <svg className="block h-2.5 w-full" preserveAspectRatio="none" focusable="false">
                     <StepBar span={span} status={step.status} drawIn={!known.has(step.step_seq)} />
                   </svg>
                 </td>
