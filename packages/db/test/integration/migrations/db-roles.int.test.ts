@@ -384,7 +384,7 @@ describe('database roles', () => {
     }
   });
 
-  it('REQ-752: only the api role may run the plan member, anchor workspace and storage functions, definer functions with a pinned path', async () => {
+  it('REQ-752: only the api role may run the plan member and anchor workspace functions, definer functions with a pinned path', async () => {
     for (const fn of [
       'relay_plan_member_counted(text)',
       'relay_org_anchor_workspace(text, text)',
