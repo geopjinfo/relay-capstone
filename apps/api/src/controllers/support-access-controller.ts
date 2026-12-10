@@ -51,9 +51,13 @@ const toGrant = (g: GrantRecord): SupportGrant => ({
 
 /** Code and message only: an upstream error's body is payload, so it stays behind (D-2194). */
 const Failure = z.object({ code: z.string(), message: z.string() });
+// A message can quote tenant text, so the operator sees at most its first 200 characters.
+const MESSAGE_MAX = 200;
 const failure = (e: unknown): { code: string; message: string } | null => {
   const parsed = Failure.safeParse(e);
-  return parsed.success ? { code: parsed.data.code, message: parsed.data.message } : null;
+  return parsed.success
+    ? { code: parsed.data.code, message: parsed.data.message.slice(0, MESSAGE_MAX) }
+    : null;
 };
 
 const toRun = (r: SupportRunRow) => ({

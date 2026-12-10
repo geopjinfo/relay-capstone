@@ -184,6 +184,9 @@ describe('support access (REQ-781)', () => {
                           finished_at, workspace_id)
        VALUES ($1, 1, 'done', 'notify', 'failed', '{"payload":"output-only-in-tenant"}',
                '{"code":"upstream_http","message":"bad gateway","status":502,"body":{"x":"body-only-in-tenant"}}',
+               now(), $2),
+              ($1, 2, 'done', 'notify', 'failed', NULL,
+               jsonb_build_object('code', 'upstream_http', 'message', repeat('m', 300) || 'tail-only-in-tenant'),
                now(), $2)`,
       [runIn[B1], B1],
     );
@@ -279,12 +282,15 @@ describe('support access (REQ-781)', () => {
           status: 'failed',
           error: { code: 'upstream_http', message: 'bad gateway' },
         },
+        // A long upstream message is cut to its first 200 characters (D-2194).
+        { step_seq: 2, error: { code: 'upstream_http', message: 'm'.repeat(200) } },
       ],
     });
     for (const payload of [
       'input-only-in-tenant',
       'output-only-in-tenant',
       'body-only-in-tenant',
+      'tail-only-in-tenant',
     ]) {
       expect(one.body).not.toContain(payload);
     }

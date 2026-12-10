@@ -22,8 +22,24 @@ CREATE TABLE support_grants (
 CREATE INDEX support_grants_org_expiry ON support_grants (org_id, expires_at);
 
 -- Granted and revoked by the org's admins; nothing deletes a grant, so it stays as history.
-GRANT SELECT, INSERT ON support_grants TO relay_api;
+-- INSERT names no created_at, so it always defaults to now() and the 7-day bound can't be dodged.
+GRANT SELECT ON support_grants TO relay_api;
+GRANT INSERT (id, org_id, granted_by, expires_at) ON support_grants TO relay_api;
 GRANT UPDATE (revoked_at, revoked_by) ON support_grants TO relay_api;
+
+-- A revoked grant is final: no role, the owner's included, restores or rewrites it.
+CREATE FUNCTION relay_support_grants_revoked_final() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+  IF OLD.revoked_at IS NOT NULL THEN
+    RAISE EXCEPTION 'a revoked support grant can not be changed' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER support_grants_revoked_final
+  BEFORE UPDATE ON support_grants
+  FOR EACH ROW EXECUTE FUNCTION relay_support_grants_revoked_final();
 ALTER TABLE support_grants ENABLE ROW LEVEL SECURITY;
 CREATE POLICY support_grants_api ON support_grants FOR ALL TO relay_api USING (true) WITH CHECK (true);
 CREATE POLICY support_grants_api_org ON support_grants AS RESTRICTIVE FOR ALL TO relay_api

@@ -94,4 +94,65 @@ describe('support access repository (REQ-781)', () => {
       client.release();
     }
   });
+
+  it("REQ-781: the api role can't choose a grant's created_at, so the 7-day bound always runs from now", async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_api');
+      await client.query("SELECT set_config('relay.workspace_id', 'ws_sa_b', true)");
+      await expect(
+        client.query(`INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at)
+          VALUES ('sgr_repo-back', 'org_sa_b', 'usr_x', now() + interval '30 days',
+                  now() + interval '31 days')`),
+      ).rejects.toMatchObject({ code: '42501' });
+      await client.query('ROLLBACK');
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_api');
+      await client.query("SELECT set_config('relay.workspace_id', 'ws_sa_b', true)");
+      const ok = await client.query<{ fresh: boolean }>(
+        `INSERT INTO support_grants (id, org_id, granted_by, expires_at)
+           VALUES ('sgr_repo-api', 'org_sa_b', 'usr_x', now() + interval '1 hour')
+         RETURNING created_at = now() AS fresh`,
+      );
+      expect(ok.rows).toEqual([{ fresh: true }]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    await expect(
+      db.pool.query(`INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at)
+        VALUES ('sgr_repo-neg', 'org_sa_b', 'usr_x', now(), now() - interval '1 minute')`),
+    ).rejects.toMatchObject({ code: '23514', constraint: 'support_grants_window' });
+  });
+
+  it('REQ-781: a revoked grant is final; no role, the owner included, can restore or rewrite it', async () => {
+    await grants('ws_sa_b').create('sgr_repo-final', 'usr_owner', 2);
+    expect((await grants('ws_sa_b').revoke('sgr_repo-final', 'usr_owner'))?.id).toBe(
+      'sgr_repo-final',
+    );
+    await expect(
+      db.pool.query(
+        `UPDATE support_grants SET revoked_at = NULL, revoked_by = NULL WHERE id = 'sgr_repo-final'`,
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
+    await expect(
+      db.pool.query(`UPDATE support_grants SET revoked_by = 'usr_y' WHERE id = 'sgr_repo-final'`),
+    ).rejects.toMatchObject({ code: '23514' });
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_api');
+      await client.query("SELECT set_config('relay.workspace_id', 'ws_sa_b', true)");
+      await expect(
+        client.query(
+          `UPDATE support_grants SET revoked_at = NULL, revoked_by = NULL WHERE id = 'sgr_repo-final'`,
+        ),
+      ).rejects.toMatchObject({ code: '23514' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    expect(await grants('ws_sa_b').isActive('sgr_repo-final')).toBe(false);
+  });
 });
