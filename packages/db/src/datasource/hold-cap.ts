@@ -13,6 +13,8 @@ export class HoldCapExceededError extends DatabaseFailureError {
 }
 
 export interface HoldCap {
+  /** The cap it was armed with, for the error it ends in. */
+  readonly ms: number;
   /** True once the cap fired; the unit of work then rolls back whatever fn returned. */
   readonly expired: boolean;
   /** Stops the timer and waits out a cancel already sent, so it can't reach the next borrower. */
@@ -34,6 +36,7 @@ export function armHoldCap(
   // A pending cap must not keep a draining process alive.
   timer.unref();
   return {
+    ms,
     get expired() {
       return expired;
     },

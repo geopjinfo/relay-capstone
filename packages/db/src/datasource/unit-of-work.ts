@@ -122,14 +122,14 @@ export function createUnitOfWork<R>(
         await cap?.disarm();
       }
       // Past the cap nothing commits, even when fn caught the cancel and returned ok.
-      if (capMs !== undefined && cap?.expired === true) throw new HoldCapExceededError(capMs);
+      if (cap?.expired === true) throw new HoldCapExceededError(cap.ms);
     } catch (err) {
       await trx
         .rollback()
         .execute()
         .catch((rollbackErr: unknown) => hooks.onRollbackError?.(rollbackErr));
       if (cap?.expired === true && !(err instanceof HoldCapExceededError)) {
-        throw new HoldCapExceededError(hooks.holdCapMs ?? 0, { cause: err });
+        throw new HoldCapExceededError(cap.ms, { cause: err });
       }
       throw err;
     }

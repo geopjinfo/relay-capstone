@@ -90,6 +90,33 @@ describe('unit of work hold cap', () => {
     expect(await probeExists('swallowed')).toBe(false);
   });
 
+  it('REQ-746: a deadlock that surfaces after the cap fired is not retried as a deadlock', async () => {
+    const { kdb } = open(2);
+    let calls = 0;
+    const retried: unknown[] = [];
+    const uow = createUnitOfWork(kdb, asExecutor, {
+      holdCapMs: 100,
+      deadlockRetryDelayMs: () => 0,
+      onDeadlockRetry: (err) => retried.push(err),
+    });
+    // Idle past the cap between statements, then fail the way a deadlock victim does: the
+    // 40P01 must stay inside HoldCapExceededError, or the retry would run the work again.
+    const deadlock = Object.assign(new Error('deadlock detected'), { code: '40P01' });
+    const failure = await uow
+      .transaction(async (trx) => {
+        calls += 1;
+        await insertProbe(trx, 'deadlocked');
+        await new Promise((r) => setTimeout(r, 300));
+        throw deadlock;
+      })
+      .catch((err: unknown) => err);
+    expect(failure).toBeInstanceOf(HoldCapExceededError);
+    expect(failure instanceof HoldCapExceededError ? failure.cause : null).toBe(deadlock);
+    expect(calls).toBe(1);
+    expect(retried).toEqual([]);
+    expect(await probeExists('deadlocked')).toBe(false);
+  });
+
   it('REQ-746: a transaction under the cap commits as before, with its workspace set', async () => {
     const { kdb } = open(2);
     const uow = createUnitOfWork(kdb, asExecutor, { holdCapMs: 2_000, workspaceId: 'ws_cap' });
