@@ -7292,3 +7292,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the inbox detail reads the gate's `next` from the run's own definition snapshot (the run summary it already loads for the context) and shows one line under Approve and Reject: the next step's id, plus its type and step number in the Developer view, or that the run finishes; rejecting always ends the run as cancelled. The buttons take the line as `aria-describedby`. No line when the snapshot lacks the gate.
 - **Why:** the app preview audit asked approvers to see what their decision does before they press it. The snapshot is the version the run executes, so the line can't drift from what actually runs, and it costs no extra request.
 - **Trade-off:** the line names a step by id because definitions carry no display names; it shows no fade-in, so the page's axe checks never meet it mid-animation.
+
+## D-2277 Template cards lift on hover and the gallery cross-fades on a filter pick
+- **Date:** 2026-12-10
+- **Decision:** `.card-lift` moves a template card up 2 px and darkens its edge under `@media (hover: hover)`, on the base step; cut motion keeps only the edge colour. A trigger or step filter pick re-keys the grid wrapper, which fades in with `grid-swap` (opacity only); search keystrokes don't. The preview side sheet gets `sheet-slide` (2rem in from the right on the slow spring, out by fading) and its scrim the existing `scrim-fade`.
+- **Why:** the app preview audit's P2 Templates row: cards should read as pickable and the grid change should be felt. Hover-only media keeps touch from leaving cards stuck lifted after a tap. All three move only opacity, transform and colour (ADR-0005 rule 3).
+- **Trade-off:** re-keying remounts the cards on a filter pick, which is cheap at gallery size (tens of cards) and keeps the fade a CSS animation with no script. The search box doesn't cross-fade, since a fade per keystroke would flicker.
