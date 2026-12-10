@@ -422,7 +422,10 @@ describe('org SSO enforcement and MFA trust (REQ-736 part three)', () => {
       const wrong = await login('boss@acme.test', 'not-the-password', codeNow());
       expect(wrong.statusCode).toBe(403);
       expect(JSON.parse(wrong.body)).toMatchObject({ error: { code: 'sso_required' } });
-      expect((await login('boss@acme.test', BOSS_PASSWORD, '000000')).statusCode).toBe(401);
+      // The right password with a wrong code reads the same too.
+      const noCode = await login('boss@acme.test', BOSS_PASSWORD, '000000');
+      expect(noCode.statusCode).toBe(403);
+      expect(JSON.parse(noCode.body)).toMatchObject({ error: { code: 'sso_required' } });
       const ok = await login('Boss@acme.test', BOSS_PASSWORD, codeNow());
       expect(ok.statusCode, ok.body).toBe(200);
       const boss = await membership('boss@acme.test');

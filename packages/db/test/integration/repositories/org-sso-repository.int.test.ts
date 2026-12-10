@@ -240,7 +240,7 @@ describe('break-glass readiness (REQ-736 part four)', () => {
   it("REQ-736: an owner whose own email another org enforces isn't ready, unless they own that org too", async () => {
     const C = 'usr_bg_contractor';
     await db.pool.query(
-      `INSERT INTO users (id, email, email_verified_at) VALUES ('${C}', 'c@contract.example', now());
+      `INSERT INTO users (id, email, email_verified_at) VALUES ('${C}', 'C@Contract.Example', now());
        INSERT INTO user_credentials (user_id, password_hash, totp_secret)
        VALUES ('${C}', '$argon2id$v=19$x', '\\x0202020202020202020202020202020202020202');
        INSERT INTO organizations (id, name, slug) VALUES
@@ -265,5 +265,12 @@ describe('break-glass readiness (REQ-736 part four)', () => {
       `UPDATE org_memberships SET role = 'owner' WHERE user_id = '${C}' AND org_id = 'org_bg2'`,
     );
     expect(await ready()).toEqual([true]);
+    // Also needs a verified email and an account that isn't disabled.
+    await db.pool.query(`UPDATE users SET email_verified_at = NULL WHERE id = '${C}'`);
+    expect(await ready()).toEqual([false]);
+    await db.pool.query(
+      `UPDATE users SET email_verified_at = now(), disabled_at = now() WHERE id = '${C}'`,
+    );
+    expect(await ready()).toEqual([false]);
   });
 });

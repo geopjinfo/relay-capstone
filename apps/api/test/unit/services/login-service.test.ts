@@ -200,7 +200,7 @@ describe('break-glass owners under enforced SSO (REQ-736 part four)', () => {
     }
   });
 
-  it('REQ-736: a break-glass owner still needs the code, even where TOTP is optional', async () => {
+  it('REQ-736: a break-glass owner still needs the code, even where TOTP is optional, and its refusal reads sso_required', async () => {
     for (const over of [{}, { totp: null }] as const) {
       const { calls, service } = setup(
         { allowed: true },
@@ -213,7 +213,7 @@ describe('break-glass owners under enforced SSO (REQ-736 part four)', () => {
       const noCode = { email: inDomain.email, password: inDomain.password, userAgent: null };
       expect(await service.login(noCode)).toMatchObject({
         ok: false,
-        error: { code: 'unauthorized' },
+        error: { code: 'sso_required' },
       });
       expect(calls.recordFailure).toBe(1);
     }

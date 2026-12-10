@@ -351,8 +351,10 @@ export function createLoginService(deps: {
         );
         const notes: LoginSecurityNote[] = [{ event: 'login_failed', reason, ...who }];
         if (locked.locked) notes.push({ event: 'login_locked', reason: 'max_failures', ...who });
+        // Under enforcement only a session differs: a wrong code reads like a wrong password,
+        // so the answer never confirms a break-glass owner's password without the code.
         const error =
-          answer === 'sso_required'
+          answer === 'sso_required' || enforcedEmail !== null
             ? { code: 'sso_required' as const, message: SSO_REQUIRED }
             : { code: 'unauthorized' as const, message: WRONG };
         return { ok: false, error, accountRef, notes };
