@@ -13,6 +13,7 @@ const claimed = (runId: string): ClaimOutcome => ({
   lastError: null,
   waitedMs: 0,
   workspaceId: 'ws_default',
+  orgId: 'org_default',
 });
 
 const CONTENDED: ClaimContended = { kind: 'contended' };
@@ -210,5 +211,17 @@ describe('lease service with suspended orgs', () => {
     const { uow, claimNext } = fakeUow([]);
     await createLeaseService(uow, keyed, { log: silent }).claim();
     expect(claimNext.mock.calls).toEqual([['w1', 10_000, []]]);
+  });
+});
+
+describe('lease service org (REQ-719 part two)', () => {
+  it("REQ-719: a claimed lease carries its run's org, which picks the org egress exception", async () => {
+    const { uow } = fakeUow([{ ...claimed('run_t'), workspaceId: 'ws_trial', orgId: 'org_trial' }]);
+    const leases = createLeaseService(uow, { ...keyed, concurrencyKeys: true }, { log: silent });
+    expect(await leases.claim()).toMatchObject({
+      runId: 'run_t',
+      workspaceId: 'ws_trial',
+      orgId: 'org_trial',
+    });
   });
 });

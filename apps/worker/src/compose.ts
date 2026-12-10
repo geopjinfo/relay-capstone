@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import {
   createLocalSecretCipher,
+  createOrgEgressDispatcher,
   createSsrfGuardedAgent,
   callListedMcpTool,
   exchange,
@@ -145,6 +146,7 @@ import {
   acrossWorkspaces,
   ALL_WORKSPACES,
   evalRunKeysOf,
+  leaseOrg,
   workerScope,
 } from './tenancy/worker-scope.js';
 
@@ -227,13 +229,19 @@ export interface ComposedWorker {
   readonly metrics: WorkerMetrics;
 }
 
-/** The SSRF guard's dispatcher under the flag; null keeps undici's default, as v1 and graded have it. */
+/**
+ * The SSRF guard's dispatcher under the flag; null keeps undici's default, as v1 and graded have
+ * it. With an org egress exception (REQ-719), the leased run's org picks the agent per call.
+ */
 export function guardedDispatcher(
-  config: Pick<WorkerConfig, 'ssrf'>,
-): ReturnType<typeof createSsrfGuardedAgent> | null {
-  return config.ssrf.enabled
-    ? createSsrfGuardedAgent({ allow: config.ssrf.allow, deny: config.ssrf.deny })
-    : null;
+  config: Pick<WorkerConfig, 'ssrf'> & Partial<Pick<WorkerConfig, 'orgEgress'>>,
+): ReturnType<typeof createOrgEgressDispatcher> | null {
+  if (!config.ssrf.enabled) return null;
+  const guard = { allow: config.ssrf.allow, deny: config.ssrf.deny };
+  const exception = config.orgEgress ?? null;
+  return exception === null
+    ? createSsrfGuardedAgent(guard)
+    : createOrgEgressDispatcher({ guard, exception, orgOf: leaseOrg });
 }
 
 /**
@@ -682,6 +690,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       ssrf_guard: guard !== null,
       ssrf_allow: guard === null ? null : config.ssrf.allow,
       ssrf_deny: guard === null ? null : config.ssrf.deny,
+      // REQ-719: the one org whose runs may reach its listed host:port pairs; null for none.
+      ssrf_org_egress: guard === null ? null : config.orgEgress,
     },
     'outbound http',
   );

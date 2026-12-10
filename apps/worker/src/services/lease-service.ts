@@ -18,12 +18,16 @@ import type { Logger } from '../observability/logger.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
 import { acrossWorkspaces, inWorkspace } from '../tenancy/worker-scope.js';
 
-/** A claimed lease and the workspace its run belongs to (REQ-714 part two). */
-export type ClaimedLease = Lease & { readonly workspaceId: string };
+/**
+ * A claimed lease, the workspace its run belongs to (REQ-714 part two) and its org, which picks
+ * the SSRF guard's org egress exception (REQ-719); a lease without an org gets the plain guard.
+ */
+export type ClaimedLease = Lease & { readonly workspaceId: string; readonly orgId?: string };
 
 const leaseOf = (claim: ClaimOutcome): ClaimedLease => ({
   ...claim.lease,
   workspaceId: claim.workspaceId,
+  ...(claim.orgId === null ? {} : { orgId: claim.orgId }),
 });
 
 export interface LeaseSettings {
