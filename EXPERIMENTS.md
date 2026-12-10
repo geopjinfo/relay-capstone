@@ -518,6 +518,19 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **What the numbers say:** one more statement, about 0.3 ms at the median on this busy host (contention included, not the bare round trip) and 0.9 to 1.0 ms at p95 on a busy host; E-031's idle numbers put a round trip near 0.03 to 0.1 ms. A step runs two to four worker transactions, and step p95 in E-013 and E-024 is set by upstream calls of 200 ms, so this stays inside the plan's 5% step-latency budget even under load.
 - **Decision:** ship it (D-2018). Re-measure idle, with the step benchmark, when part three's restrictive policies land.
 
+## E-035 Cost of the worker role's restrictive policies (REQ-714 part three)
+- **Question:** what does the `relay_worker` restrictive policy add to a checkpoint?
+- **Setup:** `feature/worker-policies`, a scratch integration test against the test Postgres 16 container while a full `ci:local` ran beside it (load average about 3.5): one leased job, a transaction that sets the workspace, runs the fence and loads the run, 6,000 runs on one-connection pools alternating the owner (which skips row-level security) and a `relay_worker` login, the first 500 of each dropped. Two runs.
+- **Result:**
+
+  | Role | p50 ms | p95 ms | p99 ms |
+  |---|---|---|---|
+  | Owner, no policies | 2.84 to 3.18 | 6.02 to 7.14 | 10.10 to 10.82 |
+  | `relay_worker`, restrictive policies | 2.94 to 3.27 | 6.28 to 6.66 | 9.46 to 10.29 |
+
+- **What the numbers say:** about 0.1 ms at the median; the tails overlap and swap order between runs, so the policy cost there is below the host's noise.
+- **Decision:** ship it (D-2019).
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

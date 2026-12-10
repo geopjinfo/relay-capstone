@@ -604,13 +604,16 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   // REQ-494: call_operation runs only where imported operations can be read; elsewhere the worker
   // neither registers it nor declares its feature, so it never claims such a run.
   const operations = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT')
-    ? createOperationReader(db)
+    ? createOperationReader(db, workerScope)
     : null;
   // REQ-475: retrieve runs only where a query can be embedded and the bases read.
   const knowledge =
     config.embeddings === null
       ? null
-      : { source: createKnowledgeReader(db), embedder: embedderFor(config.embeddings) };
+      : {
+          source: createKnowledgeReader(db, workerScope),
+          embedder: embedderFor(config.embeddings),
+        };
   const extensionNodeTypes = runnableExtensionTypes(catalogs.extension?.nodeTypes ?? [], {
     operations: operations !== null,
     knowledge: knowledge !== null,

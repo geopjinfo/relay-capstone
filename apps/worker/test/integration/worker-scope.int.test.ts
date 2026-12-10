@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { composeWorker } from '../../src/compose.js';
@@ -6,13 +6,16 @@ import { loadWorkerConfig } from '../../src/config.js';
 
 // REQ-714 part two (D-2018): the product worker sets `relay.workspace_id` in every transaction
 // it runs for a lease to the run's own workspace, and to '*' only for the claim. A trigger on the
-// engine tables records the setting each write saw.
+// engine tables records the setting each write saw. The worker connects as a relay_worker login,
+// so part three's restrictive policies (D-2019) hold for the whole lease.
+const PASSWORD = randomBytes(12).toString('hex');
+const LOGIN = `relay_worker_sc_${randomBytes(4).toString('hex')}`;
 let db: TestDatabase;
 beforeAll(async () => {
   db = await createTestDatabase();
   await db.pool.query(`
     CREATE TABLE scope_seen (tbl text, row_workspace text, setting text);
-    CREATE FUNCTION note_scope() RETURNS trigger LANGUAGE plpgsql AS $$
+    CREATE FUNCTION note_scope() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
     BEGIN
       INSERT INTO scope_seen
         VALUES (TG_TABLE_NAME, NEW.workspace_id, current_setting('relay.workspace_id', true));
@@ -24,11 +27,19 @@ beforeAll(async () => {
     CREATE TRIGGER note_scope AFTER INSERT OR UPDATE ON approvals FOR EACH ROW EXECUTE FUNCTION note_scope();
     INSERT INTO organizations (id, name) VALUES ('org_tb', 'B');
     INSERT INTO workspaces (id, org_id, name) VALUES ('ws_tb', 'org_tb', 'B');
+    CREATE ROLE ${LOGIN} LOGIN PASSWORD '${PASSWORD}' IN ROLE relay_worker;
   `);
 });
 afterAll(async () => {
   await db.drop();
 });
+
+function workerUrl(): string {
+  const url = new URL(db.url);
+  url.username = LOGIN;
+  url.password = PASSWORD;
+  return url.toString();
+}
 
 const GATED = {
   name: 'Gated',
@@ -90,7 +101,7 @@ it("REQ-714: every lease transaction acts in the run's workspace, and only the c
     loadWorkerConfig({
       NODE_ENV: 'test',
       LOG_LEVEL: 'warn',
-      DATABASE_URL: db.url,
+      DATABASE_URL: workerUrl(),
       WORKER_ID: 'scope-1',
       WORKER_POLL_MS: '50',
       WORKER_DRAIN_MS: '1000',

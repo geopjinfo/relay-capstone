@@ -5323,7 +5323,12 @@ Part two (D-2018): every worker transaction names its workspace.
 - The claim transactions and the queue gauges set `relay.workspace_id` to `*`, which is never a workspace's id, and the outbound webhook sender does too. An emailed approval link's gate lookup acts in the run's workspace, and the eval runner opens a routed eval run's key in that run's workspace.
 - A worker transaction that has no scope throws `UnscopedWorkerError` before it takes a connection, so a new path that forgets one fails its first test.
 - The added round trip per transaction is measured in E-034.
-- Part three adds restrictive workspace policies for the worker role on every table, with the claim and the cross-workspace sweeps allowed through `*`, and moves the worker's direct readers (presence, the audit sealer, evals, imported operations, knowledge bases) into scoped transactions.
+Part three (D-2019): the worker role is held to that workspace.
+- Migration 0146 adds a restrictive `relay_worker` policy on every workspace table the job path reaches: a row passes when its `workspace_id` equals `relay.workspace_id` or the setting is `*`. With no setting the worker sees no rows and can write none, and acting in one workspace it can't update or insert another's rows.
+- No workspace can have `*` as its id.
+- The worker's imported-operation and knowledge-base reads run in a transaction that names the lease's workspace.
+- The eval and audit tables keep only their permissive worker policies until the eval runner and the audit sealer act per workspace. A test lists exactly those six as the tables without the rule.
+- The composed worker, connected as a `relay_worker` login, still runs leases in two workspaces to their gates. The policy cost is measured in E-035.
 
 ### REQ-715 Background work per workspace (v3 Must, T1)
 Part one (D-2012): the api's loops.
