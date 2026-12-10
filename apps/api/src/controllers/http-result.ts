@@ -263,6 +263,7 @@ export const SUCCESS_STATUS = {
   unlinkIdentity: 204,
   deleteAccount: 204,
   signInOptions: 200,
+  signUp: 202,
   requestPasswordReset: 202,
   confirmPasswordReset: 204,
   verifyEmail: 204,

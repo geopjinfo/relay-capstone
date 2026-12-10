@@ -144,6 +144,13 @@ export const API_ERROR_CODES = [
   'last_sign_in_method',
   // Deleting an account while it is the only owner of an org (REQ-726).
   'sole_org_owner',
+  // Sign-up (REQ-720, REQ-724, REQ-727): a throwaway address or failed bot check, the bot check
+  // service down, and terms that changed while the form was open.
+  'signup_refused',
+  'signup_unavailable',
+  'terms_outdated',
+  // Local sign-in with the right password before the verify link was spent (REQ-721).
+  'email_unverified',
 ] as const;
 
 /**
@@ -237,6 +244,10 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'totp_enrolment_required',
   'last_sign_in_method',
   'sole_org_owner',
+  'signup_refused',
+  'signup_unavailable',
+  'terms_outdated',
+  'email_unverified',
   // The add-ons on the caller's own key are production-only (REQ-653).
   'provider_key_required',
   'model_upstream_failed',

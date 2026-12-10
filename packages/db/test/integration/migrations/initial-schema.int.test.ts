@@ -188,6 +188,7 @@ describe('initial migration', () => {
       '0148_identity_unlink',
       '0149_email_verification',
       '0150_account_deletion',
+      '0151_sign_up',
     ]);
   });
 

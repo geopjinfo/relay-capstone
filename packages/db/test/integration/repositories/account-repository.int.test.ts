@@ -368,3 +368,111 @@ describe('account repository deleting an account (REQ-726, D-2138)', () => {
     );
   });
 });
+
+describe('account repository signing up (REQ-720, D-2200)', () => {
+  const HASHED = HASH;
+  const signUp = (email: string, org: boolean, slug = `p-${randomUUID().slice(0, 8)}`) => {
+    const userId = `usr_${randomUUID()}`;
+    return {
+      userId,
+      run: () =>
+        account.signUp({
+          userId,
+          email,
+          displayName: 'Ada',
+          passwordHash: HASHED,
+          org: org
+            ? {
+                id: `org_${randomUUID().slice(0, 8)}`,
+                name: 'Ada',
+                slug,
+                workspaceId: `ws_${randomUUID().slice(0, 8)}`,
+              }
+            : null,
+        }),
+    };
+  };
+
+  it('REQ-720: the api role creates an unverified account with a personal org it owns', async () => {
+    const email = `${randomUUID().slice(0, 8)}@example.com`;
+    const s = signUp(email, true);
+    expect(await s.run()).toBe('created');
+    const row = await ownerPool.query<{ verified: Date | null; personal: boolean; hash: string }>(
+      `SELECT u.email_verified_at AS verified, o.personal, c.password_hash AS hash
+         FROM users u JOIN user_credentials c ON c.user_id = u.id
+         JOIN org_memberships m ON m.user_id = u.id AND m.role = 'owner'
+         JOIN organizations o ON o.id = m.org_id WHERE u.id = $1`,
+      [s.userId],
+    );
+    expect(row.rows).toEqual([{ verified: null, personal: true, hash: HASHED }]);
+  });
+
+  it('REQ-720: a taken email or org slug writes nothing at all', async () => {
+    const email = `${randomUUID().slice(0, 8)}@example.com`;
+    const first = signUp(email, true);
+    expect(await first.run()).toBe('created');
+    const again = signUp(email.toUpperCase(), true);
+    expect(await again.run()).toBe('email_taken');
+    const slug = `taken-${randomUUID().slice(0, 8)}`;
+    expect(await signUp(`${randomUUID().slice(0, 8)}@example.com`, true, slug).run()).toBe(
+      'created',
+    );
+    const clash = signUp(`${randomUUID().slice(0, 8)}@example.com`, true, slug);
+    expect(await clash.run()).toBe('slug_taken');
+    const left = await ownerPool.query(
+      `SELECT (SELECT count(*) FROM users WHERE id = ANY($1))::int AS users,
+              (SELECT count(*) FROM user_credentials WHERE user_id = ANY($1))::int AS creds`,
+      [[again.userId, clash.userId]],
+    );
+    expect(left.rows[0]).toEqual({ users: 0, creds: 0 });
+  });
+
+  it('REQ-720: a slug clash inside one transaction rolls back only that try, and the next one commits', async () => {
+    const slug = `clash-${randomUUID().slice(0, 8)}`;
+    expect(await signUp(`${randomUUID().slice(0, 8)}@example.com`, true, slug).run()).toBe(
+      'created',
+    );
+    const email = `${randomUUID().slice(0, 8)}@example.com`;
+    const userId = `usr_${randomUUID()}`;
+    const org = (s: string) => ({
+      id: `org_${randomUUID().slice(0, 8)}`,
+      name: 'Ada',
+      slug: s,
+      workspaceId: `ws_${randomUUID().slice(0, 8)}`,
+    });
+    const outcomes = await createDb(apiPool)
+      .transaction()
+      .execute(async (trx) => {
+        const repo = createAccountRepository(trx);
+        const base = { userId, email, displayName: 'Ada', passwordHash: HASHED };
+        return [
+          await repo.signUp({ ...base, org: org(slug) }),
+          await repo.signUp({ ...base, org: org(`${slug}-b`) }),
+        ];
+      });
+    expect(outcomes).toEqual(['slug_taken', 'created']);
+    const orgs = await ownerPool.query<{ slug: string }>(
+      `SELECT o.slug FROM org_memberships m JOIN organizations o ON o.id = m.org_id WHERE m.user_id = $1`,
+      [userId],
+    );
+    expect(orgs.rows).toEqual([{ slug: `${slug}-b` }]);
+  });
+
+  it('REQ-720: from an invite there is no org, and only an argon2id hash is taken', async () => {
+    const s = signUp(`${randomUUID().slice(0, 8)}@example.com`, false);
+    expect(await s.run()).toBe('created');
+    const orgs = await ownerPool.query('SELECT 1 FROM org_memberships WHERE user_id = $1', [
+      s.userId,
+    ]);
+    expect(orgs.rowCount).toBe(0);
+    await expect(
+      account.signUp({
+        userId: `usr_${randomUUID()}`,
+        email: `${randomUUID().slice(0, 8)}@example.com`,
+        displayName: 'x',
+        passwordHash: 'plain',
+        org: null,
+      }),
+    ).rejects.toThrow(/argon2id/);
+  });
+});

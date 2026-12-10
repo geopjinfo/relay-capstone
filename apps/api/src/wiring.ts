@@ -28,6 +28,7 @@ import {
   createAuditReadRepository,
   createAuditRepository,
   createAccountTokenRepository,
+  createTermsAcceptanceRepository,
   createEmailOutboxRepository,
   createSimulationSpendRepository,
   createKnowledgeBaseRepository,
@@ -283,6 +284,9 @@ import { accessRoutes } from './routes/access-routes.js';
 import { createAccessController } from './controllers/access-controller.js';
 import { createAccountEmailService } from './services/account-email-service.js';
 import { DEFAULT_TERMS_VERSION } from './services/terms-service.js';
+import { createSignupService } from './services/signup-service.js';
+import { createSignupGuard, type SignupGuardDeps } from './services/signup-guard.js';
+import { loadDisposableDomains } from './lib/disposable-domains.js';
 import { createAccountController } from './controllers/account-controller.js';
 import { createAccountService } from './services/account-service.js';
 import { createProviderSignInService } from './services/provider-sign-in-service.js';
@@ -678,6 +682,15 @@ export interface Wiring {
   readonly signInProviders?: readonly SignInProviderClient[];
   /** RELAY_TERMS_VERSION, which sign-up asks people to accept (REQ-727). */
   readonly termsVersion?: string;
+  /** Public sign-up (REQ-720, REQ-724): RELAY_SIGNUP and the Turnstile check main.ts builds. */
+  readonly signup?: {
+    readonly mode: 'open' | 'invite_only';
+    readonly captcha: {
+      readonly siteKey: string;
+      readonly verify: SignupCaptcha['verify'];
+      readonly failOpen: boolean;
+    } | null;
+  };
   readonly oidcPolicy?: {
     /** The install's own issuer, kept off the account page's list of links (REQ-726). */
     readonly issuer?: string;
@@ -1970,6 +1983,7 @@ export function wireApi(w: Wiring): WiredApi {
     totp: createTotpVault(w.totpSealer ?? null),
     // Multi mode lets TOTP wait until an org needs it (D-V3-6); single mode keeps it required.
     totpOptional: tenancyMode() === 'multi',
+    requireVerifiedEmail: tenancyMode() === 'multi',
     ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
       ? {}
       : {
@@ -2115,6 +2129,36 @@ export function wireApi(w: Wiring): WiredApi {
           publicUrl: w.publicUrl ?? '',
         })
       : null;
+  // Public sign-up (REQ-720, REQ-724, D-2200): with the emailed links and local passwords on.
+  const signupCaptcha = w.signup?.captcha ?? null;
+  const signupService =
+    accountEmail !== null && localOn && w.publicUrl !== undefined && w.publicUrl !== null
+      ? createSignupService({
+          uow: createUnitOfWork(
+            w.db,
+            (ex) => ({
+              account: createAccountRepository(ex),
+              users: createUserRepository(ex),
+              tokens: createAccountTokenRepository(ex),
+              outbox: createEmailOutboxRepository(ex),
+              terms: createTermsAcceptanceRepository(ex),
+              audit: createAuditRepository(ex),
+            }),
+            { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+          ),
+          hasher: w.passwords ?? createArgon2Hasher(),
+          guard: createSignupGuard({
+            buckets: rateLimitBucketsFor(w),
+            disposableDomains: loadDisposableDomains(),
+            ...(signupCaptcha === null
+              ? {}
+              : { captcha: { verify: signupCaptcha.verify, failOpen: signupCaptcha.failOpen } }),
+          }),
+          termsVersion: w.termsVersion ?? DEFAULT_TERMS_VERSION,
+          publicUrl: w.publicUrl,
+        })
+      : undefined;
+  const signupMode = w.signup?.mode ?? 'open';
   const accessRouteList = production
     ? [
         accessRoutes(
@@ -2124,14 +2168,17 @@ export function wireApi(w: Wiring): WiredApi {
               local: localOn,
               oidc: oidcOn,
               providers: [...(providerSignIn?.providers ?? [])],
-              // TODO: true once POST /signup lands with personal-org provisioning (REQ-720).
-              signup: false,
+              signup: signupService !== undefined && signupMode === 'open',
               password_reset: accountEmail !== null && localOn,
-              captcha_site_key: null,
+              captcha_site_key:
+                signupService === undefined ? null : (signupCaptcha?.siteKey ?? null),
               terms_version: w.termsVersion ?? DEFAULT_TERMS_VERSION,
             },
             email: accountEmail,
             passwordReset: localOn,
+            ...(signupService === undefined
+              ? {}
+              : { signup: { service: signupService, inviteOnly: signupMode === 'invite_only' } }),
           }),
           eventsDep,
         ),
@@ -3552,3 +3599,5 @@ function guardDatabase<T extends object>(target: T, message: string): T {
     },
   });
 }
+
+type SignupCaptcha = NonNullable<SignupGuardDeps['captcha']>;

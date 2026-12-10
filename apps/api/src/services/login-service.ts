@@ -224,6 +224,11 @@ export function createLoginService(deps: {
    * such an account is refused, since single mode requires TOTP for every local login.
    */
   readonly totpOptional?: boolean;
+  /**
+   * Multi mode (REQ-721, D-2200): an account that hasn't spent its verify link yet doesn't sign
+   * in; with the right password it is told to check its inbox, and no failure is counted.
+   */
+  readonly requireVerifiedEmail?: boolean;
 }): LoginService {
   const vault = deps.totp ?? createTotpVault(null);
   const lifetimesFor = deps.lifetimesFor ?? (() => Promise.resolve(deps.lifetimes));
@@ -363,6 +368,24 @@ export function createLoginService(deps: {
       if (candidate === null) return refuse('unknown_email');
       if (!passwordOk) return refuse('wrong_password', candidate.id);
       if (candidate.disabledAt !== null) return refuse('user_disabled', candidate.id);
+      if (deps.requireVerifiedEmail === true && !candidate.emailVerified) {
+        audited(trail, {
+          outcome: 'denied',
+          method: 'local',
+          reason: 'email_unverified',
+          accountRef,
+          userId: candidate.id,
+        });
+        return {
+          ok: false,
+          error: {
+            code: 'email_unverified',
+            message: 'Verify your email first: open the link we sent, or ask for a new one',
+          },
+          accountRef,
+          notes: [{ event: 'login_failed', reason: 'email_unverified', userId: candidate.id }],
+        };
+      }
       if (demoAccount !== undefined) {
         // Asked on every sign-in, so a role raised after setup turns the password-only path off.
         if (!(await demoAccount.mayUsePasswordOnly(candidate.id))) {

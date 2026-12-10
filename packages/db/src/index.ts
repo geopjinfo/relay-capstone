@@ -334,6 +334,8 @@ export {
   type AccountRepository,
   createAccountRepository,
   type DeleteAccountOutcome,
+  type NewSignUp,
+  type SignUpOutcome,
   type UnlinkOutcome,
   type SoleOwnedOrg,
 } from './repositories/account-repository.js';

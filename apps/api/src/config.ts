@@ -173,6 +173,13 @@ export const API_ENV_SCHEMA = z
     RELAY_GOOGLE_CLIENT_SECRET: z.string().min(1).max(255).optional(),
     RELAY_GITHUB_CLIENT_ID: z.string().min(1).max(255).optional(),
     RELAY_GITHUB_CLIENT_SECRET: z.string().min(1).max(255).optional(),
+    // Public sign-up (REQ-720, REQ-724, D-2200): production, multi mode. `invite_only` takes only
+    // sign-ups that carry an org invite. The Turnstile pair turns the bot check on.
+    RELAY_SIGNUP: z.enum(['open', 'invite_only']).default('open'),
+    RELAY_TURNSTILE_SITE_KEY: z.string().min(1).max(100).optional(),
+    RELAY_TURNSTILE_SECRET: z.string().min(1).max(255).optional(),
+    // Let sign-ups through while Cloudflare can't be reached, rather than pause them.
+    RELAY_TURNSTILE_FAIL_OPEN: bool.default(false),
     // How SSO sign-in proves MFA (REQ-276): `amr`, the ID token says so (RFC 8176), or `idp`, the
     // operator states the provider enforces it for every Relay user.
     RELAY_OIDC_MFA: z.enum(['amr', 'idp']).default('amr'),
@@ -528,6 +535,15 @@ export interface ApiConfig {
   readonly publicUrl: string | null;
   /** RELAY_TERMS_VERSION (REQ-727). */
   readonly termsVersion: string;
+  /** Public sign-up (REQ-720, REQ-724). The Turnstile secret is never logged. */
+  readonly signup: {
+    readonly mode: 'open' | 'invite_only';
+    readonly turnstile: {
+      readonly siteKey: string;
+      readonly secret: string;
+      readonly failOpen: boolean;
+    } | null;
+  };
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
   /** Stripe billing (REQ-771); null unless RELAY_BILLING is on. */
@@ -688,6 +704,7 @@ export const API_SECRET_FILES = [
   'RELAY_OIDC_CLIENT_SECRET',
   'RELAY_GOOGLE_CLIENT_SECRET',
   'RELAY_GITHUB_CLIENT_SECRET',
+  'RELAY_TURNSTILE_SECRET',
   'AI_API_KEY',
   'EMBEDDINGS_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
@@ -919,6 +936,20 @@ export function loadApiConfig(
     ...(parsed.success && profile.ok && profile.profile === 'production'
       ? signInProviderIssues(parsed.data, profile.flags)
       : []),
+    // Half a Turnstile pair would show a widget nothing checks, or check tokens nobody sends.
+    ...(parsed.success &&
+    (parsed.data.RELAY_TURNSTILE_SITE_KEY === undefined) !==
+      (parsed.data.RELAY_TURNSTILE_SECRET === undefined)
+      ? [
+          {
+            path:
+              parsed.data.RELAY_TURNSTILE_SITE_KEY === undefined
+                ? 'RELAY_TURNSTILE_SITE_KEY'
+                : 'RELAY_TURNSTILE_SECRET',
+            message: 'set RELAY_TURNSTILE_SITE_KEY and RELAY_TURNSTILE_SECRET together',
+          },
+        ]
+      : []),
     ...(parsed.success &&
     profile.ok &&
     flagOn(profile.flags, 'RELAY_BILLING') &&
@@ -1149,6 +1180,17 @@ export function loadApiConfig(
     signInProviders: signInProvidersOf(e, profile.profile === 'production'),
     publicUrl: publicUrlOf(e.RELAY_PUBLIC_URL),
     termsVersion: e.RELAY_TERMS_VERSION,
+    signup: {
+      mode: e.RELAY_SIGNUP,
+      turnstile:
+        e.RELAY_TURNSTILE_SITE_KEY !== undefined && e.RELAY_TURNSTILE_SECRET !== undefined
+          ? {
+              siteKey: e.RELAY_TURNSTILE_SITE_KEY,
+              secret: e.RELAY_TURNSTILE_SECRET,
+              failOpen: e.RELAY_TURNSTILE_FAIL_OPEN,
+            }
+          : null,
+    },
     slack:
       flagOn(profile.flags, 'RELAY_SLACK_APPROVALS') &&
       e.RELAY_SLACK_SIGNING_SECRET !== undefined &&
