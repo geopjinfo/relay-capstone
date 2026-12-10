@@ -413,6 +413,8 @@ export function Shell(): JSX.Element {
         ) : null
       }
       user={user}
+      // Only a session gets the builder; a token tab's notice keeps the frame (REQ-315).
+      focus={signedIn && route.name === 'builder'}
     >
       {signOutFailed && <p role="alert">Couldn&apos;t sign out. Try again.</p>}
       {signedIn ? (
