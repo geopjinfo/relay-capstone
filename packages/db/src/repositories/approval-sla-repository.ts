@@ -21,6 +21,19 @@ export interface PendingGateSla {
   readonly escalatedTo: readonly string[];
   /** Past escalation, or past expiry when the version doesn't escalate. */
   readonly overdue: boolean;
+  /** Who decides and how many it takes, from the pinned version; null when there is none. */
+  readonly policy: PendingGatePolicy | null;
+}
+
+export interface PendingGatePolicy {
+  readonly version: number;
+  readonly requiredApprovals: number;
+  /** Approve votes so far. */
+  readonly approvals: number;
+  /** Named approvers in policy order; email null once they are no longer a member here. */
+  readonly approvers: readonly { readonly userId: string; readonly email: string | null }[];
+  readonly assigneeInputPath: string | null;
+  readonly remindEverySeconds: number | null;
 }
 
 /** One workflow's time-to-decision over a window, and its gates waiting now (REQ-489). */
@@ -68,22 +81,32 @@ export function createApprovalSlaRepository(
         escalates_at: Date | null;
         expires_at: Date | null;
         escalation_user_ids: string[] | null;
+        version: number | null;
+        required_approvals: number | null;
+        assignee_input_path: string | null;
+        remind_every_seconds: number | null;
+        approvers: { user_id: string; email: string | null }[] | null;
+        approvals: string | null;
         escalated: boolean;
         overdue: boolean;
       }>`
         SELECT d.*,
                coalesce(d.escalates_at <= now(), false) AS escalated,
-               coalesce(coalesce(d.escalates_at, d.expires_at) <= now(), false) AS overdue
+               coalesce(coalesce(d.escalates_at, d.expires_at) <= now(), false) AS overdue,
+               ap.approvers, vt.approvals
           FROM (
         SELECT a.id, a.run_id, r.workflow_id, a.node_id, a.created_at,
                greatest(0, floor(extract(epoch FROM now() - a.created_at)))::bigint AS waiting,
                a.created_at + make_interval(secs => pin.escalate_after_seconds) AS escalates_at,
                a.created_at + make_interval(secs => pin.expires_after_seconds) AS expires_at,
-               pin.escalation_user_ids
+               pin.escalation_user_ids, pin.version, pin.required_approvals,
+               pin.approver_user_ids, pin.assignee_input_path, pin.remind_every_seconds
           FROM approvals a
           JOIN runs r ON r.id = a.run_id
           LEFT JOIN LATERAL (
-            SELECT p.escalate_after_seconds, p.expires_after_seconds, p.escalation_user_ids
+            SELECT p.escalate_after_seconds, p.expires_after_seconds, p.escalation_user_ids,
+                   p.version, p.required_approvals, p.approver_user_ids, p.assignee_input_path,
+                   p.remind_every_seconds
               FROM approval_policies p
              WHERE ${withPolicies}
                AND p.workspace_id = ${ws}
@@ -98,6 +121,20 @@ export function createApprovalSlaRepository(
          ORDER BY a.created_at, a.id
          LIMIT ${limit}
           ) d
+          -- After the limit, so only the returned gates pay for these. Only members of this
+          -- workspace show an email; anyone else keeps their bare id.
+          LEFT JOIN LATERAL (
+            SELECT jsonb_agg(jsonb_build_object('user_id', x.id, 'email', u.email) ORDER BY x.ord)
+                     AS approvers
+              FROM unnest(d.approver_user_ids) WITH ORDINALITY AS x(id, ord)
+              LEFT JOIN workspace_memberships m ON m.user_id = x.id AND m.workspace_id = ${ws}
+              LEFT JOIN users u ON u.id = m.user_id
+          ) ap ON d.version IS NOT NULL
+          LEFT JOIN LATERAL (
+            SELECT count(*) AS approvals
+              FROM approval_votes v
+             WHERE v.approval_id = d.id AND v.workspace_id = ${ws}
+          ) vt ON d.version IS NOT NULL
          ORDER BY d.created_at, d.id`.execute(db);
       // now() is the transaction's start, so it is the same instant the rows were measured at. A gate
       // committed after that start can still be read at READ COMMITTED, hence the clamp on waiting.
@@ -117,6 +154,20 @@ export function createApprovalSlaRepository(
           expiresAt: r.expires_at,
           escalatedTo: r.escalated ? (r.escalation_user_ids ?? []) : [],
           overdue: r.overdue,
+          policy:
+            r.version === null || r.required_approvals === null
+              ? null
+              : {
+                  version: r.version,
+                  requiredApprovals: r.required_approvals,
+                  approvals: Number(r.approvals ?? 0),
+                  approvers: (r.approvers ?? []).map((p) => ({
+                    userId: p.user_id,
+                    email: p.email,
+                  })),
+                  assigneeInputPath: r.assignee_input_path,
+                  remindEverySeconds: r.remind_every_seconds,
+                },
         })),
       };
     },

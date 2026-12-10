@@ -62,6 +62,8 @@ import type {
   WebhookWithSecret,
   CreatedApiKey,
   Approval,
+  ApprovalSlaResponse,
+  ApprovalStatsResponse,
   ApprovalList,
   ApprovalPage,
   ApprovalStatus,
@@ -639,6 +641,24 @@ export async function getApproval(
   signal?: AbortSignal,
 ): Promise<Approval> {
   return (await client.request<Approval>(`/approvals/${seg(approvalId)}`, signal ? { signal } : {}))
+    .body;
+}
+
+/** Pending gates with their deadlines and pinned policy (REQ-489, production). */
+export async function getApprovalSla(
+  client: ApiClient,
+  signal?: AbortSignal,
+): Promise<ApprovalSlaResponse> {
+  return (await client.request<ApprovalSlaResponse>('/approvals/sla', signal ? { signal } : {}))
+    .body;
+}
+
+/** Per-workflow time to decision over the last 30 days (REQ-489, production). */
+export async function getApprovalStats(
+  client: ApiClient,
+  signal?: AbortSignal,
+): Promise<ApprovalStatsResponse> {
+  return (await client.request<ApprovalStatsResponse>('/approvals/stats', signal ? { signal } : {}))
     .body;
 }
 

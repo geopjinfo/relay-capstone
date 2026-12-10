@@ -88,6 +88,7 @@ export {
 export {
   createApprovalSlaRepository,
   type ApprovalSlaRepository,
+  type PendingGatePolicy,
   type PendingGateSla,
   type WorkflowDecisionStats,
 } from './repositories/approval-sla-repository.js';
