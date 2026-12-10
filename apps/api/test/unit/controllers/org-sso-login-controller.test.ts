@@ -21,6 +21,7 @@ function controller(now: () => number) {
         url: new URL('https://idp.acme.test/a'),
         orgId: 'org_a',
         flow: FLOW,
+        protocol: 'oidc',
       });
     },
     finish: () => Promise.reject(new Error('not used')),

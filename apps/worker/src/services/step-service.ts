@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  HoldScope,
   Repositories,
   RunError,
   RunState,
@@ -55,7 +56,13 @@ import { annotateAttempt, inAttemptSpan, inClaimSpan } from '../observability/tr
 import type { RunHandler, RunHandlerContext } from './run-handler.js';
 import { redactInput } from './redact-input.js';
 import { ledgerCalls } from './cost-calls.js';
-import { attemptHold, budgetExceeded, type AiBudgetHolds } from './budget-hold.js';
+import {
+  attemptHold,
+  budgetExceeded,
+  planLimitReached,
+  planLimitUnreadable,
+  type AiBudgetHolds,
+} from './budget-hold.js';
 import type { ConnectionResolver } from './connection-resolver.js';
 import type { SentToken } from './oauth2-tokens.js';
 import type { AiKeyChoice, AiKeyPolicy } from './ai-key-policy.js';
@@ -93,6 +100,12 @@ export interface StepServiceDeps {
    * budgets before it calls the model, and fails ai_budget_exceeded when that doesn't fit (REQ-417).
    */
   readonly aiBudgets?: AiBudgetHolds;
+  /**
+   * Multi mode on a worker whose model key is real: a step that `aiKeys` puts on the operator's
+   * key holds its most expensive outcome against the org plan's AI spend limit too, and fails
+   * plan_limit_reached when that doesn't fit (REQ-752). Absent in single mode, which reads no plan.
+   */
+  readonly planAiSpend?: AiBudgetHolds;
   /**
    * Opens the workspace's run key for an `ai` node the snapshot's `ai_routes` names (REQ-416);
    * present only when this worker can open the secrets store.
@@ -591,6 +604,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     planned: PlannedStep,
     attempt: number,
     settings: AiBudgetHolds,
+    scope: HoldScope,
   ): Promise<StepResult | null> {
     const req = attemptHold(holdInput(planned), settings, lease.leaseMs, {
       stepSeq: planned.stepSeq,
@@ -599,10 +613,18 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     const res = await ctx.exclusive(() =>
       uow.transaction(async (repos) => {
         await repos.jobs.fence(lease);
-        return { ok: true, outcome: await repos.aiBudgetHolds.hold(lease, req) };
+        return { ok: true, outcome: await repos.aiBudgetHolds.hold(lease, req, scope) };
       }),
     );
     if (res.outcome.kind === 'held') return null;
+    if (res.outcome.kind === 'plan_unreadable') {
+      ctx.log.error('plan ai spend limit is not a whole number');
+      return planLimitUnreadable();
+    }
+    if (res.outcome.kind === 'plan_exceeded') {
+      ctx.log.warn({ hold_micros: res.outcome.holdMicros }, 'plan ai spend limit reached');
+      return planLimitReached(res.outcome);
+    }
     ctx.log.warn(
       { budget_scope: res.outcome.scope, hold_micros: res.outcome.holdMicros },
       'ai budget exceeded',
@@ -735,7 +757,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           )
         : [];
 
-    const holds = deps.aiBudgets !== undefined && isModelStep(planned);
+    const holds =
+      (deps.aiBudgets !== undefined || deps.planAiSpend !== undefined) && isModelStep(planned);
     const pin = routePinOf(p, planned, result);
     const res = await ctx.exclusive(
       () =>
@@ -1210,18 +1233,27 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         : undefined;
     if (keyChoice?.kind === 'refused')
       return commitResult(lease, ctx, p, planned, keyChoice.result, attempt, null);
-    if (deps.aiBudgets !== undefined && isModelStep(planned) && planned.result === undefined) {
+    // The plan's AI spend limit caps the operator's money, so only a step on the operator's key
+    // is held to it; a routed or tenant-mock step is not (REQ-752, D-2261).
+    const planHold = deps.planAiSpend !== undefined && keyChoice?.kind === 'operator';
+    const holdSettings = deps.aiBudgets ?? deps.planAiSpend;
+    if (
+      holdSettings !== undefined &&
+      (deps.aiBudgets !== undefined || planHold) &&
+      isModelStep(planned) &&
+      planned.result === undefined
+    ) {
       // A routed node ignores its per-node model, as the executor does (D-1643): its hold is
       // priced at AI_MODEL until holds can price a route's steps (#594).
       const choice =
         routeOf(p.run, planned) === undefined
           ? modelFor(
               deps.nodeModels?.allowed,
-              deps.aiBudgets.model,
+              holdSettings.model,
               deps.nodeModels === undefined ? undefined : pinnedModels(p),
               planned.node.id,
             )
-          : { ok: true, model: deps.aiBudgets.model };
+          : { ok: true, model: holdSettings.model };
       // A model taken off the allowlist fails as the executor would, before anything is held.
       if (!choice.ok) {
         const refused = modelNotAllowed(planned.node.id, choice.model);
@@ -1232,10 +1264,14 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       const refused =
         keyChoice?.kind === 'mock'
           ? null
-          : await holdBudget(lease, ctx, planned, attempt, {
-              ...deps.aiBudgets,
-              model: choice.model,
-            });
+          : await holdBudget(
+              lease,
+              ctx,
+              planned,
+              attempt,
+              { ...holdSettings, model: choice.model },
+              { budgets: deps.aiBudgets !== undefined, plan: planHold },
+            );
       if (refused !== null) return commitResult(lease, ctx, p, planned, refused, attempt, null);
     }
     if (isAborted(ctx)) return { done: true, aborted: true };

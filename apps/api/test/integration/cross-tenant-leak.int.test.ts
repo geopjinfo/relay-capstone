@@ -15,7 +15,7 @@ import {
 } from '../leak/seed-extras.js';
 import { setTenancyMode } from '../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../support/api-harness.js';
-import { FULL_PRODUCTION } from '../support/full-production.js';
+import { FULL_PRODUCTION_MULTI } from '../support/full-production.js';
 
 // The cross-tenant API leak suite (REQ-760): every operation in openapi.production.json, called
 // as tenant A with tenant B's ids, answers as the matrix says, shows nothing of B, and leaves B's
@@ -30,17 +30,10 @@ let authB: Record<string, string>;
 
 beforeAll(async () => {
   setTenancyMode('multi');
-  // A promotion export needs an environment name before it looks the workflow up. Multi mode
-  // refuses the shared demo token and the hosted trial (REQ-701).
+  // A promotion export needs an environment name before it looks the workflow up. The env lists
+  // an operator no tenant is, so the operator routes are registered and probed (REQ-780).
   h = await startApi({
-    env: {
-      ...FULL_PRODUCTION,
-      RELAY_HOSTED_DEMO: 'false',
-      RELAY_TENANCY: 'multi',
-      RELAY_DEMO_TOKEN: '',
-      RELAY_DEMO_TOKEN_DISABLED: 'true',
-      RELAY_ENVIRONMENT: 'staging',
-    },
+    env: { ...FULL_PRODUCTION_MULTI, RELAY_ENVIRONMENT: 'staging' },
     // Registers the compile routes; a probe must 404 before anything is compiled.
     compile: () => Promise.resolve({ kind: 'failed', errors: [], attempts: 1 }),
   });
@@ -379,6 +372,30 @@ describe('side-channel suite, API answers', { shuffle: false }, () => {
     expect(own.statusCode).toBe(200);
     expect(sameAnswer({ status: own.statusCode, body: own.body }, unknown)).toBe(false);
   });
+});
+
+// The matrix calls the operator routes as A, an owner of another org; the org's own owner and
+// its API key must hear the same not-found answer, and change nothing (REQ-780).
+describe('operator routes', { shuffle: false }, () => {
+  const operatorOps = cases.filter(([op]) => op.split(' ')[1]?.startsWith('/operator/') === true);
+
+  it.each(operatorOps)(
+    "REQ-780: %s answers B's own owner session and B's API key as a route that doesn't exist",
+    async (op) => {
+      const method = methodOf(op);
+      const url = urlFor(op);
+      const before = await snapshotB();
+      for (const headers of [authB, { authorization: `Bearer ${b.apiKeyToken}` }]) {
+        const res = await h.app.inject({ method, url, headers });
+        const said = `${op} answered ${String(res.statusCode)}: ${res.body}`;
+        expect(res.statusCode, said).toBe(404);
+        expect(JSON.parse(res.body), said).toEqual({
+          error: { code: 'not_found', message: `No route for ${method} ${url}` },
+        });
+      }
+      expect(await snapshotB(), op).toBe(before);
+    },
+  );
 });
 
 // In order: upserts must come last, since each leaves A holding a row under one of B's names.

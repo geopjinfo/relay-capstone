@@ -8,6 +8,7 @@ import type {
 } from '@relay/db';
 import {
   chunkText,
+  EMBEDDING_DIMS,
   isUsableEmbedding,
   MAX_CHUNKS,
   UpstreamError,
@@ -16,6 +17,16 @@ import {
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { AiKeyRequiredError, aiKeyRequired, type OperatorKeyGate } from './operator-ai-key.js';
+import {
+  countingStorage,
+  planAdmitsStorage,
+  storageOrgToDrop,
+  storageBusy,
+  type PlanWarning,
+  type StorageAdded,
+  type StorageGate,
+  type StorageRepositories,
+} from './plan-gate.js';
 import { fail, ok, type Result } from './result.js';
 
 export type { KbDocument, KnowledgeBase } from '@relay/db';
@@ -23,9 +34,25 @@ export type { KbDocument, KnowledgeBase } from '@relay/db';
 /** One upload's whole embedding budget; each provider request has its own, shorter timeout. */
 export const UPLOAD_EMBED_DEADLINE_MS = 120_000;
 
-export interface KnowledgeBaseRepos {
+/** `plans` and `planUsage` are read only with `planStorage` set. */
+export interface KnowledgeBaseRepos extends StorageRepositories {
   readonly knowledgeBases: KnowledgeBaseRepository;
   readonly audit: Pick<AuditRepository, 'append'>;
+}
+
+/** A stored document, with the plan's storage warning when the upload crossed 80%. */
+export type UploadedKbDocument = KbDocument & { readonly planWarning?: PlanWarning };
+
+// pgvector's datum: a 4-byte length, two 2-byte fields, then 4 bytes a dimension.
+const EMBEDDING_BYTES = 8 + 4 * EMBEDDING_DIMS;
+
+/**
+ * What an upload's chunks add at most (D-2322): each text uncompressed with a 4-byte header and
+ * one full embedding, so the estimate is never below what `pg_column_size` later measures.
+ */
+export function kbChunkBytes(chunks: readonly string[]): number {
+  const enc = new TextEncoder();
+  return chunks.reduce((n, text) => n + enc.encode(text).length + 4 + EMBEDDING_BYTES, 0);
 }
 
 export interface KbUpload {
@@ -41,7 +68,7 @@ export interface KnowledgeBaseService {
   create(name: string, source: AuditSource): Promise<Result<KnowledgeBase>>;
   remove(name: string, source: AuditSource): Promise<Result<null>>;
   documents(name: string): Promise<Result<readonly KbDocument[]>>;
-  upload(name: string, doc: KbUpload, source: AuditSource): Promise<Result<KbDocument>>;
+  upload(name: string, doc: KbUpload, source: AuditSource): Promise<Result<UploadedKbDocument>>;
   removeDocument(name: string, id: string, source: AuditSource): Promise<Result<null>>;
 }
 
@@ -69,8 +96,20 @@ export function createKnowledgeBaseService(deps: {
   readonly operatorKey?: OperatorKeyGate;
   /** Told of every failed embedding with the provider's own error, which the caller never sees. */
   readonly onEmbedFailure?: (err: unknown, base: string) => void;
+  /** Multi mode (REQ-752 part four, D-2322): an upload counts against the plan's storage_bytes. */
+  readonly planStorage?: StorageGate;
 }): KnowledgeBaseService {
   const model = deps.embedder.model;
+  const { planStorage } = deps;
+  // Both checks read the org's total through the same cache; only the write's is counted in.
+  const storageHeld = (
+    repos: KnowledgeBaseRepos,
+    bytes: number,
+    admitted?: (added: StorageAdded) => void,
+  ) =>
+    planStorage === undefined
+      ? Promise.resolve(ok(null))
+      : planAdmitsStorage(repos, () => Promise.resolve(bytes), planStorage, admitted);
   return {
     async list() {
       return deps.uow.transaction(async ({ knowledgeBases }) =>
@@ -136,16 +175,21 @@ export function createKnowledgeBaseService(deps: {
     },
 
     async upload(name, doc, source) {
-      const read = await deps.uow.transaction(
-        async ({ knowledgeBases }): Promise<Result<KnowledgeBase>> => {
-          const base = await knowledgeBases.get(name);
-          return base === null ? notFound(name) : ok(base);
-        },
-      );
+      const chunks = chunkText(doc.text);
+      // An empty or oversized split adds nothing here; it is refused below as before.
+      const adding = kbChunkBytes(chunks ?? []);
+      const read = await deps.uow
+        .transaction(async (repos): Promise<Result<KnowledgeBase>> => {
+          const base = await repos.knowledgeBases.get(name);
+          if (base === null) return notFound(name);
+          if (base.embeddingModel !== model) return modelMismatch(base, model);
+          // Checked before embedding too, so an org at its limit spends nothing on the provider.
+          const held = await storageHeld(repos, adding);
+          return held.ok ? ok(base) : held;
+        })
+        .catch((err: unknown) => storageBusy<KnowledgeBase>(err));
       if (!read.ok) return read;
       const before = read.value;
-      if (before.embeddingModel !== model) return modelMismatch(before, model);
-      const chunks = chunkText(doc.text);
       // 1 MiB makes a few hundred chunks at most, far under the table's 2,000.
       if (chunks === null)
         throw new Error(`a document of at most 1 MiB made over ${String(MAX_CHUNKS)} chunks`);
@@ -187,8 +231,12 @@ export function createKnowledgeBaseService(deps: {
           'the embeddings provider returned vectors that are missing, the wrong size, all zeros or not finite',
         );
       }
-      return deps.uow.transaction(
-        async ({ knowledgeBases, audit }): Promise<Result<KbDocument>> => {
+      return countingStorage(planStorage, (admitted) =>
+        deps.uow.transaction(async (repos): Promise<Result<UploadedKbDocument>> => {
+          const { knowledgeBases, audit } = repos;
+          // The check that holds: other writes may have landed while this one embedded.
+          const held = await storageHeld(repos, adding, admitted);
+          if (!held.ok) return held;
           // A base removed, or removed and made again, while we embedded is not the one the caller
           // uploaded to. The model can't have changed: it is fixed for a base's life.
           const stored = await knowledgeBases.addDocumentToCurrent(
@@ -219,24 +267,29 @@ export function createKnowledgeBaseService(deps: {
               chunks: stored.chunkCount,
             },
           });
-          return ok(stored);
-        },
-      );
+          return ok(held.value === null ? stored : { ...stored, planWarning: held.value });
+        }),
+      ).catch((err: unknown) => storageBusy<UploadedKbDocument>(err));
     },
 
     async removeDocument(name, id, source) {
-      return deps.uow.transaction(async ({ knowledgeBases, audit }): Promise<Result<null>> => {
-        if (!(await knowledgeBases.removeDocument(name, id)))
-          return fail('not_found', `document ${id} not found in knowledge base ${name}`);
-        await recordAudit(audit, source, {
-          area: 'platform',
-          action: 'knowledge_base_document_deleted',
-          targetType: 'knowledge_base',
-          targetId: name,
-          summary: { name, document_id: id },
-        });
-        return ok(null);
-      });
+      // The cached total is dropped once the delete commits, so room shows at once here.
+      return countingStorage(planStorage, (admitted) =>
+        deps.uow.transaction(async (repos): Promise<Result<null>> => {
+          if (!(await repos.knowledgeBases.removeDocument(name, id)))
+            return fail('not_found', `document ${id} not found in knowledge base ${name}`);
+          await recordAudit(repos.audit, source, {
+            area: 'platform',
+            action: 'knowledge_base_document_deleted',
+            targetType: 'knowledge_base',
+            targetId: name,
+            summary: { name, document_id: id },
+          });
+          const orgId = await storageOrgToDrop(repos, planStorage);
+          if (orgId !== undefined) admitted({ orgId, bytes: -1 });
+          return ok(null);
+        }),
+      );
     },
   };
 }

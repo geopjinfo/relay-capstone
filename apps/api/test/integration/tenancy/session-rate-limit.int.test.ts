@@ -109,6 +109,23 @@ describe('signed-in request limit in multi mode (REQ-787)', () => {
     expect((await runs(h, bob.cookies[0] ?? '')).statusCode).toBe(200);
   });
 
+  it('REQ-787: GET /auth/session is not counted, so a user over the limit still opens the console signed in and meets the 429 on its data calls', async () => {
+    const { userId, cookies } = await member(h);
+    const [cookie = ''] = cookies;
+    for (let i = 0; i < 3; i++) expect((await runs(h, cookie)).statusCode).toBe(200);
+    expect((await runs(h, cookie)).statusCode).toBe(429);
+    for (let i = 0; i < 5; i++) {
+      const res = await h.app.inject({ method: 'GET', url: '/auth/session', headers: { cookie } });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    const rows = await h.db
+      .selectFrom('rate_limit_buckets')
+      .select(['hits'])
+      .where('bucket_sha256', '=', bucketKey('session', userId))
+      .execute();
+    expect(rows).toEqual([{ hits: 4 }]);
+  });
+
   it('REQ-787: requests refused for CSRF still count against the limit', async () => {
     const { cookies } = await member(h);
     const [cookie = ''] = cookies;

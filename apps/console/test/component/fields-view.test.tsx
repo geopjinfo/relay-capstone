@@ -211,4 +211,26 @@ describe('Fields view (REQ-360)', () => {
     expect(screen.queryByRole('group', { name: 'Trigger input as JSON' })).toBeNull();
     expect(await axeViolations(document.body)).toEqual([]);
   });
+
+  it('REQ-360: a nested group stacks label over value once its own column is narrow, instead of squeezing', () => {
+    render(
+      <FieldsView
+        value={{ body: { item: 'Wireless earbuds', nested: { deep: 'x' } } }}
+        label="Output"
+      />,
+    );
+    const group = screen.getByRole('group', { name: 'Output' });
+    expect(group).toHaveClass('@container');
+    const lists = group.querySelectorAll('dl');
+    expect(lists.length).toBe(3);
+    for (const dl of lists) {
+      expect(dl).toHaveClass(
+        'grid-cols-1',
+        '@[22rem]:grid-cols-[minmax(6rem,12rem)_minmax(0,1fr)]',
+      );
+      // Each list sits in a container that measures its own column.
+      expect(dl.parentElement?.closest('.\\@container')).not.toBeNull();
+    }
+    for (const dd of group.querySelectorAll('dd')) expect(dd).toHaveClass('@container');
+  });
 });

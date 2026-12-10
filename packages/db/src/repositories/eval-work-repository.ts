@@ -86,11 +86,13 @@ export interface EvalWorkRepository {
    * Leases the oldest queued run, or a running one whose lease lapsed, for `leaseSeconds`.
    * SKIP LOCKED, so two workers never take the same run. Null when none is due. Without
    * `routes` (a worker that can't open run keys), runs that call a route are left for another.
+   * With `skipSuspendedOrgs` (multi mode, REQ-780), a suspended org's runs, queued or expired,
+   * are left as they are until the suspension is lifted.
    */
   claim(
     owner: string,
     leaseSeconds: number,
-    options?: { readonly routes: boolean },
+    options?: { readonly routes: boolean; readonly skipSuspendedOrgs?: boolean },
   ): Promise<ClaimedEvalRun | null>;
   /**
    * Pins the route version a routed run's first answer came from, once; true when it is pinned
@@ -291,6 +293,12 @@ export function createEvalWorkRepository(
       const unreadable: { run: { id: string; message: string } | null } = { run: null };
       const claimed = await inScope(async (db) => {
         const routes = options?.routes ?? false;
+        // Empty, with no whitespace of its own, when off: single mode sends the claim unchanged.
+        const notSuspended =
+          options?.skipSuspendedOrgs === true
+            ? sql`
+               AND r.workspace_id <> ALL ((SELECT relay_suspended_workspace_ids())::text[])`
+            : sql``;
         const res = await sql<{
           id: string;
           workspace_id: string;
@@ -306,7 +314,7 @@ export function createEvalWorkRepository(
             SELECT r.id FROM eval_runs r
              WHERE (r.state = 'queued'
                 OR (r.state = 'running' AND r.lease_expires_at <= now()))
-               AND (${routes} OR r.route IS NULL)
+               AND (${routes} OR r.route IS NULL)${notSuspended}
              ORDER BY r.created_at
              LIMIT 1
                FOR UPDATE SKIP LOCKED

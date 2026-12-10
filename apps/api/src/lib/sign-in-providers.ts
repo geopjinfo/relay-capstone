@@ -32,6 +32,8 @@ export interface ProviderFlow {
   readonly intent: ProviderIntent;
   /** An org invite to accept once signed in (REQ-732); null when there is none. */
   readonly invite: string | null;
+  /** The terms version the person accepted on the sign-up page (REQ-727); null otherwise. */
+  readonly terms: string | null;
   readonly state: string;
   readonly nonceSeed: string;
   readonly codeVerifier: string;
@@ -62,11 +64,13 @@ export function newFlow(
   intent: ProviderIntent,
   invite: string | null,
   maxAgeSeconds: number,
+  terms: string | null = null,
 ): ProviderFlow {
   return {
     provider,
     intent,
     invite,
+    terms,
     state: random43(),
     nonceSeed: random43(),
     codeVerifier: random43(),
@@ -90,6 +94,8 @@ const flowValue = z.tuple([
     .string()
     .regex(/^[0-9]{10}$/)
     .transform(Number),
+  // The terms version may hold a dot, the cookie's separator, so it travels base64url-encoded.
+  z.union([z.literal('-'), z.string().regex(/^[A-Za-z0-9_-]{1,56}$/)]),
 ]);
 
 /** The Set-Cookie value for a new flow, stamped with the time it started. */
@@ -104,6 +110,7 @@ export function providerFlowCookie(flow: ProviderFlow, nowMs: number): string {
     flow.codeVerifier,
     String(flow.maxAgeSeconds),
     issued,
+    flow.terms === null ? '-' : Buffer.from(flow.terms, 'utf8').toString('base64url'),
   ].join('.');
   return `${PROVIDER_FLOW_COOKIE}=${value}; Path=/; Max-Age=${String(PROVIDER_FLOW_SECONDS)}; Secure; HttpOnly; SameSite=Lax`;
 }
@@ -117,9 +124,12 @@ export function providerFlowFrom(
   cookieHeader: string | undefined,
   nowMs: number,
 ): ProviderFlow | null {
-  const parsed = flowValue.safeParse(cookieFrom(cookieHeader, PROVIDER_FLOW_COOKIE)?.split('.'));
+  const parts = cookieFrom(cookieHeader, PROVIDER_FLOW_COOKIE)?.split('.');
+  // A flow started before the terms segment existed carries none; it lasts 10 minutes at most.
+  if (parts?.length === 8) parts.push('-');
+  const parsed = flowValue.safeParse(parts);
   if (!parsed.success) return null;
-  const [provider, intent, invite, state, nonceSeed, codeVerifier, maxAgeSeconds, issued] =
+  const [provider, intent, invite, state, nonceSeed, codeVerifier, maxAgeSeconds, issued, terms] =
     parsed.data;
   const age = nowMs / 1_000 - issued;
   if (!(age >= -60 && age <= PROVIDER_FLOW_SECONDS)) return null;
@@ -127,6 +137,7 @@ export function providerFlowFrom(
     provider,
     intent,
     invite: invite === '-' ? null : invite,
+    terms: terms === '-' ? null : Buffer.from(terms, 'base64url').toString('utf8'),
     state,
     nonceSeed,
     codeVerifier,

@@ -1089,3 +1089,31 @@ it('REQ-444: an unchanged setting says so, and a long history says it is cut', a
   await user.click(row.getByRole('button', { name: 'Show history' }));
   expect(await row.findByText('Showing the latest 100 versions.')).toBeInTheDocument();
 });
+
+it('REQ-434: the setting that saved shows a Saved mark beside its Save button, the others none', async () => {
+  const user = userEvent.setup();
+  let current = limits;
+  renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: {
+      [`GET ${runtimePath}`]: () => json(200, current),
+      [`PUT ${runtimePath}/api_key`]: () => {
+        const updated = { ...storedLimit, key: 'api_key', value: 600, version: 1 };
+        current = current.map((setting) => (setting.key === updated.key ? updated : setting));
+        return json(200, updated);
+      },
+    },
+  });
+  const row = within(await screen.findByRole('article', { name: 'Requests per API key' }));
+  expect(row.queryByText('Saved')).toBeNull();
+  await user.click(row.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Setting saved.')).toBeInTheDocument();
+  const mark = await row.findByText('Saved');
+  // The page's status line already announces it; the mark is for the eye.
+  expect(mark.closest('[data-saved-mark]')).toHaveAttribute('aria-hidden', 'true');
+  expect(mark.closest('[data-saved-mark]')?.querySelector('svg.saved-check path')).toHaveAttribute(
+    'pathLength',
+    '1',
+  );
+  expect(document.querySelectorAll('[data-saved-mark] svg')).toHaveLength(1);
+});

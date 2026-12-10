@@ -1,6 +1,6 @@
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
-import type { OperatorOrg, OperatorRepository } from '@relay/db';
+import type { OperatorGrantHistoryItem, OperatorOrg, OperatorRepository } from '@relay/db';
 import { createOperatorService } from '../../../src/services/operator-service.js';
 
 const log = pino({ level: 'silent' });
@@ -21,14 +21,34 @@ const org = (id: string, over: Partial<OperatorOrg> = {}): OperatorOrg => ({
   ...over,
 });
 
-function repo(orgs: OperatorOrg[], outcome: 'set' | 'no_plan' | 'unknown_org' = 'set') {
-  const calls: { since: string[]; overrides: unknown[] } = { since: [], overrides: [] };
+function repo(
+  orgs: OperatorOrg[],
+  outcome: 'set' | 'no_plan' | 'unknown_org' = 'set',
+  history: readonly OperatorGrantHistoryItem[] = [],
+) {
+  const calls: { since: string[]; overrides: unknown[]; historyLimits: number[] } = {
+    since: [],
+    overrides: [],
+    historyLimits: [],
+  };
   const r: OperatorRepository = {
     list: (after, limit, since) => {
       calls.since.push(since);
-      return Promise.resolve(orgs.filter((o) => after === null || o.orgId > after).slice(0, limit));
+      return Promise.resolve(
+        orgs
+          .filter((o) => after === null || o.orgId > after)
+          .slice(0, limit)
+          .map((o) => ({ ...o, supportActive: o.orgId === 'org_granted' })),
+      );
     },
-    get: (id) => Promise.resolve(orgs.find((o) => o.orgId === id) ?? null),
+    grantHistory: (id, limit) => {
+      calls.historyLimits.push(limit);
+      return Promise.resolve(orgs.some((o) => o.orgId === id) ? history : null);
+    },
+    get: (id) => {
+      const o = orgs.find((x) => x.orgId === id);
+      return Promise.resolve(o === undefined ? null : { ...o, activeGrant: null });
+    },
     setLimitsOverride: (_id, override) => {
       calls.overrides.push(override);
       return Promise.resolve(outcome);
@@ -104,5 +124,92 @@ describe('operator service (REQ-780)', () => {
       ok: false,
       error: { code: 'not_found' },
     });
+  });
+
+  it("REQ-780: request limits are overridden like the counted ones and win over the plan's in the effective limits", async () => {
+    const { r, calls } = repo([
+      org('org_a', {
+        limits: { requests_per_window: 1200, api_key_requests_per_window: 300 },
+        limitsOverride: { requests_per_window: 50, api_key_requests_per_window: null },
+      }),
+    ]);
+    const svc = createOperatorService({ repo: r });
+    await svc.setLimits('org_a', { requests_per_window: 50, workflows: 5 }, ACTOR, log);
+    expect(calls.overrides).toEqual([{ requests_per_window: 50, workflows: 5 }]);
+    const a = await svc.get('org_a');
+    expect(a.ok && a.value.planLimits).toEqual({
+      requests_per_window: 1200,
+      api_key_requests_per_window: 300,
+    });
+    // Null hands the key back to the install's default, ahead of the plan's value.
+    expect(a.ok && a.value.effectiveLimits).toMatchObject({
+      requests_per_window: 50,
+      api_key_requests_per_window: null,
+    });
+  });
+
+  it("REQ-780: a request limit the plan's schema refuses is refused before anything is stored", async () => {
+    const { r, calls } = repo([org('org_a')]);
+    const svc = createOperatorService({ repo: r });
+    for (const bad of [{ requests_per_window: 0 }, { api_key_requests_per_window: 1_000_001 }]) {
+      expect(await svc.setLimits('org_a', bad, ACTOR, log)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_request' },
+      });
+    }
+    expect(calls.overrides).toEqual([]);
+  });
+});
+
+describe('operator support grant history (REQ-781)', () => {
+  const NOW = new Date('2026-12-10T12:00:00Z');
+  const at = (iso: string) => new Date(iso);
+  const grant = (
+    id: string,
+    over: Partial<OperatorGrantHistoryItem> = {},
+  ): OperatorGrantHistoryItem => ({
+    id,
+    grantedBy: 'usr_owner',
+    createdAt: at('2026-12-10T10:00:00Z'),
+    expiresAt: at('2026-12-10T14:00:00Z'),
+    revokedAt: null,
+    state: 'active',
+    ...over,
+  });
+
+  it('REQ-781: each grant keeps the state the database read, in the order read', async () => {
+    const { r, calls } = repo([org('org_a')], 'set', [
+      grant('sgr_active'),
+      // The process clock says this one still runs; the database said expired, and that wins.
+      grant('sgr_db_expired', { expiresAt: at('2026-12-10T12:00:01Z'), state: 'expired' }),
+      grant('sgr_revoked', { revokedAt: at('2026-12-10T11:00:00Z'), state: 'revoked' }),
+    ]);
+    const svc = createOperatorService({ repo: r, now: () => NOW });
+    const res = await svc.grantHistory('org_a', 20);
+    expect(res.ok && res.value.map((g) => [g.id, g.state])).toEqual([
+      ['sgr_active', 'active'],
+      ['sgr_db_expired', 'expired'],
+      ['sgr_revoked', 'revoked'],
+    ]);
+    expect(calls.historyLimits).toEqual([20]);
+  });
+
+  it('REQ-781: an unknown org has no history: not found', async () => {
+    const svc = createOperatorService({ repo: repo([org('org_a')]).r });
+    expect(await svc.grantHistory('org_missing', 50)).toMatchObject({
+      ok: false,
+      error: { code: 'not_found' },
+    });
+    const empty = await svc.grantHistory('org_a', 50);
+    expect(empty.ok && empty.value).toEqual([]);
+  });
+
+  it('REQ-781: each list row carries whether the org has a support grant active now', async () => {
+    const svc = createOperatorService({ repo: repo([org('org_a'), org('org_granted')]).r });
+    const page = await svc.list(null, 50);
+    expect(page.ok && page.value.orgs.map((o) => [o.org.orgId, o.supportActive])).toEqual([
+      ['org_a', false],
+      ['org_granted', true],
+    ]);
   });
 });

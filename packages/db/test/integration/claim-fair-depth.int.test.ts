@@ -1,7 +1,13 @@
-import { Kysely, PostgresDialect, type CompiledQuery } from 'kysely';
+import { Kysely, PostgresDialect, sql, type CompiledQuery } from 'kysely';
 import type pg from 'pg';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { createPool, createRepositories, type Database } from '@relay/db';
+import {
+  createPool,
+  createRepositories,
+  type ClaimFilter,
+  type Database,
+  type JobRepository,
+} from '@relay/db';
 import { insertWorkflow } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
@@ -27,7 +33,10 @@ const nodes = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(nodes)
 
 class RolledBack extends Error {}
 
-async function claimSql(): Promise<CompiledQuery> {
+async function claimSql(
+  claim: (jobs: JobRepository) => Promise<unknown> = (jobs) =>
+    jobs.claimFair('w-depth', 20_000, null),
+): Promise<CompiledQuery> {
   const seen: CompiledQuery[] = [];
   const kdb = new Kysely<Database>({
     dialect: new PostgresDialect({ pool }),
@@ -38,21 +47,25 @@ async function claimSql(): Promise<CompiledQuery> {
   await kdb
     .transaction()
     .execute(async (trx) => {
-      await createRepositories(trx).jobs.claimFair('w-depth', 20_000, null);
+      // As the worker claims: across workspaces (REQ-714).
+      await sql`SELECT set_config('relay.workspace_id', '*', true)`.execute(trx);
+      await claim(createRepositories(trx).jobs);
       throw new RolledBack();
     })
     .catch((err: unknown) => {
       if (!(err instanceof RolledBack)) throw err;
     });
-  const claim = seen.find((q) => q.sql.includes('SKIP LOCKED'));
-  if (claim === undefined) throw new Error('claimFair sent no SKIP LOCKED statement');
-  return claim;
+  const sent = seen.find((q) => q.sql.includes('SKIP LOCKED'));
+  if (sent === undefined) throw new Error('the claim sent no SKIP LOCKED statement');
+  return sent;
 }
 
-async function explain(query: CompiledQuery): Promise<ExplainResult> {
+async function explain(query: CompiledQuery, acrossWorkspaces = false): Promise<ExplainResult> {
   const client = await db.pool.connect();
   try {
     await client.query('BEGIN');
+    // The plan cap's function answers only for a claim across workspaces, as the worker's are.
+    if (acrossWorkspaces) await client.query(`SELECT set_config('relay.workspace_id', '*', true)`);
     const res = await client.query<{ 'QUERY PLAN': readonly ExplainResult[] }>(
       `EXPLAIN (ANALYZE, FORMAT JSON) ${query.sql}`,
       [...query.parameters],
@@ -126,4 +139,112 @@ it('REQ-742: the fair claim stays within the claim budget and never scans jobs',
     .filter((n) => n['Node Type'] === 'Seq Scan' && n['Relation Name'] === 'jobs');
   expect(seq).toEqual([]);
   expect(best).toBeLessThan(CLAIM_BUDGET_MS);
+});
+
+// REQ-780 part two (D-2265): suspending the deep-backlog org (org_default) costs the fair claim
+// nothing, as it drops the org before its probe.
+const MULTI: ClaimFilter = { skipSuspendedOrgs: true };
+
+it('REQ-780: with the deep-backlog org suspended the fair claim stays within budget and never scans jobs', async () => {
+  await db.pool.query(
+    `INSERT INTO org_suspensions (org_id, reason, suspended_by) VALUES ('org_default', 'x', 'usr_op')`,
+  );
+  try {
+    const query = await claimSql((jobs) => jobs.claimFair('w-depth', 20_000, null, [], MULTI));
+    await explain(query);
+    const runs = [await explain(query), await explain(query), await explain(query)];
+    const best = Math.min(...runs.map((p) => p['Execution Time']));
+    const seq = runs
+      .flatMap((p) => nodes(p.Plan))
+      .filter((n) => n['Node Type'] === 'Seq Scan' && n['Relation Name'] === 'jobs');
+    expect(seq).toEqual([]);
+    expect(best).toBeLessThan(CLAIM_BUDGET_MS);
+    // claimNext walks past the suspended org's 10,000 due jobs in the index, each dropped by the
+    // org filter before the run lookup: slower than the fair claim, still inside the budget.
+    const next = await claimSql((jobs) => jobs.claimNext('w-depth', 20_000, [], MULTI));
+    await explain(next);
+    const walked = [await explain(next), await explain(next), await explain(next)];
+    expect(Math.min(...walked.map((p) => p['Execution Time']))).toBeLessThan(CLAIM_BUDGET_MS);
+  } finally {
+    await db.pool.query(`DELETE FROM org_suspensions WHERE org_id = 'org_default'`);
+  }
+});
+
+// REQ-744 (D-2024): with plan caps, the claim reads every org's cap once and joins it to the
+// candidate orgs. With many orgs due, each with a plan row, it still stays within budget.
+const CAPPED_ORGS = 200;
+
+it('REQ-744: with plan caps and 200 due orgs on plans the fair claim stays within budget, at most 2 ms over the uncapped claim', async () => {
+  await db.pool.query(
+    `INSERT INTO organizations (id, name) SELECT 'org_c' || g, 'org_c' || g FROM generate_series(1, $1::int) g`,
+    [CAPPED_ORGS],
+  );
+  await db.pool.query(
+    `INSERT INTO workspaces (id, org_id, name)
+     SELECT 'ws_c' || g, 'org_c' || g, 'ws_c' || g FROM generate_series(1, $1::int) g`,
+    [CAPPED_ORGS],
+  );
+  const wfIds: string[] = [];
+  for (let g = 1; g <= CAPPED_ORGS; g++) {
+    wfIds.push(await insertWorkflow(db.pool, { workspaceId: `ws_c${String(g)}` }));
+  }
+  await db.pool.query(
+    `WITH r AS (
+       INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id,
+                         workspace_id)
+       SELECT 'run_c' || w.workspace_id, w.id, w.definition, 'queued', 'manual', 't', w.workspace_id
+         FROM workflows w WHERE w.id = ANY($1::text[])
+       RETURNING id, workspace_id)
+     INSERT INTO jobs (run_id, state, workspace_id) SELECT id, 'ready', workspace_id FROM r`,
+    [wfIds],
+  );
+  // Every org gets a cap, org_default's plan included; the finally puts it back.
+  const saved = await db.pool.query<{ org_id: string; limits: unknown }>(
+    'SELECT org_id, limits FROM org_plans',
+  );
+  await db.pool.query(
+    `INSERT INTO org_plans (org_id, plan_key, limits)
+     SELECT id, 'free', '{"running_jobs": 2}' FROM organizations
+     ON CONFLICT (org_id) DO UPDATE SET limits = EXCLUDED.limits`,
+  );
+  await db.pool.query('ANALYZE jobs');
+  try {
+    const query = await claimSql((jobs) =>
+      jobs.claimFair('w-depth', 20_000, null, [], MULTI, true),
+    );
+    expect(query.sql).toMatch(/relay_org_running_caps/);
+    await explain(query, true);
+    const runs = [
+      await explain(query, true),
+      await explain(query, true),
+      await explain(query, true),
+    ];
+    const seq = runs
+      .flatMap((p) => nodes(p.Plan))
+      .filter((n) => n['Node Type'] === 'Seq Scan' && n['Relation Name'] === 'jobs');
+    expect(seq).toEqual([]);
+    const best = Math.min(...runs.map((p) => p['Execution Time']));
+    expect(best).toBeLessThan(CLAIM_BUDGET_MS);
+    // The same claim with caps off, on the same data: reading the caps once adds little.
+    const uncapped = await claimSql((jobs) => jobs.claimFair('w-depth', 20_000, null, [], MULTI));
+    await explain(uncapped, true);
+    const off = [
+      await explain(uncapped, true),
+      await explain(uncapped, true),
+      await explain(uncapped, true),
+    ];
+    expect(best - Math.min(...off.map((p) => p['Execution Time']))).toBeLessThan(2);
+  } finally {
+    await db.pool.query(`DELETE FROM jobs WHERE run_id LIKE 'run_c%'`);
+    await db.pool.query(`DELETE FROM runs WHERE id LIKE 'run_c%'`);
+    await db.pool.query(`DELETE FROM org_plans WHERE org_id <> ALL ($1::text[])`, [
+      saved.rows.map((r) => r.org_id),
+    ]);
+    for (const r of saved.rows) {
+      await db.pool.query('UPDATE org_plans SET limits = $2 WHERE org_id = $1', [
+        r.org_id,
+        r.limits,
+      ]);
+    }
+  }
 });

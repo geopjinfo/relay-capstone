@@ -1,4 +1,4 @@
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import type { Lease } from '@relay/engine';
 import { z } from 'zod';
 import { RepositoryError } from '../errors.js';
@@ -20,7 +20,19 @@ export type ClaimOutcome = {
   readonly waitedMs: number;
   /** The run's workspace, which the worker acts in for this lease (REQ-714 part two). */
   readonly workspaceId: string;
+  /** The job's org, which picks the org egress exception for its calls (REQ-719); null if unset. */
+  readonly orgId: string | null;
 };
+
+/**
+ * Which orgs' jobs a claim may take (REQ-780 part two, D-2265), and so which the queue counts
+ * include (D-2269). Multi mode passes `skipSuspendedOrgs`, so a suspended org's due jobs and
+ * expired leases stay as they are until the suspension is lifted, and the counts leave them out;
+ * without it the statements are the ones before suspension.
+ */
+export interface ClaimFilter {
+  readonly skipSuspendedOrgs: boolean;
+}
 
 /**
  * The keyed claim found a due job but couldn't take it this time: another transaction holds its
@@ -67,6 +79,11 @@ export const ORG_DUE_CAP = 10_000;
  * the cap it bounds the read whatever the number of flooded orgs, as the KEDA count's 100,000.
  */
 export const ORG_DUE_BUDGET = 100_000;
+/**
+ * How much of the suspended orgs' due jobs and expired leases the multi-mode due count reads to
+ * take off (D-2269); its unfiltered scan reads up to the 100,000 cap plus this.
+ */
+const SUSPENDED_WORK_CAP = 100_000;
 /** Taken per read with pg_try_advisory_xact_lock, so at most one worker's read runs at a time. */
 const ORG_DUE_LOCK = 7_450_745;
 
@@ -124,6 +141,7 @@ export interface JobRepository {
     owner: string,
     leaseMs: number,
     features?: readonly string[],
+    filter?: ClaimFilter,
   ): Promise<ClaimOutcome | null>;
   /**
    * claimNext for a worker with RELAY_CONCURRENCY_KEYS (REQ-264, D-1694, D-1695): the same probes,
@@ -139,6 +157,7 @@ export interface JobRepository {
     owner: string,
     leaseMs: number,
     features?: readonly string[],
+    filter?: ClaimFilter,
   ): Promise<ClaimOutcome | ClaimContended | null>;
   /**
    * claimNext for a worker with RELAY_FAIR_CLAIM (REQ-742, D-2014): an expired lease first, as
@@ -146,12 +165,17 @@ export interface JobRepository {
    * among those, was served longest ago, skipping orgs at `orgCap` live leases (null: no cap).
    * The cap is soft: claims racing in one org each count committed leases only.
    * With one org it takes the same job claimNext would. Lock order: jobs, runs, org_claim_marks.
+   * With `planCaps` (multi mode, REQ-744) an org is also skipped at its plan's `running_jobs`
+   * live leases: an implicit org-wide concurrency key. A reclaim ignores both caps.
+   * A suspended org is dropped from the org list, so it is never probed (REQ-780, D-2265).
    */
   claimFair(
     owner: string,
     leaseMs: number,
     orgCap: number | null,
     features?: readonly string[],
+    filter?: ClaimFilter,
+    planCaps?: boolean,
   ): Promise<ClaimOutcome | null>;
   /** Claims up to limit jobs, with the same eligibility and transaction contract as claimNext. */
   claimBatch(
@@ -159,18 +183,28 @@ export interface JobRepository {
     leaseMs: number,
     limit: number,
     features?: readonly string[],
+    filter?: ClaimFilter,
   ): Promise<ClaimOutcome[]>;
-  /** One grouped count over `jobs`, outside any lease, for the metrics scrape. */
-  depthByState(): Promise<QueueDepth>;
-  /** The KEDA trigger's count of due and leased jobs, capped at 100,000. */
-  countDueOrLeased(): Promise<number>;
+  /**
+   * One grouped count over `jobs`, outside any lease, for the metrics scrape. With
+   * `skipSuspendedOrgs` a suspended org's jobs are left out, except a lease a worker still holds.
+   */
+  depthByState(filter?: ClaimFilter): Promise<QueueDepth>;
+  /**
+   * The KEDA trigger's count of due and leased jobs, capped at 100,000. With `skipSuspendedOrgs`
+   * a suspended org's due jobs and expired leases are taken off, as no claim takes them, reading
+   * no more of them than SUSPENDED_WORK_CAP, so the count can be over (never under) past it; the
+   * PostgreSQL trigger's statement is the one without the filter.
+   */
+  countDueOrLeased(filter?: ClaimFilter): Promise<number>;
   /**
    * Due ready jobs per org for the `topN` orgs with the most, the rest summed (REQ-745). Finds
    * orgs by a loose scan of `jobs_ready_org_run_at_idx` and counts each one's due jobs from the
    * same index, no further than ORG_DUE_CAP per org and ORG_DUE_BUDGET in all. A periodic
-   * metrics read, never the claim's.
+   * metrics read, never the claim's. With `skipSuspendedOrgs` a suspended org counts 0 without
+   * its jobs being read, so it is left out.
    */
-  dueByOrg(topN: number): Promise<DueByOrg>;
+  dueByOrg(topN: number, filter?: ClaimFilter): Promise<DueByOrg>;
   /**
    * Takes the org due read's transaction-scoped advisory lock without waiting; false when another
    * worker's read holds it. Released at commit, so it is held for the read and nothing else.
@@ -256,6 +290,87 @@ const claimableRun = (features: readonly string[]) => sql<boolean>`(
   SELECT r.status NOT IN ('succeeded', 'failed', 'cancelled')
          AND r.required_features <@ ${features}::text[]
     FROM runs r WHERE r.id = j.run_id)`;
+
+/**
+ * Passes over a suspended org's jobs (REQ-780, D-2265): the org ids come from a definer function,
+ * once per statement as an InitPlan, so a walked job costs a scan of a short array. Empty when
+ * the filter is off, and appended with no whitespace of its own, so the statement text is then
+ * byte for byte the one before suspension.
+ */
+const notSuspended = (column: 'j.org_id' | 'o.org_id', filter: ClaimFilter | undefined) =>
+  filter?.skipSuspendedOrgs === true
+    ? sql<boolean>`
+             AND ${column === 'j.org_id' ? sql`j.org_id` : sql`o.org_id`} <> ALL ((SELECT relay_suspended_org_ids())::text[])`
+    : sql``;
+
+/**
+ * The fair claim's plan running cap (REQ-744, D-2024): an org at its plan's `running_jobs` live
+ * leases is skipped. Sent only in multi mode, so a single-mode statement is the one it was. The
+ * caps come through a definer function (migration 0193), read once per claim, as the worker has
+ * no grant on the plans.
+ */
+const planRunningCap = (planCaps: boolean) =>
+  planCaps
+    ? sql<boolean>`
+             AND coalesce(l.n, 0) < coalesce(pc.cap, 'Infinity'::numeric)`
+    : sql``;
+
+/** Joins each candidate org to its plan cap, from the caps read once per claim (REQ-744). */
+const planCapsJoin = (planCaps: boolean) =>
+  planCaps
+    ? sql`
+            LEFT JOIN caps pc ON pc.org_id = o.org_id`
+    : sql``;
+
+/** The plan caps, read once per fair claim with plan caps on (REQ-744). */
+const planCapsCte = (planCaps: boolean) =>
+  planCaps ? sql`, caps AS MATERIALIZED (SELECT org_id, cap FROM relay_org_running_caps())` : sql``;
+
+/**
+ * The multi-mode queue depth's condition (REQ-780, D-2269): a suspended org's jobs are left out,
+ * since no claim takes them, except a lease a worker still holds, which is work on a worker.
+ */
+const countedUnlessSuspended = sql<boolean>`(org_id <> ALL ((SELECT relay_suspended_org_ids())::text[])
+          OR (state = 'leased' AND lease_expires_at > now()))`;
+
+/**
+ * The multi-mode KEDA due count (REQ-780, D-2269), bounded however deep a suspended backlog is:
+ * the trigger's unfiltered scan, capped at `count + suspended`, less the suspended orgs' due jobs
+ * (each org from `jobs_ready_org_run_at_idx`) and expired leases, capped at `suspended`, then
+ * clamped to `[0, count]`. Exact while that work is within `suspended`; past it, over, never under.
+ * Exported for the plan test, which runs it with caps below its backlog.
+ */
+export const dueOrLeasedLessSuspended = (caps: {
+  readonly count: number;
+  readonly suspended: number;
+}): RawBuilder<{ count: string }> => {
+  const count = sql.lit(caps.count);
+  const scan = sql.lit(caps.count + caps.suspended);
+  const suspended = sql.lit(caps.suspended);
+  return sql<{ count: string }>`SELECT GREATEST(LEAST(t.n - s.n, ${count}), 0) AS count
+          FROM (SELECT count(*) AS n FROM (SELECT 1 FROM jobs WHERE state = 'leased'
+            OR (state = 'ready' AND run_at <= now()
+            AND run_at + priority_ms * interval '1 millisecond' <= now())
+            LIMIT ${scan}) AS work) t,
+          (SELECT count(*) AS n FROM (
+            (SELECT 1 FROM unnest((SELECT relay_suspended_org_ids())::text[]) AS o(org_id)
+               CROSS JOIN LATERAL (SELECT 1 FROM jobs j
+                 WHERE j.state = 'ready' AND j.org_id = o.org_id AND j.run_at <= now()
+                   AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()
+                 LIMIT ${suspended}) d)
+            UNION ALL
+            (SELECT 1 FROM jobs j
+              WHERE j.state = 'leased' AND j.lease_expires_at <= now()
+                AND j.org_id = ANY ((SELECT relay_suspended_org_ids())::text[]))
+            LIMIT ${suspended}) AS held) s`;
+};
+
+/** The suspended-org check on the org a read is about to count, so its jobs are never read. */
+const orgNotSuspended = (org: 'f' | 'nx', filter: ClaimFilter | undefined) =>
+  filter?.skipSuspendedOrgs === true
+    ? sql`
+                  AND ${org === 'f' ? sql`f.org_id` : sql`nx.org_id`} <> ALL ((SELECT relay_suspended_org_ids())::text[])`
+    : sql``;
 
 /**
  * The keyed claim's prefilter (REQ-264): every key's leased jobs, counted once per claim from
@@ -374,7 +489,12 @@ export function createJobRepository(
         reclaim_count: sql<number>`reclaim_count + ${row.reclaimed ? 1 : 0}`,
       })
       .where('id', '=', row.run_id)
-      .returning(['reclaim_count', 'workspace_id'])
+      // The job row this transaction just leased, so the org costs no extra statement.
+      .returning([
+        'reclaim_count',
+        'workspace_id',
+        sql<string | null>`(SELECT j.org_id FROM jobs j WHERE j.run_id = runs.id)`.as('org_id'),
+      ])
       .executeTakeFirst();
     if (run === undefined) {
       throw new RepositoryError('unexpected_row', `claimed job ${row.run_id} has no run`);
@@ -392,6 +512,7 @@ export function createJobRepository(
       lastError: row.last_error,
       waitedMs: row.waited_ms,
       workspaceId: run.workspace_id,
+      orgId: run.org_id,
     };
   }
 
@@ -504,7 +625,7 @@ export function createJobRepository(
         .execute();
     },
 
-    async claimNext(owner, leaseMs, features = []) {
+    async claimNext(owner, leaseMs, features = [], filter) {
       // Only due jobs of runs that aren't terminal; an expired lease is claimable, so recovery
       // is the normal claim. FOR UPDATE OF j locks the job row only (SAD 9b).
       //
@@ -526,7 +647,7 @@ export function createJobRepository(
             FROM jobs j
            WHERE j.state = 'leased' AND j.lease_expires_at < now()
              AND j.run_at <= now()
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
            ORDER BY j.lease_expires_at
            LIMIT 1
              FOR UPDATE OF j SKIP LOCKED
@@ -538,7 +659,7 @@ export function createJobRepository(
            WHERE NOT EXISTS (SELECT 1 FROM expired)
              AND j.state = 'ready' AND j.run_at <= now()
              AND ${dueWithCredit}
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
            ORDER BY j.run_at
            LIMIT 1
              FOR UPDATE OF j SKIP LOCKED
@@ -562,7 +683,7 @@ export function createJobRepository(
       return startRun(row, owner, leaseMs);
     },
 
-    async claimKeyed(owner, leaseMs, features = []) {
+    async claimKeyed(owner, leaseMs, features = [], filter) {
       const feats = [...features];
       // S1: claimNext's two probes without the UPDATE, plus the room prefilter.
       const { rows } = await sql<{
@@ -585,7 +706,7 @@ export function createJobRepository(
             FROM jobs j
            WHERE j.state = 'leased' AND j.lease_expires_at < now()
              AND j.run_at <= now()
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
              AND ${keyHasRoom('leased')}
            ORDER BY j.lease_expires_at
            LIMIT 1
@@ -600,7 +721,7 @@ export function createJobRepository(
            WHERE NOT EXISTS (SELECT 1 FROM expired)
              AND j.state = 'ready' AND j.run_at <= now()
              AND ${dueWithCredit}
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
              AND ${keyHasRoom('ready')}
              AND ${throttleHasRoom}
            ORDER BY j.run_at
@@ -673,7 +794,7 @@ export function createJobRepository(
       );
     },
 
-    async claimFair(owner, leaseMs, orgCap, features = []) {
+    async claimFair(owner, leaseMs, orgCap, features = [], filter, planCaps = false) {
       if (orgCap !== null && (!Number.isInteger(orgCap) || orgCap < 1 || orgCap > 2_147_483_647)) {
         throw new RangeError(`orgCap must be a positive integer or null, got ${String(orgCap)}`);
       }
@@ -699,7 +820,7 @@ export function createJobRepository(
             FROM jobs j
            WHERE j.state = 'leased' AND j.lease_expires_at < now()
              AND j.run_at <= now()
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
            ORDER BY j.lease_expires_at
            LIMIT 1
              FOR UPDATE OF j SKIP LOCKED
@@ -714,13 +835,13 @@ export function createJobRepository(
           SELECT org_id, count(*)::int AS n FROM jobs
            WHERE state = 'leased' AND lease_expires_at >= now()
            GROUP BY org_id
-        ), order_by AS MATERIALIZED (
+        )${planCapsCte(planCaps)}, order_by AS MATERIALIZED (
           SELECT o.org_id
             FROM org_ids o
             LEFT JOIN live l ON l.org_id = o.org_id
-            LEFT JOIN org_claim_marks m ON m.org_id = o.org_id
+            LEFT JOIN org_claim_marks m ON m.org_id = o.org_id${planCapsJoin(planCaps)}
            WHERE o.org_id IS NOT NULL
-             AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)
+             AND (${orgCap}::int IS NULL OR coalesce(l.n, 0) < ${orgCap}::int)${notSuspended('o.org_id', filter)}${planRunningCap(planCaps)}
              AND (SELECT min(j.run_at) FROM jobs j
                    WHERE j.state = 'ready' AND j.org_id = o.org_id) <= now()
            ORDER BY coalesce(l.n, 0), m.served_at NULLS FIRST, o.org_id
@@ -768,7 +889,7 @@ export function createJobRepository(
       return outcome;
     },
 
-    async claimBatch(owner, leaseMs, limit, features = []) {
+    async claimBatch(owner, leaseMs, limit, features = [], filter) {
       const feats = [...features];
       const { rows } = await sql<{
         run_id: string;
@@ -784,7 +905,7 @@ export function createJobRepository(
             FROM jobs j
            WHERE j.state = 'leased' AND j.lease_expires_at < now()
              AND j.run_at <= now()
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
            ORDER BY j.lease_expires_at
            LIMIT ${limit}
              FOR UPDATE OF j SKIP LOCKED
@@ -795,7 +916,7 @@ export function createJobRepository(
             FROM jobs j
            WHERE j.state = 'ready' AND j.run_at <= now()
              AND ${dueWithCredit}
-             AND ${claimableRun(feats)}
+             AND ${claimableRun(feats)}${notSuspended('j.org_id', filter)}
            ORDER BY j.run_at
            LIMIT (${limit} - (SELECT count(*) FROM expired))
              FOR UPDATE OF j SKIP LOCKED
@@ -825,6 +946,7 @@ export function createJobRepository(
         id: string;
         reclaim_count: number;
         workspace_id: string;
+        org_id: string | null;
       }>`
         UPDATE runs r
            SET status = 'running',
@@ -838,7 +960,8 @@ export function createJobRepository(
                FOR NO KEY UPDATE OF r
           ) AS locked
          WHERE r.id = locked.id
-        RETURNING r.id, r.reclaim_count, r.workspace_id`.execute(db);
+        RETURNING r.id, r.reclaim_count, r.workspace_id,
+                  (SELECT j.org_id FROM jobs j WHERE j.run_id = r.id) AS org_id`.execute(db);
       const started = new Map(runs.map((run) => [run.id, run]));
       return rows.map((row) => {
         const run = started.get(row.run_id);
@@ -858,15 +981,17 @@ export function createJobRepository(
           lastError: row.last_error,
           waitedMs: row.waited_ms,
           workspaceId: run.workspace_id,
+          orgId: run.org_id,
         };
       });
     },
 
-    async depthByState() {
+    async depthByState(filter) {
       const rows = await db
         .selectFrom('jobs')
         .select(['state', (eb) => eb.fn.countAll<string>().as('n')])
         .where('state', 'in', ['ready', 'leased', 'parked'])
+        .$if(filter?.skipSuspendedOrgs === true, (q) => q.where(countedUnlessSuspended))
         .groupBy('state')
         .execute();
       const depth = { ready: 0, leased: 0, parked: 0 };
@@ -875,7 +1000,16 @@ export function createJobRepository(
       }
       return depth;
     },
-    async countDueOrLeased() {
+    async countDueOrLeased(filter) {
+      if (filter?.skipSuspendedOrgs === true) {
+        // The count the Prometheus trigger scales on, less what no multi-mode claim takes
+        // (REQ-780, D-2269). Not the PostgreSQL trigger's statement, which stays the one below.
+        const { rows } = await dueOrLeasedLessSuspended({
+          count: 100_000,
+          suspended: SUSPENDED_WORK_CAP,
+        }).execute(db);
+        return dueWorkCount.parse(rows[0]).count;
+      }
       // Keep this statement in sync with the PostgreSQL trigger in keda.yaml.
       const { rows } = await sql`SELECT count(*) FROM (SELECT 1 FROM jobs WHERE state = 'leased'
         OR (state = 'ready' AND run_at <= now()
@@ -883,7 +1017,7 @@ export function createJobRepository(
         LIMIT 100000) AS work`.execute(db);
       return dueWorkCount.parse(rows[0]).count;
     },
-    async dueByOrg(topN) {
+    async dueByOrg(topN, filter) {
       if (!Number.isInteger(topN) || topN < 1) {
         throw new RangeError(`topN must be a positive integer, got ${String(topN)}`);
       }
@@ -904,7 +1038,7 @@ export function createJobRepository(
              CROSS JOIN LATERAL (SELECT count(*) AS n FROM (
                SELECT 1 FROM jobs j
                 WHERE j.state = 'ready' AND j.org_id = f.org_id AND j.run_at <= now()
-                  AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()
+                  AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()${orgNotSuspended('f', filter)}
                 LIMIT LEAST(${cap}, ${budget} - 1)) d) c)
           UNION ALL
           SELECT nx.org_id, c.n, w.spent + c.n + 1
@@ -915,7 +1049,7 @@ export function createJobRepository(
             CROSS JOIN LATERAL (SELECT count(*) AS n FROM (
               SELECT 1 FROM jobs j
                WHERE j.state = 'ready' AND j.org_id = nx.org_id AND j.run_at <= now()
-                 AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()
+                 AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()${orgNotSuspended('nx', filter)}
                LIMIT LEAST(${cap}, ${budget} - w.spent - 1)) d) c
            WHERE w.spent < ${budget}
         ), ranked AS (

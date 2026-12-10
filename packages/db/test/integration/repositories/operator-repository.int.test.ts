@@ -1,5 +1,7 @@
+import { randomBytes } from 'node:crypto';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PLAN_LIMIT_KEYS, planLimitsSchema } from '@relay/engine';
+import { PLAN_LIMIT_KEYS, planLimitsSchema, REQUEST_LIMIT_KEYS } from '@relay/engine';
 import {
   createDb,
   createOperatorRepository,
@@ -63,6 +65,7 @@ describe('platform operator repository (REQ-780)', () => {
         'planKey',
         'suspendedAt',
         'suspendedReason',
+        'supportActive',
         'usage',
         'workspaces',
       ].sort(),
@@ -257,6 +260,262 @@ describe('platform operator repository (REQ-780)', () => {
       expect(await repo.list('org_page', 0, SINCE)).toHaveLength(1);
     } finally {
       await db.pool.query(`DELETE FROM organizations WHERE id = ANY($1::text[])`, [ids]);
+    }
+  });
+
+  it('REQ-780: the set-limits function takes the REQ-756 request limits, 1 to 1,000,000 or null, and refuses the rest with 22023', async () => {
+    const def = await db.pool.query<{ def: string }>(
+      `SELECT pg_get_functiondef('relay_operator_set_limits(text, jsonb, text, text, text)'::regprocedure) AS def`,
+    );
+    const list = /request_keys CONSTANT text\[\] := ARRAY\[([^\]]+)\]/.exec(
+      def.rows[0]?.def ?? '',
+    )?.[1];
+    const sqlKeys = (list ?? '').split(',').map((k) => k.trim().replace(/^'|'$/g, ''));
+    expect(sqlKeys.sort()).toEqual([...REQUEST_LIMIT_KEYS].sort());
+    const repo = createOperatorRepository(createDb(db.pool));
+    const before = (await auditOf('org_limits_overridden')).length;
+    for (const bad of [0, 1_000_001, 1.5, '5', true]) {
+      for (const key of REQUEST_LIMIT_KEYS) {
+        expect(planLimitsSchema.shape[key].safeParse(bad).success).toBe(false);
+        await expect(
+          db.pool.query(
+            `SELECT relay_operator_set_limits('org_op_a', $1::jsonb, 'usr_op', 'console', 'r')`,
+            [JSON.stringify({ [key]: bad })],
+          ),
+          `${key}=${String(bad)}`,
+        ).rejects.toMatchObject({ code: '22023' });
+      }
+    }
+    expect((await auditOf('org_limits_overridden')).length).toBe(before);
+    for (const good of [1, 1_000_000, null]) {
+      const override = { requests_per_window: good, api_key_requests_per_window: good };
+      expect(await repo.setLimitsOverride('org_op_a', override, ACTOR)).toBe('set');
+    }
+    expect((await auditOf('org_limits_overridden')).at(-1)).toMatchObject({
+      summary: {
+        operator: true,
+        before: { requests_per_window: 1_000_000 },
+        after: { requests_per_window: null },
+      },
+    });
+    await repo.setLimitsOverride('org_op_a', null, ACTOR);
+  });
+
+  it("REQ-756: an org's request limits read with the operator's override first, then the plan's, else unset for the install's default", async () => {
+    await db.pool.query(`
+      INSERT INTO organizations (id, name) VALUES ('org_op_r', 'R');
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_op_r', 'org_op_r', 'R');
+      INSERT INTO org_plans (org_id, plan_key, limits) VALUES ('org_op_r', 'free',
+        '{"requests_per_window": 1200, "api_key_requests_per_window": 300}')`);
+    const plans = createOrgPlanRepository(createDb(db.pool), { workspaceId: 'ws_op_r' });
+    const repo = createOperatorRepository(createDb(db.pool));
+    const read = async () => planLimitsSchema.parse((await plans.orgLimits())?.limits);
+    expect(await read()).toMatchObject({
+      requests_per_window: 1200,
+      api_key_requests_per_window: 300,
+    });
+    await repo.setLimitsOverride('org_op_r', { requests_per_window: 40 }, ACTOR);
+    expect(await read()).toMatchObject({
+      requests_per_window: 40,
+      api_key_requests_per_window: 300,
+    });
+    // Null in the override wins too: the key falls to RELAY_RATE_ORG, not back to the plan.
+    await repo.setLimitsOverride('org_op_r', { requests_per_window: null }, ACTOR);
+    expect((await read()).requests_per_window).toBeNull();
+    await repo.setLimitsOverride('org_op_r', null, ACTOR);
+    expect((await read()).requests_per_window).toBe(1200);
+    await db.pool.query(`DELETE FROM org_plans WHERE org_id = 'org_op_r'`);
+    expect(await plans.orgLimits()).toEqual({ orgId: 'org_op_r', limits: null });
+  });
+
+  it("REQ-781: the org detail carries the org's active grant ending last, read in the same statement, and never another org's or an ended one", async () => {
+    const repo = createOperatorRepository(createDb(db.pool));
+    expect((await repo.get('org_op_b', SINCE))?.activeGrant).toBeNull();
+    await db.pool.query(`
+      INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at) VALUES
+        ('sgr_op-expired', 'org_op_b', 'usr_owner', now() - interval '2 days', now() - interval '1 day');
+      INSERT INTO support_grants (id, org_id, granted_by, expires_at, revoked_at, revoked_by) VALUES
+        ('sgr_op-revoked', 'org_op_b', 'usr_owner', now() + interval '5 days', now(), 'usr_owner');
+      INSERT INTO support_grants (id, org_id, granted_by, expires_at) VALUES
+        ('sgr_op-short', 'org_op_b', 'usr_owner', now() + interval '1 hour'),
+        ('sgr_op-long', 'org_op_b', 'usr_admin', now() + interval '2 days')`);
+    const b = await repo.get('org_op_b', SINCE);
+    expect(b?.activeGrant).toMatchObject({ id: 'sgr_op-long', grantedBy: 'usr_admin' });
+    const hours =
+      ((b?.activeGrant?.expiresAt.getTime() ?? 0) - (b?.activeGrant?.createdAt.getTime() ?? 0)) /
+      3_600_000;
+    expect(hours).toBeCloseTo(48, 3);
+    expect(Object.keys(b?.activeGrant ?? {}).sort()).toEqual(
+      ['createdAt', 'expiresAt', 'grantedBy', 'id'].sort(),
+    );
+    expect(b?.planKey).toBeNull();
+    // org_op_a's detail never shows org_op_b's grant; the list carries no grant at all.
+    expect((await repo.get('org_op_a', SINCE))?.activeGrant).toBeNull();
+    expect((await repo.list(null, 50, SINCE)).every((o) => !('activeGrant' in o))).toBe(true);
+    await db.pool.query(`UPDATE support_grants SET revoked_at = now(), revoked_by = 'usr_owner'
+      WHERE org_id = 'org_op_b' AND revoked_at IS NULL`);
+    expect((await repo.get('org_op_b', SINCE))?.activeGrant).toBeNull();
+    expect(await repo.get('org_missing', SINCE)).toBeNull();
+  });
+
+  it('REQ-781: only the api role may run relay_operator_active_grant, a definer function with a pinned path', async () => {
+    const fn = 'relay_operator_active_grant(text)';
+    const res = await db.pool.query<{ role: string; ok: boolean }>(
+      `SELECT r AS role, has_function_privilege(r, $1, 'EXECUTE') AS ok
+         FROM unnest(ARRAY['relay_api', 'relay_worker', 'relay_purge', 'public']) r ORDER BY r`,
+      [fn],
+    );
+    expect(res.rows).toEqual([
+      { role: 'public', ok: false },
+      { role: 'relay_api', ok: true },
+      { role: 'relay_purge', ok: false },
+      { role: 'relay_worker', ok: false },
+    ]);
+    const def = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+      `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE oid = $1::regprocedure`,
+      [fn],
+    );
+    expect(def.rows[0]?.definer).toBe(true);
+    expect(def.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
+  });
+});
+
+describe('support grant history and the list badge (REQ-781)', () => {
+  // Through a real relay_api login with no workspace set, as the operator's routes run.
+  let apiPool: pg.Pool;
+  beforeAll(async () => {
+    const login = `relay_gh_${randomBytes(5).toString('hex')}`;
+    const password = randomBytes(16).toString('hex');
+    await db.pool.query(`CREATE ROLE ${login} LOGIN PASSWORD '${password}' IN ROLE relay_api`);
+    const url = new URL(db.url);
+    url.username = login;
+    url.password = password;
+    apiPool = new pg.Pool({ connectionString: url.toString(), max: 2 });
+    apiPool.on('error', () => undefined);
+    await db.pool.query(`
+      INSERT INTO organizations (id, name) VALUES ('org_gh_a', 'GH A'), ('org_gh_b', 'GH B'),
+        ('org_gh_c', 'GH C');
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_gh_a', 'org_gh_a', 'GH A');
+      INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at) VALUES
+        ('sgr_gh-expired', 'org_gh_a', 'usr_owner', now() - interval '3 days', now() - interval '2 days');
+      INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at, revoked_at, revoked_by) VALUES
+        ('sgr_gh-revoked', 'org_gh_a', 'usr_admin', now() - interval '2 days', now() + interval '1 day',
+         now() - interval '1 day', 'usr_owner');
+      INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at) VALUES
+        ('sgr_gh-active', 'org_gh_a', 'usr_owner', now() - interval '1 hour', now() + interval '5 hours'),
+        ('sgr_gh-b-expired', 'org_gh_b', 'usr_b', now() - interval '3 days', now() - interval '2 days');
+      INSERT INTO support_grants (id, org_id, granted_by, expires_at, revoked_at, revoked_by) VALUES
+        ('sgr_gh-b-revoked', 'org_gh_b', 'usr_b', now() + interval '1 day', now(), 'usr_b');
+      INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at, revoked_at, revoked_by) VALUES
+        ('sgr_gh-b-both', 'org_gh_b', 'usr_b', now() - interval '2 days', now() - interval '1 day',
+         now() - interval '12 hours', 'usr_b');
+      INSERT INTO support_grants (id, org_id, granted_by, expires_at) VALUES
+        ('sgr_gh-c-active', 'org_gh_c', 'usr_c', now() + interval '1 day')`);
+  });
+  afterAll(async () => apiPool.end());
+
+  it("REQ-781: the grant history lists the org's grants newest first in every state, and never another org's", async () => {
+    const repo = createOperatorRepository(createDb(apiPool));
+    const a = await repo.grantHistory('org_gh_a', 50);
+    expect(a?.map((g) => g.id)).toEqual(['sgr_gh-active', 'sgr_gh-revoked', 'sgr_gh-expired']);
+    // The state comes from the database clock; revoked wins over expired.
+    expect(a?.map((g) => g.state)).toEqual(['active', 'revoked', 'expired']);
+    expect(a?.[1]).toMatchObject({ grantedBy: 'usr_admin' });
+    expect(a?.[1]?.revokedAt).toBeInstanceOf(Date);
+    expect(a?.[0]).toMatchObject({ grantedBy: 'usr_owner', revokedAt: null });
+    // The revoker never leaves the database through this read.
+    expect(Object.keys(a?.[0] ?? {}).sort()).toEqual(
+      ['createdAt', 'expiresAt', 'grantedBy', 'id', 'revokedAt', 'state'].sort(),
+    );
+    const cols = await apiPool.query<{ c: string }>(
+      "SELECT jsonb_object_keys(to_jsonb(h)) AS c FROM relay_operator_grant_history('org_gh_a', 1) h",
+    );
+    expect(cols.rows.map((r) => r.c)).not.toContain('revoked_by');
+    expect((await repo.grantHistory('org_gh_b', 50))?.map((g) => [g.id, g.state])).toEqual([
+      ['sgr_gh-b-revoked', 'revoked'],
+      ['sgr_gh-b-both', 'revoked'],
+      ['sgr_gh-b-expired', 'expired'],
+    ]);
+    // An org with no grant has an empty history; an unknown org has none at all.
+    expect(await repo.grantHistory('org_op_a', 50)).toEqual([]);
+    expect(await repo.grantHistory('org_missing', 50)).toBeNull();
+  });
+
+  it('REQ-781: the history is at most the limit asked, clamped to 1 to 100, ties broken by id', async () => {
+    await db.pool.query(`
+      INSERT INTO organizations (id, name) VALUES ('org_gh_many', 'Many');
+      INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at)
+        SELECT 'sgr_gh-many-' || lpad(i::text, 3, '0'), 'org_gh_many', 'usr_m',
+               now() - interval '5 days', now() - interval '4 days'
+          FROM generate_series(1, 105) i`);
+    const call = async (limit: number) =>
+      (
+        await apiPool.query<{ grant_id: string }>(
+          'SELECT grant_id FROM relay_operator_grant_history($1, $2)',
+          ['org_gh_many', limit],
+        )
+      ).rows.map((r) => r.grant_id);
+    expect(await call(3)).toEqual(['sgr_gh-many-105', 'sgr_gh-many-104', 'sgr_gh-many-103']);
+    expect(await call(0)).toEqual(['sgr_gh-many-105']);
+    expect(await call(-5)).toHaveLength(1);
+    expect(await call(1000)).toHaveLength(100);
+    const repo = createOperatorRepository(createDb(apiPool));
+    expect(await repo.grantHistory('org_gh_many', 100)).toHaveLength(100);
+    expect((await repo.grantHistory('org_gh_many', 2))?.map((g) => g.id)).toEqual([
+      'sgr_gh-many-105',
+      'sgr_gh-many-104',
+    ]);
+  });
+
+  it('REQ-781: the active-ids function returns only orgs with an unexpired, unrevoked grant, and the list marks them', async () => {
+    const active = await apiPool.query<{ org_id: string }>(
+      `SELECT org_id FROM relay_operator_grant_active($1::text[]) ORDER BY org_id`,
+      [['org_gh_a', 'org_gh_b', 'org_gh_c', 'org_op_a', 'org_missing']],
+    );
+    expect(active.rows).toEqual([{ org_id: 'org_gh_a' }, { org_id: 'org_gh_c' }]);
+    const none = await apiPool.query(`SELECT org_id FROM relay_operator_grant_active('{}')`);
+    expect(none.rows).toEqual([]);
+    const repo = createOperatorRepository(createDb(apiPool));
+    const page = await repo.list('org_gh', 3, SINCE);
+    expect(page.map((o) => [o.orgId, o.supportActive])).toEqual([
+      ['org_gh_a', true],
+      ['org_gh_b', false],
+      ['org_gh_c', true],
+    ]);
+    await db.pool.query(`UPDATE support_grants SET revoked_at = now(), revoked_by = 'usr_c'
+      WHERE id = 'sgr_gh-c-active'`);
+    expect((await repo.list('org_gh_b', 1, SINCE)).map((o) => o.supportActive)).toEqual([false]);
+  });
+
+  it('REQ-781: the api role runs both functions but reads no grant directly; no other role may run them', async () => {
+    expect((await apiPool.query('SELECT id FROM support_grants')).rowCount).toBe(0);
+    const fns = [
+      'relay_operator_grant_history(text, integer)',
+      'relay_operator_grant_active(text[])',
+    ];
+    for (const fn of fns) {
+      const res = await db.pool.query<{ role: string; ok: boolean }>(
+        `SELECT r AS role, has_function_privilege(r, $1, 'EXECUTE') AS ok
+           FROM unnest(ARRAY['relay_api', 'relay_worker', 'relay_purge', 'public']) r ORDER BY r`,
+        [fn],
+      );
+      expect(res.rows, fn).toEqual([
+        { role: 'public', ok: false },
+        { role: 'relay_api', ok: true },
+        { role: 'relay_purge', ok: false },
+        { role: 'relay_worker', ok: false },
+      ]);
+      const def = await db.pool.query<{ definer: boolean; volatile: string; config: string[] }>(
+        `SELECT prosecdef AS definer, provolatile AS volatile, proconfig AS config
+           FROM pg_proc WHERE oid = $1::regprocedure`,
+        [fn],
+      );
+      expect(def.rows[0]?.definer, fn).toBe(true);
+      expect(def.rows[0]?.volatile, fn).toBe('s');
+      expect(
+        def.rows[0]?.config.some((c) => c.startsWith('search_path=pg_catalog')),
+        fn,
+      ).toBe(true);
     }
   });
 });

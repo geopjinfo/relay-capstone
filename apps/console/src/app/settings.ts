@@ -61,6 +61,7 @@ export const SETTINGS_PAGES = {
   workspaces: 'Workspaces',
   access: 'Sign-in and access',
   'support-access': 'Support access',
+  'org-audit': 'Org audit',
 } as const;
 
 export type SettingsPageId = keyof typeof SETTINGS_PAGES;
@@ -89,6 +90,7 @@ export function isAdminSection(value: string | undefined): value is AdminSection
     value === 'workspaces' ||
     value === 'access' ||
     value === 'support-access' ||
+    value === 'org-audit' ||
     (isLegacySettingsPage(value) && value !== 'appearance' && value !== 'account')
   );
 }

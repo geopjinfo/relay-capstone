@@ -25,12 +25,12 @@ import { EMPTY_STATES } from '../copy/copy.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FacetGroup } from '../components/facet-group.js';
 import { IdCell } from '../components/id-cell.js';
-import { Loading } from '../components/loading.js';
 import { SavedViews } from '../components/saved-views.js';
 import { LiveStatusChip } from '../components/live-status-chip.js';
 import { Time } from '../components/time.js';
 import { useRunCounts, useRunHistory } from '../hooks/use-runs.js';
 import { useSavedViews } from '../hooks/use-saved-views.js';
+import { TableSkeleton } from '../components/table-skeleton.js';
 import { useRowEntrance } from '../motion/use-row-entrance.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
 import { ContextualHint } from '../components/contextual-hint.js';
@@ -41,6 +41,8 @@ import { explainRunError } from '../copy/errors.js';
 import { PageHeader } from '../components/page-header.js';
 import { Panel, PANEL_PAD } from '../components/panel.js';
 import { STATUS_SWATCH } from '../components/status-chip.js';
+import { FailureGroups } from '../components/failure-groups.js';
+import { useFailureRoutingOn } from '../hooks/use-failure-groups.js';
 
 const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
@@ -55,6 +57,9 @@ const WINDOW_PHRASE: Readonly<Record<TimeRange, string>> = {
   '7d': 'last 7 days',
   '30d': 'last 30 days',
 };
+
+// The skeleton's header, in the list's column order (D-2351).
+const RUN_COLUMNS = ['Status', 'Run', 'Workflow', 'Created', 'Duration', 'Trigger'];
 
 function byDuration(rows: RunSummary[]): RunSummary[] {
   return [...rows].sort((a, b) => (b.duration_ms ?? -1) - (a.duration_ms ?? -1));
@@ -136,6 +141,20 @@ function RunRow(props: {
 }
 
 /**
+ * Failure groups count every failed run in the window for at most one workflow (REQ-238), so
+ * they show only when the list asks for exactly that: failed status and no other filter.
+ */
+function groupable(filter: RunFilter): boolean {
+  return (
+    filter.status.length === 1 &&
+    filter.status[0] === 'failed' &&
+    filter.trigger === null &&
+    (filter.idPrefix ?? '') === '' &&
+    !filter.retrying
+  );
+}
+
+/**
  * The v2 runs list for a signed-in session (REQ-246): status and trigger facets with counts
  * for the time range, an id search, a created-time range, sort, saved views and load more,
  * every filter in the URL. Remounted for each filter set, so the window's start and the
@@ -151,6 +170,7 @@ export function RunsExplorer(props: {
   // Only the production api reads the retrying filter (REQ-369); elsewhere a link's flag is moot.
   const boot = useBootFlagsQuery();
   const production = boot.data?.profile === 'production';
+  const failureRouting = useFailureRoutingOn();
   const filter = production ? props.filter : { ...props.filter, retrying: false };
   // A link asking for retrying runs waits for the profile, so it never shows the whole list first.
   const settled = !(props.filter.retrying && boot.isPending);
@@ -311,191 +331,197 @@ export function RunsExplorer(props: {
             onMove={views.move}
           />
         </aside>
-        <Panel
-          titleId="run-list-title"
-          title="Matching runs"
-          flush
-          actions={
-            first.isSuccess && (
-              <span className="font-mono text-xs text-fg-muted tabular-nums">
-                {`${String(held.visible.length)}${history.hasMore ? '+' : ''} shown`}
-              </span>
-            )
-          }
-        >
-          <form
-            role="search"
-            aria-label="Find runs"
-            onSubmit={search}
-            className={`flex flex-wrap items-end gap-3 border-b border-border ${PANEL_PAD}`}
+        <div className="grid min-w-0 content-start gap-3">
+          {/* Failed runs only: their errors grouped above the list (D-2275). */}
+          {failureRouting && groupable(filter) && from !== null && filter.range !== null && (
+            <FailureGroups from={from} range={filter.range} workflowId={filter.workflowId} />
+          )}
+          <Panel
+            titleId="run-list-title"
+            title="Matching runs"
+            flush
+            actions={
+              first.isSuccess && (
+                <span className="font-mono text-xs text-fg-muted tabular-nums">
+                  {`${String(held.visible.length)}${history.hasMore ? '+' : ''} shown`}
+                </span>
+              )
+            }
           >
-            <label className={LABEL}>
-              Run ID starts with
-              <input
-                className={CONTROL}
-                value={q}
-                maxLength={64}
-                spellCheck={false}
-                aria-invalid={qInvalid}
-                aria-describedby={qInvalid ? 'run-q-error' : undefined}
-                onChange={(e) => {
-                  setQ(e.currentTarget.value);
-                }}
-              />
-            </label>
-            <label className={LABEL}>
-              Created
-              <select
-                className={CONTROL}
-                value={filter.range ?? ''}
-                onChange={(e) => {
-                  onChange({ ...filter, range: toTimeRange(e.currentTarget.value) });
-                }}
-              >
-                <option value="">Any time</option>
-                {Object.entries(TIME_RANGES).map(([key, r]) => (
-                  <option key={key} value={key}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={LABEL}>
-              Sort
-              <select
-                className={CONTROL}
-                value={filter.sort}
-                onChange={(e) => {
-                  onChange({ ...filter, sort: toRunSort(e.currentTarget.value) });
-                }}
-              >
-                <option value="newest">Newest first</option>
-                <option value="longest">Longest first (loaded runs)</option>
-              </select>
-            </label>
-            <Button type="submit" variant="secondary">
-              Search
-            </Button>
-            {isFiltered(filter) && (
-              <Button variant="link" onClick={clear}>
-                Clear filters
+            <form
+              role="search"
+              aria-label="Find runs"
+              onSubmit={search}
+              className={`flex flex-wrap items-end gap-3 border-b border-border ${PANEL_PAD}`}
+            >
+              <label className={LABEL}>
+                Run ID starts with
+                <input
+                  className={CONTROL}
+                  value={q}
+                  maxLength={64}
+                  spellCheck={false}
+                  aria-invalid={qInvalid}
+                  aria-describedby={qInvalid ? 'run-q-error' : undefined}
+                  onChange={(e) => {
+                    setQ(e.currentTarget.value);
+                  }}
+                />
+              </label>
+              <label className={LABEL}>
+                Created
+                <select
+                  className={CONTROL}
+                  value={filter.range ?? ''}
+                  onChange={(e) => {
+                    onChange({ ...filter, range: toTimeRange(e.currentTarget.value) });
+                  }}
+                >
+                  <option value="">Any time</option>
+                  {Object.entries(TIME_RANGES).map(([key, r]) => (
+                    <option key={key} value={key}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={LABEL}>
+                Sort
+                <select
+                  className={CONTROL}
+                  value={filter.sort}
+                  onChange={(e) => {
+                    onChange({ ...filter, sort: toRunSort(e.currentTarget.value) });
+                  }}
+                >
+                  <option value="newest">Newest first</option>
+                  <option value="longest">Longest first (loaded runs)</option>
+                </select>
+              </label>
+              <Button type="submit" variant="secondary">
+                Search
               </Button>
-            )}
-          </form>
-          <div className={`grid gap-3 empty:hidden ${PANEL_PAD}`}>
-            {qInvalid && (
-              <p id="run-q-error" className="m-0 text-sm text-danger-text">
-                Use letters, digits, _ or - only.
-              </p>
-            )}
-            {first.isPending && <Loading />}
-            {first.isError && <ErrorBanner error={first.error} />}
-            {first.isSuccess &&
-              rows.length === 0 &&
-              !isFiltered(filter) &&
-              filter.workflowId === null && <TeachingEmptyState copy={EMPTY_STATES.runs} />}
-            {first.isSuccess &&
-              rows.length === 0 &&
-              !isFiltered(filter) &&
-              filter.workflowId !== null && (
+              {isFiltered(filter) && (
+                <Button variant="link" onClick={clear}>
+                  Clear filters
+                </Button>
+              )}
+            </form>
+            <div className={`grid gap-3 empty:hidden ${PANEL_PAD}`}>
+              {qInvalid && (
+                <p id="run-q-error" className="m-0 text-sm text-danger-text">
+                  Use letters, digits, _ or - only.
+                </p>
+              )}
+              {first.isPending && <TableSkeleton columns={RUN_COLUMNS} />}
+              {first.isError && <ErrorBanner error={first.error} />}
+              {first.isSuccess &&
+                rows.length === 0 &&
+                !isFiltered(filter) &&
+                filter.workflowId === null && <TeachingEmptyState copy={EMPTY_STATES.runs} />}
+              {first.isSuccess &&
+                rows.length === 0 &&
+                !isFiltered(filter) &&
+                filter.workflowId !== null && (
+                  <EmptyState
+                    title="No runs of this workflow yet"
+                    action={
+                      <a
+                        href={hrefFor({ name: 'workflow', workflowId: filter.workflowId })}
+                        className={buttonClass('secondary')}
+                      >
+                        Open the workflow
+                      </a>
+                    }
+                  >
+                    A run starts when its trigger fires or someone presses Run now.
+                  </EmptyState>
+                )}
+              {first.isSuccess && rows.length === 0 && isFiltered(filter) && (
                 <EmptyState
-                  title="No runs of this workflow yet"
+                  title="No matching runs"
                   action={
-                    <a
-                      href={hrefFor({ name: 'workflow', workflowId: filter.workflowId })}
-                      className={buttonClass('secondary')}
-                    >
-                      Open the workflow
-                    </a>
+                    <Button variant="secondary" onClick={clear}>
+                      Clear filters
+                    </Button>
                   }
                 >
-                  A run starts when its trigger fires or someone presses Run now.
+                  No run matches these filters.
                 </EmptyState>
               )}
-            {first.isSuccess && rows.length === 0 && isFiltered(filter) && (
-              <EmptyState
-                title="No matching runs"
-                action={
-                  <Button variant="secondary" onClick={clear}>
-                    Clear filters
-                  </Button>
-                }
-              >
-                No run matches these filters.
-              </EmptyState>
-            )}
-            {held.fresh > 0 && (
-              <Button variant="secondary" className="justify-self-start" onClick={showNew}>
-                {`Show ${String(held.fresh)} new run${held.fresh === 1 ? '' : 's'}`}
-              </Button>
-            )}
-          </div>
-          {rows.length > 0 && (
-            // The shell wraps anywhere for 320 px reflow (REQ-256). Beside the facets that let
-            // the table shrink its columns below their words ("Queue/d", #642), so from md up
-            // cells break only between words and a long id scrolls the table instead.
-            <div
-              className="table-scroll max-md:p-2"
-              role="region"
-              aria-label="Run list"
-              tabIndex={0}
-            >
-              <table role="table" className="max-md:block md:wrap-break-word">
-                <caption className="visually-hidden">
-                  {filter.sort === 'longest'
-                    ? `Runs, longest first among the ${String(held.visible.length)} loaded`
-                    : 'Runs, newest first'}
-                </caption>
-                <thead role="rowgroup" className="max-md:sr-only">
-                  <tr role="row">
-                    <th role="columnheader" scope="col">
-                      Status
-                    </th>
-                    <th role="columnheader" scope="col">
-                      Run
-                    </th>
-                    <th role="columnheader" scope="col">
-                      Workflow
-                    </th>
-                    <th role="columnheader" scope="col">
-                      Created
-                    </th>
-                    <th role="columnheader" scope="col" className="md:text-right">
-                      Duration
-                    </th>
-                    <th role="columnheader" scope="col">
-                      Trigger
-                    </th>
-                  </tr>
-                </thead>
-                <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
-                  {held.visible.map((run) => (
-                    <RunRow
-                      key={run.run_id}
-                      run={run}
-                      now={history.first.dataUpdatedAt}
-                      entering={entering.has(run.run_id)}
-                      arrived={arrived.has(run.run_id)}
-                    />
-                  ))}
-                </tbody>
-              </table>
+              {held.fresh > 0 && (
+                <Button variant="secondary" className="justify-self-start" onClick={showNew}>
+                  {`Show ${String(held.fresh)} new run${held.fresh === 1 ? '' : 's'}`}
+                </Button>
+              )}
             </div>
-          )}
-          <div className={`grid gap-3 border-t border-border empty:hidden ${PANEL_PAD}`}>
-            {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
-            {history.hasMore && (
-              <Button
-                variant="secondary"
-                className="justify-self-start"
-                onClick={history.loadMore}
-                disabled={history.loadingMore}
+            {rows.length > 0 && (
+              // The shell wraps anywhere for 320 px reflow (REQ-256). Beside the facets that let
+              // the table shrink its columns below their words ("Queue/d", #642), so from md up
+              // cells break only between words and a long id scrolls the table instead.
+              <div
+                className="table-scroll max-md:p-2"
+                role="region"
+                aria-label="Run list"
+                tabIndex={0}
               >
-                {history.loadingMore ? 'Loading more...' : 'Load more'}
-              </Button>
+                <table role="table" className="max-md:block md:wrap-break-word">
+                  <caption className="visually-hidden">
+                    {filter.sort === 'longest'
+                      ? `Runs, longest first among the ${String(held.visible.length)} loaded`
+                      : 'Runs, newest first'}
+                  </caption>
+                  <thead role="rowgroup" className="max-md:sr-only">
+                    <tr role="row">
+                      <th role="columnheader" scope="col">
+                        Status
+                      </th>
+                      <th role="columnheader" scope="col">
+                        Run
+                      </th>
+                      <th role="columnheader" scope="col">
+                        Workflow
+                      </th>
+                      <th role="columnheader" scope="col">
+                        Created
+                      </th>
+                      <th role="columnheader" scope="col" className="md:text-right">
+                        Duration
+                      </th>
+                      <th role="columnheader" scope="col">
+                        Trigger
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
+                    {held.visible.map((run) => (
+                      <RunRow
+                        key={run.run_id}
+                        run={run}
+                        now={history.first.dataUpdatedAt}
+                        entering={entering.has(run.run_id)}
+                        arrived={arrived.has(run.run_id)}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </div>
-        </Panel>
+            <div className={`grid gap-3 border-t border-border empty:hidden ${PANEL_PAD}`}>
+              {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
+              {history.hasMore && (
+                <Button
+                  variant="secondary"
+                  className="justify-self-start"
+                  onClick={history.loadMore}
+                  disabled={history.loadingMore}
+                >
+                  {history.loadingMore ? 'Loading more...' : 'Load more'}
+                </Button>
+              )}
+            </div>
+          </Panel>
+        </div>
       </div>
     </section>
   );

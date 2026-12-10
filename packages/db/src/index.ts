@@ -203,6 +203,7 @@ export {
 export {
   createJobRepository,
   type ClaimContended,
+  type ClaimFilter,
   type ClaimOutcome,
   type DueByOrg,
   ORG_DUE_BUDGET,
@@ -348,6 +349,8 @@ export {
   createAccountRepository,
   type DeleteAccountOutcome,
   type NewSignUp,
+  type NewProviderSignUp,
+  type ProviderSignUpOutcome,
   type SignUpOutcome,
   type UnlinkOutcome,
   type SoleOwnedOrg,
@@ -453,6 +456,17 @@ export {
   type PendingMeterReport,
 } from './repositories/usage-repository.js';
 export {
+  createOrgUsageRepository,
+  ORG_USAGE_METRICS,
+  ORG_USAGE_TIMEOUT_MS,
+  OrgUsageTimeoutError,
+  type OrgUsageAiMeter,
+  type OrgUsageCount,
+  type OrgUsageMetric,
+  type OrgUsagePeriod,
+  type OrgUsageRepository,
+} from './repositories/org-usage-repository.js';
+export {
   createOrgRepository,
   type MyOrg,
   type MyWorkspace,
@@ -466,13 +480,21 @@ export {
   type SpaceWrite,
 } from './repositories/org-repository.js';
 export {
+  createOrgInviteRepository,
+  type InviteWrite,
+  type OrgInviteRepository,
+  type OrgInviteRow,
+} from './repositories/org-invite-repository.js';
+export {
   createOrgSsoRepository,
   type OrgDomainRow,
+  type OrgSamlSettings,
   type OrgSsoRepository,
   type OrgSsoRow,
   type OrgSsoSecret,
   type SsoJoinRole,
   type SsoMfa,
+  type SsoProtocol,
   type SsoWrite,
 } from './repositories/org-sso-repository.js';
 export {
@@ -500,7 +522,12 @@ export {
   createOperatorRepository,
   createOrgSuspensionRepository,
   type OperatorActor,
+  type OperatorActiveGrant,
+  type OperatorGrantHistoryItem,
+  type OperatorGrantState,
   type OperatorOrg,
+  type OperatorOrgDetail,
+  type OperatorOrgSummary,
   type OperatorRepository,
   type OrgSuspensionRepository,
   type SetLimitsOutcome,
@@ -655,6 +682,8 @@ export {
   type BudgetShortfall,
   type HoldOutcome,
   type HoldRequest,
+  type HoldScope,
+  type PlanShortfall,
 } from './repositories/ai-budget-hold-repository.js';
 export {
   createCostLedgerRepository,
@@ -684,6 +713,7 @@ export {
   type SecretStatus,
   type SecretSummary,
   type SecretVersion,
+  type KekTargets,
   type StaleWorkspaceKey,
   type WorkspaceKey,
   type WorkspaceKeyRepository,

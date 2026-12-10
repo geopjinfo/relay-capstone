@@ -6,6 +6,7 @@ import type { InvitePreview, SignInOptions } from '@relay/contract';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearFreshSignIn } from '../../src/app/fresh-sign-in.js';
+import { takePendingInvite } from '../../src/app/pending-invite.js';
 import { RESEND_COOLDOWN_S } from '../../src/routes/access/verify-page.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
@@ -32,6 +33,7 @@ vi.mock('motion/mini', () => ({ animate: miniAnimate }));
 afterEach(() => {
   miniAnimate.mockClear();
   clearFreshSignIn();
+  takePendingInvite();
 });
 
 const TOKEN = 'T'.repeat(43);
@@ -75,7 +77,7 @@ describe('v3 sign-up (REQ-720)', () => {
     await screen.findByRole('heading', { name: 'Create your Relay account' });
     expect(screen.getByRole('link', { name: 'Continue with GitHub' })).toHaveAttribute(
       'href',
-      '/auth/github/start?intent=signup',
+      '/auth/github/start?intent=signup&terms=2026-12-01',
     );
     await user.type(screen.getByLabelText('Your name'), 'Ada');
     await user.type(screen.getByLabelText('Work email'), ' Ada@Example.com ');
@@ -113,6 +115,38 @@ describe('v3 sign-up (REQ-720)', () => {
     expect(terms).toHaveFocus();
     expect(terms).toHaveAccessibleDescription('Accept the terms to create an account.');
     expect(view.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('REQ-720, REQ-722: a refused provider sign-up says why on the sign-up page', async () => {
+    await open('#/signup?error=signup_refused', {
+      'GET /auth/options': () => json(200, OPTIONS),
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent("couldn't create an account");
+    expect(screen.getByText(/Continuing with a provider accepts the/)).toBeInTheDocument();
+  });
+
+  it('REQ-722, REQ-727: an existing address and changed terms each get their own line', async () => {
+    await open('#/signup?error=link_required', {
+      'GET /auth/options': () => json(200, OPTIONS),
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('reset your password');
+    await open('#/signup?error=terms_outdated', {
+      'GET /auth/options': () => json(200, OPTIONS),
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('The terms changed');
+    });
+  });
+
+  it('REQ-722: from an invite the provider buttons carry the terms version and the invite', async () => {
+    await open(`#/signup?invite=${INVITE}`, {
+      'GET /auth/options': () => json(200, OPTIONS),
+    });
+    const link = await screen.findByRole('link', { name: 'Continue with Google' });
+    expect(link).toHaveAttribute(
+      'href',
+      `/auth/google/start?intent=signup&terms=2026-12-01&invite=${INVITE}`,
+    );
   });
 
   it('REQ-720: errors wait for the first submit, then sit under each field until fixed', async () => {
@@ -263,10 +297,12 @@ describe('v3 sign-up (REQ-720)', () => {
   it('REQ-732: an invite link opens sign-up on an invite-only install and carries its token', async () => {
     const user = userEvent.setup();
     const view = await open(`#/signup?invite=${INVITE}`, {
-      'GET /auth/options': () => json(200, { ...OPTIONS, signup: false, providers: [] }),
+      'GET /auth/options': () => json(200, { ...OPTIONS, signup: false }),
       'POST /signup': () => json(202, { status: 'verification_sent' }),
     });
     await screen.findByText(/no new organization is made/);
+    // A provider can't sign up on an invite-only install until invites are checked.
+    expect(screen.queryByRole('link', { name: 'Continue with Google' })).toBeNull();
     await user.type(screen.getByLabelText('Your name'), 'Grace');
     await user.type(screen.getByLabelText('Work email'), 'grace@acme.io');
     await user.type(screen.getByLabelText('Password'), 'a long enough phrase');
@@ -277,6 +313,24 @@ describe('v3 sign-up (REQ-720)', () => {
       invite_token: INVITE,
     });
     expect(window.location.href).not.toContain(INVITE);
+  });
+});
+
+describe('v3 provider sign-up (REQ-722)', () => {
+  it('REQ-722: a provider sign-up carries the invite, and a refusal coming back is said in words', async () => {
+    await open(`#/signup?invite=${INVITE}&error=identity_taken`, {
+      'GET /auth/options': () => json(200, OPTIONS),
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /belongs to a different Relay account/,
+    );
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      `/auth/google/start?intent=signup&terms=2026-12-01&invite=${INVITE}`,
+    );
+    // Both are read once; the address keeps neither.
+    expect(window.location.href).not.toContain(INVITE);
+    expect(window.location.href).not.toContain('identity_taken');
   });
 });
 
@@ -414,6 +468,8 @@ describe('v3 accept invite (REQ-732)', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Accept invite' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Sign in as grace@acme.io first');
+    // Held for after sign-in, so the person needn't find the email again (D-2127).
+    expect(takePendingInvite()).toBe(INVITE);
   });
 
   it('REQ-732: a new person signs up from the invite, and a dead invite says why', async () => {

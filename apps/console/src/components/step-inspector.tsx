@@ -1,4 +1,5 @@
 import { Tabs } from '@base-ui/react/tabs';
+import { TAB, TAB_LIST, TabIndicator } from './tab-parts.js';
 import { useState, type JSX } from 'react';
 import type { AiCallAttempt, HttpCallAttempt, RedactedDefinition, Step } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
@@ -15,8 +16,6 @@ import { ConditionOutcome, HttpAttempts } from './step-detail.js';
 import { Time } from './time.js';
 import { hasRetryStory, RetryCard } from './retry-card.js';
 
-const TAB =
-  'cursor-pointer border-b-2 border-transparent bg-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
 const TERM = 'text-fg-muted';
 const VALUE = 'm-0 min-w-0 break-words';
 
@@ -221,7 +220,7 @@ export function StepInspector(props: {
       >
         <Tabs.List
           aria-label={`Step ${String(step.step_seq)} details`}
-          className="flex flex-wrap gap-1 border-b border-border"
+          className={`${TAB_LIST} flex-wrap`}
         >
           <Tabs.Tab value="overview" className={TAB}>
             Overview
@@ -244,6 +243,7 @@ export function StepInspector(props: {
               JSON
             </Tabs.Tab>
           )}
+          <TabIndicator />
         </Tabs.List>
         <Tabs.Panel value="overview">
           <Overview

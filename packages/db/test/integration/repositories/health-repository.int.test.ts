@@ -1,5 +1,6 @@
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
   createDb,
@@ -160,6 +161,105 @@ describe('System health snapshot (REQ-375)', () => {
     } finally {
       await apiPool.end();
     }
+  });
+});
+
+// REQ-780 (D-2269): a multi-mode claim leaves a suspended org's expired leases as they are, so the
+// leases check leaves them out rather than warn for the whole suspension.
+describe('System health snapshot with a suspended org (REQ-780)', () => {
+  let otherWf: string;
+
+  beforeAll(async () => {
+    await db.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_hs_b', 'org_hs_b')`);
+    await db.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_hs_b', 'org_hs_b', 'ws_hs_b')`,
+    );
+    otherWf = await insertWorkflow(db.pool, { workspaceId: 'ws_hs_b' });
+  });
+  afterEach(async () => {
+    await db.pool.query('DELETE FROM org_suspensions');
+  });
+
+  /** A job of org_hs_b, leased by `owner` and expiring `expiresInSeconds` from now. */
+  async function leasedInOther(owner: string, expiresInSeconds: number): Promise<void> {
+    const runId = `run_${randomUUID()}`;
+    await db.pool.query(
+      `WITH r AS (
+         INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input,
+                           trace_id, workspace_id)
+         SELECT $1, w.id, w.definition, 'running', 'manual', '{}', 'trace', 'ws_hs_b'
+           FROM workflows w WHERE w.id = $2
+         RETURNING id)
+       INSERT INTO jobs (run_id, state, run_at, workspace_id, lease_owner, lease_expires_at)
+       SELECT id, 'leased', now(), 'ws_hs_b', $3, now() + $4 * interval '1 second' FROM r`,
+      [runId, otherWf, owner, expiresInSeconds],
+    );
+  }
+
+  const suspendDefault = () =>
+    db.pool.query(
+      `INSERT INTO org_suspensions (org_id, reason, suspended_by)
+       VALUES ('org_default', 'abuse', 'usr_op')`,
+    );
+
+  it("REQ-780: leaves a suspended org's expired leases out of the expired count and the oldest age", async () => {
+    const stale = await leased('w-gone', -300);
+    await leased('w-live', 30);
+    await leasedInOther('w-gone', -90);
+    // The suspended org's reclaimed run and due ready job still count as reclaimed and due.
+    await db.pool.query('UPDATE runs SET reclaim_count = 1 WHERE id = $1', [stale]);
+    await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -1_000 });
+    const before = await health.snapshot(60);
+    expect(before).toMatchObject({ reclaimed: 1, due: 1 });
+    await suspendDefault();
+
+    const s = await health.snapshot(60);
+    // Every lease is still counted as leased; only the suspended org's expired one is left out.
+    expect(s).toMatchObject({
+      leased: 3,
+      expired: 1,
+      reclaimed: before.reclaimed,
+      due: before.due,
+    });
+    expect(s.oldestExpiredSeconds).toBeGreaterThanOrEqual(89);
+    expect(s.oldestExpiredSeconds).toBeLessThan(150);
+
+    await db.pool.query('DELETE FROM org_suspensions');
+    const lifted = await health.snapshot(60);
+    expect(lifted).toMatchObject({ leased: 3, expired: 2 });
+    expect(lifted.oldestExpiredSeconds).toBeGreaterThanOrEqual(299);
+  });
+
+  it('REQ-780: with only a suspended org holding expired leases, none is reported as expired', async () => {
+    const stale = await leased('w-gone', -300);
+    await leasedInOther('w-live', 30);
+    await db.pool.query('UPDATE runs SET reclaim_count = 1 WHERE id = $1', [stale]);
+    await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -1_000 });
+    await suspendDefault();
+    expect(await health.snapshot(60)).toMatchObject({
+      leased: 2,
+      expired: 0,
+      oldestExpiredSeconds: null,
+      reclaimed: 1,
+      due: 1,
+    });
+  });
+
+  it('REQ-780: the replaced snapshot keeps its definer, pinned search path and api-only grant', async () => {
+    const fn = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+      `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc
+        WHERE oid = 'relay_health_snapshot(double precision)'::regprocedure`,
+    );
+    expect(fn.rows[0]?.definer).toBe(true);
+    expect(fn.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog'))).toBe(true);
+    await leasedInOther('w-gone', -90);
+    await suspendDefault();
+    await asApi('ws_other', async (c) => {
+      const res = await c.query<{ expired: string }>(
+        'SELECT expired FROM relay_health_snapshot(60)',
+      );
+      expect(res.rows[0]?.expired).toBe('1');
+    });
   });
 });
 
