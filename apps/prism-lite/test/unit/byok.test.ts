@@ -25,7 +25,8 @@ import {
   VKEY,
 } from '../support/fakes.js';
 
-const BYOK_SECRET = 'byok_test_0123456789abcdef0123456789abcdef';
+// Low entropy on purpose: the secret scan takes a random-looking fixture for a real key.
+const BYOK_SECRET = 'byok-test-'.padEnd(42, 'k');
 // Built in two parts, so the repo's secret scan doesn't take a fixture for a real key.
 const VISITOR_KEY = ['sk', 'visitor-0123456789abcdefghij'].join('-');
 const allowlist: clients.ProviderAllowlist = [
