@@ -103,7 +103,7 @@ afterAll(async () => {
 
 describe('worker operation reads (REQ-494 part three)', () => {
   it('REQ-494: the worker role reads a pinned operation with its method upper-cased, the servers and both checks', async () => {
-    const reader = createOperationReader(createDb(workerPool));
+    const reader = createOperationReader(createDb(workerPool), () => WS);
     const ref = { workspaceId: WS, integration: 'Shop', version: 1 };
     expect(await reader.get({ ...ref, operation: 'get_order' }, signal)).toEqual({
       method: 'GET',
@@ -116,7 +116,7 @@ describe('worker operation reads (REQ-494 part three)', () => {
   });
 
   it('REQ-494: another workspace, version or operation reads as null', async () => {
-    const reader = createOperationReader(createDb(workerPool));
+    const reader = createOperationReader(createDb(workerPool), () => WS);
     const ref = { workspaceId: WS, integration: 'Shop', version: 1, operation: 'get_order' };
     expect(await reader.get({ ...ref, workspaceId: 'ws_other' }, signal)).toBeNull();
     expect(await reader.get({ ...ref, version: 2 }, signal)).toBeNull();

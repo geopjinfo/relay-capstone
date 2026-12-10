@@ -563,6 +563,19 @@ export interface AiCostLedgerTable {
   created_at: ColumnType<Date, never, never>;
 }
 
+/** A multi-mode call on the operator's key outside a run step (REQ-754 part two). Append-only. */
+export interface AiOperatorUsageTable {
+  id: ColumnType<string, never, never>;
+  workspace_id: string;
+  origin: 'eval' | 'embedding' | 'compile';
+  ref: string;
+  model: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  cost_micros: ColumnType<string | null, number | bigint | string | null, never>;
+  created_at: ColumnType<Date, never, never>;
+}
+
 /** A workspace's AI budget in micro-dollars (REQ-417): per month, or a cap per run. */
 export interface AiBudgetsTable {
   workspace_id: string;
@@ -1601,6 +1614,7 @@ export interface Database {
   connection_grants: ConnectionGrantsTable;
   ai_prices: AiPricesTable;
   ai_cost_ledger: AiCostLedgerTable;
+  ai_operator_usage: AiOperatorUsageTable;
   ai_budgets: AiBudgetsTable;
   ai_spend_anomalies: AiSpendAnomaliesTable;
   ai_insight_digests: AiInsightDigestsTable;

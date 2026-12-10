@@ -6,6 +6,7 @@ import {
   portOption,
   reportRow,
   waitSummary,
+  workerClaimEnv,
 } from '../../../scripts/noisy-neighbour-plan.mjs';
 
 describe('noisy-neighbour drill plan', () => {
@@ -45,6 +46,9 @@ describe('noisy-neighbour drill plan', () => {
       batchSize: 1000,
       timeoutMs: 1_800_000,
       ownWorkspaces: true,
+      profile: 'graded',
+      kill: false,
+      fairClaim: null,
     });
     expect(drillOptions({ runs: '40', workers: '2' })).toMatchObject({
       runs: 40,
@@ -60,6 +64,42 @@ describe('noisy-neighbour drill plan', () => {
     expect(drillOptions({ workspaces: 'own' })).toMatchObject({ ownWorkspaces: true });
     // E-033's mode stays available, so the baseline can be rerun as it was.
     expect(drillOptions({ workspaces: 'default' })).toMatchObject({ ownWorkspaces: false });
+  });
+
+  it('REQ-742: --claim fair runs the workers with the fair claim, with an optional --org-cap', () => {
+    const fair = { claim: 'fair', profile: 'production' };
+    expect(drillOptions(fair)).toMatchObject({ fairClaim: { orgCap: null } });
+    expect(drillOptions({ ...fair, 'org-cap': '2' })).toMatchObject({ fairClaim: { orgCap: 2 } });
+    expect(drillOptions({ claim: 'default' })).toMatchObject({ fairClaim: null });
+    expect(() => drillOptions({ claim: 'fast' })).toThrow(/--claim/);
+    expect(() => drillOptions({ 'org-cap': '2' })).toThrow(/--org-cap needs --claim fair/);
+    expect(() => drillOptions({ ...fair, 'org-cap': '0' })).toThrow(/--org-cap/);
+    // Both tenants in ws_default share one org, so there is nothing for the fair claim to share.
+    expect(() => drillOptions({ ...fair, workspaces: 'default' })).toThrow(
+      /--claim fair needs --workspaces own/,
+    );
+    // The fair claim is forced off under graded, so a graded fair run would only fail to start.
+    expect(() => drillOptions({ claim: 'fair' })).toThrow(
+      /--claim fair needs --profile production/,
+    );
+    expect(() => drillOptions({ profile: 'staging' })).toThrow(/--profile/);
+    expect(drillOptions({ ...fair, kill: true })).toMatchObject({ kill: true });
+  });
+
+  it('REQ-742: names the profile, the fair claim and its cap in the worker env, and nothing for graded', () => {
+    expect(workerClaimEnv({ profile: 'graded', fairClaim: null })).toEqual({});
+    expect(workerClaimEnv({ profile: 'production', fairClaim: null })).toEqual({
+      RELAY_PROFILE: 'production',
+    });
+    expect(workerClaimEnv({ profile: 'production', fairClaim: { orgCap: null } })).toEqual({
+      RELAY_PROFILE: 'production',
+      RELAY_FAIR_CLAIM: 'true',
+    });
+    expect(workerClaimEnv({ profile: 'production', fairClaim: { orgCap: 3 } })).toEqual({
+      RELAY_PROFILE: 'production',
+      RELAY_FAIR_CLAIM: 'true',
+      RELAY_FAIR_ORG_CAP: '3',
+    });
   });
 
   it('REQ-740: takes the mock world port only as a whole number in 1 to 65535', () => {

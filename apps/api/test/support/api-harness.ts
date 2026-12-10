@@ -121,6 +121,8 @@ export async function startApi(
     readonly compile?: CompileFn;
     /** Replaces the configured embedder (REQ-475). */
     readonly embedder?: Embedder;
+    /** Which api model calls spend the operator's key, as main.ts sets in multi mode (REQ-754). */
+    readonly operatorKeySpend?: Wiring['operatorKeySpend'];
     readonly connectionProbe?: ConnectionProbe;
     readonly connectionTokenProbe?: ConnectionTokenProbe;
     readonly mcpToolsProbe?: McpToolsProbe;
@@ -239,6 +241,7 @@ export async function startApi(
     instance: config.instance,
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
+    ...(opts.operatorKeySpend === undefined ? {} : { operatorKeySpend: opts.operatorKeySpend }),
     ...(opts.embedder !== undefined
       ? { embedder: opts.embedder }
       : config.embeddings === null
@@ -265,6 +268,7 @@ export async function startApi(
     ...(opts.orgSsoProviders === undefined ? {} : { orgSsoProviders: opts.orgSsoProviders }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(opts.signInProviders === undefined ? {} : { signInProviders: opts.signInProviders }),
+    ...(config.saml === null ? {} : { saml: config.saml }),
     ...(config.oidc === null
       ? {}
       : {

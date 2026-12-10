@@ -80,6 +80,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   compile_upstream_failed: 502,
   provider_key_required: 400,
   model_upstream_failed: 502,
+  ai_key_required: 403,
   secrets_unavailable: 503,
   secret_missing: 422,
   connection_secrets_required: 422,
@@ -249,6 +250,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     "Bring your own key: the call needs the caller's model key in x-relay-provider-key, and a model this server offers (REQ-653, production profile)",
   model_upstream_failed:
     "Bring your own key: the model provider refused the caller's key or the call failed or timed out; nothing was kept (REQ-653, production profile)",
+  ai_key_required:
+    "Multi mode: the NL compiler or a knowledge-base embedding would spend the operator's model key, and the org's plan doesn't grant operator_ai_key; nothing was called or stored (REQ-754, production profile)",
   run_already_terminal: 'Cancel of a succeeded, failed or cancelled run',
   webhook_limit_reached:
     'Create of a webhook endpoint past the 20 a workspace may have (REQ-237, production profile)',

@@ -36,6 +36,8 @@ import {
   createConnectionTokenRepository,
   createAiRunKeyRepository,
   createOperatorAiKeyGrants,
+  createOperatorUsageRepository,
+  type OperatorUsage,
   createSecretReader,
   createUnitOfWork,
   createApprovalRepository,
@@ -50,6 +52,7 @@ import {
 } from '@relay/db';
 import { startAuditSealer } from './runner/audit-sealer.js';
 import { startJobWake } from './runner/job-wake.js';
+import { ORG_DUE_SAMPLE_MS, startOrgDueSampler } from './runner/org-due-sampler.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
 import {
   ACCOUNT_EMAIL_BATCH,
@@ -421,7 +424,12 @@ export function workerExecutors(
     /** Sends agent MCP tool calls; present only with RELAY_MCP_CLIENT on (REQ-470). */
     readonly mcp?: McpCaller;
     /** Knowledge bases and the query embedder (REQ-475); retrieve is registered only with them. */
-    readonly knowledge?: { readonly source: KnowledgeSource; readonly embedder: Embedder };
+    readonly knowledge?: {
+      readonly source: KnowledgeSource;
+      readonly embedder: Embedder;
+      /** Multi mode with a real embeddings key: the org plan's grant and the booking (REQ-754). */
+      readonly operatorKey?: Parameters<typeof retrieveExecutor>[0]['operatorKey'];
+    };
   },
 ): ExecutorRegistry {
   const { client } = deps;
@@ -496,6 +504,9 @@ export function workerExecutors(
           retrieve: retrieveExecutor({
             knowledge: deps.knowledge.source,
             embedder: deps.knowledge.embedder,
+            ...(deps.knowledge.operatorKey === undefined
+              ? {}
+              : { operatorKey: deps.knowledge.operatorKey }),
           }),
         }
       : {}),
@@ -586,26 +597,34 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
 
   const aiKeys = aiKeyPolicyFor(config, db, hooks);
 
-  const metrics = createWorkerMetrics({
-    // The queue gauges count every workspace's jobs.
-    queueDepth: async () =>
-      (
-        await acrossWorkspaces(() =>
-          uow.transaction(async (repos) => ({ ok: true, depth: await repos.jobs.depthByState() })),
-        )
-      ).depth,
-    jobsDueOrLeased: async () =>
-      (
-        await acrossWorkspaces(() =>
-          uow.transaction(async (repos) => ({
-            ok: true,
-            count: await repos.jobs.countDueOrLeased(),
-          })),
-        )
-      ).count,
-    pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
-    log: logger,
-  });
+  const orgDueTopN = config.fairShareMetrics?.orgDueTopN ?? 0;
+  const fairShareMetrics = { queueWait: config.fairShareMetrics !== null, orgDue: orgDueTopN > 0 };
+  const metrics = createWorkerMetrics(
+    {
+      // The queue gauges count every workspace's jobs.
+      queueDepth: async () =>
+        (
+          await acrossWorkspaces(() =>
+            uow.transaction(async (repos) => ({
+              ok: true,
+              depth: await repos.jobs.depthByState(),
+            })),
+          )
+        ).depth,
+      jobsDueOrLeased: async () =>
+        (
+          await acrossWorkspaces(() =>
+            uow.transaction(async (repos) => ({
+              ok: true,
+              count: await repos.jobs.countDueOrLeased(),
+            })),
+          )
+        ).count,
+      pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+      log: logger,
+    },
+    fairShareMetrics,
+  );
 
   // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
   const catalogs = loadCatalogs(JSON.parse(readFileSync(CATALOG_URL, 'utf8')), {
@@ -616,13 +635,17 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   // REQ-494: call_operation runs only where imported operations can be read; elsewhere the worker
   // neither registers it nor declares its feature, so it never claims such a run.
   const operations = flagOn(config.flags, 'RELAY_OPENAPI_IMPORT')
-    ? createOperationReader(db)
+    ? createOperationReader(db, workerScope)
     : null;
   // REQ-475: retrieve runs only where a query can be embedded and the bases read.
   const knowledge =
     config.embeddings === null
       ? null
-      : { source: createKnowledgeReader(db), embedder: embedderFor(config.embeddings) };
+      : {
+          source: createKnowledgeReader(db, workerScope),
+          embedder: embedderFor(config.embeddings),
+          ...retrieveOperatorKeyFor(config, db, hooks),
+        };
   const extensionNodeTypes = runnableExtensionTypes(catalogs.extension?.nodeTypes ?? [], {
     operations: operations !== null,
     knowledge: knowledge !== null,
@@ -809,12 +832,35 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   // Routed eval runs take the same run key a routed ai step does (REQ-500 part three).
   // Eval runs aren't leases, so their run-key reads take the eval run's workspace by name.
   const evalRunKeys = runKeys === null ? null : evalRunKeysOf(runKeys);
-  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger, evalRunKeys);
+  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger, evalRunKeys, {
+    policy: aiKeys,
+    hooks,
+  });
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
     log: logger.child({ component: 'audit-sealer' }),
   });
+  // REQ-745: multi only; one worker's read at a time (a try lock held for the read alone),
+  // and dashboards take max by org_id.
+  const orgDue =
+    orgDueTopN > 0
+      ? startOrgDueSampler(ORG_DUE_SAMPLE_MS, {
+          read: async () =>
+            (
+              await uow.transaction(async (repos) => ({
+                ok: true,
+                due: (await repos.jobs.tryLockOrgDueRead())
+                  ? await repos.jobs.dueByOrg(orgDueTopN)
+                  : null,
+              }))
+            ).due,
+          publish: (due) => {
+            metrics.orgDue(due);
+          },
+          log: logger.child({ component: 'org-due-sampler' }),
+        })
+      : null;
   return {
     logger,
     errors,
@@ -825,6 +871,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           await Promise.all([
             worker.stop(),
             sealer.stop(),
+            orgDue?.stop(),
             wake?.stop(),
             webhooks?.stop(),
             accountEmail?.stop(),
@@ -1049,6 +1096,58 @@ export function aiKeyPolicyFor(
   });
 }
 
+/**
+ * REQ-754 part two: in multi mode a retrieve step embeds its query on the operator's embeddings
+ * key only when the org's plan grants it, and books the tokens. The mock embedder spends nothing.
+ */
+export function retrieveOperatorKeyFor(
+  config: Pick<WorkerConfig, 'tenancy' | 'embeddings'>,
+  db: ReturnType<typeof createDb>,
+  hooks: Parameters<typeof createUnitOfWork>[2] = {},
+): { operatorKey?: NonNullable<Parameters<typeof retrieveExecutor>[0]['operatorKey']> } {
+  if (config.tenancy !== 'multi' || config.embeddings?.EMBEDDINGS_PROVIDER !== 'openai') return {};
+  const reads = createUnitOfWork(db, (ex) => ({ grants: createOperatorAiKeyGrants(ex) }), hooks);
+  const book = operatorUsageBooker(db, hooks);
+  return {
+    operatorKey: {
+      granted: async (workspaceId) =>
+        (
+          await reads.transaction(async ({ grants }) => ({
+            ok: true,
+            granted: await grants.granted(workspaceId),
+          }))
+        ).granted,
+      book: (workspaceId, u) =>
+        book(workspaceId, {
+          origin: 'embedding',
+          ref: u.knowledgeBase,
+          model: u.model,
+          promptTokens: u.promptTokens,
+          completionTokens: 0,
+        }),
+    },
+  };
+}
+
+/** Books a multi-mode call on the operator's key outside a run step (REQ-754 part two). */
+export function operatorUsageBooker(
+  db: ReturnType<typeof createDb>,
+  hooks: Parameters<typeof createUnitOfWork>[2] = {},
+): (workspaceId: string, usage: OperatorUsage) => Promise<void> {
+  return async (workspaceId, usage) => {
+    const uow = createUnitOfWork(
+      db,
+      (ex) => ({ books: createOperatorUsageRepository(ex, { workspaceId }) }),
+      // The row's workspace names the transaction, so the worker's RLS rule (0178) lets it in.
+      { ...hooks, workspaceId },
+    );
+    await uow.transaction(async ({ books }) => {
+      await books.book(usage);
+      return { ok: true };
+    });
+  };
+}
+
 /** The eval runner (REQ-283 part two), with RELAY_EVAL_SUITES on. One run at a time per worker. */
 function startEvalRuns(
   config: WorkerConfig,
@@ -1057,12 +1156,13 @@ function startEvalRuns(
   spec: NodeSpec<StepType>,
   logger: Logger,
   runKeys: RunKeyResolver | null,
+  aiKeys: { policy: AiKeyPolicy | null; hooks: Parameters<typeof createUnitOfWork>[2] },
 ): WebhookLoop | null {
   if (!flagOn(config.flags, 'RELAY_EVAL_SUITES')) return null;
   const abort = new AbortController();
   const log = logger.child({ component: 'eval-runner' });
   const runner = createEvalRunner({
-    repo: createEvalWorkRepository(db),
+    repo: createEvalWorkRepository(db, ALL_WORKSPACES),
     provider,
     ai: {
       model: config.ai.model,
@@ -1082,6 +1182,9 @@ function startEvalRuns(
       nextAfter: nextFireAfter,
     },
     ...(runKeys === null ? {} : { runKeys }),
+    ...(aiKeys.policy === null
+      ? {}
+      : { operatorKey: { policy: aiKeys.policy, book: operatorUsageBooker(db, aiKeys.hooks) } }),
   });
   const loop = startWebhookLoop({
     pass: () => runner.pass(),

@@ -313,6 +313,8 @@ describe('audit events', () => {
     // The worker is the sealer: it reads every workspace and writes seals.
     const sealed = await sealAuditEvents(createDb(worker));
     expect(sealed.ran).toBe(true);
+    // Under the worker's workspace policies the pass still sees every workspace's events.
+    expect(sealed.events).toBeGreaterThan(0);
     expect(await verify('ws_audit')).toBe(true);
     // Purge only runs retention; it can't read the trail.
     await expect(purge.query('SELECT 1 FROM audit_events LIMIT 1')).rejects.toMatchObject({

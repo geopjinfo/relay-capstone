@@ -57,6 +57,8 @@ export type SessionView = z.infer<typeof SessionView>;
 export const AuthMethods = z.strictObject({
   local: z.boolean(),
   oidc: z.boolean(),
+  // SAML sign-in (REQ-737), install-wide; present only when it is on.
+  saml: z.literal(true).optional(),
   // The hosted trial's demo account, which signs in without a code (REQ-652); absent elsewhere.
   demo_account: z.strictObject({ email: z.string() }).optional(),
 });

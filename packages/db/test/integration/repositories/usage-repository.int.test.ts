@@ -1,6 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDb, createUsageRepository, type UsageRepository } from '@relay/db';
+import {
+  createDb,
+  createOperatorUsageRepository,
+  createUsageRepository,
+  type UsageRepository,
+} from '@relay/db';
 import { insertWorkflow, newRunId } from '../../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
@@ -230,5 +235,83 @@ describe('usage metering (REQ-751)', () => {
       { org_id: 'org_default', meter: 'ai_spend_micros', value: '50' },
     ]);
     expect(await usage.recountDay(day)).toEqual([]);
+  });
+  it("REQ-754: the operator's calls outside runs (eval, embedding, compile) count in both AI meters, priced from ai_prices when not given", async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const kdb = createDb(db.pool);
+    const b1 = createOperatorUsageRepository(kdb, { workspaceId: 'ws_b1' });
+    await b1.book({
+      origin: 'eval',
+      ref: 'evr_1',
+      model: 'm',
+      promptTokens: 1,
+      completionTokens: 1,
+      costMicros: 40n,
+    });
+    // 1,000 in and 200 out at gpt-6-luna's $0.10 and $0.50 a million: 100 + 100 micros.
+    await b1.book({
+      origin: 'compile',
+      ref: 'wf_nl_1',
+      model: 'gpt-6-luna-2026-09-22',
+      modelRequested: 'gpt-6-luna',
+      promptTokens: 1_000,
+      completionTokens: 200,
+    });
+    // Nothing prices this one: its tokens are kept and it counts as zero.
+    await createOperatorUsageRepository(kdb, { workspaceId: 'ws_b2' }).book({
+      origin: 'embedding',
+      ref: 'handbook',
+      model: 'unpriced-embedder',
+      promptTokens: 9,
+      completionTokens: 0,
+    });
+    const rows = await db.pool.query<{ origin: string; cost_micros: string | null }>(
+      `SELECT origin, cost_micros FROM ai_operator_usage ORDER BY id`,
+    );
+    expect(rows.rows).toEqual([
+      { origin: 'eval', cost_micros: '40' },
+      { origin: 'compile', cost_micros: '200' },
+      { origin: 'embedding', cost_micros: null },
+    ]);
+    await usage.rollupDay(day);
+    const res = await db.pool.query<{ meter: string; value: string }>(
+      `SELECT meter, value FROM org_usage_daily WHERE day = $1 AND org_id = 'org_b'
+        AND meter LIKE 'ai_%' ORDER BY meter`,
+      [day],
+    );
+    expect(res.rows).toEqual([
+      { meter: 'ai_operator_spend_micros', value: '240' },
+      { meter: 'ai_spend_micros', value: '240' },
+    ]);
+    expect(await usage.recountDay(day)).toEqual([]);
+  });
+  it('REQ-754: a model name past the 200-character column is cut by character, and an empty one is booked as unknown, so the booking never fails', async () => {
+    const kdb = createDb(db.pool);
+    const b2 = createOperatorUsageRepository(kdb, { workspaceId: 'ws_b2' });
+    const long = 'é'.repeat(150) + 'x'.repeat(150);
+    await b2.book({
+      origin: 'eval',
+      ref: 'evr_long',
+      model: long,
+      modelRequested: long,
+      promptTokens: 1,
+      completionTokens: 1,
+      costMicros: 1n,
+    });
+    await b2.book({
+      origin: 'eval',
+      ref: 'evr_empty',
+      model: '',
+      promptTokens: 1,
+      completionTokens: 0,
+    });
+    const rows = await db.pool.query<{ ref: string; model: string; n: number }>(
+      `SELECT ref, model, char_length(model) AS n FROM ai_operator_usage
+        WHERE ref IN ('evr_long', 'evr_empty') ORDER BY id`,
+    );
+    expect(rows.rows).toEqual([
+      { ref: 'evr_long', model: 'é'.repeat(150) + 'x'.repeat(50), n: 200 },
+      { ref: 'evr_empty', model: 'unknown', n: 7 },
+    ]);
   });
 });

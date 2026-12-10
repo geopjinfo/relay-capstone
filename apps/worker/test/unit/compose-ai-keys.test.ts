@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { createDb, createPool } from '@relay/db';
-import { aiKeyPolicyFor } from '../../src/compose.js';
+import { aiKeyPolicyFor, retrieveOperatorKeyFor } from '../../src/compose.js';
 import { loadWorkerConfig, type WorkerConfig } from '../../src/config.js';
 
 // A pool connects on its first query, and building the policy runs none.
@@ -46,5 +46,26 @@ describe('aiKeyPolicyFor (REQ-754)', () => {
   it('REQ-754: only a multi-mode worker on AI_PROVIDER=direct or prism builds a key policy', () => {
     expect(aiKeyPolicyFor(config('multi', 'direct'), db)).not.toBeNull();
     expect(aiKeyPolicyFor(config('multi', 'prism'), db)).not.toBeNull();
+  });
+});
+
+describe('retrieveOperatorKeyFor (REQ-754 part two)', () => {
+  const embeddings = (p: 'mock' | 'openai') => ({
+    EMBEDDINGS_PROVIDER: p,
+    EMBEDDINGS_SEND_DIMENSIONS: true,
+    EMBEDDINGS_TIMEOUT_MS: 30_000,
+  });
+
+  it("REQ-754: only multi mode on the openai embedder gates a retrieve query on the org's grant", () => {
+    expect(
+      retrieveOperatorKeyFor({ tenancy: 'single', embeddings: embeddings('openai') }, db),
+    ).toEqual({});
+    expect(
+      retrieveOperatorKeyFor({ tenancy: 'multi', embeddings: embeddings('mock') }, db),
+    ).toEqual({});
+    expect(
+      retrieveOperatorKeyFor({ tenancy: 'multi', embeddings: embeddings('openai') }, db)
+        .operatorKey,
+    ).toBeDefined();
   });
 });

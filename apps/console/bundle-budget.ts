@@ -53,6 +53,18 @@ export const LAZY_GROUPS: readonly LazyGroup[] = [
   // The hosted trial page (REQ-486): only a visitor at #/try loads it.
   { name: 'try', budgetKb: null, modules: ['src/routes/try/'] },
   { name: 'charts', budgetKb: null, modules: ['node_modules/uplot/', 'src/charts/'] },
+  // The platform operator's pages (REQ-780, REQ-781): only an operator opens them; the shell's
+  // link needs nothing but src/api/operator-probe.ts.
+  {
+    name: 'operator',
+    budgetKb: null,
+    modules: [
+      'src/routes/operator/',
+      'src/api/operator.ts',
+      'src/hooks/use-operator.ts',
+      'src/app/operator-limits.ts',
+    ],
+  },
 ];
 
 /** A group's built chunk: `<name>-<8-character hash>.js`, so a module's own name can't pass. */

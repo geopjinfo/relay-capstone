@@ -44,6 +44,32 @@ export interface JobThrottle {
   readonly periodMs: number;
 }
 
+/** Due ready jobs of the orgs with the most, and the rest summed (relay_org_jobs_due, REQ-745). */
+export interface DueByOrg {
+  /**
+   * At most the asked-for number of orgs, most due first, ties by org id; none with 0 due. Each
+   * count stops at ORG_DUE_CAP, so a value at the cap means at least that many.
+   */
+  readonly top: readonly { readonly orgId: string; readonly due: number }[];
+  /** Every other org's due ready jobs together, each counted no further than the cap. */
+  readonly other: number;
+  /**
+   * The read spent its whole ORG_DUE_BUDGET: orgs past that point in org id order are left out
+   * and the last one walked may be undercounted, so every value is a lower bound.
+   */
+  readonly partial: boolean;
+}
+
+/** Each org's due count stops here; relay_org_jobs_due at this value means "at least" (REQ-745). */
+export const ORG_DUE_CAP = 10_000;
+/**
+ * The whole read's budget in index entries: one per org probed plus every due job counted. With
+ * the cap it bounds the read whatever the number of flooded orgs, as the KEDA count's 100,000.
+ */
+export const ORG_DUE_BUDGET = 100_000;
+/** Taken per read with pg_try_advisory_xact_lock, so at most one worker's read runs at a time. */
+const ORG_DUE_LOCK = 7_450_745;
+
 /** Jobs not yet done, by state (relay_queue_depth). */
 export type QueueDepth = Readonly<Record<Exclude<JobStateColumn, 'done'>, number>>;
 
@@ -138,6 +164,18 @@ export interface JobRepository {
   depthByState(): Promise<QueueDepth>;
   /** The KEDA trigger's count of due and leased jobs, capped at 100,000. */
   countDueOrLeased(): Promise<number>;
+  /**
+   * Due ready jobs per org for the `topN` orgs with the most, the rest summed (REQ-745). Finds
+   * orgs by a loose scan of `jobs_ready_org_run_at_idx` and counts each one's due jobs from the
+   * same index, no further than ORG_DUE_CAP per org and ORG_DUE_BUDGET in all. A periodic
+   * metrics read, never the claim's.
+   */
+  dueByOrg(topN: number): Promise<DueByOrg>;
+  /**
+   * Takes the org due read's transaction-scoped advisory lock without waiting; false when another
+   * worker's read holds it. Released at commit, so it is held for the read and nothing else.
+   */
+  tryLockOrgDueRead(): Promise<boolean>;
   /**
    * How many of the scope's jobs are `ready` and due now, counted no further than `cap`
    * (REQ-261): the backlog no worker has taken yet. Walks the partial ready index in `run_at`
@@ -844,6 +882,70 @@ export function createJobRepository(
         AND run_at + priority_ms * interval '1 millisecond' <= now())
         LIMIT 100000) AS work`.execute(db);
       return dueWorkCount.parse(rows[0]).count;
+    },
+    async dueByOrg(topN) {
+      if (!Number.isInteger(topN) || topN < 1) {
+        throw new RangeError(`topN must be a positive integer, got ${String(topN)}`);
+      }
+      // walk steps through the ready org index one org at a time, as the fair claim does, and
+      // counts each org's due jobs no further than the cap or what is left of the budget, so the
+      // read visits about ORG_DUE_BUDGET entries at most however many orgs are flooded. Ranked in
+      // SQL so only topN rows and the summed rest come back, whatever the number of orgs.
+      const cap = sql.lit(ORG_DUE_CAP);
+      const budget = sql.lit(ORG_DUE_BUDGET);
+      const { rows } = await sql<{
+        org_id: string | null;
+        n: string | number | null;
+        partial: boolean;
+      }>`
+        WITH RECURSIVE walk(org_id, n, spent) AS (
+          (SELECT f.org_id, c.n, c.n + 1
+             FROM (SELECT org_id FROM jobs WHERE state = 'ready' ORDER BY org_id LIMIT 1) f
+             CROSS JOIN LATERAL (SELECT count(*) AS n FROM (
+               SELECT 1 FROM jobs j
+                WHERE j.state = 'ready' AND j.org_id = f.org_id AND j.run_at <= now()
+                  AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()
+                LIMIT LEAST(${cap}, ${budget} - 1)) d) c)
+          UNION ALL
+          SELECT nx.org_id, c.n, w.spent + c.n + 1
+            FROM walk w
+            CROSS JOIN LATERAL (SELECT j.org_id FROM jobs j
+                                 WHERE j.state = 'ready' AND j.org_id > w.org_id
+                                 ORDER BY j.org_id LIMIT 1) nx
+            CROSS JOIN LATERAL (SELECT count(*) AS n FROM (
+              SELECT 1 FROM jobs j
+               WHERE j.state = 'ready' AND j.org_id = nx.org_id AND j.run_at <= now()
+                 AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()
+               LIMIT LEAST(${cap}, ${budget} - w.spent - 1)) d) c
+           WHERE w.spent < ${budget}
+        ), ranked AS (
+          SELECT org_id, n, row_number() OVER (ORDER BY n DESC, org_id) AS rank
+            FROM walk WHERE n > 0
+        ), used AS (
+          SELECT coalesce(max(spent), 0) >= ${budget} AS partial FROM walk
+        )
+        SELECT r.org_id, r.n, u.partial
+          FROM used u LEFT JOIN (
+            SELECT CASE WHEN rank <= ${topN} THEN org_id END AS org_id, sum(n) AS n
+              FROM ranked GROUP BY 1) r ON true`.execute(db);
+      const top: { orgId: string; due: number }[] = [];
+      let other = 0;
+      let partial = false;
+      for (const row of rows) {
+        partial = row.partial;
+        if (row.n === null) continue;
+        const n = toSafeInt(row.n, 'count(jobs)');
+        if (row.org_id === null) other = n;
+        else top.push({ orgId: row.org_id, due: n });
+      }
+      top.sort((a, b) => b.due - a.due || (a.orgId < b.orgId ? -1 : 1));
+      return { top, other, partial };
+    },
+    async tryLockOrgDueRead() {
+      const { rows } = await sql<{
+        ok: boolean;
+      }>`SELECT pg_try_advisory_xact_lock(${ORG_DUE_LOCK}) AS ok`.execute(db);
+      return rows[0]?.ok === true;
     },
     async dueReadyUpTo(cap) {
       const row = await db

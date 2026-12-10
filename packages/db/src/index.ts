@@ -204,6 +204,9 @@ export {
   createJobRepository,
   type ClaimContended,
   type ClaimOutcome,
+  type DueByOrg,
+  ORG_DUE_BUDGET,
+  ORG_DUE_CAP,
   type JobConcurrency,
   type JobThrottle,
   type JobRepository,
@@ -480,6 +483,10 @@ export {
   type SsoProviderRow,
 } from './repositories/org-sso-signin-repository.js';
 export {
+  createSamlReplayRepository,
+  type SamlReplayRepository,
+} from './repositories/saml-replay-repository.js';
+export {
   createOrgPlanRepository,
   createPlanUsageRepository,
   PLAN_USAGE_METRICS,
@@ -660,6 +667,12 @@ export {
   type SimulationShortfall,
   type SimulationSpendRepository,
 } from './repositories/simulation-spend-repository.js';
+export {
+  createOperatorUsageRepository,
+  type OperatorUsage,
+  type OperatorUsageOrigin,
+  type OperatorUsageRepository,
+} from './repositories/operator-usage-repository.js';
 export {
   createSecretReader,
   createSecretRepository,

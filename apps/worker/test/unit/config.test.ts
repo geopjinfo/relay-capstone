@@ -45,6 +45,31 @@ describe('worker config', () => {
     expect(loadWorkerConfig({ ...prod, ...smtp }).tenancy).toBe('multi');
   });
 
+  it('REQ-745: fair-share metrics are multi only, naming 10 orgs by default, at most 50, 0 for none', () => {
+    expect(loadWorkerConfig(BASE).fairShareMetrics).toBeNull();
+    expect(errorFor({ ...BASE, RELAY_ORG_DUE_TOP_N: '5' }).variables).toEqual([
+      'RELAY_ORG_DUE_TOP_N',
+    ]);
+    expect(errorFor({ ...BASE, RELAY_ORG_DUE_TOP_N: '5' }).message).toContain(
+      'RELAY_ORG_DUE_TOP_N: needs RELAY_TENANCY=multi',
+    );
+    const multi = {
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      RELAY_TENANCY: 'multi',
+      RELAY_EMAIL_TRANSPORT: 'smtp',
+      RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
+      RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
+    };
+    expect(loadWorkerConfig(multi).fairShareMetrics).toEqual({ orgDueTopN: 10 });
+    expect(loadWorkerConfig({ ...multi, RELAY_ORG_DUE_TOP_N: '0' }).fairShareMetrics).toEqual({
+      orgDueTopN: 0,
+    });
+    expect(errorFor({ ...multi, RELAY_ORG_DUE_TOP_N: '51' }).variables).toEqual([
+      'RELAY_ORG_DUE_TOP_N',
+    ]);
+  });
+
   it('REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers', () => {
     const c = loadWorkerConfig({ ...BASE, WORKER_ID: 'w1' });
     expect(c.lease).toEqual({

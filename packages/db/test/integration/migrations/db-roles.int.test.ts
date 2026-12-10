@@ -21,6 +21,10 @@ async function as(role: Role, fn: (client: pg.PoolClient) => Promise<unknown>): 
   try {
     await client.query('BEGIN');
     await client.query(`SET LOCAL ROLE ${role}`);
+    // The worker names the run's workspace on every transaction (REQ-714); these rows are in ws_default.
+    if (role === 'relay_worker') {
+      await client.query(`SELECT set_config('relay.workspace_id', 'ws_default', true)`);
+    }
     await fn(client);
   } finally {
     await client.query('ROLLBACK');
@@ -68,6 +72,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Prices are read only (REQ-281): the owner writes them. Workers book runs' calls; the api
     // inserts only a live simulation's calls, a policy keeping it to those rows (REQ-338).
     ai_cost_ledger: ['INSERT', 'SELECT'],
+    // Books the NL compiler's and uploads' calls on the operator's key in multi mode (REQ-754).
+    ai_operator_usage: ['INSERT'],
     ai_prices: ['SELECT'],
     // Read so a live simulation's budget check counts the holds of steps running now (REQ-338).
     ai_budget_holds: ['SELECT'],
@@ -250,6 +256,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     email_outbox: ['DELETE', 'SELECT'],
     // Appends a row per model call in the result checkpoint (REQ-281); never changes one.
     ai_cost_ledger: ['INSERT', 'SELECT'],
+    // Books eval cases' and retrieve queries' calls on the operator's key (REQ-754).
+    ai_operator_usage: ['INSERT'],
     ai_prices: ['SELECT'],
     // Read to hold spend against them (REQ-417).
     ai_budgets: ['SELECT'],
@@ -356,6 +364,30 @@ describe('database roles', () => {
       'relay_totp_enable(text, bytea, bytea, text, bigint)',
       'relay_totp_disable(text, bytea, bytea, text, bigint)',
       'relay_user_in_shared_org(text)',
+    ]) {
+      const res = await db.pool.query<{ role: string; ok: boolean }>(
+        `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok
+         FROM unnest($1::text[]) r ORDER BY 1`,
+        [[...ROLES, 'public'], fn],
+      );
+      for (const row of res.rows)
+        expect(row.ok, `${row.role} ${fn}`).toBe(row.role === 'relay_api');
+      const def = await db.pool.query<{ definer: boolean; config: string[] | null }>(
+        `SELECT prosecdef AS definer, proconfig AS config FROM pg_proc WHERE oid = $1::regprocedure`,
+        [fn],
+      );
+      expect(def.rows[0]?.definer, fn).toBe(true);
+      expect(
+        def.rows[0]?.config?.some((c) => c.startsWith('search_path=pg_catalog')),
+        fn,
+      ).toBe(true);
+    }
+  });
+
+  it('REQ-752: only the api role may run the plan member and anchor workspace functions, definer functions with a pinned path', async () => {
+    for (const fn of [
+      'relay_plan_member_counted(text)',
+      'relay_org_anchor_workspace(text, text)',
     ]) {
       const res = await db.pool.query<{ role: string; ok: boolean }>(
         `SELECT r AS role, has_function_privilege(r, $2, 'EXECUTE') AS ok

@@ -137,4 +137,48 @@ describe('lease service workspace scope', () => {
     expect(await leases.claim()).toMatchObject({ runId: 'run_b', workspaceId: 'ws_b' });
     expect(scopes).toEqual([ALL_WORKSPACES]);
   });
+
+  it('REQ-714, REQ-058: a batch ends each capped run in its own transaction in its workspace, and a failed end skips only that run', async () => {
+    const capped = (runId: string, workspaceId: string): ClaimOutcome => ({
+      ...claimed(runId),
+      reclaimCount: 6,
+      workspaceId,
+    });
+    const scopes: string[] = [];
+    const scoped = <T>(value: T): Promise<T> => {
+      scopes.push(workerScope());
+      return Promise.resolve(value);
+    };
+    const advance = vi.fn((lease: { runId: string }) =>
+      lease.runId === 'run_b' ? Promise.reject(new Error('lease lost')) : scoped(undefined),
+    );
+    const unused = (): Promise<never> => Promise.reject(new Error('not used by a claim'));
+    const repos: LeaseRepositories = {
+      jobs: {
+        claimKeyed: unused,
+        claimNext: unused,
+        claimFair: unused,
+        claimBatch: () =>
+          scoped([capped('run_a', 'ws_a'), capped('run_b', 'ws_b'), claimed('run_live')]),
+        heartbeat: unused,
+        release: unused,
+        fence: () => scoped(undefined),
+        finish: () => scoped(undefined),
+        releaseAfterError: unused,
+      },
+      runs: { advance, load: unused },
+      steps: { closeOpen: () => scoped(0), findOpen: unused },
+      waitpoints: { closeOpen: () => scoped(0) },
+    };
+    const uow: UnitOfWork<LeaseRepositories> = { transaction: (fn) => fn(repos) };
+    const leases = createLeaseService(uow, keyed, { log: silent });
+    expect((await leases.claimMany(3)).map((l) => l.runId)).toEqual(['run_live']);
+    // The claim across workspaces; run_a's fence and end in ws_a; run_b's in ws_b until it failed.
+    expect(scopes).toEqual([
+      ALL_WORKSPACES,
+      ...Array<string>(5).fill('ws_a'),
+      ...Array<string>(3).fill('ws_b'),
+    ]);
+    expect(advance).toHaveBeenCalledTimes(2);
+  });
 });

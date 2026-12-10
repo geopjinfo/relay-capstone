@@ -68,4 +68,37 @@ describe('plan gate (REQ-752)', () => {
       value: { limit: 'workflows', used: 10, max: 10 },
     });
   });
+
+  it('REQ-752: a members or workspaces refusal says what frees a seat, and only a larger plan adds a workspace', async () => {
+    const members = await planAdmits(repos({ members: 3 }, 3).repos, 'members', log);
+    expect(members.ok ? null : members.error.message).toBe(
+      "This organization's plan allows 3 members and 3 are used; remove a member or move to a larger plan to add more",
+    );
+    const spaces = await planAdmits(repos({ workspaces: 1 }, 1).repos, 'workspaces', log);
+    expect(spaces.ok ? null : spaces.error).toMatchObject({
+      message:
+        "This organization's plan allows 1 workspaces and 1 are used; move to a larger plan to add more",
+      details: [{ path: 'plan.limits.workspaces', message: '1 of 1 used' }],
+    });
+  });
+
+  it('REQ-752: someone already counted is admitted at the limit without a count, asked only when there is a limit', async () => {
+    let asked = 0;
+    const already = () => {
+      asked += 1;
+      return Promise.resolve(true);
+    };
+    const full = repos({ members: 3 }, 3);
+    expect(await planAdmits(full.repos, 'members', log, already)).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(full.counted).toEqual([]);
+    const unlimited = repos({}, 3);
+    expect(await planAdmits(unlimited.repos, 'members', log, already)).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(asked).toBe(1);
+  });
 });

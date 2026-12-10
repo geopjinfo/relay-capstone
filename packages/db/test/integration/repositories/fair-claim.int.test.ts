@@ -69,6 +69,8 @@ async function queue(org: string, agoMs: number, features: string[] = []): Promi
 async function claim(orgCap: number | null = null, features: string[] = [], lockTimeout = '5s') {
   return kdb.transaction().execute(async (trx) => {
     await sql`SET LOCAL ROLE relay_worker`.execute(trx);
+    // The lease service claims across workspaces (REQ-714).
+    await sql`SELECT set_config('relay.workspace_id', '*', true)`.execute(trx);
     await sql`SELECT set_config('lock_timeout', ${lockTimeout}, true)`.execute(trx);
     return createRepositories(trx).jobs.claimFair('w-fair', 30_000, orgCap, features);
   });

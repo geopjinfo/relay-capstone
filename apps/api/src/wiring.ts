@@ -96,6 +96,8 @@ import {
   createSupportAccessLookup,
   createSupportGrantRepository,
   createOrgSsoSignInRepository,
+  createOperatorUsageRepository,
+  createSamlReplayRepository,
   createUsageRepository,
   createMeterReportRepository,
   type StripeUsageMeter,
@@ -291,7 +293,7 @@ import { webhookEndpointRoutes } from './routes/webhook-routes.js';
 import { createApiKeyController } from './controllers/api-key-controller.js';
 import { apiKeyRoutes } from './routes/api-key-routes.js';
 import { createAuthController } from './controllers/auth-controller.js';
-import { createOidcController } from './controllers/oidc-controller.js';
+import { createOidcController, SAML_FLOW_COOKIES } from './controllers/oidc-controller.js';
 import type { OidcProvider } from './lib/oidc-client.js';
 import { createInFlight } from './services/auth-audit.js';
 import { createOidcLoginService } from './services/oidc-login-service.js';
@@ -369,6 +371,7 @@ import {
   type ApprovalReminderSweeper,
 } from './services/approval-reminder-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
+import { gatedCompile, type OperatorKeyGate } from './services/operator-ai-key.js';
 import type { ByokService } from './services/byok-service.js';
 import { createDescribeDraftService } from './services/describe-draft-service.js';
 import { createSandboxLiveService } from './services/sandbox-live-service.js';
@@ -443,6 +446,8 @@ import { createTxtResolver, type TxtLookup } from './lib/dns-txt.js';
 import { createOrgProviderFactory, type OrgProviderFactory } from './lib/org-sso-providers.js';
 import { createOrgSsoLoginController } from './controllers/org-sso-login-controller.js';
 import { orgSsoLoginRoutes } from './routes/org-sso-login-routes.js';
+import { samlRoutes } from './routes/saml-routes.js';
+import { createSamlProvider, type SamlSettings } from './lib/saml-client.js';
 import { createOrgSsoLoginService } from './services/org-sso-login-service.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
@@ -666,6 +671,17 @@ export interface Wiring {
   >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
+  /**
+   * Multi mode only (REQ-754): which of the api's own model calls spend the operator's key, so
+   * they run only on an org plan that grants it and are booked. A recorded compiler or a mock
+   * embedder spends none; single mode passes nothing.
+   */
+  readonly operatorKeySpend?: {
+    /** The compiler's model, when the compiler calls a live model on AI_API_KEY. */
+    readonly compileModel: string | null;
+    /** EMBEDDINGS_PROVIDER=openai, on the operator's EMBEDDINGS_API_KEY. */
+    readonly embeddings: boolean;
+  };
   /** What `GET /ops/flags` reports; main.ts passes the config's, tests get the graded defaults. */
   readonly flags?: FlagsResponse;
   /** Which keys this api accepts, `live` or `test` (REQ-212); `test` when absent. */
@@ -732,6 +748,8 @@ export interface Wiring {
   };
   /** TXT lookups for org domain proof (REQ-736); the system resolver unless a test passes one. */
   readonly orgSsoDns?: TxtLookup;
+  /** The SAML IdP from RELAY_SAML_*; main.ts passes it only when RELAY_SAML_LOGIN is on (REQ-737). */
+  readonly saml?: SamlSettings;
   /** Builds an org's provider (REQ-736 part two); through the SSRF guard unless a test passes one. */
   readonly orgSsoProviders?: OrgProviderFactory;
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
@@ -1302,6 +1320,33 @@ export function createConnectionCodeExchange(
   };
 }
 
+/** The request's org plan grant and its operator-key booking (REQ-754 part two). */
+function operatorKeyGateOf(w: Wiring, hooks: ReturnType<typeof apiHooks>): OperatorKeyGate {
+  const uow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      plans: createOrgPlanRepository(ex, currentScope()),
+      usage: createOperatorUsageRepository(ex, currentScope()),
+    }),
+    hooks,
+  );
+  return {
+    granted: async () =>
+      (
+        await uow.transaction(async ({ plans }) => ({
+          ok: true,
+          granted: await plans.operatorAiKey(),
+        }))
+      ).granted,
+    book: async (usage) => {
+      await uow.transaction(async ({ usage: books }) => {
+        await books.book(usage);
+        return { ok: true };
+      });
+    },
+  };
+}
+
 function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
   if (w.embedder === undefined)
     throw new Error('RELAY_KNOWLEDGE_BASE is on but the api was wired without an embedder');
@@ -1315,6 +1360,9 @@ function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
       hooks,
     ),
     embedder: w.embedder,
+    ...(w.operatorKeySpend?.embeddings === true
+      ? { operatorKey: operatorKeyGateOf(w, hooks) }
+      : {}),
     onEmbedFailure: (err, base) => {
       w.logger.warn({ err, knowledge_base: base }, 'knowledge base embedding failed');
     },
@@ -1951,6 +1999,10 @@ export function wireApi(w: Wiring): WiredApi {
   if (oidcOn && w.oidc === undefined) {
     throw new Error('RELAY_OIDC_LOGIN is on but the api was wired without an OIDC provider');
   }
+  const samlOn = flagOn(flags.flags, 'RELAY_SAML_LOGIN');
+  if (samlOn && w.saml === undefined) {
+    throw new Error('RELAY_SAML_LOGIN is on but the api was wired without SAML settings');
+  }
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
   const production = flags.profile === 'production';
   // A failed connections read leaves every badge unknown, so a risk score can only go up (REQ-601).
@@ -1991,7 +2043,9 @@ export function wireApi(w: Wiring): WiredApi {
     apiKeys: flagOn(flags.flags, 'RELAY_API_KEYS'),
     secrets: flagOn(flags.flags, 'RELAY_SECRETS'),
     aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
-    ssoMfaUnchecked: flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false,
+    ssoMfaUnchecked:
+      (flagOn(flags.flags, 'RELAY_OIDC_LOGIN') && w.oidcRequireMfa === false) ||
+      (flagOn(flags.flags, 'RELAY_SAML_LOGIN') && w.saml?.mfa === 'idp'),
     totpRequired: requireTotpForAdmins,
   });
   const lifetimesFor = settings.sessionLimits;
@@ -2149,8 +2203,36 @@ export function wireApi(w: Wiring): WiredApi {
           },
         }),
   });
+  const federatedLogin = (method: 'oidc' | 'saml', provider: OidcProvider) =>
+    createOidcLoginService({
+      provider,
+      method,
+      requireMfa: method === 'saml' || (w.oidcRequireMfa ?? true),
+      ...(method === 'oidc' && w.oidcPolicy?.hostedDomain !== undefined
+        ? { hostedDomain: w.oidcPolicy.hostedDomain }
+        : {}),
+      ...(method === 'oidc' && w.oidcPolicy?.groupRoles !== undefined
+        ? { groupRoles: w.oidcPolicy.groupRoles }
+        : {}),
+      uow: loginUow,
+      lifetimes,
+      ...sessionPolicy,
+      requireTotpForAdmins,
+      orgSsoEnforcement,
+      log: w.logger,
+      inFlight: refusals,
+    });
+  // SAML (REQ-737): the same sign-in service behind a SAML adapter, its replays refused through
+  // the database so every instance sees them.
+  const saml =
+    samlOn && w.saml !== undefined
+      ? createSamlProvider(
+          w.saml,
+          guardDatabase(createSamlReplayRepository(w.db), 'SAML replay check failed'),
+        )
+      : null;
   const loginRoutes =
-    localOn || oidcOn
+    localOn || oidcOn || samlOn
       ? [
           authRoutes(
             createAuthController(
@@ -2158,6 +2240,7 @@ export function wireApi(w: Wiring): WiredApi {
               {
                 local: localOn,
                 oidc: oidcOn,
+                ...(samlOn ? { saml: true } : {}),
                 ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
                   ? {}
                   : { demo_account: { email: w.demoAccountEmail } }),
@@ -2183,30 +2266,23 @@ export function wireApi(w: Wiring): WiredApi {
               local: localOn,
               oidc:
                 oidcOn && w.oidc !== undefined
-                  ? createOidcController(
-                      createOidcLoginService({
-                        provider: w.oidc,
-                        requireMfa: w.oidcRequireMfa ?? true,
-                        ...(w.oidcPolicy?.hostedDomain === undefined
-                          ? {}
-                          : { hostedDomain: w.oidcPolicy.hostedDomain }),
-                        ...(w.oidcPolicy?.groupRoles === undefined
-                          ? {}
-                          : { groupRoles: w.oidcPolicy.groupRoles }),
-                        uow: loginUow,
-                        lifetimes,
-                        ...sessionPolicy,
-                        requireTotpForAdmins,
-                        orgSsoEnforcement,
-                        log: w.logger,
-                        inFlight: refusals,
-                      }),
-                      undefined,
-                      loginService,
-                    )
+                  ? createOidcController(federatedLogin('oidc', w.oidc), undefined, loginService)
                   : null,
             },
           ),
+          ...(saml === null
+            ? []
+            : [
+                samlRoutes(
+                  createOidcController(
+                    federatedLogin('saml', saml),
+                    undefined,
+                    loginService,
+                    SAML_FLOW_COOKIES,
+                  ),
+                  () => saml.metadata(),
+                ),
+              ]),
         ]
       : [];
   // The account page's own routes (REQ-725, REQ-726): production only, with local login, either mode.
@@ -2351,16 +2427,19 @@ export function wireApi(w: Wiring): WiredApi {
             access: createAccessRepository(ex, currentScope()),
             members: createMembersRepository(ex, currentScope()),
             sessions: createSessionRepository(ex),
-            audit: createAuditRepository(ex),
+            // The request's workspace: multi mode's api role can't write the default's audit.
+            audit: createAuditRepository(ex, currentScope()),
+            ...(plansOn ? planReposFor(ex) : {}),
           }),
           hooks,
         ),
+        ...(plansOn ? { planLimits: { log: w.logger } } : {}),
       })
     : undefined;
   const membersController =
     members === undefined
       ? undefined
-      : createMembersController(inboundInvites(members, w.db), localOn || oidcOn);
+      : createMembersController(inboundInvites(members, w.db), localOn || oidcOn || samlOn);
   if (production && w.catalogFiles === undefined) {
     throw new Error(
       'the production profile serves GET /catalog, so the api needs its catalog files',
@@ -2528,10 +2607,16 @@ export function wireApi(w: Wiring): WiredApi {
     gitWorkflows,
   });
   // REQ-562: the compiler writes into a builder draft only, so the graded route stays v1's.
+  // REQ-754: in multi mode a live compiler runs on the operator's key only on a granted plan.
+  const compileModel = w.operatorKeySpend?.compileModel ?? null;
+  const compileFn =
+    w.compile === undefined || compileModel === null
+      ? w.compile
+      : gatedCompile(w.compile, operatorKeyGateOf(w, hooks), compileModel);
   const describeService =
-    w.compile === undefined
+    compileFn === undefined
       ? undefined
-      : createDescribeDraftService({ compile: w.compile, builder: builderService });
+      : createDescribeDraftService({ compile: compileFn, builder: builderService });
   // Flags are recorded either way; they go out as deliveries only with RELAY_WEBHOOKS (REQ-598).
   const spendAnomalies: SpendAnomalySweeper | undefined =
     production && flagOn(flags.flags, 'RELAY_SPEND_ANOMALIES')
@@ -3113,6 +3198,27 @@ export function wireApi(w: Wiring): WiredApi {
                   orgs: orgStore,
                   multi: () => tenancyMode() === 'multi',
                   newId: newTenantId,
+                  // A new workspace counts against its org's plan, read in one of the org's
+                  // workspaces since org routes carry none (REQ-752, D-2185).
+                  ...(plansOn
+                    ? {
+                        planLimits: {
+                          log: w.logger,
+                          uow: (workspaceId: string) =>
+                            createUnitOfWork(
+                              w.db,
+                              (ex) => ({
+                                plans: createOrgPlanRepository(ex, { workspaceId }),
+                                planUsage: createPlanUsageRepository(ex, {
+                                  counters: planCounters,
+                                }),
+                                orgs: createOrgRepository(ex),
+                              }),
+                              { ...hooks, workspaceId },
+                            ),
+                        },
+                      }
+                    : {}),
                 }),
               }),
               eventsDep,
@@ -3308,10 +3414,11 @@ export function wireApi(w: Wiring): WiredApi {
         : []),
       compileRoutes(
         createCompileController(
-          w.compile === undefined
+          compileFn === undefined
             ? undefined
-            : createCompileService({ compile: w.compile, workflows }),
+            : createCompileService({ compile: compileFn, workflows }),
         ),
+        production,
       ),
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,

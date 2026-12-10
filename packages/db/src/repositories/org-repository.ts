@@ -102,6 +102,8 @@ export interface OrgRepository {
   touchWorkspace(userId: string, workspaceId: string): Promise<void>;
   /** The org's workspaces by name, for any org member; empty for anyone else. */
   workspaces(userId: string, orgId: string): Promise<OrgWorkspaceRow[]>;
+  /** One workspace id of the org for its owners and admins to act in; null for anyone else. */
+  anchorWorkspace(userId: string, orgId: string): Promise<string | null>;
   /** A new org owned by the user on the free plan, with a first workspace `default` they own. */
   createOrg(
     userId: string,
@@ -362,6 +364,12 @@ export function createOrgRepository(db: Kysely<Database>): OrgRepository {
         archived: r.archived,
         createdAt: r.created_at,
       }));
+    },
+    async anchorWorkspace(userId, orgId) {
+      const res = await sql<{
+        id: string | null;
+      }>`SELECT relay_org_anchor_workspace(${userId}, ${orgId}) AS id`.execute(db);
+      return res.rows[0]?.id ?? null;
     },
     createOrg: (userId, org) =>
       slugWrite(async () => {

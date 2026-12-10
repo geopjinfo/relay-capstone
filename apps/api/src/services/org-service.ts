@@ -20,8 +20,19 @@ import type {
   OrgRepository,
   OrgWorkspaceRow,
   SpaceWrite,
+  UnitOfWork,
 } from '@relay/db';
+import type { Logger } from '../observability/logger.js';
+import { planAdmits, type PlanRepositories, type PlanWarning } from './plan-gate.js';
 import { fail, ok, type Result } from './result.js';
+
+/** A new workspace, with the plan warning when it leaves the org at 80% or more (REQ-752). */
+export type CreatedWorkspace = OrgWorkspace & { readonly planWarning?: PlanWarning };
+
+/** What a workspace create touches when the org plan holds it (REQ-752, D-2185). */
+export type PlannedWorkspaceRepos = PlanRepositories & {
+  readonly orgs: Pick<OrgRepository, 'createWorkspace'>;
+};
 
 /** The signed-in person an org route acts for; org routes need no workspace (REQ-730). */
 export interface OrgUser {
@@ -41,7 +52,7 @@ export interface OrgService {
     user: OrgUser,
     orgSlug: string,
     body: WorkspaceCreate,
-  ): Promise<Result<OrgWorkspace>>;
+  ): Promise<Result<CreatedWorkspace>>;
   /** Renames, re-slugs, archives or restores a workspace named by its slug. */
   updateWorkspace(
     user: OrgUser,
@@ -144,6 +155,15 @@ export function createOrgService(deps: {
   /** Only a multi-mode install lets people make orgs; single mode has its one. */
   readonly multi: () => boolean;
   readonly newId: (prefix: 'org' | 'ws') => string;
+  /**
+   * Multi mode (REQ-752, D-2185): a new workspace counts against the org plan's workspaces. The
+   * check and the insert share one transaction acting in one of the org's workspaces, since the
+   * plan and its use are read through that workspace's org.
+   */
+  readonly planLimits?: {
+    readonly uow: (workspaceId: string) => UnitOfWork<PlannedWorkspaceRepos>;
+    readonly log: Logger;
+  };
 }): OrgService {
   /** The org a slug names for any of its members; a stranger's is missing. */
   async function memberOf(user: OrgUser, orgSlug: string): Promise<Result<OrgAccess>> {
@@ -173,6 +193,31 @@ export function createOrgService(deps: {
     if (org === null) return fail('not_found', NO_ORG);
     if (org.role === 'member') return fail('forbidden', ADMINS_ONLY);
     return ok(org);
+  }
+
+  /** Writes the workspace, held to the org plan when plan limits are on. */
+  async function createIn(
+    user: OrgUser,
+    orgId: string,
+    write: { id: string; name: string; slug: string },
+  ): Promise<Result<PlanWarning | null>> {
+    const denied = fail('forbidden', ADMINS_ONLY);
+    if (deps.planLimits === undefined) {
+      const res = await deps.orgs.createWorkspace(user.id, orgId, write);
+      return res === 'done' ? ok(null) : refused(res, denied);
+    }
+    const { uow, log } = deps.planLimits;
+    // Any workspace of the org will do: the plan and the count are the org's.
+    const anchor = await deps.orgs.anchorWorkspace(user.id, orgId);
+    // adminOf has passed and every org keeps a workspace, so none means a demotion raced this
+    // request or the data is broken: a server fault, not a caller to refuse.
+    if (anchor === null) return fail('internal_error', 'The org has no workspace to act in');
+    return uow(anchor).transaction(async (repos) => {
+      const planned = await planAdmits(repos, 'workspaces', log);
+      if (!planned.ok) return planned;
+      const res = await repos.orgs.createWorkspace(user.id, orgId, write);
+      return res === 'done' ? planned : refused(res, denied);
+    });
   }
 
   return {
@@ -271,15 +316,13 @@ export function createOrgService(deps: {
       const org = await adminOf(user, orgSlug);
       if (!org.ok) return org;
       const id = deps.newId('ws');
-      const res = await deps.orgs.createWorkspace(user.id, org.value.orgId, {
-        id,
-        name: body.name,
-        slug: body.slug,
-      });
-      if (res !== 'done') return refused(res, fail('forbidden', ADMINS_ONLY));
+      const orgId = org.value.orgId;
+      const write = { id, name: body.name, slug: body.slug };
+      const made = await createIn(user, orgId, write);
+      if (!made.ok) return made;
       // Built from what was written rather than re-read, so a demotion right after the insert
       // can't turn a made workspace into a 404.
-      return ok({
+      const workspace: OrgWorkspace = {
         id,
         slug: body.slug,
         name: body.name,
@@ -287,7 +330,8 @@ export function createOrgService(deps: {
         runs_this_period: 0,
         archived: false,
         created_at: new Date().toISOString(),
-      });
+      };
+      return ok(made.value === null ? workspace : { ...workspace, planWarning: made.value });
     },
 
     async updateWorkspace(user, orgSlug, workspaceSlug, change) {
