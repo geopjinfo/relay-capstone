@@ -331,6 +331,7 @@ const wired = wireApi({
         oidc: createOidcProvider(config.oidc),
         oidcRequireMfa: config.oidc.mfa === 'amr',
         oidcPolicy: {
+          issuer: config.oidc.issuer.href,
           ...(config.oidc.hostedDomain === undefined
             ? {}
             : { hostedDomain: config.oidc.hostedDomain }),

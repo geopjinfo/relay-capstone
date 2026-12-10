@@ -77,6 +77,7 @@ import {
   deleteExpiredSessionsForPolicy,
   createUserRepository,
   createTotpRepository,
+  createAccountRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
@@ -275,6 +276,7 @@ import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
 import { accountRoutes } from './routes/account-routes.js';
 import { createAccountController } from './controllers/account-controller.js';
+import { createAccountService } from './services/account-service.js';
 import { createTotpEnrolmentService } from './services/totp-enrolment-service.js';
 import {
   createLoginService,
@@ -657,7 +659,12 @@ export interface Wiring {
   /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
   readonly oidcRequireMfa?: boolean;
   /** The Google Workspace domain and group roles from RELAY_OIDC_* (REQ-472). */
-  readonly oidcPolicy?: { readonly hostedDomain?: string; readonly groupRoles?: GroupRoles };
+  readonly oidcPolicy?: {
+    /** The install's own issuer, kept off the account page's list of links (REQ-726). */
+    readonly issuer?: string;
+    readonly hostedDomain?: string;
+    readonly groupRoles?: GroupRoles;
+  };
   /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
   readonly aiGateway?: GatewayAdmin;
   /** Chat through a workspace route on the gateway, for worded digests (REQ-599 part three). */
@@ -1847,11 +1854,12 @@ export function wireApi(w: Wiring): WiredApi {
     // Login runs before any tenant is known; it acts in the install's default workspace (D-2007).
     { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
-  // TOTP from the account page (REQ-725). Like login it acts before any workspace is chosen.
+  // The account page (REQ-725, REQ-726). Like login it acts before any workspace is chosen.
   const totpUow = createUnitOfWork(
     w.db,
     (ex) => ({
       totp: createTotpRepository(ex),
+      account: createAccountRepository(ex),
       throttle: createLoginThrottleRepository(ex),
       audit: createAuditRepository(ex),
     }),
@@ -2003,7 +2011,7 @@ export function wireApi(w: Wiring): WiredApi {
           ),
         ]
       : [];
-  // The account page's own routes (REQ-725): production only, with local login, either mode.
+  // The account page's own routes (REQ-725, REQ-726): production only, with local login, either mode.
   // Lapsed TOTP set-ups go within ten minutes of their hour's grace.
   const TOTP_SWEEP_MS = 10 * 60_000;
   const totpEnrolment = createTotpEnrolmentService({
@@ -2020,6 +2028,14 @@ export function wireApi(w: Wiring): WiredApi {
             createAccountController({
               sessions: loginService,
               totp: totpEnrolment,
+              account: createAccountService({
+                uow: totpUow,
+                hasher: w.passwords ?? createArgon2Hasher(),
+                tenancy: tenancyMode(),
+                ...(w.oidcPolicy?.issuer === undefined
+                  ? {}
+                  : { installIssuer: w.oidcPolicy.issuer }),
+              }),
             }),
             {
               ...eventsDep,

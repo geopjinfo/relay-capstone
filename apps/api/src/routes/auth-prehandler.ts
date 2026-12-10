@@ -100,6 +100,16 @@ async function forbidden(reply: FastifyReply, message: string): Promise<void> {
   await reply.code(ERROR_STATUS.forbidden).send(errorBody({ code: 'forbidden', message }));
 }
 
+/**
+ * Its own code, so the console can send the person to their account page (REQ-726). Sign-in uses
+ * the same word for an admin an operator must enrol; the console tells them apart by the route.
+ */
+async function totpEnrolmentRequired(reply: FastifyReply): Promise<void> {
+  await reply
+    .code(ERROR_STATUS.totp_enrolment_required)
+    .send(errorBody({ code: 'totp_enrolment_required', message: ACCOUNT_TOTP_MESSAGE }));
+}
+
 // The table's CHECK keeps stored scopes inside the contract set; this narrows the type.
 // Methods a browser may send cross-site without a preflight that change nothing (RFC 9110 9.2.1).
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -305,7 +315,9 @@ async function sessionAuth(
   const enrol = await sessions.requiresTotpEnrolment?.(found.userId, member.role);
   if (enrol !== undefined && enrol !== false) {
     events?.record(req, 'session_forbidden', { reason: 'totp_enrolment_required' });
-    return forbidden(reply, enrol === 'shared_org' ? ACCOUNT_TOTP_MESSAGE : TOTP_ENROLMENT_MESSAGE);
+    return enrol === 'shared_org'
+      ? totpEnrolmentRequired(reply)
+      : forbidden(reply, TOTP_ENROLMENT_MESSAGE);
   }
   const actor: Actor = {
     kind: 'session',

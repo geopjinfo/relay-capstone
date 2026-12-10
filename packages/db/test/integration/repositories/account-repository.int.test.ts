@@ -1,0 +1,173 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createAccountRepository, createDb, createPool, type AccountRepository } from '@relay/db';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
+
+let db: TestDatabase;
+let apiPool: pg.Pool;
+let ownerPool: pg.Pool;
+let account: AccountRepository;
+const API_LOGIN = `relay_api_acct_${randomBytes(4).toString('hex')}`;
+const API_PASSWORD = randomBytes(12).toString('hex');
+const HASH = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA';
+const OTHER_HASH = '$argon2id$v=19$m=19456,t=2,p=1$b3RoZXJzYWx0$b3RoZXJoYXNob3RoZXJoYXNo';
+
+const pool = (url: string) =>
+  createPool(
+    {
+      connectionString: url,
+      max: 2,
+      applicationName: 'relay-api:test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+
+async function newUser(opts: { password?: boolean } = {}): Promise<string> {
+  const id = `usr_${randomUUID()}`;
+  await ownerPool.query('INSERT INTO users (id, email) VALUES ($1, $2)', [id, `${id}@example.com`]);
+  if (opts.password !== false) {
+    await ownerPool.query(
+      'INSERT INTO user_credentials (user_id, password_hash, totp_secret) VALUES ($1, $2, NULL)',
+      [id, HASH],
+    );
+  }
+  return id;
+}
+
+async function newOrg(owners: readonly string[], name = 'Acme'): Promise<string> {
+  const id = `org_${randomUUID().slice(0, 8)}`;
+  await ownerPool.query('INSERT INTO organizations (id, name) VALUES ($1, $2)', [id, name]);
+  for (const u of owners) {
+    await ownerPool.query(
+      `INSERT INTO org_memberships (user_id, org_id, role) VALUES ($1, $2, 'owner')`,
+      [u, id],
+    );
+  }
+  return id;
+}
+
+const storedHash = async (id: string): Promise<string | undefined> =>
+  (
+    await ownerPool.query<{ password_hash: string }>(
+      'SELECT password_hash FROM user_credentials WHERE user_id = $1',
+      [id],
+    )
+  ).rows[0]?.password_hash;
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  ownerPool = pool(db.url);
+  await db.pool.query(
+    `CREATE ROLE ${API_LOGIN} LOGIN PASSWORD '${API_PASSWORD}' IN ROLE relay_api`,
+  );
+  const url = new URL(db.url);
+  url.username = API_LOGIN;
+  url.password = API_PASSWORD;
+  apiPool = pool(url.toString());
+  // As the api role, so the grants are part of what's tested.
+  account = createAccountRepository(createDb(apiPool));
+});
+afterAll(async () => {
+  await apiPool.end();
+  await ownerPool.end();
+  await db.pool.query(`DROP ROLE IF EXISTS ${API_LOGIN}`);
+  await db.drop();
+});
+
+describe('account repository (REQ-726, D-2132)', () => {
+  it('REQ-726: the profile reads the password state and TOTP state, never for a disabled user', async () => {
+    const id = await newUser();
+    const p = await account.profile(id);
+    expect(p).toMatchObject({ id, passwordHash: HASH, totpEnabled: false, emailVerified: false });
+    const none = await newUser({ password: false });
+    expect((await account.profile(none))?.passwordHash).toBeNull();
+    await ownerPool.query('UPDATE users SET disabled_at = now() WHERE id = $1', [id]);
+    expect(await account.profile(id)).toBeNull();
+  });
+
+  it('REQ-726: a password changes only while the stored hash is the one checked', async () => {
+    const id = await newUser();
+    expect(await account.setPassword(id, OTHER_HASH, OTHER_HASH)).toBe(false);
+    expect(await storedHash(id)).toBe(HASH);
+    expect(await account.setPassword(id, HASH, OTHER_HASH)).toBe(true);
+    expect(await storedHash(id)).toBe(OTHER_HASH);
+    // The first change won; a second one fenced on the old hash loses.
+    expect(await account.setPassword(id, HASH, HASH)).toBe(false);
+    // Only an argon2id hash is ever stored.
+    expect(await account.setPassword(id, OTHER_HASH, 'plaintext')).toBe(false);
+    expect(await storedHash(id)).toBe(OTHER_HASH);
+  });
+
+  it('REQ-726: a first password goes only on an active account that has none', async () => {
+    const id = await newUser({ password: false });
+    expect(await account.setPassword(id, null, HASH)).toBe(true);
+    expect(await storedHash(id)).toBe(HASH);
+    expect(await account.setPassword(id, null, OTHER_HASH)).toBe(false);
+    expect(await storedHash(id)).toBe(HASH);
+    const off = await newUser({ password: false });
+    await ownerPool.query('UPDATE users SET disabled_at = now() WHERE id = $1', [off]);
+    expect(await account.setPassword(off, null, HASH)).toBe(false);
+    expect(await account.setPassword(`usr_${randomUUID()}`, null, HASH)).toBe(false);
+  });
+
+  it('REQ-726: the api role cannot write a password hash or an email itself', async () => {
+    const id = await newUser();
+    await expect(
+      apiPool.query('UPDATE user_credentials SET password_hash = $2 WHERE user_id = $1', [
+        id,
+        OTHER_HASH,
+      ]),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      apiPool.query(`UPDATE users SET email = 'x@example.com' WHERE id = $1`, [id]),
+    ).rejects.toThrow(/permission denied/);
+    expect(await account.rename(id, 'Ada')).toBe(true);
+    expect((await account.profile(id))?.displayName).toBe('Ada');
+  });
+
+  it('REQ-726: sole ownership is read across every org, not just the served one', async () => {
+    const me = await newUser();
+    const other = await newUser();
+    const mine = await newOrg([me], 'Mine');
+    await newOrg([me, other], 'Shared');
+    const member = await newOrg([other], 'Theirs');
+    await ownerPool.query(
+      `INSERT INTO org_memberships (user_id, org_id, role) VALUES ($1, $2, 'member')`,
+      [me, member],
+    );
+    expect(await account.soleOwnerOf(me)).toEqual([{ orgId: mine, name: 'Mine' }]);
+  });
+
+  it('REQ-726: ending other sessions keeps the one that asked', async () => {
+    const id = await newUser();
+    const ids = [`ses_${randomUUID()}`, `ses_${randomUUID()}`, `ses_${randomUUID()}`];
+    for (const s of ids) {
+      await ownerPool.query(
+        `INSERT INTO sessions (id, token_sha256, user_id, method, expires_at)
+         VALUES ($1, $2, $3, 'local', now() + interval '1 hour')`,
+        [s, randomBytes(32), id],
+      );
+    }
+    expect(await account.endOtherSessions(id, ids[0] ?? '')).toBe(2);
+    const left = await ownerPool.query<{ id: string }>(
+      'SELECT id FROM sessions WHERE user_id = $1',
+      [id],
+    );
+    expect(left.rows.map((r) => r.id)).toEqual([ids[0]]);
+  });
+
+  it('REQ-726: identities list the provider email when the link stored one', async () => {
+    const id = await newUser();
+    await ownerPool.query(
+      `INSERT INTO user_identities (issuer, subject, user_id, email)
+       VALUES ('https://accounts.google.com', $1, $2, 'me@gmail.com')`,
+      [randomUUID(), id],
+    );
+    expect(await account.identities(id)).toMatchObject([
+      { issuer: 'https://accounts.google.com', email: 'me@gmail.com' },
+    ]);
+  });
+});

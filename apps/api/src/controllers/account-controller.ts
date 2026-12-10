@@ -1,13 +1,25 @@
-import type { ErrorBody, TotpEnrolment } from '@relay/contract';
+import type { Account, ErrorBody, TotpEnrolment } from '@relay/contract';
+import type { AccountService, AccountView } from '../services/account-service.js';
 import type { AuthTrail } from '../services/auth-audit.js';
 import type { LoginService } from '../services/login-service.js';
 import type { AccountUser, TotpEnrolmentService } from '../services/totp-enrolment-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
-// A TOTP secret is in this answer: nothing in between may keep it.
+// A TOTP secret or the person's own details are in these answers: nothing in between may keep them.
 const NO_STORE = { 'cache-control': 'no-store' };
 
 export interface AccountController {
+  getAccount(token: string | null): Promise<HttpResult<Account | ErrorBody>>;
+  updateAccount(
+    token: string | null,
+    displayName: string,
+    trail: AuthTrail,
+  ): Promise<HttpResult<Account | ErrorBody>>;
+  changePassword(
+    token: string | null,
+    change: { readonly currentPassword?: string | undefined; readonly newPassword: string },
+    trail: AuthTrail,
+  ): Promise<HttpResult<null | ErrorBody>>;
   beginTotp(token: string | null, password: string): Promise<HttpResult<TotpEnrolment | ErrorBody>>;
   confirmTotp(
     token: string | null,
@@ -29,20 +41,57 @@ export interface AccountController {
 export function createAccountController(deps: {
   readonly sessions: Pick<LoginService, 'current'>;
   readonly totp: TotpEnrolmentService;
+  readonly account: AccountService;
 }): AccountController {
   const signedIn = async (
     token: string | null,
-  ): Promise<{ ok: true; user: AccountUser } | { ok: false; result: HttpResult<ErrorBody> }> => {
+  ): Promise<
+    | { ok: true; user: AccountUser; sessionId: string; signedInAt: Date }
+    | { ok: false; result: HttpResult<ErrorBody> }
+  > => {
     const unauthorized = toErrorResult({ code: 'unauthorized', message: 'No active session' });
     if (token === null) return { ok: false, result: unauthorized };
     const found = await deps.sessions.current(token);
     if (!found.ok) return { ok: false, result: toErrorResult(found.error) };
-    return { ok: true, user: { id: found.value.user.id, email: found.value.user.email } };
+    return {
+      ok: true,
+      user: { id: found.value.user.id, email: found.value.user.email },
+      sessionId: found.value.id,
+      signedInAt: found.value.createdAt,
+    };
   };
+  const caller = (who: { user: AccountUser; sessionId: string; signedInAt: Date }) => ({
+    userId: who.user.id,
+    sessionId: who.sessionId,
+    signedInAt: who.signedInAt,
+  });
+  const account = (status: number, res: Awaited<ReturnType<AccountService['get']>>) =>
+    res.ok ? { status, body: toAccount(res.value), headers: NO_STORE } : toErrorResult(res.error);
   const done = (status: number, res: Awaited<ReturnType<TotpEnrolmentService['confirm']>>) =>
     res.ok ? { status, body: null, headers: NO_STORE } : toErrorResult(res.error);
 
   return {
+    async getAccount(token) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return account(SUCCESS_STATUS.getAccount, await deps.account.get(caller(who)));
+    },
+    async updateAccount(token, displayName, trail) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return account(
+        SUCCESS_STATUS.updateAccount,
+        await deps.account.rename(caller(who), displayName, trail),
+      );
+    },
+    async changePassword(token, change, trail) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      return done(
+        SUCCESS_STATUS.changePassword,
+        await deps.account.changePassword(caller(who), change, trail),
+      );
+    },
     async beginTotp(token, password) {
       const who = await signedIn(token);
       if (!who.ok) return who.result;
@@ -68,5 +117,24 @@ export function createAccountController(deps: {
       if (!who.ok) return who.result;
       return done(SUCCESS_STATUS.disableTotp, await deps.totp.disable(who.user, code, trail));
     },
+  };
+}
+
+function toAccount(v: AccountView): Account {
+  return {
+    id: v.id,
+    email: v.email,
+    display_name: v.displayName,
+    email_verified: v.emailVerified,
+    has_password: v.hasPassword,
+    totp_enabled: v.totpEnabled,
+    totp_required: v.totpRequired,
+    identities: v.identities.map((i) => ({
+      provider: i.provider,
+      email: i.email,
+      linked_at: i.linkedAt.toISOString(),
+    })),
+    sole_owner_of: v.soleOwnerOf.map((o) => ({ org_id: o.orgId, name: o.name })),
+    created_at: v.createdAt.toISOString(),
   };
 }
