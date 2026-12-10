@@ -108,7 +108,7 @@ function highlightLabel(label: string, query: string): JSX.Element | string {
   return (
     <>
       {label.slice(0, index)}
-      <mark className="rounded-control bg-subtle text-fg">{label.slice(index, end)}</mark>
+      <mark className="rounded-control bg-warning-subtle text-fg">{label.slice(index, end)}</mark>
       {label.slice(end)}
     </>
   );
