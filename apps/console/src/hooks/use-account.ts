@@ -12,7 +12,10 @@ import {
   confirmTotp,
   disableTotp,
   deleteAccount,
+  accountExportHref,
+  createAccountExport,
   getAccount,
+  listAccountExports,
   renameAccount,
   unlinkIdentity,
   type PasswordChangeBody,
@@ -110,6 +113,30 @@ export function useUnlinkIdentity() {
     mutationFn: (provider: string) => unlinkIdentity(client, provider),
     onSettled: async () => {
       await cache.invalidateQueries({ queryKey: queryKeys.account() });
+    },
+  });
+}
+
+export { accountExportHref };
+
+/** The person's data exports (REQ-726 part three), newest first. */
+export function useAccountExports(enabled: boolean) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.accountExports(),
+    queryFn: ({ signal }) => listAccountExports(client, signal),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useCreateAccountExport() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: () => createAccountExport(client),
+    onSettled: async () => {
+      await cache.invalidateQueries({ queryKey: queryKeys.accountExports() });
     },
   });
 }
