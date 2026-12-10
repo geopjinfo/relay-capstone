@@ -36,6 +36,7 @@ import { useBootFlagsQuery } from '../hooks/use-profile.js';
 import { retryLabel, retryOf } from '../app/run-retry.js';
 import { useView } from '../app/view.js';
 import { explainRunError } from '../copy/errors.js';
+import { PageHeader } from '../components/page-header.js';
 
 const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
@@ -174,13 +175,12 @@ export function RunsExplorer(props: {
 
   return (
     <section aria-labelledby="runs-title">
-      {/* The title's margin moves to the row, so "?" centres on the words, not words plus gap. */}
-      <div className="mb-4 flex items-center gap-2">
-        <h1 id="runs-title" tabIndex={-1} className="m-0 min-w-0">
-          {filter.workflowId === null ? 'Runs' : `Runs of ${filter.workflowId}`}
-        </h1>
-        <ConceptHelp term="Run" />
-      </div>
+      <PageHeader
+        titleId="runs-title"
+        title={filter.workflowId === null ? 'Runs' : `Runs of ${filter.workflowId}`}
+        eyebrow={filter.workflowId === null ? 'Every workflow' : 'One workflow'}
+        help={<ConceptHelp term="Run" />}
+      />
       <ContextualHint screen="runs" heading={() => document.getElementById('runs-title')} />
       {filter.workflowId !== null && (
         <p>

@@ -31,6 +31,7 @@ import { ForecastSummary } from './ai-forecast-panel.js';
 import { GettingStartedPanel } from './getting-started-panel.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
 import { useOpenSpendAnomalies } from './spend-anomaly-panel.js';
+import { PageHeader } from '../components/page-header.js';
 
 // The chart is the charts chunk (REQ-244): only this page loads it.
 const RunsChart = lazy(async () => {
@@ -443,12 +444,13 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   }
   return (
     <section aria-labelledby="overview-title" className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 id="overview-title" ref={title} tabIndex={-1} className="m-0">
-          Overview
-        </h1>
-        <RangePicker range={range} />
-      </div>
+      <PageHeader
+        titleId="overview-title"
+        title="Overview"
+        headingRef={title}
+        eyebrow={`Last ${OVERVIEW_RANGES[range].label}`}
+        actions={<RangePicker range={range} />}
+      />
       {/* Mounted from the start, so a screen reader announces the text when it appears. */}
       <p role="status" className="m-0 text-sm text-fg-muted empty:hidden">
         {stats.isError

@@ -25,6 +25,7 @@ import { useApproval, useApprovalInbox, useInboxDecision } from '../hooks/use-ap
 import type { DecisionOutcome } from '../hooks/use-approvals.js';
 import { outcomeText } from './approvals-page.js';
 import { ContextualHint } from '../components/contextual-hint.js';
+import { PageHeader } from '../components/page-header.js';
 
 export const pageHref = (filter: ApprovalFilter): string =>
   `#/approvals${stringifySearch({ ...approvalFilterSearch(filter) })}`;
@@ -298,12 +299,13 @@ export function ApprovalsInbox(props: {
   const panesKey = `${filter.tab}:${filter.decision ?? ''}`;
   return (
     <section aria-labelledby="approvals-title">
-      <div className="mb-4 flex items-center gap-2">
-        <h1 id="approvals-title" ref={heading} tabIndex={-1} className="m-0">
-          Approvals
-        </h1>
-        <ConceptHelp term="Approval" />
-      </div>
+      <PageHeader
+        titleId="approvals-title"
+        title="Approvals"
+        headingRef={heading}
+        eyebrow={filter.tab === 'pending' ? 'Waiting on a decision' : 'Decided'}
+        help={<ConceptHelp term="Approval" />}
+      />
       <ContextualHint screen="approvals" heading={() => heading.current} />
       <p role="status" className="m-0 mb-2 text-sm">
         {message}

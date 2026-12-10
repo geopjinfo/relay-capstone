@@ -1760,6 +1760,7 @@ Decision D-1707. Postgres stays where it is (16, the pgvector image): nothing in
 - Section and field labels use one utility, `label-caps`: UPPERCASE Plex Mono 11/16 at +6% tracking in the Developer view, and a sentence-case Plex Sans label when `<html data-view="simple">` (REQ-359). No component hand-rolls an uppercase mono label.
 - Body text is Plex Sans 14/20 and table text 13/18. Table column heads are brand C labels (UPPERCASE Plex Mono 11/16 at +6% tracking, `--fg-muted` on a `--subtle` band), sentence-case sans in the Simple view. The overview's KPI tiles label with `label-caps` and set their numbers in Plex Mono (D-1980).
 
+- The core pages (Overview, Workflows, Runs, Approvals, Audit log) open with one page header: a mono caps eyebrow saying what the page covers (the range, the project, the workflow scope, the approvals tab, the admin area), the `<h1>` with its help control, and the page's actions at the far end, wrapping under the title on a narrow screen. The eyebrow comes before the title in reading order and adds no request (D-1986).
 ### REQ-303 Shape, borders, elevation and focus (v2 Must, G7a)
 - Corners are 2 px (`rounded-control`) everywhere, and 4 px (`rounded-dialog`) only on modal dialogs. No other radius exists in the console's CSS or class lists.
 - Panels and tables are separated by 1 px hairlines, not shadows. Popovers and tooltips take one elevation token, `shadow-popover`: a hairline ring plus a soft shadow in light, the ring only in dark. No component writes its own shadow value.
@@ -5352,12 +5353,18 @@ The record behind the sign-up form's terms box and the re-accept prompt (D-2056)
 - A refusal is the existing permanent `destination_blocked` failure; the worker logs the deny list at start next to the allowlist.
 
 ### REQ-768 Threat model rows for tenancy (v3 Must, T6)
-Part one is the threat model rows (D-2103). Part two, the ASVS L2 re-run in multi mode, waits on the cross-tenant leak suite (REQ-760) and isn't done.
+Part one is the threat model rows (D-2103). Part two is the ASVS L2 re-run in multi mode (D-2109).
 
 - `docs/architecture/threat-model.md` has a B17 boundary for `RELAY_TENANCY=multi` (tenant to tenant, and the platform operator to a tenant) in the boundary table and its own STRIDE section, with rows for all six letters, plus a tenant actor, a platform operator actor, asset A12, abuse case AC23 and a residual risk row.
 - The rows cover cross-tenant reads by id (404, not 403; REQ-760, REQ-761), the worker role's RLS bypass (REQ-714, REQ-761), side channels (REQ-762), SSRF to the platform's own services (REQ-764), noisy neighbours (REQ-740 to REQ-746), shared runtime limits (REQ-765), name squatting (REQ-705, REQ-706), operator access (REQ-780, REQ-781), sign-up abuse (REQ-720 to REQ-725), hosted BYOK (REQ-754), per-org keys and crypto-shred (REQ-763) and audit by org (REQ-767).
-- Every row's status names its REQ. A control that isn't on main is **Planned**; a row where a v2 control holds part of the line is **Partial** and cites that control's REQ, which must be done in the traceability matrix. No row says Built.
+- Every row's status names its REQ. A control that isn't on main is **Planned**; a row where a done REQ holds part of the line is **Partial**, and a row whose control is on main with its test is **Built**. A Built or Partial row cites a REQ that is done in the traceability matrix.
 - `test/unit/tooling/threat-model.test.ts` fails when B17 is missing from the boundary table, misses a STRIDE letter, has a row without a REQ in its status, backs a Built or Partial row with a REQ that isn't done, or drops one of the sixteen v3 isolation REQs it lists.
+Part two (D-2109): the ASVS L2 re-run in multi mode.
+- `docs/asvs-l2-report.md` has a "Multi mode" column on every one of the 253 requirement rows, with Met, Partial, Not met, Exception or N/A for `RELAY_TENANCY=multi` under production, and the summary counts it.
+- A "Multi mode" section names the commit it ran against, lists the places that read the mode (every other control runs the same code, so its single-mode evidence carries over) and records the pass counts of the API and database leak suites (REQ-760, REQ-761) and the tenancy tests it cites.
+- Every row whose verdict changes in multi mode, and every row with tenant-specific evidence, is a finding with its evidence on main (a test, a code path or a startup refusal); a Partial or Not met finding names the REQ that closes it.
+- The B17 rows whose REQs are done move to Built or Partial with their tests.
+- `test/unit/tooling/asvs-report.test.ts` fails when a row has no multi-mode verdict, the summary counts drift from the rows, a changed row isn't a finding, a gap names no REQ, or the run section loses its commit or leak-suite pass counts.
 
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
