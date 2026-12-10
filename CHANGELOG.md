@@ -9,6 +9,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Run page fact strip (REQ-302, D-2167): the run's trigger, timing, steps, tokens, cost and tenant sit in the same hairline tiles as the workflow page instead of a loose line of labels.
 - New runs land with a tint (REQ-352, D-2270): runs shown by "Show N new runs" on the runs list tint once for about a second, or show a "new" mark when motion is cut.
 - Run now from a saved sample (REQ-251, D-2168): on a production api, Run now opens filled from the workflow's first trigger sample, with a Start from choice of the others or an empty input.
+- AI spend month meter (REQ-429, D-2271): the usage page draws this month's spend, the projection with its likely range, and the workspace budget on one bar; it grows in, and a budget the projection crosses pulses once.
 - Sliding nav mark (REQ-241, D-2153): the current section's bar slides from the section you left to the one you opened; it just moves under reduced motion.
 - Filter bar on Runs and the audit log (REQ-302, D-2163): the facets sit in chip rows above the list instead of a side column, so the list gets the full width and starts on a phone's first screen.
 - Overview layout (REQ-302, D-2164): Needs attention sits beside the runs chart on a wide screen, and Getting started moves below the numbers, so a returning team sees its runs first.
