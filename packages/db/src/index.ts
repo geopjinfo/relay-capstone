@@ -468,11 +468,13 @@ export {
 export {
   createOrgSsoRepository,
   type OrgDomainRow,
+  type OrgSamlSettings,
   type OrgSsoRepository,
   type OrgSsoRow,
   type OrgSsoSecret,
   type SsoJoinRole,
   type SsoMfa,
+  type SsoProtocol,
   type SsoWrite,
 } from './repositories/org-sso-repository.js';
 export {

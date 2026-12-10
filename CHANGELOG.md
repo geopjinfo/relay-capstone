@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Per-org SAML sign-in (v3, REQ-737 part two, D-2219): in multi mode an org owner can set a SAML IdP instead of an OIDC provider (`PUT /orgs/{slug}/sso` with `protocol: saml`), and its people sign in through it from Sign in with SSO, back at `POST /auth/sso/saml/acs`. Migration 0182 adds the protocol and SAML columns to `org_sso`. Off unless `RELAY_ORG_SSO` is on.
 - Run page fact strip (REQ-302, D-2167): the run's trigger, timing, steps, tokens, cost and tenant sit in the same hairline tiles as the workflow page instead of a loose line of labels.
 - New runs land with a tint (REQ-352, D-2270): runs shown by "Show N new runs" on the runs list tint once for about a second, or show a "new" mark when motion is cut.
 - Run now from a saved sample (REQ-251, D-2168): on a production api, Run now opens filled from the workflow's first trigger sample, with a Start from choice of the others or an empty input.
