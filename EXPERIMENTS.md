@@ -505,7 +505,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **What the numbers say:** about 0.03 ms at the median and 0.05 to 0.11 ms at p95 per fence. A step takes one or two fences, and step p95 in E-013 and E-024 is set by upstream calls of 200 ms, so the change is far inside the plan's 5% step-latency budget. The tails overlap between runs on a shared host.
 - **Decision:** ship it (D-2008). Re-measure step p95 with the scale benchmark when the worker's restrictive policies land (REQ-714 part three), since those add a policy check to every statement.
 
-## E-034 Cost of setting the workspace at the start of every worker transaction (REQ-714 part two)
+## E-036 Cost of setting the workspace at the start of every worker transaction (REQ-714 part two)
 - **Question:** what does the unit of work's `SELECT set_config('relay.workspace_id', …, true)` at transaction start add to a worker transaction?
 - **Setup:** `feature/worker-scope`, a scratch integration test against the test Postgres 16 container on the cloud build host while a full `ci:local` ran beside it (load average about 6): one leased job, a transaction holding only the checkpoint fence, 6,000 runs on a one-connection pool alternating a unit of work without a workspace and one with it, the first 500 of each dropped. Two runs.
 - **Result:**

@@ -5614,7 +5614,7 @@ Part two (D-2018): every worker transaction names its workspace.
 - A claim returns the run's workspace with its lease. Every transaction the worker runs under that lease (each checkpoint, the heartbeat, the releases, and the reads between them: secrets, run keys, connections, OAuth tokens) sets `relay.workspace_id` to it when it begins.
 - The claim transactions and the queue gauges set `relay.workspace_id` to `*`, which is never a workspace's id, and the outbound webhook sender does too. An emailed approval link's gate lookup acts in the run's workspace, and the eval runner opens a routed eval run's key in that run's workspace.
 - A worker transaction that has no scope throws `UnscopedWorkerError` before it takes a connection, so a new path that forgets one fails its first test.
-- The added round trip per transaction is measured in E-034.
+- The added round trip per transaction is measured in E-036.
 Part three (D-2019): the worker role is held to that workspace.
 - Migration 0149 adds a restrictive `relay_worker` policy on every workspace table the job path reaches: a row passes when its `workspace_id` equals `relay.workspace_id` or the setting is `*`. With no setting the worker sees no rows and can write none, and acting in one workspace it can't update or insert another's rows.
 - No workspace can have `*` as its id.
