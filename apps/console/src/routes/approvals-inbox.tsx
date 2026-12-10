@@ -28,7 +28,7 @@ import { outcomeText } from './approvals-page.js';
 import { ContextualHint } from '../components/contextual-hint.js';
 import { PageHeader } from '../components/page-header.js';
 import { DueChip } from '../components/approval-sla.js';
-import { useApprovalSla } from '../hooks/use-approval-sla.js';
+import { useApprovalSla, type GateSla } from '../hooks/use-approval-sla.js';
 import { CircleCheck, CircleX, Hand, ICON } from '../components/icons.js';
 import { animate } from '../motion/animate.js';
 
@@ -56,13 +56,18 @@ export function nextAfter(rows: readonly Approval[], leaving: string): Approval 
   return rows[index + 1] ?? rows[index - 1] ?? null;
 }
 
+function dueOf(sla: GateSla | null, id: string): { at: string; now: number } | null {
+  const at = sla?.gates.get(id)?.due_at ?? null;
+  return sla === null || at === null ? null : { at, now: sla.at };
+}
+
 function ApprovalRow(props: {
   approval: Approval;
   href: string;
   selected: boolean;
   now: number;
-  /** The gate's first deadline, when its policy sets one (REQ-489). */
-  dueAt: string | null;
+  /** The gate's first deadline, when its policy sets one (REQ-489), and the clock to read it by. */
+  due: { at: string; now: number } | null;
 }): JSX.Element {
   const { approval, now } = props;
   return (
@@ -82,8 +87,8 @@ function ApprovalRow(props: {
           </span>
           <span className="min-w-0 truncate font-mono">{approval.workflow_id}</span>
           <span className="ml-auto">
-            {approval.status === 'pending' && props.dueAt !== null ? (
-              <DueChip dueAt={props.dueAt} now={now} />
+            {approval.status === 'pending' && props.due !== null ? (
+              <DueChip dueAt={props.due.at} now={props.due.now} />
             ) : approval.status === 'pending' ? (
               <span className="rounded-control bg-subtle px-1.5 font-mono leading-5 text-fg-muted">
                 <RelativeTime value={approval.created_at} now={now} />
@@ -302,7 +307,7 @@ function InboxPanes(props: {
                 href={pageHref({ ...filter, approval: a.id })}
                 selected={a.id === filter.approval}
                 now={inbox.updatedAt}
-                dueAt={sla?.get(a.id)?.due_at ?? null}
+                due={dueOf(sla, a.id)}
               />
             ))}
           </ul>

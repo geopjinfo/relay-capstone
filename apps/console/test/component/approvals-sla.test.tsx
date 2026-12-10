@@ -8,6 +8,7 @@ import { axeViolations } from '../support/axe.js';
 import { json, type Recorded } from '../support/fake-api.js';
 import { runOf } from '../support/fixtures.js';
 import { renderSignedIn } from '../support/render.js';
+import { queryKeys } from '../../src/hooks/query-keys.js';
 
 const MIN = 60_000;
 
@@ -104,8 +105,32 @@ function world(opts: { policiesOn: boolean; gates: PendingApprovalSla[] }) {
 
 const due = (minutes: number) => new Date(Date.now() + minutes * MIN).toISOString();
 
-describe('approval due times and policy line (REQ-489, D-2464)', () => {
-  it('REQ-489: spans, due text and tone read like the preview', () => {
+describe('approval due times and policy line (REQ-247, D-2464)', () => {
+  it('REQ-247: a decision refetches the gates (approvals prefix) but not the 30-day medians', () => {
+    expect(queryKeys.approvalSla()[0]).toBe('approvals');
+    expect(queryKeys.approvalStats()[0]).not.toBe('approvals');
+  });
+
+  it('REQ-247: past the escalation time backups can decide, and approvers who left are counted once', () => {
+    const now = Date.now();
+    const policy = {
+      ...POLICY,
+      required_approvals: 1,
+      assignee_input_path: null,
+      approvers: [
+        { user_id: 'a', email: 'a@example.com' },
+        { user_id: 'b', email: null },
+        { user_id: 'c', email: null },
+      ],
+    };
+    const text = policyText(gate('apr_1', { escalates_at: due(-1), policy }), null, now);
+    expect(text).toContain('Escalated: backup approvers can decide now.');
+    expect(text).toMatch(
+      /^One approval from a@example\.com or 2 people no longer in this workspace\./,
+    );
+  });
+
+  it('REQ-247: spans, due text and tone read like the preview', () => {
     expect(spanText(45)).toBe('45 s');
     expect(spanText(372)).toBe('6 min');
     expect(spanText(3 * 3600 + 58 * 60)).toBe('3 h 58 min');
@@ -119,10 +144,11 @@ describe('approval due times and policy line (REQ-489, D-2464)', () => {
     expect(dueTone('2026-12-10T11:59:00Z', now)).toBe('over');
   });
 
-  it('REQ-489: the policy line names who decides, how many it takes, deadlines, reminders and the usual wait', () => {
+  it('REQ-247: the policy line names who decides, how many it takes, deadlines, reminders and the usual wait', () => {
     const text = policyText(
       gate('apr_1', { escalates_at: due(60), expires_at: due(240), policy: POLICY }),
       372,
+      Date.now(),
     );
     expect(text).toMatch(
       /^2 approvals needed from marta@example\.com, someone no longer in this workspace or the person named in manager_email, 1 given\./,
@@ -134,6 +160,7 @@ describe('approval due times and policy line (REQ-489, D-2464)', () => {
       policyText(
         gate('apr_1', { escalated_to: ['usr_b'], escalates_at: due(-5), policy: POLICY }),
         null,
+        Date.now(),
       ),
     ).toContain('Escalated: backup approvers can decide now.');
     expect(
@@ -149,6 +176,7 @@ describe('approval due times and policy line (REQ-489, D-2464)', () => {
           },
         }),
         null,
+        Date.now(),
       ),
     ).toBe('One approval from any approver.');
     const many = Array.from({ length: 5 }, (_, i) => ({
@@ -161,13 +189,14 @@ describe('approval due times and policy line (REQ-489, D-2464)', () => {
           policy: { ...POLICY, required_approvals: 1, approvers: many, assignee_input_path: null },
         }),
         null,
+        Date.now(),
       ),
     ).toMatch(/^One approval from p0@example\.com, p1@example\.com, p2@example\.com or 2 more\./);
-    expect(policyText(gate('apr_1'), null)).toBeNull();
-    expect(policyText(null, null)).toBeNull();
+    expect(policyText(gate('apr_1'), null, Date.now())).toBeNull();
+    expect(policyText(null, null, Date.now())).toBeNull();
   });
 
-  it('REQ-489: with policies on, rows show the due chip and the detail shows due and the policy line', async () => {
+  it('REQ-247: with policies on, rows show the due chip and the detail shows due and the policy line', async () => {
     renderSignedIn({
       hash: '#/approvals?approval=apr_1',
       routes: world({
@@ -198,7 +227,7 @@ describe('approval due times and policy line (REQ-489, D-2464)', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
-  it('REQ-489: with policies off the inbox makes no SLA or stats read and shows the wait as before', async () => {
+  it('REQ-247: with policies off the inbox makes no SLA or stats read and shows the wait as before', async () => {
     const { calls } = renderSignedIn({
       hash: '#/approvals?approval=apr_1',
       routes: world({ policiesOn: false, gates: [gate('apr_1', { due_at: due(20) })] }),

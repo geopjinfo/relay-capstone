@@ -333,7 +333,8 @@ function ApprovalCard(props: {
   // The swipe asks for the approve confirm, so it is off once the bar is on a confirm or the
   // reject reason: a sideways brush there would read as approving.
   const [barIdle, setBarIdle] = useState(true);
-  const gate = useApprovalSla()?.get(approvalId) ?? null;
+  const sla = useApprovalSla();
+  const gate = sla?.gates.get(approvalId) ?? null;
   const medians = useDecisionMedians();
   const swipe = useSwipeApprove(surface, {
     enabled: query.data?.status === 'pending' && !props.sending && barIdle,
@@ -396,7 +397,7 @@ function ApprovalCard(props: {
           Approval
         </span>
         {pending && gate !== null && gate.due_at !== null && (
-          <DueChip dueAt={gate.due_at} now={query.dataUpdatedAt} />
+          <DueChip dueAt={gate.due_at} now={sla?.at ?? query.dataUpdatedAt} />
         )}
       </div>
       <div
@@ -494,7 +495,11 @@ function ApprovalCard(props: {
         </div>
       </div>
       {pending && (
-        <PolicyLine sla={gate} medianSeconds={medians?.get(approval.workflow_id) ?? null} />
+        <PolicyLine
+          sla={gate}
+          medianSeconds={medians?.get(approval.workflow_id) ?? null}
+          now={sla?.at ?? query.dataUpdatedAt}
+        />
       )}
       {swipe.active && (
         <p aria-hidden="true" className="m-0 text-xs text-fg-subtle">

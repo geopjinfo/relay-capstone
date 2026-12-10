@@ -177,7 +177,8 @@ export function ApprovalDetail(props: {
   const next =
     pending && run.data !== undefined ? nextStepText(run.data.definition, approval, simple) : null;
   const facts = run.data === undefined ? [] : keyFacts(run.data.input);
-  const gate = useApprovalSla()?.get(approval.id) ?? null;
+  const sla = useApprovalSla();
+  const gate = sla?.gates.get(approval.id) ?? null;
   const median = useDecisionMedians()?.get(approval.workflow_id) ?? null;
   return (
     <aside aria-labelledby="approval-detail-title" className="grid min-w-0 content-start">
@@ -213,7 +214,7 @@ export function ApprovalDetail(props: {
             </span>
           )}
           {pending && gate !== null && gate.due_at !== null && (
-            <DueChip dueAt={gate.due_at} now={now} />
+            <DueChip dueAt={gate.due_at} now={sla?.at ?? now} />
           )}
         </div>
         <div className="grid gap-1.5">
@@ -233,7 +234,7 @@ export function ApprovalDetail(props: {
             <FactStrip facts={facts.map((f) => ({ term: f.term, value: f.value, mono: true }))} />
           </div>
         )}
-        {pending && <PolicyLine sla={gate} medianSeconds={median} />}
+        {pending && <PolicyLine sla={gate} medianSeconds={median} now={sla?.at ?? now} />}
         <dl className="m-0 grid gap-x-4 gap-y-1.5 text-sm min-[360px]:grid-cols-[7rem_minmax(0,1fr)]">
           <dt className={TERM}>Status</dt>
           <dd className={VALUE}>

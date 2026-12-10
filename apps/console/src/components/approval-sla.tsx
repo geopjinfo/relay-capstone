@@ -62,9 +62,17 @@ function joinOr(names: readonly string[]): string {
 
 /** Who may decide, in words: emails, then "the person named in <path>". */
 function whoText(policy: NonNullable<PendingApprovalSla['policy']>): string | null {
-  const named = policy.approvers.map((a) => a.email ?? 'someone no longer in this workspace');
+  const named = policy.approvers.flatMap((a) => (a.email === null ? [] : [a.email]));
+  const gone = policy.approvers.length - named.length;
   const shown = named.slice(0, NAMES_SHOWN);
   if (named.length > NAMES_SHOWN) shown.push(`${String(named.length - NAMES_SHOWN)} more`);
+  if (gone > 0) {
+    shown.push(
+      gone === 1
+        ? 'someone no longer in this workspace'
+        : `${String(gone)} people no longer in this workspace`,
+    );
+  }
   if (policy.assignee_input_path !== null) {
     shown.push(`the person named in ${policy.assignee_input_path}`);
   }
@@ -79,6 +87,7 @@ function whoText(policy: NonNullable<PendingApprovalSla['policy']>): string | nu
 export function policyText(
   sla: PendingApprovalSla | null,
   medianSeconds: number | null,
+  now: number,
 ): string | null {
   const parts: string[] = [];
   const policy = sla?.policy ?? null;
@@ -93,7 +102,11 @@ export function policyText(
         `${String(need)} approvals needed from ${from}, ${String(policy.approvals)} given.`,
       );
     }
-    if (sla.escalated_to.length > 0) parts.push('Escalated: backup approvers can decide now.');
+    // Past the escalation time backups may decide, even before the api lists who they are.
+    const escalated =
+      sla.escalated_to.length > 0 ||
+      (sla.escalates_at !== null && Date.parse(sla.escalates_at) <= now);
+    if (escalated) parts.push('Escalated: backup approvers can decide now.');
     else if (sla.escalates_at !== null) {
       parts.push(`Backup approvers join ${AT.format(new Date(sla.escalates_at))}.`);
     }
@@ -111,8 +124,9 @@ export function policyText(
 export function PolicyLine(props: {
   sla: PendingApprovalSla | null;
   medianSeconds: number | null;
+  now: number;
 }): JSX.Element | null {
-  const text = policyText(props.sla, props.medianSeconds);
+  const text = policyText(props.sla, props.medianSeconds, props.now);
   if (text === null) return null;
   return (
     <p data-policy="" className="m-0 flex items-start gap-2 text-sm text-fg-muted">
