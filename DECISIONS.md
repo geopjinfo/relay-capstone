@@ -7410,3 +7410,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the console's own copy of the shapes could drift from the api without a type error; a type-only import costs no bundle bytes. One key table keeps invalidation by prefix honest (REQ-036).
 - **Trade-off:** the plan's `#/org/:slug/billing` address waits for workspace slugs in the URL (T1); the screen stays at Admin > Limits > Plan and billing.
 
+## D-2280 Tab underlines slide between tabs
+- **Date:** 2026-12-10
+- **Decision:** tab lists share `tab-parts.tsx`: tabs lose their own `border-accent` underline and the list holds one Base UI `Tabs.Indicator`, placed by Tailwind classes that read Base UI's `--active-tab-*` variables, with `.tab-indicator` easing `translate` over `--dur-base` (none under cut motion). The width follows at once.
+- **Why:** the app preview audit's Workflow detail row asks the tab underline to slide; the console's tabs are the step inspector's and the Fields/JSON switch. One moving mark reads as one control, the way the nav's sliding bar does (D-2153).
+- **Trade-off:** animating width would break ADR-0005 rule 3, so a jump in width rides along with the slide; the tabs are close in width, so it reads as one move. The variables come from Base UI at runtime, so they live in component classes, not global.css (whose tokens test allows only declared tokens).
