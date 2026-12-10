@@ -838,6 +838,11 @@ const AppearancePage = lazy(async () => {
   return { default: module.AppearancePage };
 });
 
+const AccountPage = lazy(async () => {
+  const module = await import('../routes/account-page.js');
+  return { default: module.AccountPage };
+});
+
 const AdminPage = lazy(async () => {
   const module = await import('../routes/admin-page.js');
   return { default: module.AdminPage };
@@ -853,11 +858,11 @@ const settingsRoute = createRoute({
     const signedIn = useSignedIn();
     if (!isLegacySettingsPage(page)) return <NotFoundPage />;
     if (!signedIn) return <p>{SIGN_IN_FOR_SETTINGS}</p>;
-    if (page !== 'appearance')
+    if (page !== 'appearance' && page !== 'account')
       return <Navigate to="/settings/admin/$page" params={{ page }} replace />;
     return (
       <Suspense fallback={<Loading />}>
-        <AppearancePage />
+        {page === 'account' ? <AccountPage /> : <AppearancePage />}
       </Suspense>
     );
   },
