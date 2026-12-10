@@ -1,0 +1,50 @@
+-- Up Migration
+-- REQ-752, D-2183. The plan checks count across every workspace of an org, while the api role
+-- sees only the workspace its transaction names. This owner's function returns one number for
+-- the org of relay.workspace_id and nothing else, so no row of another workspace leaves it.
+-- Runs this month: the REQ-751 counters for days before yesterday, then a live count from
+-- yesterday on, which the rollup may not have reached yet. Runs are found by workflow, so the
+-- count reads runs_workflow_created_idx per workflow of the org rather than every org's runs.
+SET lock_timeout = '5s';
+
+DO $$
+BEGIN
+  EXECUTE format($f$
+    CREATE FUNCTION relay_plan_usage(p_metric text) RETURNS bigint
+      LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
+    AS $body$
+    DECLARE
+      v_org text;
+      v_month date := date_trunc('month', now() AT TIME ZONE 'UTC')::date;
+      v_live date := greatest(v_month, (now() AT TIME ZONE 'UTC')::date - 1);
+    BEGIN
+      SELECT org_id INTO v_org FROM workspaces
+       WHERE id = current_setting('relay.workspace_id', true);
+      IF v_org IS NULL THEN
+        RAISE EXCEPTION 'relay_plan_usage needs relay.workspace_id' USING ERRCODE = '42501';
+      END IF;
+      IF p_metric = 'runs' THEN
+        RETURN (SELECT coalesce(sum(u.value), 0) FROM org_usage_daily u
+                 WHERE u.org_id = v_org AND u.meter = 'runs'
+                   AND u.day >= v_month AND u.day < v_live)
+             + (SELECT count(*) FROM workflows f
+                  JOIN workspaces w ON w.id = f.workspace_id
+                  JOIN runs r ON r.workflow_id = f.id
+                 WHERE w.org_id = v_org
+                   AND r.created_at >= v_live::timestamp AT TIME ZONE 'UTC');
+      ELSIF p_metric = 'workflows' THEN
+        RETURN (SELECT count(*) FROM workflows f JOIN workspaces w ON w.id = f.workspace_id
+                 WHERE w.org_id = v_org);
+      ELSIF p_metric = 'members' THEN
+        RETURN (SELECT count(*) FROM org_memberships WHERE org_id = v_org);
+      ELSIF p_metric = 'workspaces' THEN
+        RETURN (SELECT count(*) FROM workspaces WHERE org_id = v_org);
+      END IF;
+      RAISE EXCEPTION 'unknown plan metric %%', p_metric USING ERRCODE = '22023';
+    END
+    $body$
+  $f$, current_schema());
+END
+$$;
+REVOKE ALL ON FUNCTION relay_plan_usage(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION relay_plan_usage(text) TO relay_api;

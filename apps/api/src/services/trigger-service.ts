@@ -46,6 +46,7 @@ import { startRunTrace, type RunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
 import { undoContext } from './undo-context.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
+import { planAdmits, type PlanRepositories, type PlanWarning } from './plan-gate.js';
 import { jobQueueRules } from './concurrency-key.js';
 import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
@@ -53,6 +54,8 @@ export interface QueuedRun {
   readonly runId: string;
   /** An Idempotency-Key replay: the run an earlier request with this key and body started. */
   readonly replayed?: boolean;
+  /** This run leaves the org at 80% or more of its monthly runs (REQ-752). */
+  readonly planWarning?: PlanWarning;
 }
 
 /** A failed run, as failure routing hands it to its handler (REQ-238). */
@@ -268,7 +271,7 @@ export interface QueueAdmission {
 }
 
 /** Only what a trigger touches, so a unit test can fake it (the full set satisfies it). */
-export interface TriggerRepositories {
+export interface TriggerRepositories extends PlanRepositories {
   readonly workflows: Pick<WorkflowRepository, 'getTriggerTarget'>;
   /** `load` is needed only for a re-run (REQ-230); the api always wires the full repository. */
   readonly runs: Pick<RunRepository, 'createQueued'> & Partial<Pick<RunRepository, 'load'>>;
@@ -375,6 +378,11 @@ export function createTriggerService(deps: {
    * its new runs are refused with 403 until Stripe reports it paid. Absent: never read.
    */
   readonly billingHold?: { readonly graceDays: number };
+  /**
+   * Multi mode (REQ-752, D-2183): a new run counts against the org plan's runs per month, read
+   * through `plans` and `planUsage`. Absent: never read, as single mode's unlimited plan needs.
+   */
+  readonly planLimits?: true;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -763,6 +771,14 @@ export function createTriggerService(deps: {
     const admissionTrigger = extra.rerunOf === undefined ? triggerType : 'manual';
     const overdue = await billingHeld(repos, admissionTrigger, log);
     if (overdue !== null) return { ok: false, error: overdue };
+    // A failure handler or a call_workflow child belongs to a run already going, as with dunning.
+    const planned =
+      deps.planLimits === true &&
+      admissionTrigger !== FAILURE_TRIGGER &&
+      admissionTrigger !== 'call_workflow'
+        ? await planAdmits(repos, 'runs', log)
+        : ok(null);
+    if (!planned.ok) return planned;
     const full = await queueFull(repos, wf.id, admissionTrigger, log);
     if (full !== null) return { ok: false, error: full };
     const held = await intakeGate(repos, wf.id, admissionTrigger, log);
@@ -851,7 +867,7 @@ export function createTriggerService(deps: {
         'run queued',
       );
     }
-    return ok({ runId: id });
+    return ok(planned.value === null ? { runId: id } : { runId: id, planWarning: planned.value });
   }
 
   /** One transaction: read the workflow, check it, insert the run and its job (SAD 9a). */

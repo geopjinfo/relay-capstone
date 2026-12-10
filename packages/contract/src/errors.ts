@@ -121,6 +121,8 @@ export const API_ERROR_CODES = [
   'environment_not_set',
   'promotion_refused',
   'approval_context_mismatch',
+  // A plan limit of the caller's org is used up (REQ-752).
+  'plan_limit_reached',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -217,6 +219,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   // The add-ons on the caller's own key are production-only (REQ-653).
   'provider_key_required',
   'model_upstream_failed',
+  // Plan limits hold only in multi mode (REQ-752); single mode's plan is unlimited.
+  'plan_limit_reached',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

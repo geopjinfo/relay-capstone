@@ -423,7 +423,11 @@ export {
 } from './repositories/usage-repository.js';
 export {
   createOrgPlanRepository,
+  createPlanUsageRepository,
+  PLAN_USAGE_METRICS,
   type OrgPlanRepository,
+  type PlanUsageMetric,
+  type PlanUsageRepository,
 } from './repositories/org-plan-repository.js';
 export {
   createRetentionRepository,

@@ -1,5 +1,6 @@
 import { parsePlanLimits, type OrgPlan } from '@relay/engine';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
+import { z } from 'zod';
 import type { Database } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
@@ -30,6 +31,27 @@ export function createOrgPlanRepository(
           cause: err,
         });
       }
+    },
+  };
+}
+
+/** What a plan check counts (REQ-752); each matches a key of the plan's limits. */
+export const PLAN_USAGE_METRICS = ['runs', 'workflows', 'members', 'workspaces'] as const;
+export type PlanUsageMetric = (typeof PLAN_USAGE_METRICS)[number];
+
+/** The current use by the whole org of the transaction's workspace (REQ-752). */
+export interface PlanUsageRepository {
+  /** Runs this UTC month, or workflows, org members or workspaces right now. */
+  used(metric: PlanUsageMetric): Promise<number>;
+}
+
+/** Reads through an owner's function, since the api role sees only its own workspace's rows. */
+export function createPlanUsageRepository(db: Kysely<Database>): PlanUsageRepository {
+  return {
+    async used(metric) {
+      const res = await sql`SELECT relay_plan_usage(${metric}) AS used`.execute(db);
+      // bigint comes back as text from pg; a count never passes 2^53.
+      return z.object({ used: z.coerce.number().int().nonnegative() }).parse(res.rows[0]).used;
     },
   };
 }

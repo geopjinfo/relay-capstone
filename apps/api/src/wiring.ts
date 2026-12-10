@@ -80,6 +80,7 @@ import {
   createRateLimitRepository,
   createPurgeRepository,
   createOrgPlanRepository,
+  createPlanUsageRepository,
   createUsageRepository,
   createMeterReportRepository,
   type UsageMeter,
@@ -1260,6 +1261,12 @@ export function wireApi(w: Wiring): WiredApi {
   const secretBindingsOn = secretBindingsEnabled(flags.profile, flags.flags);
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
+  // Plan limits hold in multi mode only; single mode's one org has the unlimited plan (REQ-752).
+  const plansOn = tenancyMode() === 'multi';
+  const planReposFor = (ex: Kysely<Database>) => ({
+    plans: createOrgPlanRepository(ex, currentScope()),
+    planUsage: createPlanUsageRepository(ex),
+  });
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const concurrencyKeysOn = flagOn(flags.flags, 'RELAY_CONCURRENCY_KEYS');
   // The throttle runs only in the keyed claim, so it needs the concurrency flag too (REQ-266).
@@ -1309,7 +1316,14 @@ export function wireApi(w: Wiring): WiredApi {
   const publishRequiresReview = async () =>
     (await settings.runtime('publish_requires_review')).value === 1;
   const workflows = createWorkflowService({
-    uow,
+    uow: plansOn
+      ? createUnitOfWork(
+          w.db,
+          (ex) => ({ ...createRepositories(ex, currentScope()), ...planReposFor(ex) }),
+          hooks,
+        )
+      : uow,
+    ...(plansOn ? { planLimits: true } : {}),
     workspaceId: currentWorkspaceId,
     // Multi mode: the server picks ids and the client's id becomes the slug (REQ-705, D-2009).
     ...(tenancyMode() === 'multi' ? { newWorkflowId } : {}),
@@ -1443,7 +1457,7 @@ export function wireApi(w: Wiring): WiredApi {
   // Connections (REQ-460) pin the same way, through their own scoped repository.
   const billingOn = w.billing !== undefined;
   const triggerUowFor = (h: ReturnType<typeof apiHooks>, plain: typeof uow) =>
-    secretsOn || connectionsOn || billingOn
+    secretsOn || connectionsOn || billingOn || plansOn
       ? createUnitOfWork(
           w.db,
           (ex) => ({
@@ -1459,6 +1473,7 @@ export function wireApi(w: Wiring): WiredApi {
                 }
               : {}),
             ...(billingOn ? { billingHolds: createBillingHoldRepository(ex, currentScope()) } : {}),
+            ...(plansOn ? planReposFor(ex) : {}),
           }),
           h,
         )
@@ -1502,6 +1517,7 @@ export function wireApi(w: Wiring): WiredApi {
         ? { intakeHold: { maxHeldRuns, retryAfterSeconds: HELD_FULL_RETRY_AFTER_SECONDS } }
         : {}),
       ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
+      ...(plansOn ? { planLimits: true } : {}),
     });
   const triggerService = triggerServiceFor(triggerUow);
   const bgTriggerService = triggerServiceFor(bgTriggerUow);
