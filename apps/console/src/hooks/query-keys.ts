@@ -120,6 +120,7 @@ export const queryKeys = {
   schedule: (id: string) => ['workflows', id, 'schedule'] as const,
   audit: () => ['audit'] as const,
   auditList: (query: string) => ['audit', 'list', query] as const,
+  orgAuditList: (query: string) => ['audit', 'org', query] as const,
   auditVerify: (from: string) => ['audit', 'verify', from] as const,
   aiRequests: (query: string) => ['ai', 'requests', query] as const,
   aiSpend: (query: string) => ['ai', 'spend', query] as const,
