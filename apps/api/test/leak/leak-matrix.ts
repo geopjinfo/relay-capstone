@@ -164,9 +164,15 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /billing/stripe/webhook': exempt(
     'Inbound vendor callback authenticated by the Stripe signature, not a tenant token (REQ-771).',
   ),
-  'GET /billing': list(session),
-  'POST /billing/checkout': write(session),
-  'POST /billing/portal': write(session),
+  'GET /billing': list(),
+  'POST /billing/checkout': exempt(
+    "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
+  ),
+  'POST /billing/portal': write({
+    status: [404],
+    reason:
+      "A's own org has no Stripe customer yet; the org comes from the session, never the request.",
+  }),
   'GET /ops/flags': list(),
   'GET /workspace/setup': list(),
   'PUT /workspace/setup': write({
