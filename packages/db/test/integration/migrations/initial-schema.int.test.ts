@@ -187,6 +187,7 @@ describe('initial migration', () => {
       '0146_session_rate_scope',
       '0147_account_settings',
       '0148_audit_org_id',
+      '0149_audit_org_validate',
     ]);
   });
 

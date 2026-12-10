@@ -27,19 +27,10 @@ REVOKE ALL ON FUNCTION relay_audit_org_default() FROM PUBLIC;
 CREATE TRIGGER audit_events_org_default BEFORE INSERT ON audit_events
   FOR EACH ROW EXECUTE FUNCTION relay_audit_org_default();
 
--- Rows written before this file. Writers only insert, so the row locks this takes block no one.
--- On a large install run it in batches first (RUNBOOK "Backfills on a large table"); this then
--- finds nothing left to fill.
-UPDATE audit_events e SET org_id = w.org_id
-  FROM workspaces w
- WHERE e.org_id IS NULL AND w.id = e.workspace_id;
-
+-- Expand only: the backfill, validation and index are 0149, each step in its own transaction,
+-- so this file holds the table's ACCESS EXCLUSIVE lock for a catalog change and nothing more.
 ALTER TABLE audit_events ADD CONSTRAINT audit_events_org_id_present
   CHECK (org_id IS NOT NULL) NOT VALID;
-ALTER TABLE audit_events VALIDATE CONSTRAINT audit_events_org_id_present;
-
--- The org read and export: one org, newest first.
-CREATE INDEX audit_events_org_idx ON audit_events (org_id, occurred_at DESC, id DESC);
 
 -- The api stays held to its workspace for every ordinary read (REQ-703 org rule too); the org
 -- read below goes through a definer function instead of a looser policy.
@@ -50,7 +41,8 @@ CREATE POLICY audit_events_api_org ON audit_events AS RESTRICTIVE FOR ALL TO rel
 -- One page of the org's audit, newest first, for the org of the transaction's workspace and no
 -- other: the caller can't name an org. Who may call it (an org owner or admin) is the api's
 -- check, as with every other audit read. Filters come as one jsonb object with the same keys as
--- the workspace list's query, and narrow before the limit. `sealed` is worked out here because
+-- the workspace list's query, and narrow before the limit. Text times without an offset read as
+-- UTC whatever the caller's TimeZone. `sealed` is worked out here because
 -- the api may read only its own workspace's seals.
 DO $$
 BEGIN
@@ -62,12 +54,13 @@ BEGIN
       channel text, area text, action text, target_type text, target_id text, outcome text,
       summary jsonb, request_id text, trace_id text, sealed boolean)
       LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
+      SET timezone = 'UTC'
     AS $body$
     DECLARE
       v_org text;
     BEGIN
-      IF p_limit IS NULL OR p_limit < 1 OR p_limit > 10001 THEN
-        RAISE EXCEPTION 'limit must be between 1 and 10001' USING ERRCODE = '22023';
+      IF p_limit IS NULL OR p_limit < 1 OR p_limit > 50001 THEN
+        RAISE EXCEPTION 'limit must be between 1 and 50001' USING ERRCODE = '22023';
       END IF;
       IF (p_before_at IS NULL) <> (p_before_id IS NULL) THEN
         RAISE EXCEPTION 'a cursor needs both its time and its id' USING ERRCODE = '22023';
@@ -84,13 +77,17 @@ BEGIN
       IF v_org IS NULL THEN
         RAISE EXCEPTION 'no workspace on this transaction' USING ERRCODE = '42501';
       END IF;
+      -- Each workspace's sealed end once, not once per row.
       RETURN QUERY
+        WITH ends AS (
+          SELECT w.id AS ws,
+                 (SELECT max(s.tx_to) FROM audit_seals s WHERE s.workspace_id = w.id) AS tx_to
+            FROM workspaces w WHERE w.org_id = v_org)
         SELECT e.id, e.occurred_at, e.workspace_id, e.actor_type, e.actor_id, e.channel, e.area,
                e.action, e.target_type, e.target_id, e.outcome, e.summary, e.request_id,
-               e.trace_id,
-               coalesce(e.tx_id < (SELECT max(s.tx_to) FROM audit_seals s
-                                    WHERE s.workspace_id = e.workspace_id), false)
+               e.trace_id, coalesce(e.tx_id < n.tx_to, false)
           FROM audit_events e
+          LEFT JOIN ends n ON n.ws = e.workspace_id
          WHERE e.org_id = v_org
            AND (p_filter->>'from' IS NULL OR e.occurred_at >= (p_filter->>'from')::timestamptz)
            AND (p_filter->>'to' IS NULL OR e.occurred_at < (p_filter->>'to')::timestamptz)

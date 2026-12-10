@@ -246,6 +246,12 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 - Prebuild the migration's index whenever the queue is live (Indexes on a large table). Otherwise its `CREATE INDEX` holds a `SHARE` lock on `jobs` until commit and every claim, heartbeat and enqueue waits.
 - Count the rows: `SELECT count(*) FROM jobs WHERE org_id IS NULL;`. 0144 took 2.1 s for 100,000 rows and 10.2 s for 500,000, index included (D-2013).
 - If that estimate is well under `WORKER_LEASE_MS`, deploy as usual. Otherwise scale the worker to zero, run the migration, then scale it back. Runs wait in the queue and nothing is lost.
+- Migration 0149 (REQ-767) fills `org_id` on `audit_events`. Writers only insert, so its row locks hold up no request; only a retention purge waits for it. On a large trail, deploy 0148 first, then fill in batches until none is left, so 0149 finds nothing to do:
+  ```sql
+  UPDATE audit_events e SET org_id = w.org_id FROM workspaces w
+   WHERE w.id = e.workspace_id AND (e.occurred_at, e.id) IN (
+     SELECT occurred_at, id FROM audit_events WHERE org_id IS NULL LIMIT 10000);
+  ```
 
 ## Indexes on a large table
 
@@ -279,6 +285,14 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) 
   ```
   Skip a partition that already has the index, which happens when the sealer creates a partition after the parent index exists; the sealer's copy gets an automatic name, so look it up rather than by name: `SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid WHERE i.inhparent = 'audit_events_run_acknowledged'::regclass;` lists the partitions' indexes already attached. The parent index turns valid once every partition's index is attached. Check `SELECT indisvalid FROM pg_index WHERE indexrelid = 'audit_events_run_acknowledged'::regclass;` before the deploy: the migration skips an existing parent index even when it is still invalid.
 - Migration 0144 (REQ-741) adds `CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_ready_org_run_at_idx ON jobs (org_id, run_at) WHERE state = 'ready';`. Prebuild it after 0143, which adds the column. The migration refuses to finish if the index exists but is invalid or a different shape.
+- Migration 0149 (REQ-767) indexes the partitioned `audit_events` by org. Prebuild it after 0148, which adds the column, the same way as 0106:
+  ```sql
+  CREATE INDEX IF NOT EXISTS audit_events_org_idx ON ONLY audit_events (org_id, occurred_at DESC, id DESC);
+  -- For each partition without it:
+  CREATE INDEX CONCURRENTLY IF NOT EXISTS <partition>_org_idx ON <partition> (org_id, occurred_at DESC, id DESC);
+  ALTER INDEX audit_events_org_idx ATTACH PARTITION <partition>_org_idx;
+  ```
+  The migration refuses to finish while the parent index is invalid or a different shape.
 - Migration 0120 (REQ-264) builds `jobs_concurrency_leased_idx`; prebuild it after 0119, which adds its columns (see Concurrency keys).
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
