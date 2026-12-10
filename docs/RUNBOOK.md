@@ -878,6 +878,16 @@ The same Action in `mode: deploy` (REQ-506, D-1598, D-1599) deploys the workflow
 - **A failed deploy.** Every file is still tried; the job fails at the end and names each file that failed.
 - **See it.** `GET /workflows/{id}/versions` shows `git: {commit, pull_request}` on each version a deploy published, and the `published` audit row carries both.
 
+### Demo run history
+
+A fresh demo database shows a day of runs at most, so the overview, runs list and charts look empty. `pnpm demo:history` (REQ-652) gives it a month:
+
+1. Start the stack and run each workflow a few times so that some runs succeed and some fail.
+2. Run `DATABASE_URL=<owner url> pnpm demo:history` (defaults: `--count 500 --days 30 --seed 2026`).
+3. The script copies the finished top-level runs and their steps back in time, with new ids and shifted clocks, so every copy opens to a real trace. Weekdays and office hours carry most of them; about 92% succeed, 5% fail and 3% are cancelled, limited to the statuses it found.
+
+It refuses a database that already has runs older than two days, so it never touches graded data or runs twice. Copies carry no trace ids, run events or approvals.
+
 ### Demo repository
 
 `scripts/demo-repo.mjs` builds a small repository that shows both halves above on one real pull request (G12, D-1844). Its contents are in [examples/demo-repo](../examples/demo-repo): one workflow, `wf_demo_expense` (manual trigger, finance approval above $100), with two test cases.

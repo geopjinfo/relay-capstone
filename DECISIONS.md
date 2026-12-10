@@ -6394,6 +6394,18 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the card already blocks deletion for the orgs it knows about, but ownership can change after the page loaded (an owner leaves, a workspace is made). The api's words mention workspaces too, which the card's list doesn't cover, so the line says "organization or workspace".
 - **Trade-off:** a workspace owned alone isn't in `sole_owner_of`, so after the re-read the card can still offer Delete; the next try gets the same 409 and line.
 
+## D-2126 Linking providers on the Account page reuses the provider button
+- **Date:** 2026-12-10
+- **Decision:** the Sign-in methods card lists the union of the providers `/auth/options` offers and the ones the account has linked, so a provider turned off later can still be unlinked. Link is a `ProviderLink` to `/auth/{provider}/start?intent=link` with `signsIn={false}`, so it doesn't mark the tab for the org picker. Unlink goes through a ConfirmDialog, since it ends every other session, and is `aria-disabled` with a reason when the account has no password and one link. The settings route validates `linked` and `error` search params; the page copies them into state on mount and replaces the address without them. Provider sign-up puts the invite in the start query, since the api carries it through the flow cookie.
+- **Why:** the api refuses the last method with 409 and a stale session with 403, but saying so before the click saves a round trip and a confusing dialog. Keeping the outcome out of the address stops a reload from repeating "Google is linked".
+- **Trade-off:** the 10-minute rule isn't known to the console, so Link still starts the flow on an old session and the api sends it back with `reauth_required`; the card says the rule up front instead.
+
+## D-2127 An invite waits in memory across a password sign-in
+- **Date:** 2026-12-10
+- **Decision:** `app/pending-invite.ts` holds one invite token (checked against the `rly_inv_` shape) in module memory. The invite page's Sign in link, a 401 on accept, sign-up's Sign in link and a `&invite=` on `#/sign-in` (read once, then dropped from the address with `replaceState`) put it there. After a password sign-in the shell takes it, moves the address to `#/invite/{token}` before flipping the session, and skips its usual redirect to the overview; the sign-in page also adds it to the Google and GitHub start links.
+- **Why:** the api already carries an invite through a provider flow, but a password sign-in started from an invite landed on the overview, and the person had to find the email again.
+- **Trade-off:** memory only, so a reload of the sign-in page forgets the invite; sessionStorage would survive that but would break the rule that nothing about a session or a bearer token sits in page storage, which REQ-211's test pins.
+
 ## D-2052 Account email goes through an outbox that the worker drains
 - **Date:** 2026-12-09
 - **Decision:** verify, reset and invite emails are rows in `email_outbox`, inserted by the api in the same transaction as the change that needs them. Workers with an email transport and a sender drain it every 2 s: claim up to 10 due rows with `FOR UPDATE SKIP LOCKED` and a 60 s lease, send through the same `EmailTransport` and `RELAY_EMAIL_CHANNEL_CREDENTIAL` as email channels with the row id as the idempotency key, and settle fenced on the lease owner. Transient failures retry after 10 s, 1, 5, 15, 30 and 90 minutes; permanent ones fail at once. A settled row drops its subject and bodies (enforced by a check) and is deleted after 7 days. The table has no workspace_id. The api may insert and read a row's state, but not its subject or body. A settle that fails after a send is logged and left to the lease, so a delivered email is never recorded as failed.
@@ -7574,3 +7586,15 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** a shared `Panel` (components/panel.tsx: hairline box, 48 px header bar with the h2 and actions, padded or flush body plus row classes) frames Needs attention and Recent runs; the chart gets the same box without a bar, since its caption already names it. The KPI `<dl>` becomes one strip: tiles draw their own top and left hairlines a pixel up and left inside an `overflow-hidden` border, so the dividers stay right however the row wraps. A `Spark` (components/spark.tsx) draws the chart's columns under Runs and Failed.
 - **Why:** the preview's overview reads as one dashboard because every block shares that frame and the numbers sit in one strip; the console's floating tiles and bare lists were the biggest gap left after the shell (D-2282).
 - **Trade-off:** the card elevation moves from each tile to the strip (the REQ-303 test now checks the strip). Sparks are hidden from screen readers because the chart's table has the same numbers. The preview's day-over-day deltas need a second stats read and wait for later.
+
+## D-2292 A refused provider sign-up keeps its invite only in memory
+- **Date:** 2026-12-10
+- **Decision:** `#/signup?invite=X&error=Y` reads the invite into page state once and drops both from the address (forgetToken). Invite tokens are never kept in the address or in page storage. The Account page likewise clears `?linked=` with an unknown provider from the address without a message, on purpose.
+- **Why:** an earlier review blocker (#939) required it, because the address bar, history and Referer leak tokens left there.
+- **Trade-off:** after a reload the sign-up page has no invite, and the person opens the email link again.
+
+## D-2284 Demo history copies real finished runs back in time
+- **Date:** 2026-12-10
+- **Decision:** `pnpm demo:history` copies finished top-level runs (with their steps) into new ids spread over 30 days by a seeded plan (scripts/demo-history-plan.mjs), in one transaction, as the database owner. It refuses a database that already has runs older than two days.
+- **Why:** the port of the app preview left data density as the visible gap; a month of runs makes the overview, runs list and charts read as a used product. Copying real runs keeps every copy's trace genuine instead of inventing step output, and it stays out of the graded seeds (rule 10).
+- **Trade-off:** copies have no trace ids, run events or approval rows, and dispatch evidence is left null (migration 0044 refuses it on insert). Plain SQL rather than the engine, since the engine can't backdate runs; the script only reads and inserts, never updates.

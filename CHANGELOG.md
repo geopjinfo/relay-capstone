@@ -6,6 +6,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Signing in from an invite opens it next (REQ-732, D-2127): the invite page, sign-up and a refused Google or GitHub sign-in keep the invite in memory, and a password sign-in goes to the invite instead of the overview.
+- Link and unlink Google and GitHub on the Account page (REQ-722, D-2126): each offered provider shows Link or its email with Unlink, which asks first and is off for the last way to sign in; a finished link says how it went once. Sign-in and sign-up explain `link_required`, `identity_taken` and `reauth_required`, and provider sign-up keeps the invite.
+- Demo run history (REQ-652, D-2284): `pnpm demo:history` copies a fresh demo database's finished runs back over 30 days, so the overview and runs list show a month of activity.
 - Per-org KEKs (REQ-763 part two, D-2178): `RELAY_SECRETS_ORG_KEKS_FILE` gives an org its own key-encryption key for its workspaces' data keys, `secrets-rewrap --org` rotates one org, and dropping an org's KEK leaves only that org's secrets unreadable, backups included.
 - Per-org admission (v3, REQ-743, D-2023): in multi mode, a manual run, re-run or webhook is refused with 429 `org_queue_full` and `Retry-After` once the org has its plan's `queued_jobs` runs waiting for a worker across its workspaces. Migration 0186 adds `relay_org_queued_jobs`.
 - Per-org SAML sign-in (v3, REQ-737 part two, D-2219): in multi mode an org owner can set a SAML IdP instead of an OIDC provider (`PUT /orgs/{slug}/sso` with `protocol: saml`), and its people sign in through it from Sign in with SSO, back at `POST /auth/sso/saml/acs`. Migration 0187 adds the protocol and SAML columns to `org_sso`. Off unless `RELAY_ORG_SSO` is on.
@@ -856,6 +859,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Fixed
 - A suspended org's eval runs and backlog no longer run or count in multi mode (REQ-780, D-2268, D-2269): the eval claim passes over its queued runs and expired leases, which wait untouched until the suspension is lifted, and `/ops/health`'s leases check, `relay_queue_depth`, `relay_jobs_due_or_leased` (the Prometheus KEDA trigger) and `relay_org_jobs_due` leave out its work except a lease a worker still holds. Migrations 0190 and 0191; single mode is unchanged.
 - Direct calls to OpenAI's reasoning models work again (REQ-288, D-2310): with `AI_REASONING_EFFORT` set, the provider sends the token limit as `max_completion_tokens` instead of `max_tokens`, which OpenAI refuses with a 400 on models such as the pinned `gpt-6-luna`. OpenRouter accepts either field, which is why its runs never showed it. Without a reasoning effort the body is unchanged.
+- Unlinking a provider on the Account page shows the api's reason for a 403 other than a stale sign-in (REQ-722, D-2292).
 - AI spend month meter (REQ-429, D-2273): reaching the budget exactly now counts as over, as in the Budgets list, and the caption says "Budget reached." or "Projected to reach the budget." so the warning doesn't rely on colour or motion.
 - The REQ-754 operator-key upload test now uploads on a `relay_api` login, as production does, since knowledge-base uploads no longer need a grant that login lacks.
 - Builder accessibility browser check (REQ-332) waits for dialog entrance fades to finish before running axe, so it no longer samples the step picker chips mid-fade under load.

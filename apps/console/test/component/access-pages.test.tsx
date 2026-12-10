@@ -6,6 +6,7 @@ import type { InvitePreview, SignInOptions } from '@relay/contract';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearFreshSignIn } from '../../src/app/fresh-sign-in.js';
+import { takePendingInvite } from '../../src/app/pending-invite.js';
 import { RESEND_COOLDOWN_S } from '../../src/routes/access/verify-page.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
@@ -32,6 +33,7 @@ vi.mock('motion/mini', () => ({ animate: miniAnimate }));
 afterEach(() => {
   miniAnimate.mockClear();
   clearFreshSignIn();
+  takePendingInvite();
 });
 
 const TOKEN = 'T'.repeat(43);
@@ -314,6 +316,24 @@ describe('v3 sign-up (REQ-720)', () => {
   });
 });
 
+describe('v3 provider sign-up (REQ-722)', () => {
+  it('REQ-722: a provider sign-up carries the invite, and a refusal coming back is said in words', async () => {
+    await open(`#/signup?invite=${INVITE}&error=identity_taken`, {
+      'GET /auth/options': () => json(200, OPTIONS),
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /belongs to a different Relay account/,
+    );
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      `/auth/google/start?intent=signup&terms=2026-12-01&invite=${INVITE}`,
+    );
+    // Both are read once; the address keeps neither.
+    expect(window.location.href).not.toContain(INVITE);
+    expect(window.location.href).not.toContain('identity_taken');
+  });
+});
+
 describe('v3 email verification (REQ-721)', () => {
   it('REQ-721: the emailed link spends its token once and drops it from the address bar', async () => {
     const view = await open(`#/verify?token=${TOKEN}`, {
@@ -448,6 +468,8 @@ describe('v3 accept invite (REQ-732)', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Accept invite' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Sign in as grace@acme.io first');
+    // Held for after sign-in, so the person needn't find the email again (D-2127).
+    expect(takePendingInvite()).toBe(INVITE);
   });
 
   it('REQ-732: a new person signs up from the invite, and a dead invite says why', async () => {
