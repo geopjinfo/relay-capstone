@@ -77,7 +77,7 @@ describe('console polish (#662)', () => {
     });
     const title = await screen.findByRole('heading', { level: 1, name: 'Runs' });
     const main = screen.getByRole('main');
-    expect(main).toHaveClass('max-w-[80rem]');
+    expect(main).toHaveClass('max-w-[90rem]');
     expect(main).not.toHaveClass('mx-auto');
     expect(title).toHaveClass('m-0');
     // The "?" row centres on the words; the header below the row carries the margin (D-1986).

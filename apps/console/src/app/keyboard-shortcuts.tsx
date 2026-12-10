@@ -2,7 +2,7 @@ import { useRouter } from '@tanstack/react-router';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { useAnnounce } from './announcer.js';
-import { onShortcutHelp } from './shortcut-help.js';
+import { onPalette, onShortcutHelp } from './shortcut-help.js';
 import {
   goTarget,
   GO_WINDOW_MS,
@@ -80,6 +80,18 @@ export function KeyboardShortcuts(props: { nav: readonly NavTarget[] }): JSX.Ele
   const goUntil = useRef(0);
   // Where focus was when a dialog opened, for a palette jump that ends up not moving.
   const opener = useRef<Element | null>(null);
+
+  // The top bar's search box (D-2282).
+  useEffect(
+    () =>
+      onPalette((back) => {
+        opener.current = back;
+        setReturnTo(back);
+        setLoaded(true);
+        setOpen('palette');
+      }),
+    [],
+  );
 
   // The Help menu's "Keyboard shortcuts" (REQ-364).
   useEffect(

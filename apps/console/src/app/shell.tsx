@@ -60,7 +60,7 @@ import { ViewShortcut } from './view-shortcut.js';
 import { defaultViewFor } from './view.js';
 import { LiveProvider } from './live.js';
 import { clearFreshSignIn } from './fresh-sign-in.js';
-import { sectionOf, titleFor } from './page-title.js';
+import { barTitleFor, sectionOf, titleFor } from './page-title.js';
 import { hrefFor } from './router.js';
 import {
   confirmLeavingDuringKeyCreation,
@@ -471,6 +471,8 @@ export function Shell(): JSX.Element {
         ) : null
       }
       user={user}
+      // The top bar names the page for a session; a token tab keeps v1's bar (D-2282).
+      title={signedIn ? barTitleFor(route) : undefined}
       // Only a session gets the builder; a token tab's notice keeps the frame (REQ-315).
       focus={signedIn && route.name === 'builder'}
     >
