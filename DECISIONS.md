@@ -7244,3 +7244,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the signed-in run page's second summary row becomes a `FactStrip`. `fact-strip.tsx` now also exports `FactTile`, and `FactStrip` takes `children`, so facts that load on their own (AI cost, tenant) render as tiles inside the same `<dl>`. Duration, steps, AI tokens and AI cost are mono.
 - **Why:** the design re-score asked for the run page to match the workflow page's strip (D-2161). Keeping one `<dl>` keeps the term/value reading order the existing tests and screen readers use.
 - **Trade-off:** the strip is taller than the old one-line row, so the error callout sits about 40 px lower at 1440. The v1 token page is unchanged.
+
+## D-2270 Runs revealed by "Show N new runs" tint once as they land
+- **Date:** 2026-12-10
+- **Decision:** pressing "Show N new runs" marks the runs it adds; their rows take a CSS `row-arrive` animation, background from `--status-running-bg` to transparent over `--dur-watch` × 4 (960 ms), once on mount. Under `motion-cut` there is no animation and the status cell shows a "new" mark. Rows already on screen get nothing.
+- **Why:** the app preview audit's P1 for the runs list asks new runs to arrive at the top with a one-second highlight while the list never jumps. The hold (REQ-352) already keeps the list still; without a mark, the revealed rows were hard to pick out among the rest. CSS rather than `animate.ts` because the rows are new mounts, so the animation plays once with no effect and no cleanup.
+- **Trade-off:** the mark lasts until the next reveal or remount rather than fading out in its own time under cut motion; a static mark is the ADR-0005 rule 9 pattern (the "updated" mark works the same way).
