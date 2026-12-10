@@ -3,7 +3,7 @@ import {
   CSRF_HEADER,
   ErrorBody,
   OperatorLimitsRequest,
-  OperatorOrg,
+  OperatorOrgDetail,
   OperatorOrgList,
   OperatorOrgListQuery,
   OperatorOrgParams,
@@ -151,9 +151,10 @@ export function operatorRoutes(
         {
           schema: {
             tags,
-            description: 'One organization: plan, limits, usage this month and state.',
+            description:
+              'One organization: plan, limits, usage this month, state and its active support grant.',
             params: OperatorOrgParams,
-            response: { 200: OperatorOrg, ...ERRORS },
+            response: { 200: OperatorOrgDetail, ...ERRORS },
           },
         },
         async (req, reply) => sendResult(reply, await controller.get(req.params.orgId)),
@@ -168,7 +169,7 @@ export function operatorRoutes(
               'null meaning no limit. A null override clears it.',
             params: OperatorOrgParams,
             body: OperatorLimitsRequest,
-            response: { 200: OperatorOrg, ...ERRORS },
+            response: { 200: OperatorOrgDetail, ...ERRORS },
           },
         },
         async (req, reply) =>
@@ -186,7 +187,7 @@ export function operatorRoutes(
               "Suspends the organization: its triggers, webhooks and schedules are refused until it's unsuspended.",
             params: OperatorOrgParams,
             body: OperatorSuspendRequest,
-            response: { 200: OperatorOrg, ...ERRORS },
+            response: { 200: OperatorOrgDetail, ...ERRORS },
           },
         },
         async (req, reply) =>
@@ -202,7 +203,7 @@ export function operatorRoutes(
             tags,
             description: 'Lifts a suspension so the organization can start runs again.',
             params: OperatorOrgParams,
-            response: { 200: OperatorOrg, ...ERRORS },
+            response: { 200: OperatorOrgDetail, ...ERRORS },
           },
         },
         async (req, reply) =>

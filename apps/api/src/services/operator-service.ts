@@ -1,5 +1,10 @@
 import { planLimitsSchema, REQUEST_LIMIT_KEYS } from '@relay/engine';
-import type { OperatorActor, OperatorOrg, OperatorRepository } from '@relay/db';
+import type {
+  OperatorActiveGrant,
+  OperatorActor,
+  OperatorOrg,
+  OperatorRepository,
+} from '@relay/db';
 
 export type { OperatorActor };
 import type { OperatorOverride } from '@relay/contract';
@@ -19,6 +24,11 @@ export interface OperatorOrgView {
   readonly effectiveLimits: Limits | null;
 }
 
+/** One org with its active support grant, null when none is active (REQ-781). */
+export interface OperatorOrgDetailView extends OperatorOrgView {
+  readonly activeGrant: OperatorActiveGrant | null;
+}
+
 export interface OperatorPage {
   readonly orgs: readonly OperatorOrgView[];
   readonly nextCursor: string | null;
@@ -26,20 +36,20 @@ export interface OperatorPage {
 
 export interface OperatorService {
   list(after: string | null, limit: number): Promise<Result<OperatorPage>>;
-  get(orgId: string): Promise<Result<OperatorOrgView>>;
+  get(orgId: string): Promise<Result<OperatorOrgDetailView>>;
   setLimits(
     orgId: string,
     override: OperatorOverride | null,
     actor: OperatorActor,
     log: Logger,
-  ): Promise<Result<OperatorOrgView>>;
+  ): Promise<Result<OperatorOrgDetailView>>;
   /** Suspends with a reason, or unsuspends with null. */
   setSuspended(
     orgId: string,
     reason: string | null,
     actor: OperatorActor,
     log: Logger,
-  ): Promise<Result<OperatorOrgView>>;
+  ): Promise<Result<OperatorOrgDetailView>>;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -100,10 +110,12 @@ export function createOperatorService(deps: {
       effectiveLimits: merged?.success === true ? limitsOf(merged.data) : null,
     };
   };
-  const read = async (orgId: string): Promise<Result<OperatorOrgView>> => {
+  const read = async (orgId: string): Promise<Result<OperatorOrgDetailView>> => {
     const since = monthStart(now());
     const org = await deps.repo.get(orgId, since);
-    return org === null ? fail('not_found', NOT_FOUND) : ok(view(org, since));
+    if (org === null) return fail('not_found', NOT_FOUND);
+    const { activeGrant, ...rest } = org;
+    return ok({ ...view(rest, since), activeGrant });
   };
   return {
     async list(after, limit) {

@@ -68,6 +68,27 @@ export const OperatorOrg = z.object({
 });
 export type OperatorOrg = z.infer<typeof OperatorOrg>;
 
+/** Every support grant is read-only access to the whole org (REQ-781, D-2193). */
+export const SUPPORT_GRANT_SCOPE = 'org_read_only';
+
+/** The org's active support grant as the operator sees it: who granted it and when, no secret. */
+export const OperatorActiveGrant = z.strictObject({
+  id: z.string(),
+  granted_by: z.string().describe('The user id of the org owner or admin who granted it'),
+  scope: z.literal(SUPPORT_GRANT_SCOPE).describe('Read-only access to every workspace of the org'),
+  created_at: Timestamp,
+  expires_at: Timestamp,
+});
+export type OperatorActiveGrant = z.infer<typeof OperatorActiveGrant>;
+
+/** `GET /operator/orgs/{orgId}` and the change routes: the org and its active grant (REQ-781). */
+export const OperatorOrgDetail = OperatorOrg.extend({
+  active_grant: OperatorActiveGrant.nullable().describe(
+    'The active support grant ending last; null when none is given, expired or revoked',
+  ),
+});
+export type OperatorOrgDetail = z.infer<typeof OperatorOrgDetail>;
+
 export const OperatorOrgListQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   cursor: z

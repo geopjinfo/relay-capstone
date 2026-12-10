@@ -221,6 +221,7 @@ describe('initial migration', () => {
       '0182_plan_ai_spend',
       '0183_operator_request_limits',
       '0184_suspended_org_claim',
+      '0185_operator_active_grant',
     ]);
   });
 

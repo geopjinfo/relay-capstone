@@ -28,7 +28,10 @@ function repo(orgs: OperatorOrg[], outcome: 'set' | 'no_plan' | 'unknown_org' = 
       calls.since.push(since);
       return Promise.resolve(orgs.filter((o) => after === null || o.orgId > after).slice(0, limit));
     },
-    get: (id) => Promise.resolve(orgs.find((o) => o.orgId === id) ?? null),
+    get: (id) => {
+      const o = orgs.find((x) => x.orgId === id);
+      return Promise.resolve(o === undefined ? null : { ...o, activeGrant: null });
+    },
     setLimitsOverride: (_id, override) => {
       calls.overrides.push(override);
       return Promise.resolve(outcome);

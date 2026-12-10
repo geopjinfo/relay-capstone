@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { PLAN_LIMIT_KEYS, planLimitsSchema, REQUEST_LIMIT_KEYS } from '@relay/engine';
 import {
+  OperatorActiveGrant,
   OperatorLimitsOverride,
+  OperatorOrgDetail,
   OperatorLimitsRequest,
   OperatorOverride,
   OperatorRequestLimitsOverride,
@@ -44,5 +46,22 @@ describe('operator contract (REQ-780)', () => {
     expect(OperatorSuspendRequest.parse({ reason: '  abuse  ' })).toEqual({ reason: 'abuse' });
     expect(OperatorSuspendRequest.safeParse({ reason: '  ' }).success).toBe(false);
     expect(OperatorSuspendRequest.safeParse({ reason: 'x'.repeat(501) }).success).toBe(false);
+  });
+
+  it("REQ-781: the org detail's active grant is null or ids and times with the read-only scope, and nothing else", () => {
+    expect(Object.keys(OperatorActiveGrant.shape).sort()).toEqual(
+      ['created_at', 'expires_at', 'granted_by', 'id', 'scope'].sort(),
+    );
+    const grant = {
+      id: 'sgr_1',
+      granted_by: 'usr_owner',
+      scope: 'org_read_only',
+      created_at: '2026-12-10T10:00:00.000Z',
+      expires_at: '2026-12-10T12:00:00.000Z',
+    };
+    expect(OperatorActiveGrant.parse(grant)).toEqual(grant);
+    expect(OperatorActiveGrant.safeParse({ ...grant, scope: 'write' }).success).toBe(false);
+    expect(OperatorActiveGrant.safeParse({ ...grant, token: 'x' }).success).toBe(false);
+    expect(OperatorOrgDetail.shape.active_grant.safeParse(null).success).toBe(true);
   });
 });
