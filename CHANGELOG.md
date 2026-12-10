@@ -834,6 +834,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - AI spend month meter (REQ-429, D-2273): reaching the budget exactly now counts as over, as in the Budgets list, and the caption says "Budget reached." or "Projected to reach the budget." so the warning doesn't rely on colour or motion.
+- Builder accessibility browser check (REQ-332) waits for dialog entrance fades to finish before running axe, so it no longer samples the step picker chips mid-fade under load.
 - The api starts and answers `/health` with no database again (REQ-783, REQ-091, D-2217): when the single-mode org check can't reach the database it logs a warning and runs again every 5 seconds, and the first answer still refuses a second org. A missing `relay_org_count()` or a denied login still stops startup.
 - A new org's free plan row now carries the plan's request limits (REQ-756, REQ-730, D-2216): migration 0177 redefines `relay_create_org` with `requests_per_window` and `api_key_requests_per_window`, and fills both into existing free plan rows that lack them, so the row matches the plan catalog instead of falling back to the operator's default.
 - Knowledge base uploads work when the api logs in as `relay_api` (multi mode): the upload no longer row-locks the base, which needs UPDATE the role doesn't hold, and checks after the insert that the base is still the one it read. Prism's prompt-capture purge runs as `prism_gateway` again for the same reason (D-2250).
