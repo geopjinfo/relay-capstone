@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Builder: step cards and Steps rows lead with a category tile, the category in its own colour and the step's name, as the app preview draws them (REQ-315, D-2356).
 - Builder: the app preview's editor frame: one bar with the way back, a crumb, an issue count and Publish, a tools row with icon undo/redo and Commands, edge-to-edge panes with pane headers, and a zoom group showing the current zoom (REQ-315, D-2355).
 - Org invites, part two (REQ-732, D-2207): `GET /invites/{token}` previews an invite without a session, `POST /invites/{token}/accept` joins the org and its named workspaces as the verified invited address, inside the plan's members limit (a full org can't send invites either), and sign-up by email or Google/GitHub from an invite link checks the invite and makes no personal org. `RELAY_SIGNUP=invite_only` now takes sign-ups from a live invite. Migration 0196 adds the preview and accept functions.
 - Access policy API (REQ-729, D-2400): `GET`/`PUT /settings/access` in single mode and `GET`/`PUT /orgs/{slug}/access` in multi mode store who may join (invite only, allowed domains or anyone), with each listed domain's DNS state and the TXT record to publish. `RELAY_ACCESS_MODE`, `RELAY_ACCESS_DOMAINS` and `RELAY_ACCESS_DEFAULT_ROLE` pin it from env. Migration 0197 adds `access_policies`.
