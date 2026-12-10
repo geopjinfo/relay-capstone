@@ -15,6 +15,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Fixed
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
+### Changed
+- Needs attention rows now say their next step and carry one action button: Review approvals, Acknowledge production failures or cancellations, and Open run elsewhere (REQ-248, D-2384).
+
 ### Added
 - Workflows list and page in the app preview's frame (REQ-250, D-2354): count eyebrow, template and new-workflow buttons, a projects column beside the list, one "Matching workflows" panel, and the workflow page's graph and nodes in titled panels.
 - Run page in the app preview's frame (REQ-245, D-2352): eyebrow with the workflow and version, status beside the title, one joined fact strip, and titled panels for what happened, the timeline, the open step, trigger input and the graph.
