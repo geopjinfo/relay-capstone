@@ -67,3 +67,16 @@ export async function provisionOrg(
     };
   });
 }
+
+/** The org a workspace belongs to, or null when there is no such workspace; the owner's login. */
+export async function orgOfWorkspace(
+  db: Kysely<Database>,
+  workspaceId: string,
+): Promise<string | null> {
+  const row = await db
+    .selectFrom('workspaces')
+    .select('org_id')
+    .where('id', '=', workspaceId)
+    .executeTakeFirst();
+  return row?.org_id ?? null;
+}

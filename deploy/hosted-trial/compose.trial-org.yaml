@@ -3,6 +3,7 @@
 # stack; load it last, over the multi-mode files:
 #   docker compose -f compose.yaml -f compose.multi.yaml \
 #     -f deploy/hosted-trial/compose.trial-org.yaml --env-file <env file> up -d --wait
+# On the trial's VPS add vps/compose.vps-org-stack.yaml after it (no host ports, GHCR images).
 # deploy/hosted-trial/trial-org.env.example lists what the env file holds. The demo org is a
 # tenant like any other: row-level security, the SSRF guard and its plan hold it.
 services:
@@ -35,12 +36,13 @@ services:
       # What the old account api turned on for the showcases (compose.vps-account.yaml).
       RELAY_RECOVERY: "true"
       RELAY_AI_INPUT_GUARD: "true"
-      # The trial's edge passes the visitor's address in X-Forwarded-For.
-      RELAY_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      # Only the edge network's own subnet: the trial's edge there overwrites X-Forwarded-For with
+      # the visitor's address, and a hop anywhere else can't name one (RUNBOOK).
+      RELAY_TRUSTED_PROXIES: ${RELAY_TRIAL_ORG_SUBNET:-172.31.219.0/24}
     depends_on:
       trial-org: { condition: service_completed_successfully }
-    # The trial's edge reaches the api here (vps/compose.vps-org.yaml); make the network once
-    # with `docker network create relay-trial-org`.
+    # The trial's edge reaches the api here (vps/compose.vps-org.yaml), on a network this stack
+    # makes with a fixed subnet, so the trusted range above is that network and nothing else.
     networks:
       default: {}
       trial-edge:
@@ -48,5 +50,7 @@ services:
 
 networks:
   trial-edge:
-    external: true
     name: ${RELAY_TRIAL_EDGE_NETWORK:-relay-trial-org}
+    ipam:
+      config:
+        - subnet: ${RELAY_TRIAL_ORG_SUBNET:-172.31.219.0/24}

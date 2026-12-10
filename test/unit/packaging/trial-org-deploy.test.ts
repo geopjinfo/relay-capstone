@@ -96,6 +96,17 @@ describe('REQ-719: the demo org on the shared multi-mode stack', () => {
     ]);
   });
 
+  it("REQ-719: the api trusts X-Forwarded-For only from the edge network's own fixed subnet", () => {
+    const out = config(multi, { ...MULTI_ENV, RELAY_DEMO_ACCOUNT_EMAIL: 'demo@trial.example' });
+    const edge = record(record(record(JSON.parse(out.stdout)).networks)['trial-edge']);
+    expect(edge['name']).toBe('relay-trial-org');
+    expect(edge['external']).toBeFalsy();
+    const ipam = record(edge['ipam'])['config'];
+    const subnets = (Array.isArray(ipam) ? ipam : []).map((c: unknown) => record(c)['subnet']);
+    expect(subnets).toEqual(['172.31.219.0/24']);
+    expect(envOf('api')['RELAY_TRUSTED_PROXIES']).toBe('172.31.219.0/24');
+  });
+
   it('REQ-719: compose refuses to start without the demo account email', () => {
     const out = config(multi, MULTI_ENV);
     expect(out.status).not.toBe(0);
@@ -109,6 +120,45 @@ describe('REQ-719: the demo org on the shared multi-mode stack', () => {
     expect(JSON.stringify(edge['volumes'])).toContain('edge-account.Caddyfile');
     expect(Object.keys(record(edge['networks'])).sort()).toEqual(['default', 'org']);
     expect(Object.keys(vps).filter((s) => s.startsWith('account-'))).toEqual([]);
+  });
+});
+
+describe('REQ-719: the multi stack on the VPS publishes nothing and runs the GHCR images', () => {
+  const files = [
+    'compose.yaml',
+    'compose.multi.yaml',
+    TRIAL_ORG,
+    'deploy/hosted-trial/vps/compose.vps-org-stack.yaml',
+  ];
+  const env = {
+    ...MULTI_ENV,
+    RELAY_DEMO_ACCOUNT_EMAIL: 'demo@trial.example',
+    RELAY_TRIAL_IMAGES: 'ghcr.io/geopjinfo/relay-trial',
+    RELAY_TRIAL_TAG: 'sha-0123abc',
+  };
+
+  it('REQ-719: no service publishes a host port, and every Relay service pulls one tag', () => {
+    const svc = services(files, env);
+    for (const [name, s] of Object.entries(svc)) {
+      expect(record(s)['ports'] ?? [], name).toEqual([]);
+    }
+    for (const [name, app] of [
+      ['migrate', 'worker'],
+      ['trial-org', 'worker'],
+      ['api', 'api'],
+      ['worker', 'worker'],
+    ] as const) {
+      expect(record(svc[name])['image'], name).toBe(
+        `ghcr.io/geopjinfo/relay-trial-${app}:sha-0123abc`,
+      );
+      expect(record(svc[name])['build'], name).toBeUndefined();
+    }
+  });
+
+  it('REQ-719: compose refuses to start without the images the trial runs', () => {
+    const out = config(files, { ...env, RELAY_TRIAL_IMAGES: '' });
+    expect(out.status).not.toBe(0);
+    expect(out.stderr).toContain('deployed-images');
   });
 });
 

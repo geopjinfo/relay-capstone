@@ -7,6 +7,7 @@ import {
   createUserRepository,
   DEFAULT_ORG_ID,
   DEFAULT_WORKSPACE_ID,
+  orgOfWorkspace,
 } from '@relay/db';
 import { WORKSPACE_ROLES, type WorkspaceRole } from '@relay/contract';
 import { createLocalKekSealer } from '@relay/clients';
@@ -25,7 +26,8 @@ import { createUserAdminService } from './services/user-admin-service.js';
 // printed once, to stdout; nothing else prints a secret. `--role` is the user's role in the
 // workspace (REQ-213), viewer unless given; `user-access` changes it later. `--org` and
 // `--workspace` place the user in an org other than the default one, such as the trial's demo
-// org on a multi-mode stack (REQ-719); both name existing rows.
+// org on a multi-mode stack (REQ-719); they go together, and the tool refuses a workspace that
+// doesn't exist or belongs to another org before it writes anything.
 
 const USAGE =
   'usage: user-create --email <address> [--name <display name>] [--org org_<id> --workspace ws_<id>] [--org-role owner|admin|member] [--role owner|admin|editor|approver|viewer] [< password]\n' +
@@ -97,6 +99,19 @@ async function run(): Promise<number> {
   );
   const db = createDb(pool);
   try {
+    if (values.workspace !== undefined) {
+      const holder = await orgOfWorkspace(db, workspaceId);
+      if (holder === null) {
+        process.stderr.write(`user-create: workspace ${workspaceId} does not exist\n`);
+        return 1;
+      }
+      if (holder !== orgId) {
+        process.stderr.write(
+          `user-create: workspace ${workspaceId} belongs to ${holder}, not ${orgId}\n`,
+        );
+        return 1;
+      }
+    }
     const service = createUserAdminService({
       // Record operator provisioning in the workspace the user joins.
       uow: createUnitOfWork(db, (ex) => ({

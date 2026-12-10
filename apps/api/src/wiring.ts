@@ -1925,7 +1925,11 @@ export function wireApi(w: Wiring): WiredApi {
             // Editor at most: the password-only path must never reach admin or owner powers.
             // Multi mode signs in before any workspace is named, so it asks across all (D-2196).
             mayUsePasswordOnly: async (userId: string) => {
-              if (tenancyMode() === 'multi') return tenantLookup.passwordOnlyAllowed(userId);
+              if (tenancyMode() === 'multi') {
+                // A platform operator never signs in on the shared password (REQ-780).
+                if ((w.operatorUserIds ?? []).includes(userId)) return false;
+                return tenantLookup.passwordOnlyAllowed(userId);
+              }
               const role = (await access.accessOf(userId))?.role;
               return role === 'editor' || role === 'approver' || role === 'viewer';
             },

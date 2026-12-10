@@ -760,6 +760,7 @@ export { CANCEL_REASON_ERRORS, CANCEL_REASONS, type CancelReason } from './schem
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';
 export { newWorkflowId } from './seed/workflow-id.js';
 export {
+  orgOfWorkspace,
   provisionOrg,
   type ProvisionOrgInput,
   type ProvisionOrgResult,
