@@ -42,7 +42,9 @@ services:
 
   # Prism-lite's tables in the trial database, then the byok key; nothing else is seeded.
   prism-migrate:
-    <<: *app
+    # compose.yaml already hardens it; merging *app again would repeat its lists.
+    labels:
+      traefik.enable: "false"
     image: ${RELAY_TRIAL_IMAGES:-relay-trial}-prism-lite:${RELAY_TRIAL_TAG:-local}
     profiles: !override ["demo"]
     restart: "no"
@@ -61,7 +63,9 @@ services:
         limits: { cpus: "0.5", memory: 256M }
 
   prism-lite:
-    <<: *app
+    # compose.yaml already hardens it; merging *app again would repeat its lists.
+    labels:
+      traefik.enable: "false"
     image: ${RELAY_TRIAL_IMAGES:-relay-trial}-prism-lite:${RELAY_TRIAL_TAG:-local}
     profiles: !override ["demo"]
     restart: unless-stopped

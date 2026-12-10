@@ -139,6 +139,17 @@ describe('REQ-652, REQ-653: the demo account and add-ons on the VPS', () => {
       expect(Number(limits['memory']), name).toBeGreaterThan(0);
       expect(record(service(name)['labels'])['traefik.enable'], name).toBe('false');
     }
+    // compose.yaml already hardens the Prism services; merging the overlay's *app into them again
+    // repeats their lists, which some Compose releases refuse ("items at 0 and 1 are equal").
+    const overlay = read(ACCOUNT);
+    for (const name of ['prism-migrate', 'prism-lite']) {
+      expect(service(name)['read_only'], name).toBe(true);
+      expect(service(name)['security_opt'], name).toEqual(['no-new-privileges:true']);
+      const block = overlay
+        .slice(overlay.indexOf(`\n  ${name}:\n`) + 1)
+        .split(/\n {2}[a-z][\w-]*:\n/)[0];
+      expect(block, name).not.toMatch(/<<: \*app|security_opt|cap_drop|tmpfs/);
+    }
   });
 
   it('REQ-652: the edge sends /demo and /chaos to the trial and everything else to the account', () => {
