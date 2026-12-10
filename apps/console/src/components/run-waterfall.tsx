@@ -1,8 +1,9 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import type { Attempt, Step, StepStatus } from '@relay/contract';
+import { animate } from '../motion/animate.js';
 import { Duration } from './duration.js';
+import { LiveStatusChip } from './live-status-chip.js';
 import { NodeTypeIcon } from './node-type-icon.js';
-import { StatusChip } from './status-chip.js';
 
 /** The bar's fill per step status; the status chip in the row says the same in text. */
 const BAR: Readonly<Record<StepStatus, string>> = {
@@ -80,6 +81,37 @@ export function timelineBounds(
   return { start, end: Math.max(end, start + 1) };
 }
 
+/**
+ * A step's bar. One that arrives with a poll draws in from the left at `--dur-base`, so a live
+ * run reads as moving; bars already there when the page opened just show (ADR-0013).
+ */
+function StepBar(props: { span: Span; status: StepStatus; drawIn: boolean }): JSX.Element {
+  const bar = useRef<SVGRectElement>(null);
+  const { drawIn } = props;
+  useEffect(() => {
+    if (!drawIn || bar.current === null) return;
+    const motion = animate(
+      bar.current,
+      { transform: ['scaleX(0)', 'scaleX(1)'] },
+      { speed: 'base' },
+    );
+    return () => {
+      motion.stop();
+    };
+  }, [drawIn]);
+  return (
+    <rect
+      ref={bar}
+      data-waterfall-bar=""
+      x={`${props.span.x.toFixed(2)}%`}
+      width={`${props.span.width.toFixed(2)}%`}
+      y="0"
+      height="100%"
+      className={`waterfall-bar ${BAR[props.status]}`}
+    />
+  );
+}
+
 function attemptLabel(attempt: Attempt): string {
   if (attempt.kind === 'ai_call') {
     const errors = attempt.validation_errors.length;
@@ -111,6 +143,8 @@ export function RunWaterfall(props: {
   const all = [...props.steps].sort((a, b) => a.step_seq - b.step_seq);
   const bounds = timelineBounds(all, props.runStart, props.runEnd, props.now);
   const [zoom, setZoom] = useState({ from: 0, to: 100 });
+  // The steps on screen at first paint; only ones that come later draw in.
+  const [known] = useState(() => new Set(all.map((s) => s.step_seq)));
   const big = all.length > WATERFALL_LIMIT;
   const total = bounds.end - bounds.start;
   const start = big ? bounds.start + (total * zoom.from) / 100 : bounds.start;
@@ -162,7 +196,7 @@ export function RunWaterfall(props: {
                   </span>
                 </td>
                 <td className="whitespace-nowrap">
-                  <StatusChip status={step.status} labelled />
+                  <LiveStatusChip status={step.status} labelled />
                   {step.attempt > 1 && (
                     <span className="ml-1 text-xs text-fg-muted">attempt {step.attempt}</span>
                   )}
@@ -172,13 +206,7 @@ export function RunWaterfall(props: {
                 </td>
                 <td aria-hidden="true" className="max-md:hidden">
                   <svg className="block h-3 w-full" preserveAspectRatio="none" focusable="false">
-                    <rect
-                      x={`${span.x.toFixed(2)}%`}
-                      width={`${span.width.toFixed(2)}%`}
-                      y="0"
-                      height="100%"
-                      className={BAR[step.status]}
-                    />
+                    <StepBar span={span} status={step.status} drawIn={!known.has(step.step_seq)} />
                   </svg>
                 </td>
               </tr>
