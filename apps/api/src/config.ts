@@ -445,6 +445,13 @@ export const API_ENV_SCHEMA = z
           message: policy.error.issues.map((i) => i.message).join('; '),
         });
       }
+    } else if (env.RELAY_ACCESS_DOMAINS.trim() !== '') {
+      // Domains alone would be dropped without a word; the operator meant allowed_domains.
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RELAY_ACCESS_MODE'],
+        message: 'set RELAY_ACCESS_MODE=allowed_domains for RELAY_ACCESS_DOMAINS to apply',
+      });
     }
     if (env.API_METRICS_PORT === env.RELAY_API_PORT) {
       ctx.addIssue({

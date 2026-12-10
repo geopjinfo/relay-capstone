@@ -10,6 +10,7 @@ import {
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
+import { startMockIdp } from '../../support/mock-oidc.js';
 
 // REQ-729 in single mode: one install-wide policy under /settings/access, or a fixed one from env.
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
@@ -78,14 +79,14 @@ describe('install access policy (REQ-729)', () => {
     expect(again.mode).toBe('anyone');
   });
 
-  it('REQ-729: a key without settings:manage can neither read nor change the policy', async () => {
+  it('REQ-729: an API key can neither read nor change who may join, whatever its scopes', async () => {
     const k = mintApiKey('test');
     await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
       id: 'key_access',
       name: 'access',
       prefix: k.prefix,
       secretSha256: k.secretSha256,
-      scopes: ['runs:read', 'workflows:write'],
+      scopes: ['runs:read', 'workflows:write', 'settings:manage'],
       createdByUserId: null,
       expiresAt: null,
     });
@@ -98,6 +99,38 @@ describe('install access policy (REQ-729)', () => {
       payload: JSON.stringify({ mode: 'anyone', domains: [], default_role: 'editor' }),
     });
     expect(res.statusCode).toBe(403);
+  });
+
+  it('REQ-729: the sso block shows the install provider, enforced once passwords are off', async () => {
+    const none = AccessPolicy.parse(
+      JSON.parse((await h.app.inject({ url: '/settings/access', headers: AUTH })).body),
+    );
+    expect(none.sso).toEqual({ provider: 'none', issuer: null, enforced: false });
+    const redirect = 'http://localhost:8080/auth/oidc/callback';
+    const idp = await startMockIdp({ redirectUri: redirect });
+    const sso = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'false',
+        RELAY_OIDC_LOGIN: 'true',
+        RELAY_OIDC_ISSUER: idp.issuer,
+        RELAY_OIDC_CLIENT_ID: idp.clientId,
+        RELAY_OIDC_CLIENT_SECRET: idp.clientSecret,
+        RELAY_OIDC_REDIRECT_URL: redirect,
+      },
+    });
+    try {
+      const res = await sso.app.inject({ url: '/settings/access', headers: AUTH });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(AccessPolicy.parse(JSON.parse(res.body)).sso).toEqual({
+        provider: 'oidc',
+        issuer: new URL(idp.issuer).href,
+        enforced: true,
+      });
+    } finally {
+      await sso.close();
+      await idp.close();
+    }
   });
 
   it('REQ-729: bad bodies are refused', async () => {

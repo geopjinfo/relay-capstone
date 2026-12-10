@@ -344,6 +344,9 @@ describe('api config', () => {
     expect(errorFor({ ...prod, RELAY_ACCESS_MODE: 'everyone' }).variables).toEqual([
       'RELAY_ACCESS_MODE',
     ]);
+    expect(errorFor({ ...prod, RELAY_ACCESS_DOMAINS: 'acme.io' }).variables).toEqual([
+      'RELAY_ACCESS_MODE',
+    ]);
   });
 
   it("REQ-756: RELAY_RATE_ORG sets an org's request limit where its plan sets none, 6000 by default", () => {

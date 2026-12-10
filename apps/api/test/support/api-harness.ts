@@ -275,6 +275,7 @@ export async function startApi(
       : {
           oidcRequireMfa: config.oidc.mfa === 'amr',
           oidcPolicy: {
+            issuer: config.oidc.issuer.href,
             ...(opts.oidcHostedDomain === undefined ? {} : { hostedDomain: opts.oidcHostedDomain }),
             ...(config.oidc.groupRoles === undefined ? {} : { groupRoles: config.oidc.groupRoles }),
           },

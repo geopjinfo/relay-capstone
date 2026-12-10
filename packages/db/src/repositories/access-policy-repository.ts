@@ -31,7 +31,7 @@ export interface AccessPolicyRepository {
   ): Promise<'done' | 'denied' | 'invalid'>;
   /** Single mode's install-wide policy (the default org's row). */
   install(): Promise<AccessPolicyRow | null>;
-  /** The caller passed the route's settings permission; `userId` is null for an API key. */
+  /** The caller passed the route's members permission; `userId` is null for the demo token. */
   setInstall(userId: string | null, write: AccessPolicyWriteRow): Promise<void>;
 }
 

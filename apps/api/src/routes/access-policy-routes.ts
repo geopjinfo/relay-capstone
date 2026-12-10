@@ -16,7 +16,7 @@ const writes = { ...reads, 413: ErrorBody, 415: ErrorBody, 429: ErrorBody, 503: 
 const OrgParams = z.strictObject({ slug: z.string().min(1).max(100) });
 
 /**
- * Single mode's who-may-join policy (REQ-729): platform routes, so the settings permission and
+ * Single mode's who-may-join policy (REQ-729): platform routes, so the members permission and
  * the audit source come from the request's actor like the other `/settings/*` routes.
  */
 export function installAccessRoutes(controller: AccessPolicyController): RouteRegistrar {

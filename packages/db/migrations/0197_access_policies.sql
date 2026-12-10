@@ -2,7 +2,7 @@
 -- REQ-729 part one (D-2400). Who may join: the install's policy in single mode (the default
 -- org's row) and one org's in multi mode. Like org SSO (0163), the api role holds no grant on
 -- the table: owner's functions check the caller's org role and read or write only that org's
--- row. In single mode the route's own permission check (settings:manage) stands in for the org
+-- row. In single mode the route's own permission check (members:manage) stands in for the org
 -- role, so the install functions take no user role and touch only the default org's row.
 --
 -- Lock order, as every org write since D-2212: the caller's users row, their org_memberships row,
@@ -92,7 +92,7 @@ BEGIN
     $body$
   $f$, current_schema());
 
-  -- Sets the install's policy; the api checked the caller's settings permission first.
+  -- Sets the install's policy; the api checked the caller's members permission first.
   EXECUTE format($f$
     CREATE FUNCTION relay_set_install_access_policy(p_user text, p_mode text, p_domains jsonb,
                                                     p_default_role text)
