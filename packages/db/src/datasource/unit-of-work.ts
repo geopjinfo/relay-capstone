@@ -41,9 +41,11 @@ export interface UnitOfWorkHooks {
 export interface UnitOfWorkOptions extends UnitOfWorkHooks {
   /**
    * Sets `relay.workspace_id` at the start of every transaction (REQ-219), which the workspace
-   * row-level security policies hold the api role to. The worker leaves it unset.
+   * row-level security policies hold the api role to. The worker leaves it unset. A function is
+   * read at the start of each transaction, so one unit of work can serve the request's own
+   * workspace (REQ-712).
    */
-  readonly workspaceId?: string;
+  readonly workspaceId?: string | (() => string);
   /**
    * REQ-746: the longest a transaction may hold its pooled connection, in ms. Past it the
    * running statement is cancelled and the transaction rolls back with HoldCapExceededError,
@@ -105,16 +107,18 @@ export function createUnitOfWork<R>(
     let result: T;
     let cap: HoldCap | null = null;
     try {
+      const workspaceId =
+        typeof hooks.workspaceId === 'function' ? hooks.workspaceId() : hooks.workspaceId;
       const capMs = hooks.holdCapMs;
       if (capMs !== undefined) {
-        const { pid, xactStart } = await backendOf(trx, hooks.workspaceId);
+        const { pid, xactStart } = await backendOf(trx, workspaceId);
         cap = armHoldCap(
           capMs,
           () => cancelHeldBackend(hooks.holdCapCancelDb ?? db, pid, xactStart),
           hooks.onHoldCapCancelError,
         );
-      } else if (hooks.workspaceId !== undefined) {
-        await setWorkspace(trx, hooks.workspaceId);
+      } else if (workspaceId !== undefined) {
+        await setWorkspace(trx, workspaceId);
       }
       try {
         result = await fn(createRepositories(trx));

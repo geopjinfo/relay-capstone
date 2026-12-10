@@ -38,7 +38,12 @@ export {
   HoldCapExceededError,
   type HoldCap,
 } from './datasource/hold-cap.js';
-export { setWorkspace, withWorkspace, WORKSPACE_SETTING } from './datasource/workspace-session.js';
+export {
+  roleBypassesRls,
+  setWorkspace,
+  withWorkspace,
+  WORKSPACE_SETTING,
+} from './datasource/workspace-session.js';
 export {
   checkRlsCoverage,
   ORG_POLICY_EXPR,
@@ -305,6 +310,19 @@ export {
   type SpentAccountToken,
 } from './repositories/account-token-repository.js';
 export {
+  type ClaimedOutboxEmail,
+  createEmailOutboxRepository,
+  type EmailOutboxRepository,
+  type EmailOutboxTemplate,
+  type NewOutboxEmail,
+} from './repositories/email-outbox-repository.js';
+export {
+  createTermsAcceptanceRepository,
+  type TermsAcceptance,
+  type TermsAcceptanceRepository,
+  type TermsContext,
+} from './repositories/terms-acceptance-repository.js';
+export {
   type ActiveSession,
   createSessionRepository,
   deleteExpiredSessionsForPolicy,
@@ -345,6 +363,10 @@ export {
   type WorkspaceScope,
 } from './repositories/tenancy.js';
 export {
+  createTenantLookupRepository,
+  type TenantLookupRepository,
+} from './repositories/tenant-lookup-repository.js';
+export {
   type CancelRequestOutcome,
   createRunRepository,
   type CreateRunOutcome,
@@ -375,6 +397,34 @@ export {
   type PurgeBatch,
   type PurgeRepository,
 } from './repositories/purge-repository.js';
+export {
+  BILLING_OUTCOMES,
+  BILLING_STATUSES,
+  createBillingAccountRepository,
+  createBillingHoldRepository,
+  createBillingRepository,
+  type BillingAccount,
+  type BillingAccountRepository,
+  type BillingEvent,
+  type BillingHoldRepository,
+  type BillingOutcome,
+  type BillingRepository,
+  type BillingStatus,
+} from './repositories/billing-repository.js';
+export {
+  createUsageRepository,
+  USAGE_METERS,
+  type UsageDrift,
+  type UsageMeter,
+  type UsageRepository,
+  createMeterReportRepository,
+  type MeterReportRepository,
+  type PendingMeterReport,
+} from './repositories/usage-repository.js';
+export {
+  createOrgPlanRepository,
+  type OrgPlanRepository,
+} from './repositories/org-plan-repository.js';
 export {
   createRetentionRepository,
   type RetentionRepository,

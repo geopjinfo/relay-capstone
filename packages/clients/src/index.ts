@@ -58,6 +58,13 @@ export {
   type SmtpTransportConfig,
 } from './email/smtp-transport.js';
 export {
+  createTurnstileVerifier,
+  TURNSTILE_VERIFY_URL,
+  type TurnstileConfig,
+  type TurnstileVerdict,
+  type TurnstileVerifier,
+} from './captcha/turnstile.js';
+export {
   exchange,
   fetchText,
   type FetchTextResponse,
@@ -179,3 +186,12 @@ export {
   ROUTE_COMPLETE_MAX_TOKENS,
   RouteVersion,
 } from './provider-routes.js';
+export {
+  createStripeClient,
+  STRIPE_API_VERSION,
+  StripeError,
+  type CheckoutRequest,
+  type MeterEvent,
+  type StripeClient,
+  type StripeClientConfig,
+} from './billing/stripe-client.js';

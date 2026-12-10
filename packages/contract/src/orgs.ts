@@ -1,0 +1,192 @@
+import { z } from 'zod';
+import { Timestamp } from './common.js';
+import { WorkspaceRole } from './roles.js';
+import { RESERVED_SLUGS, SLUG_PATTERN } from './tenancy-rules.js';
+
+/**
+ * Orgs, workspaces, the switcher, invites, members and usage (v3, D-2090). The org is the
+ * account and quota boundary; the workspace stays the isolation boundary.
+ */
+
+export const ORG_ROLES = ['owner', 'admin', 'member'] as const;
+export const OrgRole = z.enum(ORG_ROLES);
+export type OrgRole = z.infer<typeof OrgRole>;
+const GrantableOrgRole = OrgRole.exclude(['owner']);
+
+export const Slug = z
+  .string()
+  .regex(SLUG_PATTERN, 'use 3-40 lower-case letters, digits or hyphens')
+  .refine((s) => !RESERVED_SLUGS.has(s), { error: 'that name is reserved' });
+
+const Name = z.string().trim().min(1).max(120);
+export const OrgId = z.string().min(5).max(64).startsWith('org_');
+export const WorkspaceId = z.string().min(4).max(64).startsWith('ws_');
+const UserId = z.string().min(5).max(128).startsWith('usr_');
+
+const atLeastOne = (body: Record<string, unknown>): boolean =>
+  Object.values(body).some((v) => v !== undefined);
+const EMPTY = { error: 'change at least one field' };
+
+export const SwitcherWorkspace = z.strictObject({
+  id: WorkspaceId,
+  slug: z.string(),
+  name: z.string(),
+  role: WorkspaceRole,
+  archived: z.boolean(),
+});
+export const SwitcherOrg = z.strictObject({
+  id: OrgId,
+  slug: z.string(),
+  name: z.string(),
+  role: OrgRole,
+  personal: z.boolean(),
+  workspaces: z.array(SwitcherWorkspace),
+});
+/**
+ * `GET /me/orgs` (REQ-730, REQ-731): every org and workspace the user can open, last used first.
+ * `last_used` names the workspace the console opens when the route has none.
+ */
+export const MyOrgs = z.strictObject({
+  orgs: z.array(SwitcherOrg),
+  last_used: z.strictObject({ org_id: OrgId, workspace_id: WorkspaceId }).nullable(),
+  can_create_org: z.boolean(),
+});
+export type SwitcherWorkspace = z.infer<typeof SwitcherWorkspace>;
+export type SwitcherOrg = z.infer<typeof SwitcherOrg>;
+export type MyOrgs = z.infer<typeof MyOrgs>;
+
+/** `POST /orgs` (multi only) and `POST /orgs/{slug}/workspaces` (org admin) (REQ-730). */
+export const OrgCreate = z.strictObject({ name: Name, slug: Slug });
+export const WorkspaceCreate = z.strictObject({ name: Name, slug: Slug });
+/**
+ * `PATCH` on an org or workspace renames or re-slugs it. Archiving a workspace is its own
+ * bodiless action (`POST …/archive`, `…/unarchive`), so it can be confirmed and audited apart.
+ */
+export const OrgUpdate = z
+  .strictObject({ name: Name.optional(), slug: Slug.optional() })
+  .refine(atLeastOne, EMPTY);
+export const WorkspaceUpdate = OrgUpdate;
+export type OrgCreate = z.infer<typeof OrgCreate>;
+export type WorkspaceCreate = z.infer<typeof WorkspaceCreate>;
+export type OrgUpdate = z.infer<typeof OrgUpdate>;
+
+/** `GET /slugs/check?kind=org|workspace&slug=…[&org=…]`: live availability in the create dialogs. */
+export const SlugCheck = z.strictObject({
+  slug: z.string(),
+  available: z.boolean(),
+  reason: z.enum(['taken', 'reserved', 'invalid']).nullable(),
+});
+export type SlugCheck = z.infer<typeof SlugCheck>;
+
+export const OrgWorkspace = z.strictObject({
+  id: WorkspaceId,
+  slug: z.string(),
+  name: z.string(),
+  members: z.int().nonnegative(),
+  runs_this_period: z.int().nonnegative(),
+  archived: z.boolean(),
+  created_at: Timestamp,
+});
+/** `GET /orgs/{slug}/workspaces` (REQ-730). */
+export const OrgWorkspaces = z.strictObject({ workspaces: z.array(OrgWorkspace) });
+export type OrgWorkspace = z.infer<typeof OrgWorkspace>;
+
+export const WorkspaceGrant = z.strictObject({ workspace_id: WorkspaceId, role: WorkspaceRole });
+const Grants = z
+  .array(WorkspaceGrant)
+  .max(50)
+  .refine((g) => new Set(g.map((w) => w.workspace_id)).size === g.length, {
+    error: 'each workspace once',
+  });
+
+/** `POST /orgs/{slug}/invites` (REQ-732): an org role plus optional workspace roles. */
+export const OrgInviteCreate = z.strictObject({
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+  org_role: GrantableOrgRole,
+  workspaces: Grants,
+});
+export type OrgInviteCreate = z.infer<typeof OrgInviteCreate>;
+
+export const OrgInvite = z.strictObject({
+  id: z.string().max(64),
+  email: z.string(),
+  org_role: OrgRole,
+  workspaces: z.array(WorkspaceGrant),
+  /** The inviter's display name, falling back to "a member", never their email. */
+  invited_by: z.string(),
+  expires_at: Timestamp,
+  created_at: Timestamp,
+});
+export type OrgInvite = z.infer<typeof OrgInvite>;
+
+/**
+ * `GET /invites/{token}` (REQ-732): what the accept page shows before anyone signs in. It names
+ * the org, the inviter's display name and the roles. It doesn't say whether the invited email has
+ * an account, so the token can't be used to learn that; the page offers both sign in and sign up.
+ */
+export const InvitePreview = z.strictObject({
+  org_name: z.string(),
+  invited_by: z.string(),
+  email: z.string(),
+  org_role: OrgRole,
+  workspaces: z.array(z.strictObject({ name: z.string(), role: WorkspaceRole })),
+  expires_at: Timestamp,
+});
+export type InvitePreview = z.infer<typeof InvitePreview>;
+
+export const OrgMember = z.strictObject({
+  user_id: UserId,
+  email: z.string(),
+  display_name: z.string().nullable(),
+  org_role: OrgRole,
+  workspaces: z.array(WorkspaceGrant),
+  totp_enabled: z.boolean(),
+  joined_at: Timestamp,
+});
+/** `GET /orgs/{slug}/members` (REQ-733): members and the invites still pending. */
+export const OrgMembers = z.strictObject({
+  current_user_id: UserId,
+  members: z.array(OrgMember),
+  invites: z.array(OrgInvite),
+});
+export type OrgMember = z.infer<typeof OrgMember>;
+export type OrgMembers = z.infer<typeof OrgMembers>;
+
+/** `PATCH /orgs/{slug}/members/{userId}` (REQ-733); ownership moves only by transfer. */
+export const OrgMemberUpdate = z
+  .strictObject({ org_role: GrantableOrgRole.optional(), workspaces: Grants.optional() })
+  .refine(atLeastOne, EMPTY);
+/** `POST /orgs/{slug}/transfer` (REQ-733): the new owner must already be a member. */
+export const OwnershipTransfer = z.strictObject({ user_id: UserId });
+
+export const USAGE_METRICS = [
+  'runs',
+  'steps',
+  // Micro-dollars, the unit of the AI cost ledger and of the plan's AI spend limit.
+  'ai_spend_micros',
+  'members',
+  'workspaces',
+  'workflows',
+  'storage_bytes',
+] as const;
+export const UsageMetric = z.enum(USAGE_METRICS);
+export type UsageMetric = z.infer<typeof UsageMetric>;
+
+export const UsageLine = z.strictObject({
+  metric: UsageMetric,
+  used: z.int().nonnegative(),
+  /** Null means the plan sets no limit (single mode's plan sets none). */
+  limit: z.int().nonnegative().nullable(),
+  by_workspace: z.array(z.strictObject({ workspace_id: WorkspaceId, used: z.int().nonnegative() })),
+});
+/** `GET /orgs/{slug}/usage` (REQ-755): the current period against the plan's limits. */
+export const OrgUsage = z.strictObject({
+  plan: z.string(),
+  period_start: Timestamp,
+  period_end: Timestamp,
+  /** When the counters were last rolled up, so the page can say how fresh the numbers are. */
+  counted_at: Timestamp,
+  lines: z.array(UsageLine),
+});
+export type UsageLine = z.infer<typeof UsageLine>;
+export type OrgUsage = z.infer<typeof OrgUsage>;

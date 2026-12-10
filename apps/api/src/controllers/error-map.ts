@@ -75,6 +75,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   range_too_large: 422,
   compile_failed: 422,
   compile_upstream_failed: 502,
+  provider_key_required: 400,
+  model_upstream_failed: 502,
   secrets_unavailable: 503,
   secret_missing: 422,
   connection_secrets_required: 422,
@@ -123,6 +125,9 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   database_busy: 503,
   draining: 503,
   internal_error: 500,
+  token_invalid: 400,
+  token_expired: 400,
+  token_used: 400,
 };
 
 /** One line per code for the OpenAPI description and the README catalogue. */
@@ -218,6 +223,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   compile_failed:
     'Compile: the model still broke a rule after the last repair; details lists the issues',
   compile_upstream_failed: 'Compile: the model call failed or timed out',
+  provider_key_required:
+    "Bring your own key: the call needs the caller's model key in x-relay-provider-key, and a model this server offers (REQ-653, production profile)",
+  model_upstream_failed:
+    "Bring your own key: the model provider refused the caller's key or the call failed or timed out; nothing was kept (REQ-653, production profile)",
   run_already_terminal: 'Cancel of a succeeded, failed or cancelled run',
   webhook_limit_reached:
     'Create of a webhook endpoint past the 20 a workspace may have (REQ-237, production profile)',
@@ -326,7 +335,19 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     "The workspace key, or a local user's sealed TOTP secret, can't be opened: its KEK is not configured or the key service is down",
   database_unavailable: 'Postgres is down, paused or out of connections',
   database_busy:
-    'A run row lock wait timed out, a run to erase is in use, or a request held its database connection past DATABASE_HOLD_CAP_MS; retry after Retry-After',
+    'A run row lock wait timed out, or a run to erase is in use; retry after Retry-After',
   draining: 'The api is shutting down',
   internal_error: 'Anything unexpected; logged once with the request id',
+  token_invalid: 'An emailed sign-up or reset link is not one Relay sent',
+  token_expired: 'An emailed sign-up or reset link is past its expiry',
+  token_used: 'An emailed sign-up or reset link was already used',
+};
+
+/**
+ * Where the production document says more than the graded one: causes only production config
+ * can produce. The graded document keeps ERROR_DESCRIPTIONS as it is (REQ-085).
+ */
+export const PRODUCTION_ERROR_DESCRIPTIONS: Readonly<Partial<Record<ApiErrorCode, string>>> = {
+  database_busy:
+    'A run row lock wait timed out, a run to erase is in use, or a request held its database connection past DATABASE_HOLD_CAP_MS (REQ-746); retry after Retry-After',
 };

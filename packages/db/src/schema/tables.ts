@@ -41,6 +41,8 @@ export interface WorkflowsTable {
   project_id: Defaulted<string>;
   /** The version that serves triggers; null exactly when the workflow is a draft (REQ-220). */
   published_version: number | null;
+  /** The definition's own id, unique per workspace; equals `id` in single mode (REQ-705). */
+  slug: Defaulted<string>;
 }
 
 export interface RunsTable {
@@ -308,6 +310,36 @@ export interface AccountTokensTable {
   created_at: CreatedAt;
   expires_at: Timestamp;
   used_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+}
+
+export type EmailOutboxTemplateColumn = 'verify_email' | 'reset_password' | 'invite';
+export type EmailOutboxStatusColumn = 'pending' | 'sent' | 'failed';
+
+/** Account email waiting to go or gone (REQ-728); a settled row keeps no body. */
+export interface EmailOutboxTable {
+  id: string;
+  template: EmailOutboxTemplateColumn;
+  to_address: string;
+  subject: string | null;
+  body_text: string | null;
+  body_html: string | null;
+  status: Defaulted<EmailOutboxStatusColumn>;
+  attempts: Defaulted<number>;
+  next_attempt_at: Defaulted<Date>;
+  lease_owner: string | null;
+  lease_expires_at: Date | null;
+  provider_message_id: string | null;
+  last_error: string | null;
+  created_at: CreatedAt;
+  settled_at: Date | null;
+}
+
+/** Which terms version a person accepted, and when (REQ-727); rows are only added. */
+export interface TermsAcceptancesTable {
+  user_id: string;
+  terms_version: string;
+  context: 'signup' | 'reaccept';
+  accepted_at: CreatedAt;
 }
 
 /** A user's link to an OpenID Connect account: the provider's issuer and `sub` (REQ-211). */
@@ -1094,7 +1126,7 @@ export interface WebhookDeliveriesTable {
 /** One rate-limit bucket's fixed window (REQ-260); the id is hashed with its scope. */
 export interface RateLimitBucketsTable {
   bucket_sha256: Buffer;
-  scope: 'hook_ip' | 'hook_workflow' | 'api_key';
+  scope: 'hook_ip' | 'hook_workflow' | 'api_key' | 'signup_ip' | 'signup_net';
   window_started_at: Defaulted<Date>;
   hits: Defaulted<number>;
   updated_at: Defaulted<Date>;
@@ -1332,6 +1364,35 @@ interface OrgSettingsTable {
   changed_at: Generated<Date>;
 }
 
+/** An org's plan (REQ-750); limits holds only the keys the plan sets. */
+interface OrgPlansTable {
+  org_id: string;
+  plan_key: string;
+  limits: Json;
+  updated_at: Generated<Date>;
+}
+
+/** An org's usage on one UTC day and meter (REQ-751); written only by relay_usage_rollup. */
+interface OrgUsageDailyTable {
+  org_id: string;
+  day: Date;
+  meter: 'runs' | 'steps' | 'ai_spend_micros';
+  value: string;
+  closed: boolean;
+  counted_at: Date;
+}
+
+/** An org's Stripe billing state (REQ-771); written only by relay_billing_apply. */
+interface OrgBillingTable {
+  org_id: string;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  status: 'none' | 'active' | 'past_due' | 'canceled';
+  past_due_since: Date | null;
+  last_event_at: Date | null;
+  updated_at: Generated<Date>;
+}
+
 /** An integration imported from an OpenAPI spec (REQ-493); points at its current version. */
 export interface IntegrationsTable {
   workspace_id: string;
@@ -1418,6 +1479,9 @@ export interface Database {
   workspace_templates: WorkspaceTemplatesTable;
   workflow_review_comments: WorkflowReviewCommentsTable;
   org_settings: OrgSettingsTable;
+  org_plans: OrgPlansTable;
+  org_usage_daily: OrgUsageDailyTable;
+  org_billing: OrgBillingTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;
@@ -1435,6 +1499,8 @@ export interface Database {
   user_credentials: UserCredentialsTable;
   sessions: SessionsTable;
   account_tokens: AccountTokensTable;
+  email_outbox: EmailOutboxTable;
+  terms_acceptances: TermsAcceptancesTable;
   user_identities: UserIdentitiesTable;
   workspace_memberships: WorkspaceMembershipsTable;
   workspace_invites: WorkspaceInvitesTable;

@@ -98,8 +98,11 @@ export interface SignedIn {
 export interface LoginAttempt {
   readonly email: string;
   readonly password: string;
-  readonly code: string;
+  /** The TOTP code; only the demo account may leave it out (REQ-652). */
+  readonly code?: string | undefined;
   readonly userAgent: string | null;
+  /** The caller's address bucket, which the demo account's failures are counted by (REQ-652). */
+  readonly address?: string;
   /** The request's ids for its audit row (REQ-215); none in tests that don't look. */
   readonly trail?: AuthTrail;
 }
@@ -208,6 +211,14 @@ export function createLoginService(deps: {
   readonly log?: { warn(obj: object, msg: string): void; error?(obj: object, msg: string): void };
   /** Opens sealed TOTP secrets (REQ-276); raw ones only when absent. */
   readonly totp?: TotpVault;
+  /**
+   * The hosted trial's shared demo account (REQ-652): `email` lowercased, and whether the user
+   * may still sign in on a password alone, asked after the password checks out.
+   */
+  readonly demoAccount?: {
+    readonly email: string;
+    mayUsePasswordOnly(userId: string): Promise<boolean>;
+  };
 }): LoginService {
   const vault = deps.totp ?? createTotpVault(null);
   const lifetimesFor = deps.lifetimesFor ?? (() => Promise.resolve(deps.lifetimes));
@@ -225,8 +236,18 @@ export function createLoginService(deps: {
 
   return {
     async login(attempt) {
-      const account = accountKey(attempt.email);
-      const accountRef = account.toString('hex').slice(0, 16);
+      const demoAccount =
+        deps.demoAccount !== undefined &&
+        attempt.email.trim().toLowerCase() === deps.demoAccount.email
+          ? deps.demoAccount
+          : undefined;
+      const accountRef = accountKey(attempt.email).toString('hex').slice(0, 16);
+      // Everyone shares the demo account, so its failures are counted per caller too: a stranger
+      // guessing locks out only themselves (REQ-652). Without an address it keeps one count.
+      const account =
+        demoAccount !== undefined && attempt.address !== undefined
+          ? accountKey(`${attempt.email}\n${attempt.address}`)
+          : accountKey(attempt.email);
       const trail = attempt.trail ?? NO_TRAIL;
       const policy = deps.throttlePolicy;
       // Counted before anything is read or verified, so a locked account costs one upsert and
@@ -285,6 +306,30 @@ export function createLoginService(deps: {
         candidate: await users.findLoginCandidate(attempt.email),
       }));
       const candidate = read.candidate;
+      /** `step` null: the demo account's password-only sign-in, which records no TOTP step. */
+      const signIn = async (
+        user: NonNullable<typeof candidate>,
+        totpStep: number | null,
+      ): Promise<Result<SignedIn>> => {
+        const lifetimes = await lifetimesFor();
+        return deps.uow.transaction(async ({ users, sessions, throttle, audit }) => {
+          if (totpStep !== null && !(await users.acceptTotpStep(user.id, totpStep))) {
+            return fail<SignedIn>('unauthorized', WRONG);
+          }
+          await throttle.recordSuccess(account);
+          const opened = await openSession(sessions, user, 'local', {
+            lifetimes,
+            nowMs: now(),
+            userAgent: attempt.userAgent,
+          });
+          await recordSignIn(audit, trail, user.id, {
+            method: 'local',
+            session_id: opened.sessionId,
+            ...(totpStep === null ? { mfa: 'demo_account' } : {}),
+          });
+          return ok(opened);
+        });
+      };
       let passwordOk: boolean;
       try {
         passwordOk = await deps.hasher.verify(
@@ -312,6 +357,17 @@ export function createLoginService(deps: {
       if (candidate === null) return refuse('unknown_email');
       if (!passwordOk) return refuse('wrong_password', candidate.id);
       if (candidate.disabledAt !== null) return refuse('user_disabled', candidate.id);
+      if (demoAccount !== undefined) {
+        // Asked on every sign-in, so a role raised after setup turns the password-only path off.
+        if (!(await demoAccount.mayUsePasswordOnly(candidate.id))) {
+          return refuse('demo_account_role', candidate.id);
+        }
+        const opened = await signIn(candidate, null);
+        return opened.ok
+          ? { ok: true, value: opened.value, accountRef }
+          : refuse('reused_code', candidate.id);
+      }
+      if (attempt.code === undefined) return refuse('wrong_code', candidate.id);
       let secret: Buffer;
       try {
         secret = vault.open(candidate.id, candidate.totp);
@@ -342,23 +398,7 @@ export function createLoginService(deps: {
       const step = verifyTotp(secret, attempt.code, now());
       if (step === null) return refuse('wrong_code', candidate.id);
       if (step <= candidate.totpLastStep) return refuse('reused_code', candidate.id);
-      const lifetimes = await lifetimesFor();
-      const signed = await deps.uow.transaction(async ({ users, sessions, throttle, audit }) => {
-        if (!(await users.acceptTotpStep(candidate.id, step))) {
-          return fail<SignedIn>('unauthorized', WRONG);
-        }
-        await throttle.recordSuccess(account);
-        const opened = await openSession(sessions, candidate, 'local', {
-          lifetimes,
-          nowMs: now(),
-          userAgent: attempt.userAgent,
-        });
-        await recordSignIn(audit, trail, candidate.id, {
-          method: 'local',
-          session_id: opened.sessionId,
-        });
-        return ok(opened);
-      });
+      const signed = await signIn(candidate, step);
       // A code that lost a race against itself.
       if (!signed.ok) return refuse('reused_code', candidate.id);
       return { ok: true, value: signed.value, accountRef };

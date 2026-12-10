@@ -30,6 +30,15 @@ try {
   const result = await migrateAndSeed({
     databaseUrl: config.databaseUrl,
     ...(config.demoKey === undefined ? {} : { demoKey: config.demoKey }),
+    ...(config.byok === undefined
+      ? {}
+      : {
+          byokKey: {
+            key: config.byok.key,
+            rpmLimit: config.byok.rpmLimit,
+            monthlyBudgetMicros: config.byok.monthlyBudgetMicros,
+          },
+        }),
     ...(pack === undefined ? {} : { pack }),
     log: (msg) => {
       line({ msg });
@@ -39,6 +48,7 @@ try {
     msg: 'migrate done',
     applied: result.applied,
     demo_key: config.demoKey !== undefined,
+    byok_key: config.byok !== undefined,
     pack: result.pack ?? null,
   });
 } catch (err) {

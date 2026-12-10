@@ -49,6 +49,8 @@ The admin routes exist only when `PRISM_ADMIN_TOKEN` is set. The `/admin/workspa
 
 **Request headers.** `x-prism-timeout-ms` caps the whole call; `x-prism-cache: allow` opts a temperature-0 call into the exact-match cache (never a call marked `x-relay-call-phase: repair`), and `x-prism-cache-scope` keeps entries apart per tenant under one key; `x-prism-route-version` pins a workspace route version; `idempotency-key` and `x-relay-call-phase` are Relay's step key and attempt kind, used for answer replay and the log, never to dedupe; `x-relay-trace-id` and `traceparent` land in the log.
 
+**Bring your own key** (REQ-653, D-1970). With `PRISM_BYOK_KEY` and `PRISM_BYOK_ALLOWLIST` set, under production only, the migrate step seeds a `byok` key. A call on it sends the caller's own provider key in `x-prism-provider-key` and names `provider/model` from the allowlist (the provider connections' format); it goes to that provider once with that key. The key is used for that call only: it is not stored, cached against, captured or logged, and the call can't stream. Any other key sending the header gets 400.
+
 **Response headers** on every 200: `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd` and `x-prism-cache` (`hit` or `miss`). Also `x-prism-route-reason` after an `auto` decision, `x-prism-route-version` on a workspace route and `x-prism-replay: true` on a replayed answer. A stream's `x-prism-cost-usd` is the hold; the charge comes in the closing `prism.usage` event.
 
 ### Errors

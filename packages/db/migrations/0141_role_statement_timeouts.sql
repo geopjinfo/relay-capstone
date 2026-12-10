@@ -18,7 +18,7 @@ BEGIN
       EXECUTE format('ALTER ROLE %I SET statement_timeout = %L', r, '5s');
     EXCEPTION WHEN insufficient_privilege THEN
       RAISE WARNING 'could not set statement_timeout on role %; set it as the role owner (RUNBOOK)', r;
-    -- Roles are cluster-wide: another database on this cluster applying 0132 at the same moment
+    -- Roles are cluster-wide: another database on this cluster applying 0141 at the same moment
     -- can insert the same setting first, which leaves the role as wanted.
     WHEN unique_violation THEN
       NULL;

@@ -10,7 +10,7 @@
   --xy-handle-background-color: var(--border-strong);
   --xy-attribution-background-color: var(--surface);
   --xy-minimap-background-color: var(--surface);
-  --xy-minimap-mask-background-color: var(--hover);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--accent) 8%, transparent);
   --xy-minimap-node-background-color: var(--border-strong);
   --xy-background-pattern-dots-color: var(--border-strong);
 }
@@ -23,8 +23,14 @@
   border: 1px solid var(--border);
 }
 
+/* A small map in the corner, as in builder-preview, not a block over the cards. */
+.graph-canvas .react-flow__minimap svg {
+  width: 160px;
+  height: 108px;
+}
+
 /*
- * The map is 200 px wide plus its margin, and the attribution link and a wrapping toolbar take
+ * The map is 160 px wide plus its margin, and the attribution link and a wrapping toolbar take
  * the rest of a narrow canvas; below this width it would sit over them (REQ-515).
  */
 @container (max-width: 30rem) {

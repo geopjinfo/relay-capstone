@@ -19,6 +19,7 @@ import {
   createWorkerPresenceRepository,
   DEFAULT_SCOPE,
   pendingApprovalCount,
+  roleBypassesRls,
   type RunEvent,
   weakDatabaseCredential,
 } from '@relay/db';
@@ -34,6 +35,7 @@ import { catalogFilesFor, omittedNodeTypes } from './lib/catalog-files.js';
 import { loadTemplates } from './lib/template-store.js';
 import { CONSOLE_DIST } from './console.js';
 import { compilerProviderFor, recordedLabelOf } from './compiler-provider.js';
+import { byokServiceFor } from './byok-provider.js';
 import {
   ConfigError,
   demoSweepProblem,
@@ -50,6 +52,7 @@ import {
   createLocalSecretCipher,
   embedderFor,
 } from '@relay/clients';
+import { DEFAULT_TENANT, runAsTenant, setTenancyMode } from './tenancy/request-tenant.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -68,6 +71,7 @@ import {
   wireDemoSweep,
   wireLimitsSweeper,
   wireRetentionJob,
+  wireUsageRollupJob,
 } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
@@ -176,6 +180,14 @@ if (refusals.length > 0) {
   await pool.end();
   process.exit(1);
 }
+// A multi-tenant api leans on the workspace policies as its second wall (REQ-701, ADR-0012).
+if (config.tenancy === 'multi' && (await roleBypassesRls(db))) {
+  logger.error(
+    'RELAY_TENANCY=multi needs a database role held by row-level security: connect the api as a member of relay_api, not a superuser, BYPASSRLS role or table owner',
+  );
+  await pool.end();
+  process.exit(1);
+}
 // Knowledge bases (REQ-475) need migration 0105's tables, which it skips without pgvector.
 if (
   config.embeddings !== null &&
@@ -255,6 +267,8 @@ const redisFeed =
   config.redis === null || !eventStreamOn ? null : openRedisFor(config.redis.url, 'relay-api-feed');
 // Set when the wiring builds the event stream, which happens only with RELAY_EVENT_STREAM on.
 const fanOut: { bus: RedisEventBus<RunEvent> | null } = { bus: null };
+// Before anything opens a unit of work: multi refuses work that names no tenant (REQ-710).
+setTenancyMode(config.tenancy);
 const wired = wireApi({
   db,
   ...(config.embeddings === null ? {} : { embedder: embedderFor(config.embeddings) }),
@@ -272,6 +286,7 @@ const wired = wireApi({
     absoluteSeconds: config.auth.sessionAbsoluteSeconds,
   },
   loginThrottle: config.auth.loginThrottle,
+  demoAccountEmail: config.demoAccountEmail,
   rateLimits: config.rateLimits,
   ...(redis === null || config.rateLimits === null
     ? {}
@@ -322,6 +337,7 @@ const wired = wireApi({
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   ...(config.aiGateway === null ? {} : { routeChat: createGatewayRouteChat(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
+  ...(config.billing === null ? {} : { billing: config.billing }),
   ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
   demo: config.demo,
   ...(config.teams === null
@@ -348,6 +364,7 @@ const wired = wireApi({
     : {}),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
   ...compiler,
+  ...(config.byok === null ? {} : { byok: byokServiceFor(config.byok, catalogs) }),
 });
 const app = buildApi(config, {
   ...wired,
@@ -419,6 +436,17 @@ const retentionJob =
         metrics,
         retention: config.retention,
       });
+// Usage metering (REQ-751, D-2072): RELAY_USAGE_METERING on only. Replicas may overlap; the
+// rollup's upsert keeps the larger count, so a second pass changes nothing.
+const usageRollup =
+  config.usageMetering === null
+    ? null
+    : wireUsageRollupJob({
+        db,
+        logger,
+        everyMs: config.usageMetering.everyMs,
+        ...(config.usageMetering.meters === null ? {} : { meters: config.usageMetering.meters }),
+      });
 // The hosted trial's sweep (REQ-486 part three): it erases through the purge login, so a trial
 // without one would keep every visitor's runs; say so loudly rather than fail the start.
 const demoProblem = demoSweepProblem(config);
@@ -460,6 +488,7 @@ const shutdown = createShutdown({
     // A purge batch in flight commits or rolls back before its pool goes.
     async () => {
       await retentionJob?.stop();
+      await usageRollup?.stop();
       await demoSweep?.stop();
       await purgePool?.end();
     },
@@ -494,27 +523,32 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 }
 
 await app.listen({ host: config.http.host, port: config.http.port });
-changeFeed.start();
-fanOut.bus?.start();
-// Schedules (REQ-233): every replica polls, with no leader; SKIP LOCKED keeps them apart.
-if (wired.scheduler !== undefined) {
-  // Rows for workflows published before 0023 or while the flag was off; stale rows go.
-  await wired.scheduler.reconcile(logger);
-  running.scheduler = startScheduler(wired.scheduler, { pollMs: SCHEDULER_POLL_MS, log: logger });
-}
-limitsSweeper?.start();
-// Bulk actions (REQ-232): every replica works them; SKIP LOCKED keeps items apart.
-wired.bulkProcessor?.start();
-// Approval expiry (REQ-287 part three): production with RELAY_APPROVAL_POLICIES only.
-wired.approvalExpiry?.start();
-// Approval reminders (REQ-488 part two): with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS.
-wired.approvalReminders?.start();
-// Sub-workflows (REQ-285): every replica may route; the unique child key keeps one child a step.
-wired.childRuns?.start();
-wired.spendAnomalies?.start();
-wired.aiDrift?.start();
-wired.insightDigests?.start();
-// Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
-retentionJob?.start();
-// The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.
-demoSweep?.start();
+// Background loops act in the install's default workspace until REQ-715 runs them per
+// workspace; timers started here keep this context (D-2007).
+await runAsTenant(DEFAULT_TENANT, async () => {
+  changeFeed.start();
+  fanOut.bus?.start();
+  // Schedules (REQ-233): every replica polls, with no leader; SKIP LOCKED keeps them apart.
+  if (wired.scheduler !== undefined) {
+    // Rows for workflows published before 0023 or while the flag was off; stale rows go.
+    await wired.scheduler.reconcile(logger);
+    running.scheduler = startScheduler(wired.scheduler, { pollMs: SCHEDULER_POLL_MS, log: logger });
+  }
+  limitsSweeper?.start();
+  // Bulk actions (REQ-232): every replica works them; SKIP LOCKED keeps items apart.
+  wired.bulkProcessor?.start();
+  // Approval expiry (REQ-287 part three): production with RELAY_APPROVAL_POLICIES only.
+  wired.approvalExpiry?.start();
+  // Approval reminders (REQ-488 part two): with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS.
+  wired.approvalReminders?.start();
+  // Sub-workflows (REQ-285): every replica may route; the unique child key keeps one child a step.
+  wired.childRuns?.start();
+  wired.spendAnomalies?.start();
+  wired.aiDrift?.start();
+  wired.insightDigests?.start();
+  usageRollup?.start();
+  // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
+  retentionJob?.start();
+  // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.
+  demoSweep?.start();
+});

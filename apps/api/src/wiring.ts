@@ -10,6 +10,7 @@ import {
   type ExchangeOptions,
   type KekSealer,
   type ErrorReporter,
+  createStripeClient,
 } from '@relay/clients';
 import { failoverBuckets } from '@relay/adapters-redis';
 import type { EventBus, RateLimitBuckets } from '@relay/platform';
@@ -53,6 +54,7 @@ import {
   createWebhookDeriveRepository,
   createApprovalSlaRepository,
   createPostgresEventBus,
+  createTenantLookupRepository,
   setWorkspace,
   DEFAULT_SCOPE,
   type Repositories,
@@ -77,6 +79,13 @@ import {
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
+  createOrgPlanRepository,
+  createUsageRepository,
+  createMeterReportRepository,
+  type UsageMeter,
+  createBillingAccountRepository,
+  createBillingHoldRepository,
+  createBillingRepository,
   createHealthRepository,
   createRetentionRepository,
   MIGRATIONS_DIR,
@@ -131,6 +140,7 @@ import {
 import { createTemplateController } from './controllers/template-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
+import { createAddonController, type AddonController } from './controllers/addon-controller.js';
 import {
   createClientErrorController,
   createHealthController,
@@ -175,6 +185,7 @@ import { mapDatabaseFailures } from './adapters/rate-limit-buckets.js';
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
+import { addonPlatformRoutes } from './routes/addon-platform-routes.js';
 import {
   opsClientErrorRoutes,
   opsFlagsRoutes,
@@ -223,6 +234,9 @@ import { emailApprovalLinkRoutes } from './routes/email-approval-link-routes.js'
 import { createEmailApprovalLinkController } from './controllers/email-approval-link-controller.js';
 import { createEmailApprovalLinkService } from './services/email-approval-link-service.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
+import { billingWebhookRoutes } from './routes/billing-webhook-routes.js';
+import { createBillingWebhookController } from './controllers/billing-webhook-controller.js';
+import { createStripeWebhookService } from './services/stripe-webhook-service.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
 import { createTeamsActivityService } from './services/teams-activity-service.js';
 import { createTeamsPressService } from './services/teams-press-service.js';
@@ -313,6 +327,7 @@ import {
   type ApprovalReminderSweeper,
 } from './services/approval-reminder-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
+import type { ByokService } from './services/byok-service.js';
 import { createDescribeDraftService } from './services/describe-draft-service.js';
 import { createSandboxLiveService } from './services/sandbox-live-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
@@ -373,6 +388,7 @@ import { createWaitpointService } from './services/waitpoint-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
+import { createBillingController } from './controllers/billing-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
@@ -387,9 +403,13 @@ import { createSetupService } from './services/setup-service.js';
 import { createSetupController } from './controllers/setup-controller.js';
 import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
+import { billingRoutes } from './routes/billing-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
 import { erasureRoutes } from './routes/erasure-routes.js';
 import { createErasureService } from './services/erasure-service.js';
+import { createBillingService, type BillingGateway } from './services/billing-service.js';
+import { createUsageRollupJob, type UsageRollupJob } from './services/usage-rollup-service.js';
+import { createMeterReporter } from './services/meter-report-service.js';
 import {
   createRetentionJob,
   createRetentionService,
@@ -461,7 +481,16 @@ import { createProviderKeyService } from './services/provider-key-service.js';
 import { createGatewayKeyService } from './services/gateway-key-service.js';
 import type { GatewayAdmin } from './adapters/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
+import { newWorkflowId } from './lib/workflow-id.js';
 import { createAuditReadService } from './services/audit-read-service.js';
+import {
+  currentScope,
+  currentWorkspaceId,
+  DEFAULT_TENANT,
+  runAsTenant,
+  tenancyMode,
+  tenantOrDefault,
+} from './tenancy/request-tenant.js';
 
 /** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
 const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
@@ -472,6 +501,10 @@ const APPROVAL_REMINDER_SWEEP_MS = 30_000;
 // The anomaly job judges yesterday; hourly passes catch midnight within the hour (REQ-598).
 const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
 const AI_DRIFT_SWEEP_MS = 3_600_000;
+// A week to update a card before new runs stop (REQ-773, D-2076).
+const BILLING_GRACE_DAYS = 7;
+// Checkout and Portal sessions answer in well under a second; a hung call shouldn't hold a request.
+const STRIPE_TIMEOUT_MS = 10_000;
 // The digest covers the week that ended on Monday; hourly checks catch it within the hour (REQ-599).
 const INSIGHT_DIGEST_SWEEP_MS = 3_600_000;
 
@@ -528,6 +561,18 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
   };
+  /** Stripe billing (REQ-771), from the config; absent unless RELAY_BILLING is on. */
+  readonly billing?: {
+    readonly webhookSecrets: readonly string[];
+    /** Checkout and the Portal (REQ-771 part three); absent or null without a Stripe key. */
+    readonly checkout?: {
+      readonly secretKey: string;
+      readonly teamPriceId: string;
+      readonly returnUrl: string;
+    } | null;
+    /** Tests stand in for Stripe; otherwise the client is built from the key. */
+    readonly stripe?: BillingGateway;
+  };
   /** Email approval links' shared secret (REQ-464), from the config. */
   readonly emailApprovals?: { readonly linkSecret: string };
   /** Teams approvals' bot (REQ-462), from the config; `verifier` is replaced in tests. */
@@ -540,6 +585,8 @@ export interface Wiring {
   };
   /** The hosted trial's limits (REQ-486), from the config; set only with RELAY_HOSTED_DEMO on. */
   readonly demo?: DemoSettings | null;
+  /** The add-ons on the caller's own key (REQ-653); main.ts builds it only with RELAY_BYOK on. */
+  readonly byok?: ByokService;
   /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
   readonly specImporter?: SpecImporter;
   /** How PUT /integrations fetches a spec URL; defaults to the SSRF guard with no allowlist. */
@@ -573,6 +620,8 @@ export interface Wiring {
   readonly providerConnectionAudit?: ProviderConnectionAudit;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
+  /** The hosted trial's demo account email, lowercased (REQ-652); absent or null, none. */
+  readonly demoAccountEmail?: string | null;
   /**
    * Queue admission's cap (REQ-261), used only with RELAY_QUEUE_ADMISSION on; main.ts passes the
    * config's, and the default (10,000) applies when absent.
@@ -708,16 +757,17 @@ function gradedDefaults(): FlagsResponse {
 }
 
 /**
- * One workspace until a request can name its own (D1, D-282, D-291). Every api transaction also
+ * The request's workspace (REQ-710), ws_default in single mode (D1, D-282, D-291). Every api transaction also
  * sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
  * D-287); the repositories filter by the same scope.
  */
 function apiHooks(
   logger: Logger,
   holdCap?: Wiring['holdCap'],
-): UnitOfWorkOptions & { readonly workspaceId: string } {
+): UnitOfWorkOptions & { readonly workspaceId: () => string } {
   return {
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    // Read per transaction: the request's own workspace, or ws_default in single mode (REQ-712).
+    workspaceId: currentWorkspaceId,
     onRollbackError: (err: unknown) => {
       logger.warn({ err }, 'rollback failed');
     },
@@ -750,7 +800,7 @@ export function wireLimitsSweeper(w: {
 }): LimitsSweeper {
   const uow = createUnitOfWork(
     w.db,
-    (ex) => createRepositories(ex, DEFAULT_SCOPE),
+    (ex) => createRepositories(ex, currentScope()),
     apiHooks(w.logger),
   );
   return createLimitsSweeper({
@@ -761,6 +811,41 @@ export function wireLimitsSweeper(w: {
     everyMs: w.limits.sweepMs,
     batch: 100,
     log: w.logger,
+  });
+}
+
+/**
+ * The daily usage rollup (REQ-751, D-2072): unscoped, since an org's counters span its
+ * workspaces; the database functions it calls run as owner. main.ts starts it only when
+ * `config.usageMetering` is set.
+ */
+export function wireUsageRollupJob(w: {
+  readonly db: Kysely<Database>;
+  readonly logger: Logger;
+  readonly everyMs: number;
+  /** Stripe metering (REQ-772): the key and each meter's Stripe event name. */
+  readonly meters?: {
+    readonly secretKey: string;
+    readonly events: Readonly<Partial<Record<UsageMeter, string>>>;
+  };
+}): UsageRollupJob {
+  return createUsageRollupJob({
+    usage: createUsageRepository(w.db),
+    everyMs: w.everyMs,
+    log: w.logger,
+    ...(w.meters === undefined
+      ? {}
+      : {
+          reporter: createMeterReporter({
+            reports: createMeterReportRepository(w.db),
+            gateway: createStripeClient({
+              secretKey: w.meters.secretKey,
+              timeoutMs: STRIPE_TIMEOUT_MS,
+            }),
+            events: w.meters.events,
+            log: w.logger,
+          }),
+        }),
   });
 }
 
@@ -778,12 +863,15 @@ export function wireRetentionJob(w: {
 }): RetentionJob {
   // The purge repository scopes its own batches because the purge role crosses workspaces.
   const purgeUow = createUnitOfWork(w.purgeDb, (ex) => ({
-    purge: createPurgeRepository(ex, DEFAULT_SCOPE),
+    purge: createPurgeRepository(ex, currentScope()),
   }));
   return createRetentionJob({
     apiUow: createUnitOfWork(
       w.db,
-      (ex) => createRepositories(ex, DEFAULT_SCOPE),
+      (ex) => ({
+        ...createRepositories(ex, currentScope()),
+        plans: createOrgPlanRepository(ex, currentScope()),
+      }),
       apiHooks(w.logger),
     ),
     purgeUow,
@@ -816,20 +904,20 @@ export function wireDemoSweep(w: {
 }): DemoSweep {
   const uow = createUnitOfWork(
     w.db,
-    (ex) => createRepositories(ex, DEFAULT_SCOPE),
+    (ex) => createRepositories(ex, currentScope()),
     apiHooks(w.logger),
   );
   return createDemoSweep({
     apiUow: createUnitOfWork(
       w.db,
       (ex) => ({
-        demo: createDemoRepository(ex, DEFAULT_SCOPE),
-        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        demo: createDemoRepository(ex, currentScope()),
+        audit: createAuditRepository(ex, currentScope()),
       }),
       apiHooks(w.logger),
     ),
     purgeUow: createUnitOfWork(w.purgeDb, (ex) => ({
-      purge: createPurgeRepository(ex, DEFAULT_SCOPE),
+      purge: createPurgeRepository(ex, currentScope()),
     })),
     cancel: createCancelService({ uow, ...metricsDep(w.metrics) }),
     workspaceId: DEFAULT_SCOPE.workspaceId,
@@ -1068,9 +1156,9 @@ function connectionRoutesFor(
   const uow = createUnitOfWork(
     w.db,
     (ex) => ({
-      connections: createConnectionRepository(ex, DEFAULT_SCOPE),
-      secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      connections: createConnectionRepository(ex, currentScope()),
+      secrets: createSecretRepository(ex, currentScope()),
+      audit: createAuditRepository(ex, currentScope()),
       grants: createConnectionGrantRepository(ex),
     }),
     hooks,
@@ -1078,7 +1166,7 @@ function connectionRoutesFor(
   const service = createConnectionService({
     uow,
     cipher,
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
     probe: w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
     tokenProbe:
       w.connectionTokenProbe ?? createConnectionTokenProbe(createSsrfGuardedAgent({ allow: [] })),
@@ -1088,7 +1176,7 @@ function connectionRoutesFor(
   const consent = createConnectionConsentService({
     uow,
     cipher,
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
     publicUrl: w.publicUrl ?? null,
     exchange:
       w.connectionCodeExchange ??
@@ -1138,8 +1226,8 @@ function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
     uow: createUnitOfWork(
       w.db,
       (ex) => ({
-        knowledgeBases: createKnowledgeBaseRepository(ex, DEFAULT_SCOPE),
-        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        knowledgeBases: createKnowledgeBaseRepository(ex, currentScope()),
+        audit: createAuditRepository(ex, currentScope()),
       }),
       hooks,
     ),
@@ -1157,8 +1245,10 @@ export function wireApi(w: Wiring): WiredApi {
   // to retry it.
   const hooks = apiHooks(w.logger, w.holdCap);
   const bgHooks = apiHooks(w.logger);
-  const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks);
-  const bgUow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), bgHooks);
+  const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, currentScope()), hooks);
+  const bgUow = createUnitOfWork(w.db, (ex) => createRepositories(ex, currentScope()), bgHooks);
+  // Read through an owner's function, before any tenant is known (REQ-713).
+  const tenantLookup = createTenantLookupRepository(w.db);
   const readiness = createReadinessService({
     state: w.state,
     ping: () => pingDatabase(w.db),
@@ -1207,7 +1297,7 @@ export function wireApi(w: Wiring): WiredApi {
     ? connectionDeclarations(
         createUnitOfWork(
           w.db,
-          (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
+          (ex) => ({ connections: createConnectionRepository(ex, currentScope()) }),
           hooks,
         ),
       )
@@ -1220,7 +1310,9 @@ export function wireApi(w: Wiring): WiredApi {
     (await settings.runtime('publish_requires_review')).value === 1;
   const workflows = createWorkflowService({
     uow,
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
+    // Multi mode: the server picks ids and the client's id becomes the slug (REQ-705, D-2009).
+    ...(tenancyMode() === 'multi' ? { newWorkflowId } : {}),
     guardsField: flags.profile === 'production',
     catalog: w.catalog,
     ...(w.extension?.nodeTypes.includes('code') === true
@@ -1232,7 +1324,7 @@ export function wireApi(w: Wiring): WiredApi {
           operationReads: pinnedOperationReads(
             createUnitOfWork(
               w.db,
-              (ex) => ({ integrations: createIntegrationRepository(ex, DEFAULT_SCOPE) }),
+              (ex) => ({ integrations: createIntegrationRepository(ex, currentScope()) }),
               hooks,
             ),
             w.logger,
@@ -1245,7 +1337,7 @@ export function wireApi(w: Wiring): WiredApi {
           knowledgeBaseReads: knowledgeBaseReads(
             createUnitOfWork(
               w.db,
-              (ex) => ({ knowledgeBases: createKnowledgeBaseRepository(ex, DEFAULT_SCOPE) }),
+              (ex) => ({ knowledgeBases: createKnowledgeBaseRepository(ex, currentScope()) }),
               hooks,
             ),
             w.logger,
@@ -1260,7 +1352,7 @@ export function wireApi(w: Wiring): WiredApi {
           mcpConnections: mcpConnectionViews(
             createUnitOfWork(
               w.db,
-              (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
+              (ex) => ({ connections: createConnectionRepository(ex, currentScope()) }),
               hooks,
             ),
           ),
@@ -1300,7 +1392,7 @@ export function wireApi(w: Wiring): WiredApi {
   const ratePolicy = w.rateLimits ?? DEFAULT_RATE_LIMITS;
   const settings = createSettingsService({
     profile: flags.profile,
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
     windowSeconds: ratePolicy.windowSeconds,
     limits: {
       rateLimitsOn: flagOn(flags.flags, 'RELAY_RATE_LIMITS'),
@@ -1325,9 +1417,9 @@ export function wireApi(w: Wiring): WiredApi {
     uow: createUnitOfWork(
       w.db,
       (ex) => ({
-        settings: createSettingsRepository(ex, DEFAULT_SCOPE),
-        audit: createAuditRepository(ex, DEFAULT_SCOPE),
-        auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
+        settings: createSettingsRepository(ex, currentScope()),
+        audit: createAuditRepository(ex, currentScope()),
+        auditRead: createAuditReadRepository(ex, currentScope()),
         sessions: {
           deleteExpiredForPolicy: (orgId, idle, absolute) =>
             deleteExpiredSessionsForPolicy(ex, orgId, idle, absolute),
@@ -1349,22 +1441,24 @@ export function wireApi(w: Wiring): WiredApi {
   // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets
   // repository in the same transaction as the run insert.
   // Connections (REQ-460) pin the same way, through their own scoped repository.
+  const billingOn = w.billing !== undefined;
   const triggerUowFor = (h: ReturnType<typeof apiHooks>, plain: typeof uow) =>
-    secretsOn || connectionsOn
+    secretsOn || connectionsOn || billingOn
       ? createUnitOfWork(
           w.db,
           (ex) => ({
-            ...createRepositories(ex, DEFAULT_SCOPE),
-            ...(secretsOn ? { secrets: createSecretRepository(ex, DEFAULT_SCOPE) } : {}),
+            ...createRepositories(ex, currentScope()),
+            ...(secretsOn ? { secrets: createSecretRepository(ex, currentScope()) } : {}),
             ...(connectionsOn
-              ? { connections: createConnectionRepository(ex, DEFAULT_SCOPE) }
+              ? { connections: createConnectionRepository(ex, currentScope()) }
               : {}),
             ...(secretBindingsOn
               ? {
-                  apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
-                  secretBindings: createWorkflowSecretBindingRepository(ex, DEFAULT_SCOPE),
+                  apiKeys: createApiKeyRepository(ex, currentScope()),
+                  secretBindings: createWorkflowSecretBindingRepository(ex, currentScope()),
                 }
               : {}),
+            ...(billingOn ? { billingHolds: createBillingHoldRepository(ex, currentScope()) } : {}),
           }),
           h,
         )
@@ -1384,7 +1478,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...(throttleKeysOn ? { throttleKeys: true } : {}),
       ...(w.secretCipher === undefined
         ? {}
-        : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
+        : { cipher: w.secretCipher, workspaceId: currentWorkspaceId }),
       ...(usageOn ? { inputCheck: createInputChecker() } : {}),
       ...(rateLimiter === undefined
         ? {}
@@ -1407,6 +1501,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...(intakeHoldOn
         ? { intakeHold: { maxHeldRuns, retryAfterSeconds: HELD_FULL_RETRY_AFTER_SECONDS } }
         : {}),
+      ...(billingOn ? { billingHold: { graceDays: BILLING_GRACE_DAYS } } : {}),
     });
   const triggerService = triggerServiceFor(triggerUow);
   const bgTriggerService = triggerServiceFor(bgTriggerUow);
@@ -1463,8 +1558,8 @@ export function wireApi(w: Wiring): WiredApi {
               uow: createUnitOfWork(
                 w.db,
                 (ex) => ({
-                  apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
-                  audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                  apiKeys: createApiKeyRepository(ex, currentScope()),
+                  audit: createAuditRepository(ex, currentScope()),
                 }),
                 hooks,
               ),
@@ -1492,7 +1587,7 @@ export function wireApi(w: Wiring): WiredApi {
                     createProviderConnectionAudit({
                       uow: createUnitOfWork(
                         w.db,
-                        (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
+                        (ex) => ({ audit: createAuditRepository(ex, currentScope()) }),
                         hooks,
                       ),
                       logger: w.logger,
@@ -1504,7 +1599,7 @@ export function wireApi(w: Wiring): WiredApi {
                       gateway: w.aiGateway,
                       uow: createUnitOfWork(
                         w.db,
-                        (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
+                        (ex) => ({ audit: createAuditRepository(ex, currentScope()) }),
                         hooks,
                       ),
                       logger: w.logger,
@@ -1590,7 +1685,7 @@ export function wireApi(w: Wiring): WiredApi {
                 gateway: w.aiGateway,
                 uow: createUnitOfWork(
                   w.db,
-                  (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
+                  (ex) => ({ audit: createAuditRepository(ex, currentScope()) }),
                   hooks,
                 ),
                 logger: w.logger,
@@ -1613,13 +1708,13 @@ export function wireApi(w: Wiring): WiredApi {
                 uow: createUnitOfWork(
                   w.db,
                   (ex) => ({
-                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                    secrets: createSecretRepository(ex, currentScope()),
+                    audit: createAuditRepository(ex, currentScope()),
                   }),
                   hooks,
                 ),
                 cipher: w.secretCipher,
-                workspaceId: DEFAULT_SCOPE.workspaceId,
+                workspaceId: currentWorkspaceId,
               }),
             ),
           ),
@@ -1643,8 +1738,8 @@ export function wireApi(w: Wiring): WiredApi {
               uow: createUnitOfWork(
                 w.db,
                 (ex) => ({
-                  integrations: createIntegrationRepository(ex, DEFAULT_SCOPE),
-                  audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                  integrations: createIntegrationRepository(ex, currentScope()),
+                  audit: createAuditRepository(ex, currentScope()),
                 }),
                 hooks,
               ),
@@ -1710,14 +1805,14 @@ export function wireApi(w: Wiring): WiredApi {
     uow: createUnitOfWork(
       w.db,
       (ex) => ({
-        workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
-        apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
-        secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-        members: createMembersRepository(ex, DEFAULT_SCOPE),
-        auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
-        acceptances: createSecurityAcceptanceRepository(ex, DEFAULT_SCOPE),
+        workflows: createWorkflowRepository(ex, currentScope()),
+        apiKeys: createApiKeyRepository(ex, currentScope()),
+        secrets: createSecretRepository(ex, currentScope()),
+        members: createMembersRepository(ex, currentScope()),
+        auditRead: createAuditReadRepository(ex, currentScope()),
+        acceptances: createSecurityAcceptanceRepository(ex, currentScope()),
         ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
-          ? { budgets: createAiBudgetRepository(ex, DEFAULT_SCOPE) }
+          ? { budgets: createAiBudgetRepository(ex, currentScope()) }
           : {}),
       }),
       hooks,
@@ -1738,12 +1833,13 @@ export function wireApi(w: Wiring): WiredApi {
     w.db,
     (ex) => ({
       users: createUserRepository(ex),
-      access: createAccessRepository(ex, DEFAULT_SCOPE),
+      access: createAccessRepository(ex, { workspaceId: tenantOrDefault().workspaceId }),
       sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
       audit: createAuditRepository(ex),
     }),
-    hooks,
+    // Login runs before any tenant is known; it acts in the install's default workspace (D-2007).
+    { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
   );
   const sessionStore = createSessionRepository(w.db);
   const sessions = createSessionAuth({
@@ -1766,7 +1862,10 @@ export function wireApi(w: Wiring): WiredApi {
     ...(production
       ? {
           async requiresTotpEnrolment(userId, role) {
-            if (!roleAllows(role, 'settings:manage') || !(await requireTotpForAdmins())) {
+            if (
+              !roleAllows(role, 'settings:manage') ||
+              !(await runAsTenant(tenantOrDefault(), requireTotpForAdmins))
+            ) {
               return false;
             }
             const { enrolled } = await loginUow.transaction(async ({ users }) => ({
@@ -1783,23 +1882,40 @@ export function wireApi(w: Wiring): WiredApi {
   const access = createAccessService({
     uow: createUnitOfWork(
       w.db,
-      (ex) => ({ access: createAccessRepository(ex, DEFAULT_SCOPE) }),
+      (ex) => ({ access: createAccessRepository(ex, currentScope()) }),
       hooks,
     ),
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
   });
   // Refusal rows land after their answer (D-303); app.close waits for them before main closes
   // the pool.
   const refusals = createInFlight();
+  // Login reads the session limits before any tenant is known: the install's default workspace
+  // in multi mode, the request's own otherwise (D-2007).
+  const loginPolicy = production
+    ? { lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor) }
+    : {};
   const loginService = createLoginService({
     uow: loginUow,
     hasher: w.passwords ?? createArgon2Hasher(),
     lifetimes,
-    ...sessionPolicy,
+    ...loginPolicy,
     throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
     log: w.logger,
     inFlight: refusals,
     totp: createTotpVault(w.totpSealer ?? null),
+    ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
+      ? {}
+      : {
+          demoAccount: {
+            email: w.demoAccountEmail,
+            // Editor at most: the password-only path must never reach admin or owner powers.
+            mayUsePasswordOnly: async (userId: string) => {
+              const role = (await access.accessOf(userId))?.role;
+              return role === 'editor' || role === 'approver' || role === 'viewer';
+            },
+          },
+        }),
   });
   const loginRoutes =
     localOn || oidcOn
@@ -1807,7 +1923,13 @@ export function wireApi(w: Wiring): WiredApi {
           authRoutes(
             createAuthController(
               loginService,
-              { local: localOn, oidc: oidcOn },
+              {
+                local: localOn,
+                oidc: oidcOn,
+                ...(w.demoAccountEmail === undefined || w.demoAccountEmail === null
+                  ? {}
+                  : { demo_account: { email: w.demoAccountEmail } }),
+              },
               {
                 ...eventsDep,
                 log: w.logger,
@@ -1818,10 +1940,13 @@ export function wireApi(w: Wiring): WiredApi {
               ...eventsDep,
               validateSessionPolicy:
                 w.validateSessionPolicy ??
-                (async () => {
-                  const { idleSeconds, absoluteSeconds } = await lifetimesFor();
-                  validateSessionLimits(idleSeconds, absoluteSeconds);
-                }),
+                // At boot there's no request: check tenant one; every workspace's own limits are
+                // validated when they are written (REQ-436).
+                (() =>
+                  runAsTenant(DEFAULT_TENANT, async () => {
+                    const { idleSeconds, absoluteSeconds } = await lifetimesFor();
+                    validateSessionLimits(idleSeconds, absoluteSeconds);
+                  })),
               onClose: () => refusals.drain(),
               local: localOn,
               oidc:
@@ -1856,13 +1981,13 @@ export function wireApi(w: Wiring): WiredApi {
   const workflowProjects = flagOn(flags.flags, 'RELAY_WORKSPACE_PROJECTS');
   const members = production
     ? createMembersService({
-        workspaceId: DEFAULT_SCOPE.workspaceId,
+        workspaceId: currentWorkspaceId,
         lifetimesFor,
         uow: createUnitOfWork(
           w.db,
           (ex) => ({
-            access: createAccessRepository(ex, DEFAULT_SCOPE),
-            members: createMembersRepository(ex, DEFAULT_SCOPE),
+            access: createAccessRepository(ex, currentScope()),
+            members: createMembersRepository(ex, currentScope()),
             sessions: createSessionRepository(ex),
             audit: createAuditRepository(ex),
           }),
@@ -1900,7 +2025,7 @@ export function wireApi(w: Wiring): WiredApi {
           operationReads: simulationOperationReads(
             createUnitOfWork(
               w.db,
-              (ex) => ({ integrations: createIntegrationRepository(ex, DEFAULT_SCOPE) }),
+              (ex) => ({ integrations: createIntegrationRepository(ex, currentScope()) }),
               hooks,
             ),
             w.logger,
@@ -2002,8 +2127,8 @@ export function wireApi(w: Wiring): WiredApi {
     ? createUnitOfWork(
         w.db,
         (ex) => ({
-          ...createRepositories(ex, DEFAULT_SCOPE),
-          recovery: createRecoveryRepository(ex, DEFAULT_SCOPE),
+          ...createRepositories(ex, currentScope()),
+          recovery: createRecoveryRepository(ex, currentScope()),
         }),
         hooks,
       )
@@ -2015,10 +2140,10 @@ export function wireApi(w: Wiring): WiredApi {
     createUnitOfWork(
       w.db,
       (ex) => ({
-        ...createRepositories(ex, DEFAULT_SCOPE),
-        policies: createApprovalPolicyRepository(ex, DEFAULT_SCOPE),
-        members: createMembersRepository(ex, DEFAULT_SCOPE),
-        access: createAccessRepository(ex, DEFAULT_SCOPE),
+        ...createRepositories(ex, currentScope()),
+        policies: createApprovalPolicyRepository(ex, currentScope()),
+        members: createMembersRepository(ex, currentScope()),
+        access: createAccessRepository(ex, currentScope()),
       }),
       h,
     );
@@ -2049,7 +2174,7 @@ export function wireApi(w: Wiring): WiredApi {
           uow: createUnitOfWork(
             w.db,
             (ex) => ({
-              spendAnomalies: createSpendAnomalyRepository(ex, DEFAULT_SCOPE),
+              spendAnomalies: createSpendAnomalyRepository(ex, currentScope()),
               webhookDerive: createWebhookDeriveRepository(ex),
             }),
             bgHooks,
@@ -2067,7 +2192,7 @@ export function wireApi(w: Wiring): WiredApi {
         uow: createUnitOfWork(
           w.db,
           (ex) => ({
-            aiDrift: createAiDriftRepository(ex, DEFAULT_SCOPE),
+            aiDrift: createAiDriftRepository(ex, currentScope()),
             webhookDerive: createWebhookDeriveRepository(ex),
           }),
           bgHooks,
@@ -2089,7 +2214,7 @@ export function wireApi(w: Wiring): WiredApi {
     createAiInsightService({
       uow: createUnitOfWork(
         w.db,
-        (ex) => ({ aiInsights: createAiInsightRepository(ex, DEFAULT_SCOPE) }),
+        (ex) => ({ aiInsights: createAiInsightRepository(ex, currentScope()) }),
         h,
       ),
       forecast: createAiSpendForecastService({ uow: base }),
@@ -2101,7 +2226,7 @@ export function wireApi(w: Wiring): WiredApi {
     createUnitOfWork(
       w.db,
       (ex) => ({
-        aiInsightDigests: createAiInsightDigestRepository(ex, DEFAULT_SCOPE),
+        aiInsightDigests: createAiInsightDigestRepository(ex, currentScope()),
         webhookDerive: createWebhookDeriveRepository(ex),
       }),
       h,
@@ -2117,8 +2242,8 @@ export function wireApi(w: Wiring): WiredApi {
           uow: createUnitOfWork(
             w.db,
             (ex) => ({
-              settings: createSettingsRepository(ex, DEFAULT_SCOPE),
-              runKeys: createAiRunKeyRepository(ex, DEFAULT_SCOPE),
+              settings: createSettingsRepository(ex, currentScope()),
+              runKeys: createAiRunKeyRepository(ex, currentScope()),
               secretReads: createSecretReader(ex),
             }),
             bgHooks,
@@ -2157,9 +2282,9 @@ export function wireApi(w: Wiring): WiredApi {
                       uow: createUnitOfWork(
                         w.db,
                         (ex) => ({
-                          ...createRepositories(ex, DEFAULT_SCOPE),
+                          ...createRepositories(ex, currentScope()),
                           users: createUserRepository(ex),
-                          apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                          apiKeys: createApiKeyRepository(ex, currentScope()),
                         }),
                         hooks,
                       ),
@@ -2187,10 +2312,10 @@ export function wireApi(w: Wiring): WiredApi {
                       uow: createUnitOfWork(
                         w.db,
                         (ex) => ({
-                          ...createRepositories(ex, DEFAULT_SCOPE),
+                          ...createRepositories(ex, currentScope()),
                           users: createUserRepository(ex),
-                          apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
-                          members: createMembersRepository(ex, DEFAULT_SCOPE),
+                          apiKeys: createApiKeyRepository(ex, currentScope()),
+                          members: createMembersRepository(ex, currentScope()),
                         }),
                         hooks,
                       ),
@@ -2233,8 +2358,8 @@ export function wireApi(w: Wiring): WiredApi {
                         : {}),
                     }),
                   ),
-                  // The eval repositories above are on DEFAULT_SCOPE, so runs live there.
-                  DEFAULT_SCOPE.workspaceId,
+                  // Runs live in the request's workspace, as the eval repositories above do.
+                  currentWorkspaceId,
                 ),
               ]
             : []),
@@ -2272,12 +2397,12 @@ export function wireApi(w: Wiring): WiredApi {
                 uow: createUnitOfWork(
                   w.db,
                   (ex) => ({
-                    auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
-                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                    auditRead: createAuditReadRepository(ex, currentScope()),
+                    audit: createAuditRepository(ex, currentScope()),
                   }),
                   hooks,
                 ),
-                workspaceId: DEFAULT_SCOPE.workspaceId,
+                workspaceId: currentWorkspaceId,
                 pageKey: toAuditPageKey,
                 exportMax: AUDIT_EXPORT_MAX,
                 verifyMax: AUDIT_VERIFY_MAX,
@@ -2288,7 +2413,7 @@ export function wireApi(w: Wiring): WiredApi {
             createDecisionLogController(
               createDecisionLogService({
                 uow,
-                workspaceId: DEFAULT_SCOPE.workspaceId,
+                workspaceId: currentWorkspaceId,
                 pageKey: toApprovalPageKey,
                 exportMax: DECISION_LOG_EXPORT_MAX,
               }),
@@ -2300,7 +2425,7 @@ export function wireApi(w: Wiring): WiredApi {
               createApprovalSlaService({
                 uow: createUnitOfWork(
                   w.db,
-                  (ex) => ({ sla: createApprovalSlaRepository(ex, DEFAULT_SCOPE) }),
+                  (ex) => ({ sla: createApprovalSlaRepository(ex, currentScope()) }),
                   hooks,
                 ),
                 policies: approvalUow !== undefined,
@@ -2314,9 +2439,9 @@ export function wireApi(w: Wiring): WiredApi {
                 uow: createUnitOfWork(
                   w.db,
                   (ex) => ({
-                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                    workflows: createWorkflowRepository(ex, currentScope()),
                     ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
-                      ? { budgets: createAiBudgetRepository(ex, DEFAULT_SCOPE) }
+                      ? { budgets: createAiBudgetRepository(ex, currentScope()) }
                       : {}),
                   }),
                   hooks,
@@ -2332,9 +2457,9 @@ export function wireApi(w: Wiring): WiredApi {
                 uow: createUnitOfWork(
                   w.db,
                   (ex) => ({
-                    workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
-                    aiHealth: createAiHealthRepository(ex, DEFAULT_SCOPE),
-                    ...(aiDriftOn ? { aiDrift: createAiDriftRepository(ex, DEFAULT_SCOPE) } : {}),
+                    workflows: createWorkflowRepository(ex, currentScope()),
+                    aiHealth: createAiHealthRepository(ex, currentScope()),
+                    ...(aiDriftOn ? { aiDrift: createAiDriftRepository(ex, currentScope()) } : {}),
                   }),
                   hooks,
                 ),
@@ -2349,8 +2474,8 @@ export function wireApi(w: Wiring): WiredApi {
                 uow: createUnitOfWork(
                   w.db,
                   (ex) => ({
-                    acceptances: createSecurityAcceptanceRepository(ex, DEFAULT_SCOPE),
-                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                    acceptances: createSecurityAcceptanceRepository(ex, currentScope()),
+                    audit: createAuditRepository(ex, currentScope()),
                   }),
                   hooks,
                 ),
@@ -2366,6 +2491,33 @@ export function wireApi(w: Wiring): WiredApi {
                 ),
               ]
             : []),
+          // Stripe Checkout and Portal (REQ-771 part three): RELAY_BILLING with a Stripe key.
+          ...(w.billing?.checkout === undefined || w.billing.checkout === null
+            ? []
+            : [
+                billingRoutes(
+                  createBillingController(
+                    createBillingService({
+                      uow: createUnitOfWork(
+                        w.db,
+                        (ex) => ({
+                          billingAccounts: createBillingAccountRepository(ex, currentScope()),
+                          audit: createAuditRepository(ex, currentScope()),
+                        }),
+                        hooks,
+                      ),
+                      stripe:
+                        w.billing.stripe ??
+                        createStripeClient({
+                          secretKey: w.billing.checkout.secretKey,
+                          timeoutMs: STRIPE_TIMEOUT_MS,
+                        }),
+                      prices: { team: w.billing.checkout.teamPriceId },
+                      returnUrl: w.billing.checkout.returnUrl,
+                    }),
+                  ),
+                ),
+              ]),
           // Run retention (REQ-267, D-328): production with RELAY_RETENTION on.
           ...(flagOn(flags.flags, 'RELAY_RETENTION')
             ? [
@@ -2373,7 +2525,7 @@ export function wireApi(w: Wiring): WiredApi {
                   createRetentionController(
                     createRetentionService({
                       uow,
-                      workspaceId: DEFAULT_SCOPE.workspaceId,
+                      workspaceId: currentWorkspaceId,
                       purgeConfigured: w.purgeDb !== undefined,
                     }),
                   ),
@@ -2387,10 +2539,10 @@ export function wireApi(w: Wiring): WiredApi {
                         w.purgeDb === undefined
                           ? null
                           : createUnitOfWork(w.purgeDb, (ex) => ({
-                              purge: createPurgeRepository(ex, DEFAULT_SCOPE),
+                              purge: createPurgeRepository(ex, currentScope()),
                             })),
                       apiUow: uow,
-                      workspaceId: DEFAULT_SCOPE.workspaceId,
+                      workspaceId: currentWorkspaceId,
                       batch: w.purgeBatch ?? DEFAULT_PURGE_BATCH,
                     }),
                   ),
@@ -2435,7 +2587,7 @@ export function wireApi(w: Wiring): WiredApi {
           uow: createUnitOfWork(
             w.db,
             (ex) => ({
-              policies: createApprovalPolicyRepository(ex, DEFAULT_SCOPE),
+              policies: createApprovalPolicyRepository(ex, currentScope()),
               webhookDerive: createWebhookDeriveRepository(ex),
             }),
             bgHooks,
@@ -2479,7 +2631,7 @@ export function wireApi(w: Wiring): WiredApi {
                   if (keyId === null) return null;
                   const read = await createUnitOfWork(
                     w.db,
-                    (ex) => ({ apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE) }),
+                    (ex) => ({ apiKeys: createApiKeyRepository(ex, currentScope()) }),
                     hooks,
                   ).transaction(async ({ apiKeys }) => ({
                     ok: true,
@@ -2503,14 +2655,34 @@ export function wireApi(w: Wiring): WiredApi {
               }
             : {}),
           ...(intakeHoldOn ? { intakeHold: { maxHeldRuns } } : {}),
+          ...(billingOn
+            ? {
+                overdueSince: async () => {
+                  const read = await createUnitOfWork(
+                    w.db,
+                    (ex) => ({ billingHolds: createBillingHoldRepository(ex, currentScope()) }),
+                    hooks,
+                  ).transaction(async ({ billingHolds }) => ({
+                    ok: true,
+                    since: await billingHolds.readOnlySince(BILLING_GRACE_DAYS),
+                  }));
+                  return read.since;
+                },
+              }
+            : {}),
         })
       : null;
   const demoOn = flagOn(flags.flags, 'RELAY_HOSTED_DEMO');
+  if (flagOn(flags.flags, 'RELAY_BYOK') && w.byok === undefined) {
+    throw new Error('RELAY_BYOK is on but the api was wired without its add-on service');
+  }
+  const addons = w.byok === undefined ? undefined : createAddonController(w.byok);
   const demo = demoRoutesFor(w, hooks, {
     on: demoOn,
     triggers: triggerService,
     approvals: approvalService,
     recovery,
+    addons,
   });
   return {
     logger: w.logger,
@@ -2539,12 +2711,28 @@ export function wireApi(w: Wiring): WiredApi {
         admission: admissionOn,
         inboundEmail: flagOn(flags.flags, 'RELAY_INBOUND_EMAIL'),
         closed: demoOn,
+        ...(tenancyMode() === 'multi'
+          ? { tenantOf: (id: string) => tenantLookup.workspaceOfWorkflow(id) }
+          : {}),
         ...eventsDep,
       }),
       ...loginRoutes,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,
+      // Stripe's webhook (REQ-771): the database function owns every write it makes.
+      ...(w.billing === undefined
+        ? []
+        : [
+            billingWebhookRoutes({
+              controller: createBillingWebhookController(
+                createStripeWebhookService({
+                  billing: createBillingRepository(w.db),
+                  secrets: w.billing.webhookSecrets,
+                }),
+              ),
+            }),
+          ]),
       ...demo,
       ...(sampleCaptures === undefined
         ? []
@@ -2552,6 +2740,7 @@ export function wireApi(w: Wiring): WiredApi {
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
+      ...(addons === undefined ? [] : [addonPlatformRoutes(addons)]),
       ...(production && flagOn(flags.flags, 'RELAY_SETUP_WIZARD')
         ? [
             setupRoutes(
@@ -2560,9 +2749,9 @@ export function wireApi(w: Wiring): WiredApi {
                   createUnitOfWork(
                     w.db,
                     (ex) => ({
-                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
-                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
-                      settings: createSettingsRepository(ex, DEFAULT_SCOPE),
+                      audit: createAuditRepository(ex, currentScope()),
+                      workflows: createWorkflowRepository(ex, currentScope()),
+                      settings: createSettingsRepository(ex, currentScope()),
                     }),
                     hooks,
                   ),
@@ -2586,7 +2775,7 @@ export function wireApi(w: Wiring): WiredApi {
                     w.db,
                     (ex) => ({
                       health: createHealthRepository(ex),
-                      retention: createRetentionRepository(ex, DEFAULT_SCOPE),
+                      retention: createRetentionRepository(ex, currentScope()),
                     }),
                     hooks,
                   ),
@@ -2697,10 +2886,10 @@ export function wireApi(w: Wiring): WiredApi {
                   uow: createUnitOfWork(
                     w.db,
                     (ex) => ({
-                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
-                      secretBindings: createWorkflowSecretBindingRepository(ex, DEFAULT_SCOPE),
-                      secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                      workflows: createWorkflowRepository(ex, currentScope()),
+                      secretBindings: createWorkflowSecretBindingRepository(ex, currentScope()),
+                      secrets: createSecretRepository(ex, currentScope()),
+                      audit: createAuditRepository(ex, currentScope()),
                     }),
                     hooks,
                   ),
@@ -2731,17 +2920,17 @@ export function wireApi(w: Wiring): WiredApi {
                   uow: createUnitOfWork(
                     w.db,
                     (ex) => ({
-                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
-                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
-                      secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-                      connections: createConnectionRepository(ex, DEFAULT_SCOPE),
-                      gitSources: createWorkflowGitSourceRepository(ex, DEFAULT_SCOPE),
+                      workflows: createWorkflowRepository(ex, currentScope()),
+                      audit: createAuditRepository(ex, currentScope()),
+                      secrets: createSecretRepository(ex, currentScope()),
+                      connections: createConnectionRepository(ex, currentScope()),
+                      gitSources: createWorkflowGitSourceRepository(ex, currentScope()),
                     }),
                     hooks,
                   ),
                   environment: w.environment ?? null,
                   workflows,
-                  workspaceId: DEFAULT_SCOPE.workspaceId,
+                  workspaceId: currentWorkspaceId,
                   gitWorkflows,
                   ...eventsDep,
                 }),
@@ -2898,8 +3087,8 @@ function teamsRoutesFor(
     uow: createUnitOfWork(
       w.db,
       (ex) => ({
-        teamsConversations: createTeamsConversationRepository(ex, DEFAULT_SCOPE),
-        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        teamsConversations: createTeamsConversationRepository(ex, currentScope()),
+        audit: createAuditRepository(ex, currentScope()),
       }),
       hooks,
     ),
@@ -2908,8 +3097,8 @@ function teamsRoutesFor(
     uow: createUnitOfWork(
       w.db,
       (ex) => ({
-        teamsLinks: createTeamsLinkRepository(ex, DEFAULT_SCOPE),
-        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        teamsLinks: createTeamsLinkRepository(ex, currentScope()),
+        audit: createAuditRepository(ex, currentScope()),
       }),
       hooks,
     ),
@@ -2918,8 +3107,8 @@ function teamsRoutesFor(
     uow: createUnitOfWork(
       w.db,
       (ex) => ({
-        teamsLinks: createTeamsLinkRepository(ex, DEFAULT_SCOPE),
-        approvals: createApprovalRepository(ex, DEFAULT_SCOPE),
+        teamsLinks: createTeamsLinkRepository(ex, currentScope()),
+        approvals: createApprovalRepository(ex, currentScope()),
       }),
       hooks,
     ),
@@ -2947,7 +3136,7 @@ function teamsRoutesFor(
   const conversations = createTeamsConversationService({
     uow: createUnitOfWork(
       w.db,
-      (ex) => ({ teamsConversations: createTeamsConversationRepository(ex, DEFAULT_SCOPE) }),
+      (ex) => ({ teamsConversations: createTeamsConversationRepository(ex, currentScope()) }),
       hooks,
     ),
   });
@@ -2979,7 +3168,7 @@ function emailApprovalRoutesFor(
     uow: createUnitOfWork(
       w.db,
       (ex) => ({
-        approvals: createApprovalRepository(ex, DEFAULT_SCOPE),
+        approvals: createApprovalRepository(ex, currentScope()),
         users: createUserRepository(ex),
       }),
       hooks,
@@ -3003,6 +3192,7 @@ function demoRoutesFor(
     readonly triggers: TriggerService;
     readonly approvals: ApprovalService;
     readonly recovery: RecoveryService | null;
+    readonly addons: AddonController | undefined;
   },
 ): RouteRegistrar[] {
   if (!deps.on) return [];
@@ -3013,8 +3203,8 @@ function demoRoutesFor(
     uow: createUnitOfWork(
       w.db,
       (ex) => ({
-        demo: createDemoRepository(ex, DEFAULT_SCOPE),
-        workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+        demo: createDemoRepository(ex, currentScope()),
+        workflows: createWorkflowRepository(ex, currentScope()),
       }),
       hooks,
     ),
@@ -3025,8 +3215,8 @@ function demoRoutesFor(
       uow: createUnitOfWork(
         w.db,
         (ex) => ({
-          ...createRepositories(ex, DEFAULT_SCOPE),
-          recovery: createRecoveryRepository(ex, DEFAULT_SCOPE),
+          ...createRepositories(ex, currentScope()),
+          recovery: createRecoveryRepository(ex, currentScope()),
         }),
         hooks,
       ),
@@ -3036,7 +3226,12 @@ function demoRoutesFor(
     recovery: deps.recovery,
     settings: w.demo,
   });
-  return [demoRoutes(createDemoController(service), { recovery: deps.recovery !== null })];
+  return [
+    demoRoutes(createDemoController(service), {
+      recovery: deps.recovery !== null,
+      ...(deps.addons === undefined ? {} : { addons: deps.addons }),
+    }),
+  ];
 }
 
 /**
@@ -3061,8 +3256,8 @@ function slackRoutesFor(
     uow: createUnitOfWork(
       w.db,
       (ex) => ({
-        slackLinks: createSlackLinkRepository(ex, DEFAULT_SCOPE),
-        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        slackLinks: createSlackLinkRepository(ex, currentScope()),
+        audit: createAuditRepository(ex, currentScope()),
       }),
       hooks,
     ),
@@ -3071,8 +3266,8 @@ function slackRoutesFor(
     uow: createUnitOfWork(
       w.db,
       (ex) => ({
-        slackLinks: createSlackLinkRepository(ex, DEFAULT_SCOPE),
-        approvals: createApprovalRepository(ex, DEFAULT_SCOPE),
+        slackLinks: createSlackLinkRepository(ex, currentScope()),
+        approvals: createApprovalRepository(ex, currentScope()),
       }),
       hooks,
     ),
@@ -3117,15 +3312,15 @@ function webhookEndpointRoutesFor(
     uow: createUnitOfWork(
       w.db,
       (ex) => ({
-        webhooks: createWebhookRepository(ex, DEFAULT_SCOPE),
-        secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-        audit: createAuditRepository(ex, DEFAULT_SCOPE),
-        teamsConversations: createTeamsConversationRepository(ex, DEFAULT_SCOPE),
+        webhooks: createWebhookRepository(ex, currentScope()),
+        secrets: createSecretRepository(ex, currentScope()),
+        audit: createAuditRepository(ex, currentScope()),
+        teamsConversations: createTeamsConversationRepository(ex, currentScope()),
       }),
       hooks,
     ),
     cipher: w.secretCipher,
-    workspaceId: DEFAULT_SCOPE.workspaceId,
+    workspaceId: currentWorkspaceId,
     teamsBot: w.teams !== undefined,
     spendAnomalies: jobs.spendAnomalies,
     spendDigests: jobs.spendDigests,

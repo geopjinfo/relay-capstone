@@ -26,6 +26,32 @@ function errorFor(env: Record<string, string>): ConfigError {
 }
 
 describe('api config', () => {
+  it('REQ-701: tenancy is single by default; multi needs production and no shared demo credentials', () => {
+    const graded = loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' });
+    expect(graded.tenancy).toBe('single');
+    expect(graded.flags.some((f) => f.name === 'RELAY_TENANCY')).toBe(false);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_TENANCY: 'multi' }).message,
+    ).toContain('RELAY_TENANCY: multi needs RELAY_PROFILE=production');
+    const prod = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).flags.find((f) => f.name === 'RELAY_TENANCY')).toMatchObject({
+      value: false,
+      source: 'default',
+    });
+    const multi = loadApiConfig({ ...prod, RELAY_TENANCY: 'multi' });
+    expect(multi.tenancy).toBe('multi');
+    expect(multi.flags.find((f) => f.name === 'RELAY_TENANCY')).toMatchObject({
+      value: true,
+      source: 'env',
+    });
+    expect(
+      errorFor({ ...prod, RELAY_TENANCY: 'multi', RELAY_DEMO_TOKEN: STRONG }).message,
+    ).toContain('RELAY_DEMO_TOKEN: must be unset with RELAY_TENANCY=multi');
+    expect(
+      errorFor({ ...prod, RELAY_TENANCY: 'multi', RELAY_HOSTED_DEMO: 'true' }).message,
+    ).toContain('RELAY_HOSTED_DEMO: must be off with RELAY_TENANCY=multi');
+  });
+
   it('REQ-590: RELAY_ENVIRONMENT names the deployment under production, is ignored under graded, and must be a known name', () => {
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
     expect(loadApiConfig({ ...prod, RELAY_ENVIRONMENT: 'staging' }).environment).toBe('staging');
@@ -422,6 +448,46 @@ describe('api config', () => {
     expect(
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_GATEWAY_KEYS: 'true' }).variables,
     ).toContain('RELAY_GATEWAY_KEYS');
+  });
+
+  it('REQ-653: the add-ons need their gateway, key and models, are refused under graded, and the key reads from a file', () => {
+    const env = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_PROFILE: 'production',
+      RELAY_BYOK: 'true',
+    };
+    expect(errorFor(env).variables).toEqual([
+      'RELAY_BYOK_GATEWAY_URL',
+      'RELAY_BYOK_GATEWAY_KEY',
+      'RELAY_BYOK_MODELS',
+    ]);
+    const full = {
+      ...env,
+      RELAY_BYOK_GATEWAY_URL: 'http://prism:8080/v1/',
+      RELAY_BYOK_GATEWAY_KEY: STRONG,
+      RELAY_BYOK_MODELS:
+        'openai/gpt-4o-mini, openai/gpt-4o-mini ,openrouter/meta-llama/llama-3.1-8b',
+    };
+    expect(loadApiConfig(full).byok).toEqual({
+      gatewayUrl: 'http://prism:8080/v1',
+      gatewayKey: STRONG,
+      models: ['openai/gpt-4o-mini', 'openrouter/meta-llama/llama-3.1-8b'],
+      callsPerHour: 20,
+      concurrency: 4,
+      timeoutMs: 60_000,
+      maxTokens: 4_000,
+    });
+    expect(errorFor({ ...full, RELAY_BYOK_MODELS: 'gpt-4o-mini' }).variables).toEqual([
+      'RELAY_BYOK_MODELS',
+    ]);
+    expect(
+      errorFor({ ...full, RELAY_BYOK_GATEWAY_URL: 'http://user:pw@prism:8080/v1' }).variables,
+    ).toEqual(['RELAY_BYOK_GATEWAY_URL']);
+    expect(loadApiConfig({ ...full, RELAY_BYOK: 'false' }).byok).toBeNull();
+    expect(errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_BYOK: 'true' }).variables).toContain(
+      'RELAY_BYOK',
+    );
   });
 
   it('REQ-419: validates the gateway admin transport even with provider connections off', () => {
@@ -996,6 +1062,89 @@ describe('slack approvals config (REQ-461)', () => {
   });
 });
 
+describe('stripe billing config (REQ-771)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_BILLING: 'true',
+    STRIPE_WEBHOOK_SECRET: 'whsec_current_secret,whsec_previous_secret',
+  };
+
+  it('REQ-771: the flag reads every signing secret during a rotation and is null when off', () => {
+    expect(loadApiConfig(READY).billing).toEqual({
+      webhookSecrets: ['whsec_current_secret', 'whsec_previous_secret'],
+      checkout: null,
+    });
+    expect(loadApiConfig({ ...READY, RELAY_BILLING: 'false' }).billing).toBeNull();
+  });
+
+  it('REQ-771: the flag needs its webhook secret and is refused under graded', () => {
+    const withoutSecret = Object.fromEntries(
+      Object.entries(READY).filter(([k]) => k !== 'STRIPE_WEBHOOK_SECRET'),
+    );
+    expect(errorFor(withoutSecret).variables).toEqual(['STRIPE_WEBHOOK_SECRET']);
+    expect(errorFor({ ...READY, RELAY_PROFILE: 'graded' }).variables).toContain('RELAY_BILLING');
+  });
+
+  it('REQ-771: Checkout reads its key, the team price and returns to the console billing page', () => {
+    const env = {
+      ...READY,
+      STRIPE_SECRET_KEY: 'k'.repeat(32),
+      STRIPE_TEAM_PRICE_ID: 'price_Team123',
+      RELAY_PUBLIC_URL: 'https://relay.example.com/',
+    };
+    expect(loadApiConfig(env).billing?.checkout).toEqual({
+      secretKey: 'k'.repeat(32),
+      teamPriceId: 'price_Team123',
+      returnUrl: 'https://relay.example.com/console/#/billing',
+    });
+    const without = (name: keyof typeof env) =>
+      errorFor(Object.fromEntries(Object.entries(env).filter(([k]) => k !== name))).variables;
+    expect(without('STRIPE_TEAM_PRICE_ID')).toEqual(['STRIPE_TEAM_PRICE_ID']);
+    expect(without('STRIPE_SECRET_KEY')).toEqual(['STRIPE_SECRET_KEY']);
+    expect(without('RELAY_PUBLIC_URL')).toEqual(['RELAY_PUBLIC_URL']);
+    expect(errorFor({ ...env, STRIPE_TEAM_PRICE_ID: 'prod_x' }).variables).toEqual([
+      'STRIPE_TEAM_PRICE_ID',
+    ]);
+  });
+
+  it('REQ-772: meter events need usage metering and the key, and are read as a map', () => {
+    const env = {
+      ...READY,
+      RELAY_USAGE_METERING: 'true',
+      STRIPE_SECRET_KEY: 'k'.repeat(32),
+      STRIPE_TEAM_PRICE_ID: 'price_Team123',
+      RELAY_PUBLIC_URL: 'https://relay.example.com',
+      STRIPE_METER_EVENTS: 'runs=relay_runs,ai_spend_micros=relay_ai_spend',
+    };
+    expect(loadApiConfig(env).usageMetering?.meters).toEqual({
+      secretKey: 'k'.repeat(32),
+      events: { runs: 'relay_runs', ai_spend_micros: 'relay_ai_spend' },
+    });
+    const unmetered = Object.fromEntries(
+      Object.entries(env).filter(([k]) => k !== 'STRIPE_METER_EVENTS'),
+    );
+    expect(loadApiConfig(unmetered).usageMetering?.meters).toBeNull();
+    expect(errorFor({ ...env, RELAY_USAGE_METERING: 'false' }).variables).toEqual([
+      'STRIPE_METER_EVENTS',
+    ]);
+    expect(errorFor({ ...env, STRIPE_METER_EVENTS: 'seats=relay_seats' }).variables).toEqual([
+      'STRIPE_METER_EVENTS',
+    ]);
+    expect(errorFor({ ...env, STRIPE_METER_EVENTS: 'runs=a,runs=b' }).variables).toEqual([
+      'STRIPE_METER_EVENTS',
+    ]);
+    const keyless = Object.fromEntries(
+      Object.entries(env).filter(
+        ([k]) => k !== 'STRIPE_SECRET_KEY' && k !== 'STRIPE_TEAM_PRICE_ID',
+      ),
+    );
+    expect(errorFor(keyless).variables).toEqual(['STRIPE_METER_EVENTS']);
+    expect(errorFor({ ...env, RELAY_BILLING: 'false' }).variables).toContain('STRIPE_METER_EVENTS');
+  });
+});
+
 describe('email approval links config (REQ-464)', () => {
   const READY = {
     ...BASE,
@@ -1019,6 +1168,32 @@ describe('email approval links config (REQ-464)', () => {
     expect(
       errorFor({ ...READY, RELAY_PROFILE: 'graded', RELAY_LOCAL_LOGIN: 'false' }).variables,
     ).toContain('RELAY_EMAIL_APPROVALS');
+  });
+});
+
+describe('demo account config (REQ-652)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_LOCAL_LOGIN: 'true',
+    RELAY_DEMO_ACCOUNT: 'true',
+    RELAY_DEMO_ACCOUNT_EMAIL: 'Grader@Example.com',
+  };
+
+  it('REQ-652: the flag reads the email lowercased, needs one and needs local login; off, there is none', () => {
+    expect(loadApiConfig(READY).demoAccountEmail).toBe('grader@example.com');
+    expect(loadApiConfig({ ...READY, RELAY_DEMO_ACCOUNT: 'false' }).demoAccountEmail).toBeNull();
+    const without = (name: keyof typeof READY) =>
+      errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
+    expect(without('RELAY_DEMO_ACCOUNT_EMAIL')).toEqual(['RELAY_DEMO_ACCOUNT_EMAIL']);
+    expect(without('RELAY_LOCAL_LOGIN')).toEqual(['RELAY_DEMO_ACCOUNT']);
+    expect(errorFor({ ...READY, RELAY_DEMO_ACCOUNT_EMAIL: 'not an email' }).variables).toEqual([
+      'RELAY_DEMO_ACCOUNT_EMAIL',
+    ]);
+    expect(
+      errorFor({ ...READY, RELAY_PROFILE: 'graded', RELAY_LOCAL_LOGIN: 'false' }).variables,
+    ).toContain('RELAY_DEMO_ACCOUNT');
   });
 });
 

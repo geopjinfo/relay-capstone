@@ -23,6 +23,7 @@ import type { EvalRunController } from '../controllers/eval-run-controller.js';
 import type { EvalSuiteController } from '../controllers/eval-suite-controller.js';
 import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 const ERRORS = {
   400: ErrorBody,
@@ -44,7 +45,7 @@ export function evalSuiteRoutes(
    * The workspace eval runs are stored and worked in; a start's route is checked there, so the
    * route checked is the route the worker calls.
    */
-  runWorkspaceId: string,
+  runWorkspaceId: WorkspaceRef,
 ): RouteRegistrar {
   return (app) => {
     app.get(
@@ -141,7 +142,12 @@ export function evalSuiteRoutes(
       async (req, reply) =>
         sendResult(
           reply,
-          await runs.start(req.params.name, req.body, runWorkspaceId, auditSourceFor(req)),
+          await runs.start(
+            req.params.name,
+            req.body,
+            workspaceOf(runWorkspaceId),
+            auditSourceFor(req),
+          ),
         ),
     );
     app.get(
