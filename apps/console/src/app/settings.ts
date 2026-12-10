@@ -56,6 +56,7 @@ export const SETTINGS_PAGES = {
   features: 'Features',
   ai: 'AI providers and budgets',
   usage: 'Usage and limits',
+  billing: 'Plan and billing',
   'org-members': 'Organization members',
   workspaces: 'Workspaces',
   access: 'Sign-in and access',
@@ -82,6 +83,7 @@ export function isAdminSection(value: string | undefined): value is AdminSection
     value === 'features' ||
     value === 'ai' ||
     value === 'usage' ||
+    value === 'billing' ||
     value === 'org-members' ||
     value === 'workspaces' ||
     value === 'access' ||

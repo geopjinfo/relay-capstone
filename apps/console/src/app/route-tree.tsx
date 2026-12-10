@@ -27,6 +27,7 @@ import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
 import { markBuilderOpened } from '../getting-started/checklist.js';
 import { pageTransition } from '../motion/transitions.js';
+import { rememberCheckoutOutcome } from './billing-return.js';
 import { parseSearch, stringifySearch } from './search.js';
 import { isAdminSection, isLegacySettingsPage, type AdminSectionId } from './settings.js';
 import { Shell } from './shell.js';
@@ -435,6 +436,23 @@ const teamsLinkRoute = createRoute({
 const IntegrationsPage = lazy(async () => {
   const module = await import('../routes/integrations-page.js');
   return { default: module.IntegrationsPage };
+});
+
+/**
+ * `#/billing?checkout=done|cancelled`: where Stripe sends the browser back (REQ-771). It
+ * carries the outcome over to Admin > Plan and billing (REQ-774).
+ */
+const billingReturnRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'billing',
+  validateSearch: (search: Record<string, unknown>): { checkout?: string | undefined } => ({
+    checkout: text(search['checkout']),
+  }),
+  component: function BillingReturnRoute(): JSX.Element {
+    const { checkout } = billingReturnRoute.useSearch();
+    rememberCheckoutOutcome(checkout);
+    return <Navigate to="/settings/admin/$page" params={{ page: 'billing' }} replace />;
+  },
 });
 
 /** `#/integrations`: the integrations catalog (REQ-476), a signed-in session only. */
@@ -915,6 +933,7 @@ export const routeTree = rootRoute.addChildren([
   aiUsageRoute,
   aiEvalsRoute,
   integrationsRoute,
+  billingReturnRoute,
   integrationChangesRoute,
   knowledgeBaseRoute,
   templatesRoute,
