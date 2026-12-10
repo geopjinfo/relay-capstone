@@ -42,7 +42,9 @@ describe('v3 account settings (REQ-726)', () => {
     expect(await screen.findByText(/ops@example.com/)).toBeInTheDocument();
     expect(screen.getByText('(verified)')).toBeInTheDocument();
     expect(screen.getByText('GitHub: ops@users.example.com')).toBeInTheDocument();
-    expect(screen.getByText(/turn this on before working in its workspaces/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/turn this on before working in an organization you share/),
+    ).toBeInTheDocument();
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
@@ -202,7 +204,8 @@ describe('v3 two-step sign-in on Account (REQ-725)', () => {
     expect(turnOn).toBeDisabled();
     await user.type(confirm.getByLabelText('Code from the app'), '123 456');
     await user.click(turnOn);
-    expect(await screen.findByRole('form', { name: 'Turn off two-step' })).toBeInTheDocument();
+    // This account shares an org, so once on it stays on.
+    expect(await screen.findByText(/it has to stay on/)).toBeInTheDocument();
     // The key is gone once the app has it.
     expect(screen.queryByText(/JBSW Y3DP/)).toBeNull();
     expect(sent(view.calls, 'POST', '/account/totp')).toEqual({ password: 'my-password-1' });
@@ -261,6 +264,21 @@ describe('v3 two-step sign-in on Account (REQ-725)', () => {
     });
   });
 
+  it('REQ-725: two-step that has to stay on offers no way to turn it off', async () => {
+    open({ ...ACCOUNT, totp_enabled: true, totp_required: true });
+    expect(await screen.findByText(/it has to stay on/)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Turn off two-step' })).toBeNull();
+  });
+
+  it('REQ-725: a plain 403 gets no account link', async () => {
+    renderSignedIn({
+      hash: '#/runs',
+      routes: { 'GET /runs': () => apiError(403, 'forbidden', 'Viewers cannot list runs') },
+    });
+    expect(await screen.findByText('Viewers cannot list runs')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open your account page' })).toBeNull();
+  });
+
   it('REQ-725: a provider-only account is asked to set a password first', async () => {
     open({ ...ACCOUNT, has_password: false });
     expect(await screen.findByText(/set a password above first/)).toBeInTheDocument();
@@ -274,7 +292,7 @@ describe('v3 two-step sign-in on Account (REQ-725)', () => {
         'GET /runs': () =>
           apiError(
             403,
-            'forbidden',
+            'totp_enrolment_required',
             'Someone else is in an org you belong to, so turn on TOTP on your account page first.',
           ),
       },
