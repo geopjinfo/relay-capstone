@@ -7028,3 +7028,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the builder's minimap is 120 × 80 px (was 160 × 108), with nodes in `--border`, a 4% ink wash outside the visible area and a `--border-strong` outline around it, in a 2 px cornered hairline frame. The React Flow attribution link stays bottom left.
 - **Why:** the design re-score found the map heavy next to the cards: dark node blocks under an accent wash read as a second canvas. The outlined view is how builder-preview draws it. Hiding the attribution with `proOptions.hideAttribution` is technically allowed by the MIT licence, but React Flow's policy asks projects to keep it unless they hold a Pro subscription, and this project doesn't.
 - **Trade-off:** a smaller map shows less detail on a large flow; it still pans by drag and centres on click (REQ-515), and the 30rem hide rule is unchanged.
+
+## D-2167 The run page uses the shared fact strip
+- **Date:** 2026-12-10
+- **Decision:** the signed-in run page's second summary row becomes a `FactStrip`. `fact-strip.tsx` now also exports `FactTile`, and `FactStrip` takes `children`, so facts that load on their own (AI cost, tenant) render as tiles inside the same `<dl>`. Duration, steps, AI tokens and AI cost are mono.
+- **Why:** the design re-score asked for the run page to match the workflow page's strip (D-2161). Keeping one `<dl>` keeps the term/value reading order the existing tests and screen readers use.
+- **Trade-off:** the strip is taller than the old one-line row, so the error callout sits about 40 px lower at 1440. The v1 token page is unchanged.
