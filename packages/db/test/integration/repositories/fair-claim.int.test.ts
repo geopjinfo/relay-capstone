@@ -77,7 +77,14 @@ async function claim(
     // The lease service claims across workspaces (REQ-714).
     await sql`SELECT set_config('relay.workspace_id', '*', true)`.execute(trx);
     await sql`SELECT set_config('lock_timeout', ${lockTimeout}, true)`.execute(trx);
-    return createRepositories(trx).jobs.claimFair('w-fair', 30_000, orgCap, features, undefined, planCaps);
+    return createRepositories(trx).jobs.claimFair(
+      'w-fair',
+      30_000,
+      orgCap,
+      features,
+      undefined,
+      planCaps,
+    );
   });
 }
 
