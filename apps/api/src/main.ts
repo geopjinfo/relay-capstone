@@ -423,7 +423,12 @@ const retentionJob =
 const usageRollup =
   config.usageMetering === null
     ? null
-    : wireUsageRollupJob({ db, logger, everyMs: config.usageMetering.everyMs });
+    : wireUsageRollupJob({
+        db,
+        logger,
+        everyMs: config.usageMetering.everyMs,
+        ...(config.usageMetering.meters === null ? {} : { meters: config.usageMetering.meters }),
+      });
 // The hosted trial's sweep (REQ-486 part three): it erases through the purge login, so a trial
 // without one would keep every visitor's runs; say so loudly rather than fail the start.
 const demoProblem = demoSweepProblem(config);

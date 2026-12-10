@@ -80,6 +80,8 @@ import {
   createPurgeRepository,
   createOrgPlanRepository,
   createUsageRepository,
+  createMeterReportRepository,
+  type UsageMeter,
   createBillingAccountRepository,
   createBillingHoldRepository,
   createBillingRepository,
@@ -403,6 +405,7 @@ import { erasureRoutes } from './routes/erasure-routes.js';
 import { createErasureService } from './services/erasure-service.js';
 import { createBillingService, type BillingGateway } from './services/billing-service.js';
 import { createUsageRollupJob, type UsageRollupJob } from './services/usage-rollup-service.js';
+import { createMeterReporter } from './services/meter-report-service.js';
 import {
   createRetentionJob,
   createRetentionService,
@@ -794,11 +797,29 @@ export function wireUsageRollupJob(w: {
   readonly db: Kysely<Database>;
   readonly logger: Logger;
   readonly everyMs: number;
+  /** Stripe metering (REQ-772): the key and each meter's Stripe event name. */
+  readonly meters?: {
+    readonly secretKey: string;
+    readonly events: Readonly<Partial<Record<UsageMeter, string>>>;
+  };
 }): UsageRollupJob {
   return createUsageRollupJob({
     usage: createUsageRepository(w.db),
     everyMs: w.everyMs,
     log: w.logger,
+    ...(w.meters === undefined
+      ? {}
+      : {
+          reporter: createMeterReporter({
+            reports: createMeterReportRepository(w.db),
+            gateway: createStripeClient({
+              secretKey: w.meters.secretKey,
+              timeoutMs: STRIPE_TIMEOUT_MS,
+            }),
+            events: w.meters.events,
+            log: w.logger,
+          }),
+        }),
   });
 }
 

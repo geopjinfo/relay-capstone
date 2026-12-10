@@ -1,4 +1,5 @@
 import type { UsageDrift, UsageRepository } from '@relay/db';
+import type { MeterReporter } from './meter-report-service.js';
 import type { Logger } from '../observability/logger.js';
 
 export interface UsageRollupJobOptions {
@@ -7,6 +8,8 @@ export interface UsageRollupJobOptions {
   readonly everyMs: number;
   readonly log: Logger;
   readonly now?: () => Date;
+  /** RELAY_BILLING with Stripe meters (REQ-772): sends the closed days after each rollup. */
+  readonly reporter?: MeterReporter;
 }
 
 export interface UsageRecountResult {
@@ -57,6 +60,13 @@ export function createUsageRollupJob(opts: UsageRollupJobOptions): UsageRollupJo
     } catch (err) {
       // Error, not warn: while this fails no day closes and the usage page goes stale.
       opts.log.error({ err }, 'usage rollup failed');
+    }
+    if (opts.reporter === undefined) return;
+    try {
+      await opts.reporter.pass();
+    } catch (err) {
+      // A database failure here; Stripe failures are logged per counter and retried.
+      opts.log.error({ err }, 'stripe meter reporting failed');
     }
   }
 

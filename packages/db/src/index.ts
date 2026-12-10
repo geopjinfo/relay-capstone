@@ -411,6 +411,9 @@ export {
   type UsageDrift,
   type UsageMeter,
   type UsageRepository,
+  createMeterReportRepository,
+  type MeterReportRepository,
+  type PendingMeterReport,
 } from './repositories/usage-repository.js';
 export {
   createOrgPlanRepository,

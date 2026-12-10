@@ -1058,6 +1058,41 @@ describe('stripe billing config (REQ-771)', () => {
       'STRIPE_TEAM_PRICE_ID',
     ]);
   });
+
+  it('REQ-772: meter events need usage metering and the key, and are read as a map', () => {
+    const env = {
+      ...READY,
+      RELAY_USAGE_METERING: 'true',
+      STRIPE_SECRET_KEY: 'k'.repeat(32),
+      STRIPE_TEAM_PRICE_ID: 'price_Team123',
+      RELAY_PUBLIC_URL: 'https://relay.example.com',
+      STRIPE_METER_EVENTS: 'runs=relay_runs,ai_spend_micros=relay_ai_spend',
+    };
+    expect(loadApiConfig(env).usageMetering?.meters).toEqual({
+      secretKey: 'k'.repeat(32),
+      events: { runs: 'relay_runs', ai_spend_micros: 'relay_ai_spend' },
+    });
+    const unmetered = Object.fromEntries(
+      Object.entries(env).filter(([k]) => k !== 'STRIPE_METER_EVENTS'),
+    );
+    expect(loadApiConfig(unmetered).usageMetering?.meters).toBeNull();
+    expect(errorFor({ ...env, RELAY_USAGE_METERING: 'false' }).variables).toEqual([
+      'STRIPE_METER_EVENTS',
+    ]);
+    expect(errorFor({ ...env, STRIPE_METER_EVENTS: 'seats=relay_seats' }).variables).toEqual([
+      'STRIPE_METER_EVENTS',
+    ]);
+    expect(errorFor({ ...env, STRIPE_METER_EVENTS: 'runs=a,runs=b' }).variables).toEqual([
+      'STRIPE_METER_EVENTS',
+    ]);
+    const keyless = Object.fromEntries(
+      Object.entries(env).filter(
+        ([k]) => k !== 'STRIPE_SECRET_KEY' && k !== 'STRIPE_TEAM_PRICE_ID',
+      ),
+    );
+    expect(errorFor(keyless).variables).toEqual(['STRIPE_METER_EVENTS']);
+    expect(errorFor({ ...env, RELAY_BILLING: 'false' }).variables).toContain('STRIPE_METER_EVENTS');
+  });
 });
 
 describe('email approval links config (REQ-464)', () => {

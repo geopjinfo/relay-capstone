@@ -88,4 +88,27 @@ describe('usage rollup job (REQ-751)', () => {
       'usage rollup failed',
     ]);
   });
+
+  it('REQ-772: each tick sends the closed days to Stripe after the rollup, even when the rollup failed', async () => {
+    const order: string[] = [];
+    const job = createUsageRollupJob({
+      usage: {
+        rollupDay: () => {
+          order.push('rollup');
+          return Promise.reject(new Error('db down'));
+        },
+        recountDay: () => Promise.resolve([]),
+      },
+      reporter: {
+        pass: () => {
+          order.push('report');
+          return Promise.resolve({ sent: 0, failed: 0 });
+        },
+      },
+      everyMs: 60_000,
+      log: pino({ level: 'silent' }),
+    });
+    await job.tick();
+    expect(order).toEqual(['rollup', 'report']);
+  });
 });
