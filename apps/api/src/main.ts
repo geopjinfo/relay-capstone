@@ -352,6 +352,7 @@ const wired = wireApi({
   ...(config.slack === null ? {} : { slack: config.slack }),
   ...(config.billing === null ? {} : { billing: config.billing }),
   ...(config.emailApprovals === null ? {} : { emailApprovals: config.emailApprovals }),
+  operatorUserIds: config.operatorUserIds,
   demo: config.demo,
   ...(config.teams === null
     ? {}

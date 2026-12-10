@@ -52,6 +52,23 @@ describe('api config', () => {
     ).toContain('RELAY_HOSTED_DEMO: must be off with RELAY_TENANCY=multi');
   });
 
+  it('REQ-780: RELAY_OPERATOR_USER_IDS lists the platform operators in multi mode only', () => {
+    const multi = { ...BASE, RELAY_PROFILE: 'production', RELAY_TENANCY: 'multi' };
+    expect(loadApiConfig(multi).operatorUserIds).toEqual([]);
+    expect(
+      loadApiConfig({ ...multi, RELAY_OPERATOR_USER_IDS: 'usr_op1,usr_op2,usr_op1' })
+        .operatorUserIds,
+    ).toEqual(['usr_op1', 'usr_op2']);
+    expect(errorFor({ ...multi, RELAY_OPERATOR_USER_IDS: 'op@example.com' }).variables).toEqual([
+      'RELAY_OPERATOR_USER_IDS',
+    ]);
+    expect(
+      errorFor({ ...BASE, RELAY_PROFILE: 'production', RELAY_OPERATOR_USER_IDS: 'usr_op1' })
+        .message,
+    ).toContain('RELAY_OPERATOR_USER_IDS: needs RELAY_TENANCY=multi');
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).operatorUserIds).toEqual([]);
+  });
+
   it('REQ-590: RELAY_ENVIRONMENT names the deployment under production, is ignored under graded, and must be a known name', () => {
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
     expect(loadApiConfig({ ...prod, RELAY_ENVIRONMENT: 'staging' }).environment).toBe('staging');

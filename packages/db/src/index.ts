@@ -473,6 +473,16 @@ export {
   type OrgPlanRepository,
 } from './repositories/org-plan-repository.js';
 export {
+  createOperatorRepository,
+  createOrgSuspensionRepository,
+  type OperatorActor,
+  type OperatorOrg,
+  type OperatorRepository,
+  type OrgSuspensionRepository,
+  type SetLimitsOutcome,
+  type SuspendOutcome,
+} from './repositories/operator-repository.js';
+export {
   createRetentionRepository,
   type RetentionRepository,
 } from './repositories/retention-repository.js';

@@ -1,0 +1,137 @@
+import { planLimitsSchema } from '@relay/engine';
+import type { OperatorActor, OperatorOrg, OperatorRepository } from '@relay/db';
+
+export type { OperatorActor };
+import type { OperatorLimitsOverride } from '@relay/contract';
+import type { Logger } from '../observability/logger.js';
+import { fail, ok, type Result } from './result.js';
+
+export type Limits = Readonly<Record<string, number | null>>;
+
+/** An org as the operator sees it, with its limits read for display (REQ-780). */
+export interface OperatorOrgView {
+  readonly org: OperatorOrg;
+  /** The first day the usage counts, the start of the current UTC month. */
+  readonly since: string;
+  readonly planLimits: Limits | null;
+  readonly limitsOverride: Limits | null;
+  /** Plan then override, every key filled; null without a plan or when the stored plan is malformed. */
+  readonly effectiveLimits: Limits | null;
+}
+
+export interface OperatorPage {
+  readonly orgs: readonly OperatorOrgView[];
+  readonly nextCursor: string | null;
+}
+
+export interface OperatorService {
+  list(after: string | null, limit: number): Promise<Result<OperatorPage>>;
+  get(orgId: string): Promise<Result<OperatorOrgView>>;
+  setLimits(
+    orgId: string,
+    override: OperatorLimitsOverride | null,
+    actor: OperatorActor,
+    log: Logger,
+  ): Promise<Result<OperatorOrgView>>;
+  /** Suspends with a reason, or unsuspends with null. */
+  setSuspended(
+    orgId: string,
+    reason: string | null,
+    actor: OperatorActor,
+    log: Logger,
+  ): Promise<Result<OperatorOrgView>>;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** A stored limits object for display: integer or null values only, anything else dropped. */
+function limitsOf(v: unknown): Limits | null {
+  if (!isRecord(v)) return null;
+  const out: Record<string, number | null> = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (val === null || (typeof val === 'number' && Number.isInteger(val))) out[k] = val;
+  }
+  return out;
+}
+
+/** The keys a request set, null included; a key left out stays with the plan. */
+function setKeys(o: OperatorLimitsOverride): Record<string, number | null> {
+  const out: Record<string, number | null> = {};
+  for (const [k, v] of Object.entries(o)) if (v !== undefined) out[k] = v;
+  return out;
+}
+
+const monthStart = (now: Date): string =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
+
+const NOT_FOUND = 'No such organization';
+
+/**
+ * The platform operator's org admin (REQ-780, D-2180). Reads and changes go through the
+ * operator repository's definer functions; nothing here reads inside a workspace.
+ */
+export function createOperatorService(deps: {
+  readonly repo: OperatorRepository;
+  readonly now?: () => Date;
+}): OperatorService {
+  const now = deps.now ?? (() => new Date());
+  const view = (org: OperatorOrg, since: string): OperatorOrgView => {
+    const plan = isRecord(org.limits) ? org.limits : null;
+    const override = isRecord(org.limitsOverride) ? org.limitsOverride : null;
+    const merged =
+      org.planKey === null || plan === null
+        ? null
+        : planLimitsSchema.safeParse({ ...plan, ...override });
+    return {
+      org,
+      since,
+      planLimits: limitsOf(plan),
+      limitsOverride: limitsOf(override),
+      effectiveLimits: merged?.success === true ? merged.data : null,
+    };
+  };
+  const read = async (orgId: string): Promise<Result<OperatorOrgView>> => {
+    const since = monthStart(now());
+    const org = await deps.repo.get(orgId, since);
+    return org === null ? fail('not_found', NOT_FOUND) : ok(view(org, since));
+  };
+  return {
+    async list(after, limit) {
+      const since = monthStart(now());
+      // One more than asked, so the page knows whether another follows.
+      const rows = await deps.repo.list(after, Math.min(limit, 200) + 1, since);
+      const page = rows.slice(0, limit);
+      const more = rows.length > limit;
+      return ok({
+        orgs: page.map((o) => view(o, since)),
+        nextCursor: more ? (page.at(-1)?.orgId ?? null) : null,
+      });
+    },
+    get: read,
+    async setLimits(orgId, override, actor, log) {
+      const stored = override === null ? null : setKeys(override);
+      const outcome = await deps.repo.setLimitsOverride(
+        orgId,
+        stored === null || Object.keys(stored).length === 0 ? null : stored,
+        actor,
+      );
+      if (outcome === 'unknown_org') return fail('not_found', NOT_FOUND);
+      if (outcome === 'no_plan') {
+        return fail('invalid_request', 'This organization has no plan to override limits on');
+      }
+      if (outcome === 'set') {
+        log.info({ org_id: orgId, operator_id: actor.userId }, 'operator set org limits override');
+      }
+      return read(orgId);
+    },
+    async setSuspended(orgId, reason, actor, log) {
+      const outcome = await deps.repo.setSuspended(orgId, reason, actor);
+      if (outcome === 'unknown_org') return fail('not_found', NOT_FOUND);
+      if (outcome !== 'unchanged') {
+        log.warn({ org_id: orgId, operator_id: actor.userId }, `operator ${outcome} org`);
+      }
+      return read(orgId);
+    },
+  };
+}

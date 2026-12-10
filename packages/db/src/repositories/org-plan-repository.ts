@@ -1,5 +1,5 @@
 import { parsePlanLimits, type OrgPlan } from '@relay/engine';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
@@ -18,7 +18,11 @@ export function createOrgPlanRepository(
       const row = await db
         .selectFrom('org_plans as p')
         .innerJoin('workspaces as w', 'w.org_id', 'p.org_id')
-        .select(['p.plan_key', 'p.limits'])
+        // The operator's override wins key by key, null included (REQ-780, D-2182).
+        .select([
+          'p.plan_key',
+          sql`p.limits || coalesce(p.limits_override, '{}'::jsonb)`.as('limits'),
+        ])
         .where('w.id', '=', scope.workspaceId)
         .executeTakeFirst();
       if (row === undefined) return null;

@@ -97,6 +97,8 @@ export const SUCCESS_STATUS = {
   removeOrgDomain: 204,
   startCheckout: 200,
   openBillingPortal: 200,
+  listOperatorOrgs: 200,
+  getOperatorOrg: 200,
   putRetention: 200,
   eraseRun: 200,
   eraseSubject: 200,
