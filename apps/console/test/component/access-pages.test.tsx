@@ -6,6 +6,7 @@ import type { InvitePreview, SignInOptions } from '@relay/contract';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearFreshSignIn } from '../../src/app/fresh-sign-in.js';
+import { takePendingInvite } from '../../src/app/pending-invite.js';
 import { RESEND_COOLDOWN_S } from '../../src/routes/access/verify-page.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
@@ -32,6 +33,7 @@ vi.mock('motion/mini', () => ({ animate: miniAnimate }));
 afterEach(() => {
   miniAnimate.mockClear();
   clearFreshSignIn();
+  takePendingInvite();
 });
 
 const TOKEN = 'T'.repeat(43);
@@ -432,6 +434,8 @@ describe('v3 accept invite (REQ-732)', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Accept invite' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Sign in as grace@acme.io first');
+    // Held for after sign-in, so the person needn't find the email again (D-2127).
+    expect(takePendingInvite()).toBe(INVITE);
   });
 
   it('REQ-732: a new person signs up from the invite, and a dead invite says why', async () => {

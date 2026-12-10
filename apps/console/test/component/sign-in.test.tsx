@@ -13,6 +13,7 @@ import { axeViolations } from '../support/axe.js';
 import { apiError, fakeFetch, json, type Responder } from '../support/fake-api.js';
 import { LANDING_ROUTES } from '../support/render.js';
 import { markFreshSignIn } from '../../src/app/fresh-sign-in.js';
+import { takePendingInvite } from '../../src/app/pending-invite.js';
 import type * as FreshSignIn from '../../src/app/fresh-sign-in.js';
 
 // Watched, not replaced: the org picker test proves what the mark does (REQ-731).
@@ -27,6 +28,14 @@ const SESSION: SessionView = {
   created_at: '2026-11-29T10:00:00.000Z',
   expires_at: '2026-11-29T22:00:00.000Z',
   idle_timeout_seconds: 1_800,
+};
+const INVITE_PREVIEW = {
+  org_name: 'Acme',
+  invited_by: 'Ada Lovelace',
+  email: 'grace@acme.io',
+  org_role: 'member',
+  workspaces: [],
+  expires_at: '2026-12-16T10:00:00.000Z',
 };
 const BOTH = { 'GET /auth/methods': () => json(200, { local: true, oidc: true }) };
 const SIGNED_OUT = {
@@ -211,6 +220,62 @@ describe('console sign-in', () => {
     expect(markFreshSignIn).toHaveBeenCalledWith(true);
     expect(window.sessionStorage.getItem('relay.fresh-sign-in')).toBe('1');
     window.sessionStorage.clear();
+  });
+
+  it('REQ-732: signing in from an invite opens the invite again, not the home page', async () => {
+    const user = userEvent.setup();
+    const invite = `rly_inv_${'i'.repeat(43)}`;
+    const { calls } = renderSignIn(
+      {
+        ...SIGNED_OUT,
+        [`GET /invites/${invite}`]: () => json(200, INVITE_PREVIEW),
+        'POST /auth/login': () => json(200, SESSION, { 'cache-control': 'no-store' }),
+        [`POST /invites/${invite}/accept`]: () => new Response(null, { status: 204 }),
+      },
+      `#/invite/${invite}`,
+    );
+    await screen.findByRole('heading', { name: 'Join Acme on Relay' });
+    await user.click(screen.getByRole('link', { name: 'Sign in' }));
+    expect(await screen.findByText(/Your invite opens once you.re signed in/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Email'), 'grace@acme.io');
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery staple');
+    await user.type(screen.getByLabelText('Authenticator code'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await user.click(await screen.findByRole('button', { name: 'Accept invite' }));
+    expect(await screen.findByRole('heading', { name: 'You joined Acme' })).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST' && c.path === `/invites/${invite}/accept`)).toBe(
+      true,
+    );
+    // Only once: a later sign-in in the same page goes home as before.
+    expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it('REQ-722, REQ-732: a refused provider sign-in keeps the invite for the next try, out of the address', async () => {
+    const invite = `rly_inv_${'j'.repeat(43)}`;
+    renderSignIn(
+      {
+        ...SIGNED_OUT,
+        'GET /auth/options': () =>
+          json(200, {
+            tenancy: 'multi',
+            local: true,
+            oidc: false,
+            providers: ['google'],
+            signup: true,
+            password_reset: true,
+            captcha_site_key: null,
+            terms_version: '2026-12-01',
+          }),
+      },
+      `#/sign-in?error=link_required&invite=${invite}`,
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Sign in with your password/);
+    expect(await screen.findByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      `/auth/google/start?invite=${invite}`,
+    );
+    expect(window.location.hash).toBe('#/sign-in?error=link_required');
+    takePendingInvite();
   });
 
   it('REQ-211: an unknown error code shows a generic line, never the code itself', async () => {

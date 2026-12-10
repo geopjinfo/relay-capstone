@@ -4,6 +4,7 @@ import { Button, buttonClass } from '../../components/button.js';
 import { Loading } from '../../components/loading.js';
 import { Time } from '../../components/time.js';
 import { useAccessActions, useInvitePreview } from '../../hooks/use-access.js';
+import { rememberInvite } from '../../app/pending-invite.js';
 import {
   AccessLayout,
   failureText,
@@ -55,6 +56,7 @@ export function InvitePage(props: { token: string }): JSX.Element {
       })
       .catch((error: unknown) => {
         if (error instanceof ApiError && error.status === 401) {
+          rememberInvite(props.token);
           setState('needs_sign_in');
           return;
         }
@@ -104,7 +106,9 @@ export function InvitePage(props: { token: string }): JSX.Element {
       </p>
       <FailureLine text={failure} />
       {state === 'needs_sign_in' && (
-        <p role="alert">Sign in as {invite.email} first, then open this invite link again.</p>
+        <p role="alert">
+          Sign in as {invite.email} first. After signing in, this invite opens again.
+        </p>
       )}
       {/* The preview doesn't say whether the email has an account, so both ways are offered. */}
       <div className="flex flex-wrap gap-2">
@@ -122,7 +126,15 @@ export function InvitePage(props: { token: string }): JSX.Element {
         </a>
       </div>
       <p className="text-sm text-fg-muted">
-        Accepting needs you signed in as {invite.email}. <a href="#/sign-in">Sign in</a>
+        Accepting needs you signed in as {invite.email}.{' '}
+        <a
+          href="#/sign-in"
+          onClick={() => {
+            rememberInvite(props.token);
+          }}
+        >
+          Sign in
+        </a>
       </p>
     </AccessLayout>
   );

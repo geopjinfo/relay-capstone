@@ -5441,6 +5441,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - `GET /invites/{token}` previews the org, the inviter's display name (never an email), the roles and the expiry. It says nothing about other members or whether the invited email has an account; the accept page offers both sign in and sign up.
 - Console Admin > Access > Organization members (D-2093): an invite form with email, org role (member or admin) and a role per active workspace (or no access); pending invites listed with who sent them and when they expire, each with Revoke.
 - Console `#/invite/{token}` shows the org, inviter, org role and workspace roles and the expiry, and offers Accept (signed in) and Create an account (`#/signup?invite=…`); a 401 on accept asks to sign in as the invited email, a 404 says the invite expired, was revoked or was used.
+- Signing in from an invite keeps it: the invite page's Sign in link, a 401 on accept, sign-up's Sign in link and a provider refusal's `&invite=` hold the token in memory (never page storage), the sign-in page says the invite opens next and passes it to the Google or GitHub start route, and a password sign-in opens `#/invite/{token}` instead of the home page, once (D-2127).
 
 ### REQ-733 Membership management (v3 Must, T3)
 - A member update changes the org role (never to owner) or the workspace roles, and must change at least one; ownership moves only through `POST /orgs/{slug}/transfer` to an existing member.

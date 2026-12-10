@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Signing in from an invite opens it next (REQ-732, D-2127): the invite page, sign-up and a refused Google or GitHub sign-in keep the invite in memory, and a password sign-in goes to the invite instead of the overview.
 - Link and unlink Google and GitHub on the Account page (REQ-722, D-2126): each offered provider shows Link or its email with Unlink, which asks first and is off for the last way to sign in; a finished link says how it went once. Sign-in and sign-up explain `link_required`, `identity_taken` and `reauth_required`, and provider sign-up keeps the invite.
 - v3 two-step sign-in on the Account page (REQ-725, D-2123): set up an authenticator app with your password by scanning a QR code (uqr 0.1.3, D-2124), with the key shown once and a link for phone apps as fallbacks, confirm with a code, or turn it off with a code where your orgs allow. Pages refused until two-step is on link to the Account page.
 - ASVS L2 re-run in multi mode (REQ-768 part two, D-2109): every requirement in `docs/asvs-l2-report.md` gets a multi-mode verdict (160 Met, 9 Partial, 1 Not met, 17 Exception, 66 N/A) backed by the API and database leak suites, and the B17 threat rows whose REQs landed move to Built or Partial.

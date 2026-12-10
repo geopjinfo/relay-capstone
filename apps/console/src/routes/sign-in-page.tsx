@@ -1,7 +1,8 @@
 import type { AuthMethods, LoginRequest, SessionView, SignInError } from '@relay/contract';
-import { useId, useState, type JSX, type SyntheticEvent } from 'react';
+import { useEffect, useId, useState, type JSX, type SyntheticEvent } from 'react';
 import { ApiError } from '../api/api-fetch.js';
 import { markFreshSignIn } from '../app/fresh-sign-in.js';
+import { pendingInvite, rememberInvite } from '../app/pending-invite.js';
 import { Button, buttonClass } from '../components/button.js';
 import { ProviderLink } from '../components/provider-link.js';
 import { useSignInExtras } from '../hooks/use-access.js';
@@ -25,6 +26,22 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
   reauth_required:
     'Linking a provider needs a recent sign-in. Sign in again, then link it under Account within 10 minutes.',
 };
+
+function inviteInHash(): string | null {
+  const at = window.location.hash.indexOf('?');
+  return at === -1 ? null : new URLSearchParams(window.location.hash.slice(at + 1)).get('invite');
+}
+
+function dropInviteFromHash(): void {
+  const at = window.location.hash.indexOf('?');
+  if (at === -1) return;
+  const query = new URLSearchParams(window.location.hash.slice(at + 1));
+  if (!query.has('invite')) return;
+  query.delete('invite');
+  const rest = query.toString();
+  const hash = `${window.location.hash.slice(0, at)}${rest === '' ? '' : `?${rest}`}`;
+  window.history.replaceState(window.history.state, '', hash);
+}
 
 /** The line for a provider sign-in that sent the browser back with `?error=` (REQ-211, REQ-722). */
 export function providerError(code: string | null): string | null {
@@ -54,6 +71,15 @@ export function SignInPage(props: {
   const [form, setForm] = useState({ email: '', password: '', code: '' });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A provider sign-in refused on the way to an invite comes back with `&invite=` (REQ-722):
+  // kept in memory for after sign-in and taken out of the address bar.
+  const [invite] = useState(() => {
+    rememberInvite(inviteInHash());
+    return pendingInvite();
+  });
+  useEffect(() => {
+    dropInviteFromHash();
+  }, []);
   const notice = props.ended ? 'Your session ended. Sign in again.' : providerError(props.error);
   // The hosted trial's shared account signs in without a code (REQ-652).
   const demoEmail = props.methods.demo_account?.email;
@@ -93,6 +119,7 @@ export function SignInPage(props: {
     <main className="mx-auto max-w-[40rem] px-4 py-8">
       <h1>Sign in to Relay</h1>
       {notice !== null && <p role="alert">{notice}</p>}
+      {invite !== null && <p>Your invite opens once you&apos;re signed in.</p>}
       {props.methods.oidc && (
         <p>
           <a
@@ -115,7 +142,11 @@ export function SignInPage(props: {
             <li key={provider}>
               <ProviderLink
                 provider={provider === 'google' ? 'Google' : 'GitHub'}
-                href={`/auth/${provider}/start`}
+                href={
+                  invite === null
+                    ? `/auth/${provider}/start`
+                    : `/auth/${provider}/start?invite=${encodeURIComponent(invite)}`
+                }
                 label={`Continue with ${provider === 'google' ? 'Google' : 'GitHub'}`}
               />
             </li>

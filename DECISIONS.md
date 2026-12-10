@@ -6394,6 +6394,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the api refuses the last method with 409 and a stale session with 403, but saying so before the click saves a round trip and a confusing dialog. Keeping the outcome out of the address stops a reload from repeating "Google is linked".
 - **Trade-off:** the 10-minute rule isn't known to the console, so Link still starts the flow on an old session and the api sends it back with `reauth_required`; the card says the rule up front instead.
 
+## D-2127 An invite waits in memory across a password sign-in
+- **Date:** 2026-12-10
+- **Decision:** `app/pending-invite.ts` holds one invite token (checked against the `rly_inv_` shape) in module memory. The invite page's Sign in link, a 401 on accept, sign-up's Sign in link and a `&invite=` on `#/sign-in` (read once, then dropped from the address with `replaceState`) put it there. After a password sign-in the shell takes it, moves the address to `#/invite/{token}` before flipping the session, and skips its usual redirect to the overview; the sign-in page also adds it to the Google and GitHub start links.
+- **Why:** the api already carries an invite through a provider flow, but a password sign-in started from an invite landed on the overview, and the person had to find the email again.
+- **Trade-off:** memory only, so a reload of the sign-in page forgets the invite; sessionStorage would survive that but would break the rule that nothing about a session or a bearer token sits in page storage, which REQ-211's test pins.
+
 ## D-2052 Account email goes through an outbox that the worker drains
 - **Date:** 2026-12-09
 - **Decision:** verify, reset and invite emails are rows in `email_outbox`, inserted by the api in the same transaction as the change that needs them. Workers with an email transport and a sender drain it every 2 s: claim up to 10 due rows with `FOR UPDATE SKIP LOCKED` and a 60 s lease, send through the same `EmailTransport` and `RELAY_EMAIL_CHANNEL_CREDENTIAL` as email channels with the row id as the idempotency key, and settle fenced on the lease owner. Transient failures retry after 10 s, 1, 5, 15, 30 and 90 minutes; permanent ones fail at once. A settled row drops its subject and bodies (enforced by a check) and is deleted after 7 days. The table has no workspace_id. The api may insert and read a row's state, but not its subject or body. A settle that fails after a send is logged and left to the lease, so a delivered email is never recorded as failed.
