@@ -35,6 +35,7 @@ import {
   createConnectionGrantRepository,
   createConnectionTokenRepository,
   createAiRunKeyRepository,
+  createOperatorAiKeyGrants,
   createSecretReader,
   createUnitOfWork,
   createApprovalRepository,
@@ -55,6 +56,7 @@ import {
   ACCOUNT_EMAIL_RETENTION_SECONDS,
   createAccountEmailSender,
 } from './services/account-email-sender.js';
+import { createAiKeyPolicy, type AiKeyPolicy } from './services/ai-key-policy.js';
 import { createEvalRunner } from './services/eval-runner.js';
 import {
   createWebhookSender,
@@ -573,6 +575,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         });
 
+  const aiKeys = aiKeyPolicyFor(config, db, hooks);
+
   const metrics = createWorkerMetrics({
     queueDepth: async () =>
       (
@@ -703,6 +707,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(secrets === null ? {} : { secrets }),
     ...(connections === null ? {} : { connections }),
     ...(runKeys === null ? {} : { runKeys }),
+    ...(aiKeys === null ? {} : { aiKeys }),
     enforceLimits: config.enforceLimits,
     costLedger: config.costLedger,
     retryPolicies: config.retryPolicies,
@@ -982,6 +987,48 @@ export const EVAL_LEASE_SECONDS = 60;
 export const EVAL_FIRES_PER_PASS = 10;
 /** How often a worker looks for due eval schedules. */
 export const EVAL_SCHEDULE_POLL_MS = 5_000;
+
+/**
+ * REQ-754: in multi mode a worker with a real key (direct or prism) runs a tenant's unrouted model
+ * step on it only when the org's plan grants it; else on AI_TENANT_MOCK_URL when set, else the step
+ * is refused. A mock or recorded worker spends no key, and single mode builds nothing here.
+ */
+export function aiKeyPolicyFor(
+  config: WorkerConfig,
+  db: ReturnType<typeof createDb>,
+  hooks: Parameters<typeof createUnitOfWork>[2] = {},
+): AiKeyPolicy | null {
+  if (config.tenancy !== 'multi') return null;
+  if (config.ai.provider !== 'direct' && config.ai.provider !== 'prism') return null;
+  const reads = createUnitOfWork(db, (ex) => ({ grants: createOperatorAiKeyGrants(ex) }), hooks);
+  const mockUrl = config.ai.tenantMockUrl;
+  return createAiKeyPolicy({
+    grants: {
+      granted: async (workspaceId) =>
+        (
+          await reads.transaction(async ({ grants }) => ({
+            ok: true,
+            granted: await grants.granted(workspaceId),
+          }))
+        ).granted,
+    },
+    mock:
+      mockUrl === null
+        ? null
+        : tracedAiProvider(
+            new OpenAiCompatibleProvider({
+              baseUrl: mockUrl,
+              // The mock checks no key; the operator's is never sent to it.
+              apiKey: 'tenant-mock',
+              maxResponseBytes: config.ai.maxResponseBytes,
+              // As the main mock path sends them, so a tenant's step asks the mock the same way.
+              structuredOutput: config.ai.structuredOutput,
+              stepHeaders: config.ai.stepHeaders,
+            }),
+            { provider: 'mock', baseUrl: mockUrl, captureContent: config.otel.captureAiContent },
+          ),
+  });
+}
 
 /** The eval runner (REQ-283 part two), with RELAY_EVAL_SUITES on. One run at a time per worker. */
 function startEvalRuns(

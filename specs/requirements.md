@@ -5655,6 +5655,16 @@ Part one (D-2183, D-2184) holds runs and workflows to the org's plan; part two a
 - From 80% (REQ-755's `usageLevel`, counting the one just admitted) a successful trigger, hook or workflow create answers with `Relay-Plan-Warning: <key>; used=<n>; limit=<n>`.
 - No limit on the key, or no plan row for the org, reads no usage and refuses nothing. Single mode never reads the plan, so a single-mode install behaves as before whatever its plan row says.
 
+### REQ-754 AI keys in multi mode (v3 Must, T5)
+Decisions D-2186 to D-2188. Part one is run steps in the worker; part two (eval runs, embeddings, the api's NL compiler) is listed below.
+- In multi mode, on a worker whose model key is real (`AI_PROVIDER` direct or prism), an `ai` or `agent` step picks its key in order: the workspace's own key, when the step is routed (`ai_routes`, REQ-416); else the operator's key, only if the org's plan sets `operator_ai_key: true`; else the tenant mock at `AI_TENANT_MOCK_URL`, when the worker has one; else the step fails permanent `ai_key_required` before any call, with a message naming the two fixes.
+- The key is decided before the REQ-417 budget hold: a refused step takes no hold and fails `ai_key_required`, never `ai_budget_exceeded`. A step on the tenant mock takes no hold and none of its calls is booked in `ai_cost_ledger`, even when `ai_prices` prices the model it names, so `ai_spend_micros`, budgets and Stripe metering never count mock calls. A step on the operator's key is held at the operator's model as before.
+- `operator_ai_key` is an optional boolean in the REQ-750 limits object; missing means no. It is a flag, not a counted limit. The worker still can't read plans: it asks `relay_org_operator_ai_key(workspace)` (migration 0166), an owner's function that answers true only for a JSON `true` in the org's plan and false for anything else, no plan or an unknown workspace. A failed read throws, so the attempt is retried rather than guessed.
+- Every call on the operator's key is booked in `ai_cost_ledger` with `operator_key` true. The REQ-751 rollup counts that spend per org and day as its own meter, `ai_operator_spend_micros`, a part of `ai_spend_micros`; an org with none gets no row for it. It is not a Stripe meter: the report path's types take only `runs`, `steps` and `ai_spend_micros`.
+- A multi-mode worker with a real key refuses to start without `RELAY_COST_LEDGER`, so operator-key spend is always booked. `AI_TENANT_MOCK_URL` is refused unless `RELAY_TENANCY=multi` and `AI_PROVIDER` is direct or prism, and its host joins the SSRF deny list. A mock or recorded worker spends no key and is unchanged.
+- Single mode builds none of this: every step runs on the install's key exactly as before, and ledger rows read `operator_key` false.
+- Part two (not built): eval runs, knowledge-base embeddings and the api's NL compiler (`AI_API_KEY`) go through the same grant.
+
 ## v3 T7 plans and billing
 
 ### REQ-770 Plan catalog (v3 Could, T7)

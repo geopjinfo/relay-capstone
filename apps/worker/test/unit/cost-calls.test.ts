@@ -143,4 +143,18 @@ describe('cost calls', () => {
     });
     expect(Array.from(long?.modelReturned ?? '')).toHaveLength(200);
   });
+
+  it("REQ-754: calls on the operator's key are booked as such; any other call carries no mark", () => {
+    const result: StepResult = {
+      kind: 'succeeded',
+      output: {},
+      next: null,
+      attempts: [aiCall({ call: 1 }), aiCall({ call: 2 })],
+    };
+    expect(ledgerCalls(step, 1, result, true).map((c) => [c.callNo, c.operatorKey])).toEqual([
+      [1, true],
+      [2, true],
+    ]);
+    expect(ledgerCalls(step, 1, result).some((c) => 'operatorKey' in c)).toBe(false);
+  });
 });

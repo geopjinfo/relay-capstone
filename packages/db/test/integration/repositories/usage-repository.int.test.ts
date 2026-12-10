@@ -205,4 +205,30 @@ describe('usage metering (REQ-751)', () => {
   it('REQ-751: a malformed day is refused before it reaches the database', async () => {
     await expect(usage.rollupDay('2026-13-40')).rejects.toThrow();
   });
+  it("REQ-754: spend on the operator's key is its own meter, a part of AI spend, for the org that ran it", async () => {
+    const day = '2026-10-15';
+    const book = (ws: string, micros: number, operatorKey: boolean) =>
+      db.pool.query(
+        `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
+           node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_micros,
+           cost_source, created_at, operator_key)
+         VALUES ($1, 'wf_x', $2, 1, 1, 1, 'n1', 'm', 'm', 1, 1, $3, 'provider', $4, $5)`,
+        [ws, newRunId(), micros, `${day}T12:00:00Z`, operatorKey],
+      );
+    await book('ws_b1', 700, true);
+    await book('ws_b2', 300, false);
+    await book('ws_default', 50, false);
+    await usage.rollupDay(day);
+    const res = await db.pool.query<{ org_id: string; meter: string; value: string }>(
+      `SELECT org_id, meter, value FROM org_usage_daily WHERE day = $1 ORDER BY org_id, meter`,
+      [day],
+    );
+    expect(res.rows).toEqual([
+      { org_id: 'org_b', meter: 'ai_operator_spend_micros', value: '700' },
+      { org_id: 'org_b', meter: 'ai_spend_micros', value: '1000' },
+      // An org with no operator-key spend gets no row for it.
+      { org_id: 'org_default', meter: 'ai_spend_micros', value: '50' },
+    ]);
+    expect(await usage.recountDay(day)).toEqual([]);
+  });
 });

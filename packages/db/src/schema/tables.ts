@@ -550,6 +550,8 @@ export interface AiCostLedgerTable {
   cache_hit: ColumnType<boolean, boolean | undefined, never>;
   /** A worker's run call, or a live simulation's call booked by the api (REQ-338). */
   origin: ColumnType<'run' | 'simulation', 'run' | 'simulation' | undefined, never>;
+  /** A multi-mode tenant call on the operator's model key, which the org's plan granted (REQ-754). */
+  operator_key: ColumnType<boolean, boolean | undefined, never>;
   created_at: ColumnType<Date, never, never>;
 }
 
@@ -1436,7 +1438,7 @@ interface OrgSuspensionsTable {
 interface OrgUsageDailyTable {
   org_id: string;
   day: Date;
-  meter: 'runs' | 'steps' | 'ai_spend_micros';
+  meter: 'runs' | 'steps' | 'ai_spend_micros' | 'ai_operator_spend_micros';
   value: string;
   closed: boolean;
   counted_at: Date;

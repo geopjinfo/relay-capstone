@@ -3,11 +3,8 @@ import { z } from 'zod';
 // Null means no limit. Zero is a real limit: a plan can switch a resource off.
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().default(null);
 
-/**
- * What a plan allows an org per calendar month or at once (REQ-750, D-2070). Each enforcement
- * point (REQ-752, REQ-743, REQ-756) reads one key; the store keeps only the keys a plan sets.
- */
-export const planLimitsSchema = z.strictObject({
+// The counted limits: each enforcement point (REQ-752, REQ-743, REQ-756) reads one key.
+const countLimits = {
   runs_per_month: count,
   steps_per_month: count,
   /** Micro-dollars, the ai_cost_ledger unit. */
@@ -20,6 +17,14 @@ export const planLimitsSchema = z.strictObject({
   retention_days: z.number().int().min(1).max(3650).nullable().default(null),
   running_jobs: count,
   queued_jobs: count,
+};
+
+/**
+ * What a plan allows an org per calendar month or at once (REQ-750, D-2070). The store keeps
+ * only the keys a plan sets.
+ */
+export const planLimitsSchema = z.strictObject({
+  ...countLimits,
   // Runtime limits a run carries from its creation (REQ-765); the sandbox's own ceilings bound them.
   code_step_time_ms: z.number().int().min(1).max(60_000).nullable().default(null),
   code_step_memory_bytes: z
@@ -35,12 +40,15 @@ export const planLimitsSchema = z.strictObject({
     .max(64)
     .nullable()
     .default(null),
+  // REQ-754: multi-mode tenant runs may spend the operator's model key. Missing means no; the
+  // worker reads it only as a JSON true, so any other stored value refuses too.
+  operator_ai_key: z.boolean().optional(),
 });
 
 export type PlanLimits = z.infer<typeof planLimitsSchema>;
-export type PlanLimitKey = keyof PlanLimits;
+export type PlanLimitKey = keyof typeof countLimits;
 
-export const PLAN_LIMIT_KEYS: readonly PlanLimitKey[] = planLimitsSchema.keyof().options;
+export const PLAN_LIMIT_KEYS: readonly PlanLimitKey[] = z.object(countLimits).keyof().options;
 
 export interface OrgPlan {
   readonly planKey: string;
