@@ -151,7 +151,22 @@ describe('overview (signed in, REQ-248)', () => {
   it('REQ-303: KPI tiles lift with the card elevation', async () => {
     renderSignedIn({ hash: '', routes: routes() });
     expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();
-    expect(await waitFor(() => tile('Runs'))).toHaveClass('shadow-card');
+    // One joined strip, as in the app preview (D-2283): the strip lifts, not each tile.
+    expect((await waitFor(() => tile('Runs'))).closest('dl')).toHaveClass('shadow-card');
+  });
+
+  it('REQ-302: the KPIs are one joined strip with trend lines, the lists sit in panels (D-2283)', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();
+    const strip = (await waitFor(() => tile('Runs'))).closest('dl');
+    expect(strip).toHaveClass('rounded-control', 'border', 'overflow-hidden');
+    expect(tile('Runs')).toHaveClass('border-t', 'border-l');
+    expect(tile('Runs').querySelector('svg[data-spark]')).toHaveAttribute('aria-hidden', 'true');
+    expect(tile('Failed').querySelector('svg[data-spark]')).not.toBeNull();
+    const attention = await screen.findByRole('heading', { level: 2, name: 'Needs attention' });
+    expect(attention.closest('[data-panel]')).toHaveClass('border', 'bg-surface');
+    const recent = await screen.findByRole('heading', { level: 2, name: 'Recent runs' });
+    expect(recent.closest('[data-panel]')).not.toBeNull();
   });
 
   it('REQ-302: KPI tiles label with label-caps and set their numbers in Plex Mono', async () => {
