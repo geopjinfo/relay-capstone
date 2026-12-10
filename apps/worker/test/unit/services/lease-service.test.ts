@@ -2,6 +2,7 @@ import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClaimContended, ClaimOutcome, JobRepository, UnitOfWork } from '@relay/db';
 import { createLeaseService, type LeaseRepositories } from '../../../src/services/lease-service.js';
+import { ALL_WORKSPACES, workerScope } from '../../../src/tenancy/worker-scope.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -11,6 +12,7 @@ const claimed = (runId: string): ClaimOutcome => ({
   reclaimCount: 0,
   lastError: null,
   waitedMs: 0,
+  workspaceId: 'ws_default',
 });
 
 const CONTENDED: ClaimContended = { kind: 'contended' };
@@ -116,5 +118,23 @@ describe('lease service with the fair claim', () => {
     expect(await leases.claim()).toBeNull();
     expect(claimNext).toHaveBeenCalledTimes(1);
     expect(claimFair).not.toHaveBeenCalled();
+  });
+});
+
+describe('lease service workspace scope', () => {
+  it("REQ-714: a claim runs across workspaces and hands back the run's workspace with the lease", async () => {
+    const { uow, claimFair } = fakeUow([{ ...claimed('run_b'), workspaceId: 'ws_b' }]);
+    const scopes: string[] = [];
+    claimFair.mockImplementationOnce(() => {
+      scopes.push(workerScope());
+      return Promise.resolve({ ...claimed('run_b'), workspaceId: 'ws_b' });
+    });
+    const leases = createLeaseService(
+      uow,
+      { ...keyed, fairClaim: { orgCap: null } },
+      { log: silent },
+    );
+    expect(await leases.claim()).toMatchObject({ runId: 'run_b', workspaceId: 'ws_b' });
+    expect(scopes).toEqual([ALL_WORKSPACES]);
   });
 });

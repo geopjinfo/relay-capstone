@@ -5318,7 +5318,12 @@ Part one (D-2008): the lease sets the workspace.
 - A row the checkpoint writes without naming a workspace (a step, an approval, a job) lands in the job's workspace. A lost lease sets nothing and still throws `LeaseLostError`.
 - `claimNext` keeps its pinned graded statement and sets nothing (its transaction only marks the run running); the batch claim spans workspaces and sets none of its own; each claimed job's first checkpoint fence sets it.
 - The worker starts in multi mode (the D-2007 refusal goes). The fence's added cost is measured in E-031.
-- Part two adds restrictive workspace policies for the worker role on every table except the claim on `jobs`.
+Part two (D-2018): every worker transaction names its workspace.
+- A claim returns the run's workspace with its lease. Every transaction the worker runs under that lease (each checkpoint, the heartbeat, the releases, and the reads between them: secrets, run keys, connections, OAuth tokens) sets `relay.workspace_id` to it when it begins.
+- The claim transactions and the queue gauges set `relay.workspace_id` to `*`, which is never a workspace's id, and the outbound webhook sender does too. An emailed approval link's gate lookup acts in the run's workspace.
+- A worker transaction that has no scope throws `UnscopedWorkerError` before it reaches the database, so a new path that forgets one fails its first test.
+- The added round trip per transaction is measured in E-034.
+- Part three adds restrictive workspace policies for the worker role on every table, with the claim and the cross-workspace sweeps allowed through `*`, and moves the worker's direct readers (presence, the audit sealer, evals, imported operations, knowledge bases) into scoped transactions.
 
 ### REQ-715 Background work per workspace (v3 Must, T1)
 Part one (D-2012): the api's loops.
