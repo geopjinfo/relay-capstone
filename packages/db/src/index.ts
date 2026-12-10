@@ -55,6 +55,13 @@ export {
   type RlsViolation,
 } from './datasource/rls-coverage.js';
 export {
+  checkNameScope,
+  GLOBAL_KEY_KINDS,
+  GLOBAL_KEYS,
+  type GlobalKeyKind,
+  type NameScopeViolation,
+} from './datasource/name-scope.js';
+export {
   isDatabaseFailure,
   RepositoryError,
   sqlState,
@@ -333,6 +340,8 @@ export {
   type AccountProfile,
   type AccountRepository,
   createAccountRepository,
+  type DeleteAccountOutcome,
+  type UnlinkOutcome,
   type SoleOwnedOrg,
 } from './repositories/account-repository.js';
 export {
@@ -434,6 +443,19 @@ export {
   type MeterReportRepository,
   type PendingMeterReport,
 } from './repositories/usage-repository.js';
+export {
+  createOrgRepository,
+  type MyOrg,
+  type MyWorkspace,
+  type MemberWrite,
+  type OrgAccess,
+  type OrgMemberRow,
+  type OrgRepository,
+  type OrgRoleColumn,
+  type OrgWorkspaceRow,
+  type SpaceChange,
+  type SpaceWrite,
+} from './repositories/org-repository.js';
 export {
   createOrgPlanRepository,
   type OrgPlanRepository,

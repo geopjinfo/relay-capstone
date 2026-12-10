@@ -61,6 +61,16 @@ export interface AccountService {
     change: { readonly currentPassword?: string | undefined; readonly newPassword: string },
     trail?: AuthTrail,
   ): Promise<Result<null>>;
+  /**
+   * `DELETE /account` (REQ-726, D-2138): the email typed again, and `proveCode` for the TOTP
+   * code when TOTP is on; without TOTP, a sign-in within the last 10 minutes stands in for it.
+   */
+  deleteAccount(
+    caller: AccountCaller,
+    confirm: { readonly email: string; readonly code?: string | undefined },
+    proveCode: (code: string) => Promise<Result<null>>,
+    trail?: AuthTrail,
+  ): Promise<Result<null>>;
 }
 
 /**
@@ -157,6 +167,54 @@ export function createAccountService(deps: {
         return ok(null);
       });
       return done.ok ? read(caller.userId) : done;
+    },
+
+    async deleteAccount(caller, confirm, proveCode, trail = NO_TRAIL) {
+      if (deps.tenancy === 'single') {
+        return fail('forbidden', 'An operator removes accounts on this install (relay users)');
+      }
+      const { profile } = await deps.uow.transaction(async ({ account }) => ({
+        ok: true,
+        profile: await account.profile(caller.userId),
+      }));
+      if (profile === null) return fail('unauthorized', GONE);
+      if (confirm.email.trim().toLowerCase() !== profile.email.toLowerCase()) {
+        return fail('invalid_request', "confirm_email: doesn't match the account's email");
+      }
+      if (profile.totpEnabled) {
+        if (confirm.code === undefined) {
+          return fail('invalid_request', 'code: required while TOTP is on');
+        }
+        const proven = await proveCode(confirm.code);
+        if (!proven.ok) return proven;
+      } else if (now() - caller.signedInAt.getTime() > recentMs) {
+        return fail('forbidden', 'Sign in again, then delete the account within 10 minutes');
+      }
+      return deps.uow.transaction(async ({ account, audit }) => {
+        const outcome = await account.deleteAccount(caller.userId);
+        if (outcome === 'not_found') return fail<null>('unauthorized', GONE);
+        if (outcome === 'busy') {
+          return fail<null>(
+            'database_busy',
+            'Your orgs or workspaces changed meanwhile; try again',
+          );
+        }
+        if (outcome === 'sole_owner') {
+          return fail<null>(
+            'sole_org_owner',
+            'Make someone else an owner of each org and workspace you own alone, then delete the account',
+          );
+        }
+        // The actor is kept as an id only: the row that named them is gone.
+        await recordAudit(audit, authSource(trail, caller.userId), {
+          area: 'auth',
+          action: 'account_deleted',
+          targetType: 'user',
+          targetId: caller.userId,
+          summary: {},
+        });
+        return ok(null);
+      });
     },
 
     async changePassword(caller, change, trail = NO_TRAIL) {

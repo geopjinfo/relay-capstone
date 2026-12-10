@@ -825,3 +825,64 @@ it('REQ-475: validate reads each knowledge base retrieve nodes name once and ref
     await db.destroy();
   }
 });
+
+it('REQ-706: a promoted new workflow gets a server id in multi mode and keeps the bundle id in single mode', async () => {
+  const db = createDb(new Pool());
+  try {
+    const definition = {
+      id: 'invoice-flow',
+      name: 'Invoice',
+      trigger: { type: 'manual' as const },
+      entry: 'say',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        {
+          id: 'say',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: 'hi' },
+          next: null,
+        },
+      ],
+    };
+    const created: [string, string | undefined][] = [];
+    for (const newWorkflowId of [() => 'wf_01SERVERPICKED', undefined]) {
+      const repositories = createRepositories(db);
+      vi.spyOn(repositories.workflows, 'getForUpdate').mockResolvedValue(null);
+      vi.spyOn(repositories.workflows, 'get').mockResolvedValue(null);
+      // A duplicate stops the promotion right after the insert, which is all this test reads.
+      vi.spyOn(repositories.workflows, 'create').mockImplementation((def, slug) => {
+        created.push([def.id, slug]);
+        return Promise.resolve({ kind: 'duplicate' });
+      });
+      const service = createWorkflowService({
+        uow: { transaction: (fn) => fn(repositories) },
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        catalog: loadCatalog(catalogJson),
+        pageKey: () => null,
+        ...(newWorkflowId === undefined ? {} : { newWorkflowId }),
+      });
+      const res = await service.promote(definition, {
+        expectedVersion: null,
+        webhookSecret: null,
+        log: pino({ level: 'silent' }),
+        source: {
+          actorType: 'demo_token',
+          actorId: null,
+          channel: 'api',
+          requestId: 'r',
+          traceId: null,
+        },
+        actor: undefined,
+        clientIp: '192.0.2.1',
+        audit: {},
+      });
+      expect(res).toMatchObject({ ok: false, error: { code: 'workflow_already_exists' } });
+    }
+    expect(created).toEqual([
+      ['wf_01SERVERPICKED', 'invoice-flow'],
+      ['invoice-flow', undefined],
+    ]);
+  } finally {
+    await db.destroy();
+  }
+});

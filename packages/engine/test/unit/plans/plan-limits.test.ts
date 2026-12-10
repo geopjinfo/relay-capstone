@@ -35,4 +35,17 @@ describe('plan limits (REQ-750)', () => {
     expect(parsePlanLimits({ queued_jobs: 0 }).queued_jobs).toBe(0);
     expect(parsePlanLimits({ queued_jobs: null }).queued_jobs).toBeNull();
   });
+
+  it('REQ-765: a plan may cap a code step and list the extension nodes its org runs', () => {
+    const limits = parsePlanLimits({
+      code_step_time_ms: 500,
+      code_step_memory_bytes: 16_777_216,
+      extension_nodes: ['code', 'send_email'],
+    });
+    expect(limits.extension_nodes).toEqual(['code', 'send_email']);
+    expect(planLimitsSchema.safeParse({ code_step_time_ms: 60_001 }).success).toBe(false);
+    expect(planLimitsSchema.safeParse({ code_step_memory_bytes: 1024 }).success).toBe(false);
+    expect(planLimitsSchema.safeParse({ extension_nodes: ['Code'] }).success).toBe(false);
+    expect(parsePlanLimits({ extension_nodes: [] }).extension_nodes).toEqual([]);
+  });
 });

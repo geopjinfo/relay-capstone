@@ -41,7 +41,32 @@ export interface AccountRepository {
   setPassword(userId: string, expectedHash: string | null, newHash: string): Promise<boolean>;
   /** Ends every session of the user but `keepSessionId`; how many ended. */
   endOtherSessions(userId: string, keepSessionId: string): Promise<number>;
+  /**
+   * Removes the user's link at `issuer` through an owner's function, unless it is their last way
+   * to sign in (no password and no other link): then `last_method`, and nothing changes.
+   */
+  unlinkIdentity(userId: string, issuer: string): Promise<UnlinkOutcome>;
+  /** Marks the email verified, keeping the first time it was; false for an unknown user. */
+  markEmailVerified(userId: string): Promise<boolean>;
+  /**
+   * Deletes the user through an owner's function, unless they are the only owner of an org or a
+   * workspace: then `sole_owner`, and nothing changes. `busy` when they became an owner of
+   * another org while it ran; retrying is safe. Keys they made are revoked, not deleted.
+   */
+  deleteAccount(userId: string): Promise<DeleteAccountOutcome>;
+  /** Ends every session of the user, such as after a password reset; how many ended. */
+  endAllSessions(userId: string): Promise<number>;
 }
+
+export type DeleteAccountOutcome = 'deleted' | 'not_found' | 'sole_owner' | 'busy';
+const DELETE_OUTCOMES: readonly string[] = ['deleted', 'not_found', 'sole_owner', 'busy'];
+const isDeleteOutcome = (v: unknown): v is DeleteAccountOutcome =>
+  typeof v === 'string' && DELETE_OUTCOMES.includes(v);
+
+export type UnlinkOutcome = 'unlinked' | 'not_linked' | 'last_method';
+const UNLINK_OUTCOMES: readonly string[] = ['unlinked', 'not_linked', 'last_method'];
+const isUnlinkOutcome = (v: unknown): v is UnlinkOutcome =>
+  typeof v === 'string' && UNLINK_OUTCOMES.includes(v);
 
 export function createAccountRepository(db: Kysely<Database>): AccountRepository {
   return {
@@ -113,6 +138,36 @@ export function createAccountRepository(db: Kysely<Database>): AccountRepository
         .where('id', '<>', keepSessionId)
         .executeTakeFirst();
       return Number(res.numDeletedRows);
+    },
+
+    async markEmailVerified(userId) {
+      const res = await db
+        .updateTable('users')
+        .set({ email_verified_at: sql<Date>`coalesce(email_verified_at, now())` })
+        .where('id', '=', userId)
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1;
+    },
+
+    async endAllSessions(userId) {
+      const res = await db.deleteFrom('sessions').where('user_id', '=', userId).executeTakeFirst();
+      return Number(res.numDeletedRows);
+    },
+
+    async deleteAccount(userId) {
+      const { rows } = await sql<{ outcome: unknown }>`
+        SELECT relay_delete_account(${userId}) AS outcome`.execute(db);
+      const outcome = rows[0]?.outcome;
+      if (!isDeleteOutcome(outcome)) throw new Error('relay_delete_account answered unexpectedly');
+      return outcome;
+    },
+
+    async unlinkIdentity(userId, issuer) {
+      const { rows } = await sql<{ outcome: unknown }>`
+        SELECT relay_unlink_identity(${userId}, ${issuer}) AS outcome`.execute(db);
+      const outcome = rows[0]?.outcome;
+      if (!isUnlinkOutcome(outcome)) throw new Error('relay_unlink_identity answered unexpectedly');
+      return outcome;
     },
   };
 }

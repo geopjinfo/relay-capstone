@@ -67,6 +67,7 @@ export {
 } from './secrets.js';
 export {
   InviteAccept,
+  InviteToken,
   InviteCreated,
   InviteWrite,
   MemberParams,
@@ -954,6 +955,7 @@ export {
   OrgInviteCreate,
   OrgMember,
   OrgMemberUpdate,
+  OrgMemberParams,
   OrgMembers,
   OrgRole,
   OrgUpdate,
@@ -963,6 +965,7 @@ export {
   OwnershipTransfer,
   Slug,
   SlugCheck,
+  SlugCheckQuery,
   SwitcherOrg,
   SwitcherWorkspace,
   USAGE_METRICS,

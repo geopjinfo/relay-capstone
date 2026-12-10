@@ -1,14 +1,21 @@
-import type { Account, ErrorBody, TotpEnrolment } from '@relay/contract';
+import type { Account, ErrorBody, SignInProvider, TotpEnrolment } from '@relay/contract';
 import type { AccountService, AccountView } from '../services/account-service.js';
 import type { AuthTrail } from '../services/auth-audit.js';
 import type { LoginService } from '../services/login-service.js';
+import type { ProviderSignInService } from '../services/provider-sign-in-service.js';
 import type { AccountUser, TotpEnrolmentService } from '../services/totp-enrolment-service.js';
+import { clearedSessionCookie } from '../lib/session-token.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 // A TOTP secret or the person's own details are in these answers: nothing in between may keep them.
 const NO_STORE = { 'cache-control': 'no-store' };
 
 export interface AccountController {
+  unlinkIdentity(
+    token: string | null,
+    provider: SignInProvider,
+    trail: AuthTrail,
+  ): Promise<HttpResult<null | ErrorBody>>;
   getAccount(token: string | null): Promise<HttpResult<Account | ErrorBody>>;
   updateAccount(
     token: string | null,
@@ -31,6 +38,11 @@ export interface AccountController {
     code: string,
     trail: AuthTrail,
   ): Promise<HttpResult<null | ErrorBody>>;
+  deleteAccount(
+    token: string | null,
+    confirm: { readonly email: string; readonly code?: string | undefined },
+    trail: AuthTrail,
+  ): Promise<HttpResult<null | ErrorBody>>;
 }
 
 /**
@@ -42,6 +54,8 @@ export function createAccountController(deps: {
   readonly sessions: Pick<LoginService, 'current'>;
   readonly totp: TotpEnrolmentService;
   readonly account: AccountService;
+  /** Google and GitHub sign-in (REQ-722); absent when neither is set up. */
+  readonly providers?: ProviderSignInService;
 }): AccountController {
   const signedIn = async (
     token: string | null,
@@ -71,6 +85,42 @@ export function createAccountController(deps: {
     res.ok ? { status, body: null, headers: NO_STORE } : toErrorResult(res.error);
 
   return {
+    async unlinkIdentity(token, provider, trail) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      if (deps.providers === undefined) {
+        return toErrorResult({ code: 'not_found', message: `${provider} is not linked` });
+      }
+      // Unlinking ends every other session, so a stolen older session can't use it to cut
+      // the owner off.
+      if (!deps.providers.recent(who.signedInAt)) {
+        return toErrorResult({
+          code: 'forbidden',
+          message: 'Sign in again, then unlink within 10 minutes',
+        });
+      }
+      return done(
+        SUCCESS_STATUS.unlinkIdentity,
+        await deps.providers.unlink(caller(who), provider, trail),
+      );
+    },
+    async deleteAccount(token, confirm, trail) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      const res = await deps.account.deleteAccount(
+        caller(who),
+        confirm,
+        (code) => deps.totp.proveCode(who.user, code),
+        trail,
+      );
+      if (!res.ok) return toErrorResult(res.error);
+      // Its sessions went with the account; this clears the browser's copy too.
+      return {
+        status: SUCCESS_STATUS.deleteAccount,
+        body: null,
+        headers: { ...NO_STORE, 'set-cookie': clearedSessionCookie() },
+      };
+    },
     async getAccount(token) {
       const who = await signedIn(token);
       if (!who.ok) return who.result;

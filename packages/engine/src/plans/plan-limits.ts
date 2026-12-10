@@ -20,6 +20,21 @@ export const planLimitsSchema = z.strictObject({
   retention_days: z.number().int().min(1).max(3650).nullable().default(null),
   running_jobs: count,
   queued_jobs: count,
+  // Runtime limits a run carries from its creation (REQ-765); the sandbox's own ceilings bound them.
+  code_step_time_ms: z.number().int().min(1).max(60_000).nullable().default(null),
+  code_step_memory_bytes: z
+    .number()
+    .int()
+    .min(1024 * 1024)
+    .max(1024 * 1024 * 1024)
+    .nullable()
+    .default(null),
+  /** The extension node types the org may run; null runs every type the install enables. */
+  extension_nodes: z
+    .array(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/))
+    .max(64)
+    .nullable()
+    .default(null),
 });
 
 export type PlanLimits = z.infer<typeof planLimitsSchema>;

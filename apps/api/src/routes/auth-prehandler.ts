@@ -359,6 +359,7 @@ async function sessionAuth(
   }
   // Only an allowed request counts as use, so a removed member's polling tab still idles out.
   sessions.touch(found.sessionId);
+  if (multi) sessions.rememberWorkspace?.(found.userId, access.workspaceId);
   actors.set(req, actor);
   setRequestTenant({ workspaceId: access.workspaceId });
   // A re-check doesn't count as use: an open stream alone doesn't keep a session alive.
