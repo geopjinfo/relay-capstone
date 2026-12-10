@@ -6920,3 +6920,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Also:** 0157 replaces 0156's org rename, workspace create and workspace update so each locks the caller's `users` row first. Otherwise a rename holding the caller's membership row `FOR SHARE` while that account is deleted is a deadlock: deletion holds the org row and waits on the membership row its cascade deletes.
 - **Trade-off:** member changes in one org now queue on the org row, and an update takes all the org's workspace locks even when it changes no workspace role. Member changes are rare admin actions, so this costs little.
 
+
+## D-2164 The overview puts Needs attention beside the chart and Getting started below it
+- **Date:** 2026-12-10
+- **Decision:** on the overview, the runs chart and Needs attention share one row at `xl` (1.6 : 1), Getting started moves from above the tiles to below that row, and Recent runs takes the full width at the end. Below `xl` it is one column in the same order.
+- **Why:** the design re-score found Getting started pushing the numbers down for every team that had already started, and the attention list far from the failures the chart shows. Beside the chart, the list names the runs behind the chart's red column. A new workspace still sees Getting started on the first screen at 1440, under the tiles and chart.
+- **Trade-off:** Getting started no longer opens the page; it keeps its own Hide, and collapsing it once one item is done is left for later.
