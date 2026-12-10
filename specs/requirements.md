@@ -5357,6 +5357,14 @@ The record behind the sign-up form's terms box and the re-accept prompt (D-2056)
 
 ## v3 T6 isolation hardening
 
+### REQ-763 Keys per tenant (v3 Should, T6)
+Part one (D-2177) is crypto-shred. Per-org data key rotation and an optional per-org KEK come next; org deletion (REQ-726) calls the shred when it is built.
+- `workspace_keys.shredded_at` marks a destroyed key, whose wrap is then empty; a check keeps every row either live (a wrap, no shred time) or shredded (no wrap, a shred time).
+- Shredding an org destroys the key of each of its workspaces that has one, and no other org's, in one transaction with one `key_shredded` audit row per workspace (system, `cli`); a second shred finds nothing.
+- A shredded key never opens again: the worker's key read and the api's key lock refuse it as a missing key service (api 503 `secrets_unavailable`), and a secret write can't give the workspace a new key.
+- The api role can't shred: its update grant covers only the wrap's columns, and a rewrap of a shredded row fails the check. The KEK rewrap tool skips shredded keys.
+- The operator's `secrets-shred --org <id> --confirm <id>` runs it with the owner's database URL, refuses the install's own org and a role row-level security limits, and prints only a count.
+
 ### REQ-764 SSRF guard in multi mode (v3 Must, T6)
 - The worker reads `RELAY_TENANCY` (`single` by default, or `multi`) until REQ-701 moves it into the flag registry; any other value stops the worker.
 - `RELAY_TENANCY=multi` refuses to start with `RELAY_SSRF_GUARD` off (so never under `graded`) or with a non-empty `RELAY_SSRF_ALLOWLIST`, and the guard then allows nothing: the mock world, the compose forwarder and `NOTIFY_EMAIL_URL` lose their pass.

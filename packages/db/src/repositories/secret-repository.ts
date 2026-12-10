@@ -1,3 +1,4 @@
+import { SecretsUnavailableError } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
 import type { Database, SecretStatusColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
@@ -77,6 +78,26 @@ const toVersion = (r: VersionRow): SecretVersion => ({
   revokedAt: r.revoked_at,
 });
 
+/**
+ * The workspace's data key was destroyed (REQ-763): nothing sealed under it opens again, and no
+ * write may give the workspace a new one. Only an org being deleted is shredded. It is a
+ * SecretsUnavailableError, so every path that already answers a missing key (the api's 503
+ * `secrets_unavailable`, the worker's failed step) answers this the same way.
+ */
+export class WorkspaceKeyShreddedError extends SecretsUnavailableError {
+  constructor(readonly workspaceId: string) {
+    super(`workspace ${workspaceId}'s data key was shredded`);
+  }
+}
+
+type KeyRow = { kek_id: string; wrapped_key: Buffer; shredded_at: Date | null };
+
+function liveKey(workspaceId: string, row: KeyRow | undefined): WorkspaceKey | null {
+  if (row === undefined) return null;
+  if (row.shredded_at !== null) throw new WorkspaceKeyShreddedError(workspaceId);
+  return { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+}
+
 export function createSecretRepository(
   db: Kysely<Database>,
   scope: WorkspaceScope,
@@ -86,11 +107,11 @@ export function createSecretRepository(
   async function lockKey(): Promise<WorkspaceKey | null> {
     const row = await db
       .selectFrom('workspace_keys')
-      .select(['kek_id', 'wrapped_key'])
+      .select(['kek_id', 'wrapped_key', 'shredded_at'])
       .where('workspace_id', '=', ws)
       .forUpdate()
       .executeTakeFirst();
-    return row === undefined ? null : { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+    return liveKey(ws, row);
   }
 
   return {
@@ -243,10 +264,10 @@ export function createSecretReader(db: Kysely<Database>): SecretReader {
     async key(workspaceId) {
       const row = await db
         .selectFrom('workspace_keys')
-        .select(['kek_id', 'wrapped_key'])
+        .select(['kek_id', 'wrapped_key', 'shredded_at'])
         .where('workspace_id', '=', workspaceId)
         .executeTakeFirst();
-      return row === undefined ? null : { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+      return liveKey(workspaceId, row);
     },
     async version(workspaceId, name, version) {
       const row = await db
@@ -286,6 +307,12 @@ export interface WorkspaceKeyRepository {
    * find nothing and report success.
    */
   seesEveryWorkspace(): Promise<boolean>;
+  /**
+   * Destroys the data key of every workspace in the org that still has a live one (REQ-763) and
+   * returns those workspace ids; a second call finds none. Owner only: the api can't set
+   * shredded_at.
+   */
+  shredOrg(orgId: string): Promise<readonly string[]>;
 }
 
 export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKeyRepository {
@@ -295,6 +322,7 @@ export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKey
         .selectFrom('workspace_keys')
         .select(['workspace_id', 'kek_id', 'wrapped_key'])
         .where('kek_id', '<>', kekId)
+        .where('shredded_at', 'is', null)
         .where('workspace_id', '>', after)
         .orderBy('workspace_id')
         .limit(limit)
@@ -323,8 +351,22 @@ export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKey
         .selectFrom('workspace_keys')
         .select((eb) => eb.fn.countAll<string>().as('n'))
         .where('kek_id', '<>', kekId)
+        .where('shredded_at', 'is', null)
         .executeTakeFirstOrThrow();
       return Number(row.n);
+    },
+
+    async shredOrg(orgId) {
+      const rows = await db
+        .updateTable('workspace_keys')
+        .set({ wrapped_key: Buffer.alloc(0), shredded_at: sql<Date>`now()` })
+        .where('shredded_at', 'is', null)
+        .where('workspace_id', 'in', (eb) =>
+          eb.selectFrom('workspaces').select('id').where('org_id', '=', orgId),
+        )
+        .returning('workspace_id')
+        .execute();
+      return rows.map((r) => r.workspace_id).sort();
     },
 
     async seesEveryWorkspace() {
