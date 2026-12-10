@@ -128,4 +128,19 @@ describe('OpenAI-compatible embedder', () => {
     pool.intercept({ path: '/v1/embeddings', method: 'POST' }).reply(200, answer(1), json);
     await expect(e.embed(['a'], signal)).rejects.toMatchObject({ code: 'response_too_large' });
   });
+
+  it("REQ-754: reports each answered request's charged tokens, counting 4 characters a token when the provider says nothing", async () => {
+    const { pool, e } = embedder();
+    const silent: Record<string, unknown> = { ...answer(1) };
+    delete silent['usage'];
+    pool
+      .intercept({ path: '/v1/embeddings', method: 'POST' })
+      .reply(200, answer(EMBED_BATCH), json);
+    pool.intercept({ path: '/v1/embeddings', method: 'POST' }).reply(200, silent, json);
+    const seen: number[] = [];
+    const texts = [...Array.from({ length: EMBED_BATCH }, () => 'x'), 'abcdefghijklmnopq'];
+    await e.embed(texts, signal, (tokens) => seen.push(tokens));
+    // The first batch as the provider charged it (3); the second, unsaid, as ceil(17 / 4).
+    expect(seen).toEqual([3, 5]);
+  });
 });

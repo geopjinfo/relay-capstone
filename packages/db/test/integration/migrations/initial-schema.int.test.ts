@@ -182,6 +182,7 @@ describe('initial migration', () => {
       '0141_workspace_list',
       '0142_role_statement_timeouts',
       '0163_ai_operator_key',
+      '0181_ai_operator_usage',
     ]);
   });
 

@@ -36,6 +36,8 @@ import {
   createConnectionTokenRepository,
   createAiRunKeyRepository,
   createOperatorAiKeyGrants,
+  createOperatorUsageRepository,
+  type OperatorUsage,
   createSecretReader,
   createUnitOfWork,
   createApprovalRepository,
@@ -415,7 +417,12 @@ export function workerExecutors(
     /** Sends agent MCP tool calls; present only with RELAY_MCP_CLIENT on (REQ-470). */
     readonly mcp?: McpCaller;
     /** Knowledge bases and the query embedder (REQ-475); retrieve is registered only with them. */
-    readonly knowledge?: { readonly source: KnowledgeSource; readonly embedder: Embedder };
+    readonly knowledge?: {
+      readonly source: KnowledgeSource;
+      readonly embedder: Embedder;
+      /** Multi mode with a real embeddings key: the org plan's grant and the booking (REQ-754). */
+      readonly operatorKey?: Parameters<typeof retrieveExecutor>[0]['operatorKey'];
+    };
   },
 ): ExecutorRegistry {
   const { client } = deps;
@@ -490,6 +497,9 @@ export function workerExecutors(
           retrieve: retrieveExecutor({
             knowledge: deps.knowledge.source,
             embedder: deps.knowledge.embedder,
+            ...(deps.knowledge.operatorKey === undefined
+              ? {}
+              : { operatorKey: deps.knowledge.operatorKey }),
           }),
         }
       : {}),
@@ -611,7 +621,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const knowledge =
     config.embeddings === null
       ? null
-      : { source: createKnowledgeReader(db), embedder: embedderFor(config.embeddings) };
+      : {
+          source: createKnowledgeReader(db),
+          embedder: embedderFor(config.embeddings),
+          ...retrieveOperatorKeyFor(config, db, hooks),
+        };
   const extensionNodeTypes = runnableExtensionTypes(catalogs.extension?.nodeTypes ?? [], {
     operations: operations !== null,
     knowledge: knowledge !== null,
@@ -791,7 +805,10 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const accountEmail = startAccountEmail(config, db, logger, emailTransport(config, client));
   // REQ-283: eval runs share the provider, so a suite scores what a workflow's ai step would get.
   // Routed eval runs take the same run key a routed ai step does (REQ-500 part three).
-  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger, runKeys);
+  const evals = startEvalRuns(config, db, provider, catalog.node('ai'), logger, runKeys, {
+    policy: aiKeys,
+    hooks,
+  });
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
@@ -1030,6 +1047,57 @@ export function aiKeyPolicyFor(
   });
 }
 
+/**
+ * REQ-754 part two: in multi mode a retrieve step embeds its query on the operator's embeddings
+ * key only when the org's plan grants it, and books the tokens. The mock embedder spends nothing.
+ */
+export function retrieveOperatorKeyFor(
+  config: Pick<WorkerConfig, 'tenancy' | 'embeddings'>,
+  db: ReturnType<typeof createDb>,
+  hooks: Parameters<typeof createUnitOfWork>[2] = {},
+): { operatorKey?: NonNullable<Parameters<typeof retrieveExecutor>[0]['operatorKey']> } {
+  if (config.tenancy !== 'multi' || config.embeddings?.EMBEDDINGS_PROVIDER !== 'openai') return {};
+  const reads = createUnitOfWork(db, (ex) => ({ grants: createOperatorAiKeyGrants(ex) }), hooks);
+  const book = operatorUsageBooker(db, hooks);
+  return {
+    operatorKey: {
+      granted: async (workspaceId) =>
+        (
+          await reads.transaction(async ({ grants }) => ({
+            ok: true,
+            granted: await grants.granted(workspaceId),
+          }))
+        ).granted,
+      book: (workspaceId, u) =>
+        book(workspaceId, {
+          origin: 'embedding',
+          ref: u.knowledgeBase,
+          model: u.model,
+          promptTokens: u.promptTokens,
+          completionTokens: 0,
+        }),
+    },
+  };
+}
+
+/** Books a multi-mode call on the operator's key outside a run step (REQ-754 part two). */
+export function operatorUsageBooker(
+  db: ReturnType<typeof createDb>,
+  hooks: Parameters<typeof createUnitOfWork>[2] = {},
+): (workspaceId: string, usage: OperatorUsage) => Promise<void> {
+  return async (workspaceId, usage) => {
+    const uow = createUnitOfWork(
+      db,
+      (ex) => ({ books: createOperatorUsageRepository(ex, { workspaceId }) }),
+      hooks,
+    );
+    await uow.transaction(async ({ books }) => {
+      await books.book(usage);
+      return { ok: true };
+    });
+  };
+}
+
 /** The eval runner (REQ-283 part two), with RELAY_EVAL_SUITES on. One run at a time per worker. */
 function startEvalRuns(
   config: WorkerConfig,
@@ -1038,6 +1106,7 @@ function startEvalRuns(
   spec: NodeSpec<StepType>,
   logger: Logger,
   runKeys: RunKeyResolver | null,
+  aiKeys: { policy: AiKeyPolicy | null; hooks: Parameters<typeof createUnitOfWork>[2] },
 ): WebhookLoop | null {
   if (!flagOn(config.flags, 'RELAY_EVAL_SUITES')) return null;
   const abort = new AbortController();
@@ -1063,6 +1132,9 @@ function startEvalRuns(
       nextAfter: nextFireAfter,
     },
     ...(runKeys === null ? {} : { runKeys }),
+    ...(aiKeys.policy === null
+      ? {}
+      : { operatorKey: { policy: aiKeys.policy, book: operatorUsageBooker(db, aiKeys.hooks) } }),
   });
   const loop = startWebhookLoop({
     pass: () => runner.pass(),

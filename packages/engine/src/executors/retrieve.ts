@@ -69,6 +69,21 @@ const passageOf = (p: KnowledgePassage) => ({
 export function retrieveExecutor(deps: {
   readonly knowledge: KnowledgeSource;
   readonly embedder: Embedder;
+  /**
+   * Multi mode with a real embeddings key (REQ-754 part two): the query is embedded only when the
+   * org's plan grants the operator's key, and its tokens are booked. Absent in single mode.
+   */
+  readonly operatorKey?: {
+    granted(workspaceId: string): Promise<boolean>;
+    book(
+      workspaceId: string,
+      usage: {
+        readonly knowledgeBase: string;
+        readonly model: string;
+        readonly promptTokens: number;
+      },
+    ): Promise<void>;
+  };
 }): NodeExecutor {
   return {
     type: 'retrieve',
@@ -99,9 +114,17 @@ export function retrieveExecutor(deps: {
           'knowledge_base_unavailable',
           `knowledge base ${knowledgeBase} was filled with ${model}, and this worker embeds with ${deps.embedder.model}; vectors from two models don't compare`,
         );
+      if (deps.operatorKey !== undefined && !(await deps.operatorKey.granted(ctx.workspaceId)))
+        return fail(
+          'ai_key_required',
+          "embedding the query runs on the operator's embeddings key, and this org's plan doesn't include it; ask the operator to grant operator_ai_key",
+        );
       let vector: number[] | undefined;
+      let promptTokens = 0;
       try {
-        [vector] = await deps.embedder.embed([query], ctx.signal);
+        [vector] = await deps.embedder.embed([query], ctx.signal, (tokens) => {
+          promptTokens += tokens;
+        });
       } catch (err) {
         if (err instanceof UpstreamError) return upstreamFailure(err);
         // The step's own deadline or a lease loss: nothing was read, so a retry is safe.
@@ -112,6 +135,14 @@ export function retrieveExecutor(deps: {
             error: { code: 'upstream_timeout', message: 'embedding the query timed out' },
           };
         throw err;
+      } finally {
+        // An answered query was spent, whatever the step makes of it.
+        if (deps.operatorKey !== undefined && promptTokens > 0)
+          await deps.operatorKey.book(ctx.workspaceId, {
+            knowledgeBase,
+            model: deps.embedder.model,
+            promptTokens,
+          });
       }
       if (vector === undefined || !isUsableEmbedding(vector))
         return fail(

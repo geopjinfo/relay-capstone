@@ -78,6 +78,7 @@ export const API_ERROR_CODES = [
   'compile_upstream_failed',
   'provider_key_required',
   'model_upstream_failed',
+  'ai_key_required',
   'secrets_unavailable',
   'secret_missing',
   'connection_secrets_required',
@@ -217,6 +218,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   // The add-ons on the caller's own key are production-only (REQ-653).
   'provider_key_required',
   'model_upstream_failed',
+  // Only multi mode refuses the operator's key (REQ-754), and graded installs are single mode.
+  'ai_key_required',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

@@ -3,9 +3,17 @@ import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { pino } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createDb, createEvalWorkRepository, createPool, type EvalWorkRepository } from '@relay/db';
+import {
+  createDb,
+  createEvalWorkRepository,
+  createOperatorAiKeyGrants,
+  createPool,
+  type EvalWorkRepository,
+} from '@relay/db';
 import { loadCatalog, type AiProvider, type AiResponse } from '@relay/engine';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
+import { operatorUsageBooker } from '../../src/compose.js';
+import { createAiKeyPolicy } from '../../src/services/ai-key-policy.js';
 import { createEvalRunner, type EvalRunnerDeps } from '../../src/services/eval-runner.js';
 
 // REQ-283 part two (D-1673): workers lease eval runs with SKIP LOCKED and store each case's
@@ -326,5 +334,49 @@ describe('eval runs on the worker', () => {
       error_code: 'eval_suite_unreadable',
       lease_owner: null,
     });
+  });
+});
+
+describe("eval runs on the operator's key in multi mode (REQ-754 part two)", () => {
+  const multi = (owner: string): EvalRunnerDeps => {
+    const worker = createDb(workerPool);
+    return {
+      ...deps(owner, rightProvider),
+      operatorKey: {
+        policy: createAiKeyPolicy({ grants: createOperatorAiKeyGrants(worker), mock: null }),
+        book: operatorUsageBooker(worker),
+      },
+    };
+  };
+  const booked = async () =>
+    (
+      await db.pool.query<{ ref: string; origin: string; cost_micros: string | null }>(
+        'SELECT ref, origin, cost_micros FROM ai_operator_usage ORDER BY id',
+      )
+    ).rows;
+
+  it('REQ-754: without the grant the run fails ai_key_required with no case run or booked', async () => {
+    const id = await queueRun();
+    expect(await createEvalRunner(multi('worker-a')).pass()).toBe(1);
+    expect(await runRow(id)).toMatchObject({ state: 'failed', error_code: 'ai_key_required' });
+    expect(await results(id)).toEqual([]);
+    expect(await booked()).toEqual([]);
+  });
+
+  it("REQ-754: with the grant every case runs on the operator's key and is booked as the relay_worker role", async () => {
+    await db.pool.query(
+      `UPDATE org_plans SET limits = '{"operator_ai_key": true}' WHERE org_id = 'org_default'`,
+    );
+    try {
+      const id = await queueRun();
+      expect(await createEvalRunner(multi('worker-a')).pass()).toBe(1);
+      expect(await runRow(id)).toMatchObject({ state: 'succeeded' });
+      // alpha-small is priced at zero (0068), so each case is booked at 0, not unpriced.
+      expect(await booked()).toEqual(
+        CASES.map(() => ({ ref: id, origin: 'eval', cost_micros: '0' })),
+      );
+    } finally {
+      await db.pool.query(`UPDATE org_plans SET limits = '{}' WHERE org_id = 'org_default'`);
+    }
   });
 });

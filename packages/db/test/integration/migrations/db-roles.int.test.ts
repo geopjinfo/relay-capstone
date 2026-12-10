@@ -68,6 +68,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Prices are read only (REQ-281): the owner writes them. Workers book runs' calls; the api
     // inserts only a live simulation's calls, a policy keeping it to those rows (REQ-338).
     ai_cost_ledger: ['INSERT', 'SELECT'],
+    // Books the NL compiler's and uploads' calls on the operator's key in multi mode (REQ-754).
+    ai_operator_usage: ['INSERT'],
     ai_prices: ['SELECT'],
     // Read so a live simulation's budget check counts the holds of steps running now (REQ-338).
     ai_budget_holds: ['SELECT'],
@@ -242,6 +244,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     email_outbox: ['DELETE', 'SELECT'],
     // Appends a row per model call in the result checkpoint (REQ-281); never changes one.
     ai_cost_ledger: ['INSERT', 'SELECT'],
+    // Books eval cases' and retrieve queries' calls on the operator's key (REQ-754).
+    ai_operator_usage: ['INSERT'],
     ai_prices: ['SELECT'],
     // Read to hold spend against them (REQ-417).
     ai_budgets: ['SELECT'],

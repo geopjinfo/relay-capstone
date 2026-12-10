@@ -582,6 +582,12 @@ export {
   type SimulationSpendRepository,
 } from './repositories/simulation-spend-repository.js';
 export {
+  createOperatorUsageRepository,
+  type OperatorUsage,
+  type OperatorUsageOrigin,
+  type OperatorUsageRepository,
+} from './repositories/operator-usage-repository.js';
+export {
   createSecretReader,
   createSecretRepository,
   createWorkspaceKeyRepository,

@@ -5,6 +5,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { BuilderDraftView, BuilderService } from './builder-service.js';
 import type { CompileAnswer, CompileFn } from './compile-service.js';
+import { AiKeyRequiredError, aiKeyRequired } from './operator-ai-key.js';
 import { fail, ok, type Result } from './result.js';
 
 export type DescribeOutcome =
@@ -70,6 +71,7 @@ export function createDescribeDraftService(deps: {
         // Outside any transaction: the model call can take seconds.
         result = await deps.compile(description, identity);
       } catch (err) {
+        if (err instanceof AiKeyRequiredError) return aiKeyRequired(err);
         if (!(err instanceof UpstreamError)) throw err;
         log.warn({ err_code: err.code }, 'compile model call failed');
         return fail('compile_upstream_failed', `The model call failed: ${err.code}`);

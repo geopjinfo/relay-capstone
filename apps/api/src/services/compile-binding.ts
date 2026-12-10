@@ -22,17 +22,21 @@ export function bindCompiler(
   const model = provider(ai);
   const catalog = activeCatalog(catalogs.pack, catalogs.extension);
   return {
-    compile: (description, identity) =>
-      labelledCompile(model, recordedLabelOf, (seen) =>
-        compile(description, {
-          ai: seen,
-          catalog,
-          model: ai.model,
-          maxTokens: ai.maxTokens,
-          timeoutMs: ai.timeoutMs,
-          identity,
-          questions: ai.questions,
-        }),
+    compile: (description, identity, onAnswer) =>
+      labelledCompile(
+        model,
+        recordedLabelOf,
+        (seen) =>
+          compile(description, {
+            ai: seen,
+            catalog,
+            model: ai.model,
+            maxTokens: ai.maxTokens,
+            timeoutMs: ai.timeoutMs,
+            identity,
+            questions: ai.questions,
+          }),
+        onAnswer,
       ),
   };
 }
@@ -45,11 +49,14 @@ export async function labelledCompile(
   ai: AiProvider,
   recordedLabelOf: RecordedLabelOf,
   run: (ai: AiProvider) => Promise<CompileResult>,
+  /** Sees each answer, a repair's included (REQ-754). */
+  onAnswer?: (response: AiResponse) => void,
 ): Promise<CompileAnswer> {
   let recorded: string | undefined;
   const seen: AiProvider = {
     async complete(request, signal) {
       const response = await ai.complete(request, signal);
+      onAnswer?.(response);
       recorded = recordedLabelOf(response);
       return response;
     },

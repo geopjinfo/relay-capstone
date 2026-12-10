@@ -4,6 +4,7 @@ import type {
   FireOptions,
   ModelPrice,
   NewEvalResult,
+  OperatorUsage,
 } from '@relay/db';
 import {
   aiExecutor,
@@ -17,6 +18,7 @@ import {
   type StepType,
 } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
+import type { AiKeyPolicy } from './ai-key-policy.js';
 import { providerCostMicros } from './cost-calls.js';
 import type { RunKeyResolver } from './run-key-resolver.js';
 
@@ -48,6 +50,15 @@ export interface EvalRunnerDeps {
    * worker that can't call the gateway with one, which then never claims a routed run.
    */
   readonly runKeys?: RunKeyResolver;
+  /**
+   * Multi mode on a worker with a real key (REQ-754 part two): which key an unrouted run's cases
+   * use, as for a run's ai step, and where a case on the operator's key is booked. Absent in
+   * single mode, where every run uses the worker's provider as before.
+   */
+  readonly operatorKey?: {
+    readonly policy: AiKeyPolicy;
+    book(workspaceId: string, usage: OperatorUsage): Promise<void>;
+  };
 }
 
 export interface EvalRunner {
@@ -267,6 +278,8 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
   async function work(run: ClaimedEvalRun): Promise<boolean> {
     const model = run.model ?? deps.ai.model;
     let route: AiRoute | undefined;
+    let provider = deps.provider;
+    let onOperatorKey = false;
     if (run.route === null) {
       const refusal = modelRefusal(model, deps.ai);
       if (refusal !== null) {
@@ -277,6 +290,18 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
         });
         return true;
       }
+      // A routed run is on the workspace's own run key and never asks (REQ-754).
+      const choice = await deps.operatorKey?.policy.choose(run.workspaceId);
+      if (choice?.kind === 'refused') {
+        await deps.repo.finish(run.id, deps.owner, {
+          state: 'failed',
+          code: choice.result.error.code,
+          message: choice.result.error.message,
+        });
+        return true;
+      }
+      if (choice?.kind === 'mock') provider = choice.provider;
+      onOperatorKey = choice?.kind === 'operator';
     } else {
       // A routed run's model is the route's to choose, so the allowlist isn't read (D-1643).
       const opened = await routeFor(run, run.route);
@@ -285,7 +310,7 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
       route = opened;
     }
     const executor = aiExecutor({
-      provider: deps.provider,
+      provider,
       model,
       maxTokens: deps.ai.maxTokens,
       timeoutMs: deps.ai.timeoutMs,
@@ -385,6 +410,18 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
             ...resultOf(evalCase, outcome, priceOf),
             latencyMs,
           };
+          // Booked before the result, so a case run again after a crash is booked again: it was
+          // spent again. A mock case is never booked (REQ-754).
+          if (onOperatorKey && deps.operatorKey !== undefined && callsOf(outcome).length > 0)
+            await deps.operatorKey.book(run.workspaceId, {
+              origin: 'eval',
+              ref: run.id,
+              model: result.modelReturned ?? model,
+              modelRequested: model,
+              promptTokens: result.promptTokens,
+              completionTokens: result.completionTokens,
+              costMicros: result.costMicros,
+            });
         }
         if (!(await recordStorable(run.id, result))) {
           lost.abort();

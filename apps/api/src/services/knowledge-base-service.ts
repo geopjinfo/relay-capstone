@@ -15,6 +15,7 @@ import {
 } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
+import { AiKeyRequiredError, aiKeyRequired, type OperatorKeyGate } from './operator-ai-key.js';
 import { fail, ok, type Result } from './result.js';
 
 export type { KbDocument, KnowledgeBase } from '@relay/db';
@@ -61,6 +62,11 @@ export function createKnowledgeBaseService(deps: {
   readonly embedder: Embedder;
   /** Tests shorten it. */
   readonly embedDeadlineMs?: number;
+  /**
+   * Multi mode with a real embeddings key (REQ-754): an upload embeds only on a plan that grants
+   * the operator's key, and its tokens are booked. Absent in single mode and for the mock embedder.
+   */
+  readonly operatorKey?: OperatorKeyGate;
   /** Told of every failed embedding with the provider's own error, which the caller never sees. */
   readonly onEmbedFailure?: (err: unknown, base: string) => void;
 }): KnowledgeBaseService {
@@ -144,17 +150,33 @@ export function createKnowledgeBaseService(deps: {
       if (chunks === null)
         throw new Error(`a document of at most 1 MiB made over ${String(MAX_CHUNKS)} chunks`);
       if (chunks.length === 0) return fail('invalid_request', 'the document holds no text');
+      if (deps.operatorKey !== undefined && !(await deps.operatorKey.granted()))
+        return aiKeyRequired(new AiKeyRequiredError('Embedding a knowledge-base document'));
       // Embedded outside any transaction: a slow provider never holds a connection or a lock.
       let vectors: number[][];
+      let promptTokens = 0;
       try {
         vectors = await deps.embedder.embed(
           chunks,
           AbortSignal.timeout(deps.embedDeadlineMs ?? UPLOAD_EMBED_DEADLINE_MS),
+          (tokens) => {
+            promptTokens += tokens;
+          },
         );
       } catch (err) {
         if (!(err instanceof UpstreamError) && !isAbort(err)) throw err;
         deps.onEmbedFailure?.(err, name);
         return embedFailed(err);
+      } finally {
+        // Booked whatever happens next: the batches the provider answered were spent.
+        if (deps.operatorKey !== undefined && promptTokens > 0)
+          await deps.operatorKey.book({
+            origin: 'embedding',
+            ref: name,
+            model,
+            promptTokens,
+            completionTokens: 0,
+          });
       }
       // A provider that answered but not with one usable vector per chunk is the provider's fault.
       const usable = vectors.length === chunks.length && vectors.every(isUsableEmbedding);

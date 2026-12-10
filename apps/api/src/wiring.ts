@@ -80,6 +80,7 @@ import {
   createRateLimitRepository,
   createPurgeRepository,
   createOrgPlanRepository,
+  createOperatorUsageRepository,
   createUsageRepository,
   createMeterReportRepository,
   type StripeUsageMeter,
@@ -327,6 +328,7 @@ import {
   type ApprovalReminderSweeper,
 } from './services/approval-reminder-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
+import { gatedCompile, type OperatorKeyGate } from './services/operator-ai-key.js';
 import type { ByokService } from './services/byok-service.js';
 import { createDescribeDraftService } from './services/describe-draft-service.js';
 import { createSandboxLiveService } from './services/sandbox-live-service.js';
@@ -608,6 +610,17 @@ export interface Wiring {
   >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
+  /**
+   * Multi mode only (REQ-754): which of the api's own model calls spend the operator's key, so
+   * they run only on an org plan that grants it and are booked. A recorded compiler or a mock
+   * embedder spends none; single mode passes nothing.
+   */
+  readonly operatorKeySpend?: {
+    /** The compiler's model, when the compiler calls a live model on AI_API_KEY. */
+    readonly compileModel: string | null;
+    /** EMBEDDINGS_PROVIDER=openai, on the operator's EMBEDDINGS_API_KEY. */
+    readonly embeddings: boolean;
+  };
   /** What `GET /ops/flags` reports; main.ts passes the config's, tests get the graded defaults. */
   readonly flags?: FlagsResponse;
   /** Which keys this api accepts, `live` or `test` (REQ-212); `test` when absent. */
@@ -1219,6 +1232,33 @@ export function createConnectionCodeExchange(
   };
 }
 
+/** The request's org plan grant and its operator-key booking (REQ-754 part two). */
+function operatorKeyGateOf(w: Wiring, hooks: ReturnType<typeof apiHooks>): OperatorKeyGate {
+  const uow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      plans: createOrgPlanRepository(ex, currentScope()),
+      usage: createOperatorUsageRepository(ex, currentScope()),
+    }),
+    hooks,
+  );
+  return {
+    granted: async () =>
+      (
+        await uow.transaction(async ({ plans }) => ({
+          ok: true,
+          granted: await plans.operatorAiKey(),
+        }))
+      ).granted,
+    book: async (usage) => {
+      await uow.transaction(async ({ usage: books }) => {
+        await books.book(usage);
+        return { ok: true };
+      });
+    },
+  };
+}
+
 function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
   if (w.embedder === undefined)
     throw new Error('RELAY_KNOWLEDGE_BASE is on but the api was wired without an embedder');
@@ -1232,6 +1272,9 @@ function knowledgeBaseServiceOf(w: Wiring, hooks: ReturnType<typeof apiHooks>) {
       hooks,
     ),
     embedder: w.embedder,
+    ...(w.operatorKeySpend?.embeddings === true
+      ? { operatorKey: operatorKeyGateOf(w, hooks) }
+      : {}),
     onEmbedFailure: (err, base) => {
       w.logger.warn({ err, knowledge_base: base }, 'knowledge base embedding failed');
     },
@@ -2163,10 +2206,16 @@ export function wireApi(w: Wiring): WiredApi {
     gitWorkflows,
   });
   // REQ-562: the compiler writes into a builder draft only, so the graded route stays v1's.
+  // REQ-754: in multi mode a live compiler runs on the operator's key only on a granted plan.
+  const compileModel = w.operatorKeySpend?.compileModel ?? null;
+  const compileFn =
+    w.compile === undefined || compileModel === null
+      ? w.compile
+      : gatedCompile(w.compile, operatorKeyGateOf(w, hooks), compileModel);
   const describeService =
-    w.compile === undefined
+    compileFn === undefined
       ? undefined
-      : createDescribeDraftService({ compile: w.compile, builder: builderService });
+      : createDescribeDraftService({ compile: compileFn, builder: builderService });
   // Flags are recorded either way; they go out as deliveries only with RELAY_WEBHOOKS (REQ-598).
   const spendAnomalies: SpendAnomalySweeper | undefined =
     production && flagOn(flags.flags, 'RELAY_SPEND_ANOMALIES')
@@ -2804,10 +2853,11 @@ export function wireApi(w: Wiring): WiredApi {
         : []),
       compileRoutes(
         createCompileController(
-          w.compile === undefined
+          compileFn === undefined
             ? undefined
-            : createCompileService({ compile: w.compile, workflows }),
+            : createCompileService({ compile: compileFn, workflows }),
         ),
+        production,
       ),
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,

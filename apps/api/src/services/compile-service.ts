@@ -1,17 +1,25 @@
 import { randomBytes } from 'node:crypto';
 import type { WorkflowRecord } from '@relay/db';
-import { assertNever, UpstreamError } from '@relay/engine';
+import { assertNever, UpstreamError, type AiResponse } from '@relay/engine';
 import type { CompileResult, DraftIdentity } from '@relay/nl-compiler';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
+import { AiKeyRequiredError, aiKeyRequired } from './operator-ai-key.js';
 import { fail, ok, type Result } from './result.js';
 import type { WorkflowService } from './workflow-service.js';
 
 /** A compile result, with the recorded answer's label when the model's answer was a replay (REQ-551). */
 export type CompileAnswer = CompileResult & { readonly recorded?: string };
 
-/** The compiler with its model already bound; main.ts builds it (addons.md section 2). */
-export type CompileFn = (description: string, identity: DraftIdentity) => Promise<CompileAnswer>;
+/**
+ * The compiler with its model already bound; main.ts builds it (addons.md section 2). `onAnswer`
+ * sees each model answer, so a metered caller can book it (REQ-754).
+ */
+export type CompileFn = (
+  description: string,
+  identity: DraftIdentity,
+  onAnswer?: (response: AiResponse) => void,
+) => Promise<CompileAnswer>;
 
 export type CompileOutcome =
   | {
@@ -62,6 +70,7 @@ export function createCompileService(deps: {
       try {
         result = await deps.compile(description, identity());
       } catch (err) {
+        if (err instanceof AiKeyRequiredError) return aiKeyRequired(err);
         if (!(err instanceof UpstreamError)) throw err;
         log.warn({ err_code: err.code }, 'compile model call failed');
         return fail('compile_upstream_failed', `The model call failed: ${err.code}`);

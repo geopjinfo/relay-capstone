@@ -9,8 +9,11 @@ import type { CompileController } from '../controllers/compile-controller.js';
 import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
 
-/** POST /workflows/compile (REQ-101). A platform route, so it needs the Bearer token (REQ-107). */
-export function compileRoutes(controller: CompileController): RouteRegistrar {
+/**
+ * POST /workflows/compile (REQ-101). A platform route, so it needs the Bearer token (REQ-107).
+ * Production adds 403 ai_key_required, sent only in multi mode (REQ-754); graded stays as it was.
+ */
+export function compileRoutes(controller: CompileController, production = false): RouteRegistrar {
   return (app) => {
     app.post(
       '/workflows/compile',
@@ -25,6 +28,7 @@ export function compileRoutes(controller: CompileController): RouteRegistrar {
             201: CompileDraftResponse,
             400: ErrorBody,
             401: ErrorBody,
+            ...(production ? { 403: ErrorBody } : {}),
             404: ErrorBody,
             409: ErrorBody,
             413: ErrorBody,

@@ -17,7 +17,13 @@ export interface Embedder {
   readonly model: string;
   /**
    * One EMBEDDING_DIMS-long vector per text, in order. A provider failure throws UpstreamError;
-   * the caller owns the timeout through `signal`.
+   * the caller owns the timeout through `signal`. A provider that charges calls `onUsage` with each
+   * answered request's input tokens, so a metered caller books what was spent even when a later
+   * request fails (REQ-754).
    */
-  embed(texts: readonly string[], signal: AbortSignal): Promise<number[][]>;
+  embed(
+    texts: readonly string[],
+    signal: AbortSignal,
+    onUsage?: (promptTokens: number) => void,
+  ): Promise<number[][]>;
 }
