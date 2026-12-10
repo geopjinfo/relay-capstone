@@ -215,11 +215,11 @@ export function WorkflowsExplorer(props: {
         titleId="workflows-title"
         title="Workflows"
         eyebrow={
-          current !== undefined
-            ? `Project · ${current.name}`
-            : list.isSuccess
-              ? countLine(list.workflows, list.hasMore)
-              : 'All projects'
+          list.isSuccess
+            ? `${current === undefined ? '' : `Project · ${current.name} · `}${countLine(list.workflows, list.hasMore)}`
+            : current === undefined
+              ? 'All projects'
+              : `Project · ${current.name}`
         }
         help={<ConceptHelp term="Workflow" />}
         actions={
@@ -280,6 +280,12 @@ export function WorkflowsExplorer(props: {
                   : 'No workflows in this project.'}
               </p>
             ))}
+          {/* Mounted from the start, so a screen reader announces the text when it appears. */}
+          <p role="status" className="m-0 text-sm text-fg-muted empty:hidden">
+            {stats.isError
+              ? 'The 24-hour stats couldn’t load, so those columns are blank. The list still works.'
+              : null}
+          </p>
           {!missing && list.workflows.length > 0 ? (
             <Panel
               titleId="workflow-list-title"
@@ -320,12 +326,6 @@ export function WorkflowsExplorer(props: {
                       }`}
                 </p>
               </div>
-              {/* Mounted from the start, so a screen reader announces the text when it appears. */}
-              <p role="status" className={`m-0 text-sm text-fg-muted empty:hidden ${PANEL_PAD}`}>
-                {stats.isError
-                  ? 'The 24-hour stats couldn’t load, so those columns are blank. The list still works.'
-                  : null}
-              </p>
               {shown.length === 0 && (
                 <p className={`m-0 flex flex-wrap items-center gap-2 ${PANEL_PAD}`}>
                   No workflow{list.hasMore ? ' loaded so far' : ''} matches “{q.trim()}”.
@@ -435,14 +435,7 @@ export function WorkflowsExplorer(props: {
                 </div>
               )}
             </Panel>
-          ) : (
-            // Stats failures still get said before the list has rows.
-            <p role="status" className="m-0 text-sm text-fg-muted empty:hidden">
-              {stats.isError
-                ? 'The 24-hour stats couldn’t load, so those columns are blank. The list still works.'
-                : null}
-            </p>
-          )}
+          ) : null}
         </div>
       </div>
     </section>
