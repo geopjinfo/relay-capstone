@@ -741,7 +741,12 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   const leases = createLeaseService(
     uow,
-    { ...config.lease, features, ...(config.concurrencyKeys ? { concurrencyKeys: true } : {}) },
+    {
+      ...config.lease,
+      features,
+      ...(config.concurrencyKeys ? { concurrencyKeys: true } : {}),
+      ...(config.fairClaim === null ? {} : { fairClaim: config.fairClaim }),
+    },
     { log: logger, metrics },
   );
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its

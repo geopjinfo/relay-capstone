@@ -269114,6 +269114,7 @@
                               "RELAY_WORKSPACE_TEMPLATES",
                               "RELAY_AI_INSIGHTS_WORDING",
                               "RELAY_CONCURRENCY_KEYS",
+                              "RELAY_FAIR_CLAIM",
                               "RELAY_THROTTLE_KEYS",
                               "RELAY_BYOK"
                             ]
@@ -272404,6 +272405,7 @@
                               "RELAY_WORKSPACE_TEMPLATES",
                               "RELAY_AI_INSIGHTS_WORDING",
                               "RELAY_CONCURRENCY_KEYS",
+                              "RELAY_FAIR_CLAIM",
                               "RELAY_THROTTLE_KEYS",
                               "RELAY_BYOK"
                             ]
@@ -274548,6 +274550,7 @@
                               "RELAY_WORKSPACE_TEMPLATES",
                               "RELAY_AI_INSIGHTS_WORDING",
                               "RELAY_CONCURRENCY_KEYS",
+                              "RELAY_FAIR_CLAIM",
                               "RELAY_THROTTLE_KEYS",
                               "RELAY_BYOK"
                             ]

@@ -892,6 +892,41 @@ describe('worker AI budgets config (REQ-417)', () => {
     );
   });
 
+  it('REQ-742: the fair claim is on only with its flag, never under graded, and not with keys or batches', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadWorkerConfig(PROD).fairClaim).toBeNull();
+    expect(loadWorkerConfig({ ...PROD, RELAY_FAIR_CLAIM: 'true' }).fairClaim).toEqual({
+      orgCap: null,
+    });
+    expect(
+      loadWorkerConfig({ ...PROD, RELAY_FAIR_CLAIM: 'true', RELAY_FAIR_ORG_CAP: '4' }).fairClaim,
+    ).toEqual({ orgCap: 4 });
+    expect(errorFor({ ...BASE, RELAY_FAIR_CLAIM: 'true' }).variables).toContain('RELAY_FAIR_CLAIM');
+    expect(
+      errorFor({ ...PROD, RELAY_FAIR_CLAIM: 'true', RELAY_CONCURRENCY_KEYS: 'true' }).variables,
+    ).toEqual(['RELAY_FAIR_CLAIM']);
+    expect(
+      errorFor({
+        ...PROD,
+        RELAY_FAIR_CLAIM: 'true',
+        WORKER_CONCURRENCY: '4',
+        DATABASE_POOL_MAX: '8',
+        RELAY_CLAIM_BATCH: '2',
+      }).variables,
+    ).toEqual(['RELAY_FAIR_CLAIM']);
+    const FAIR = { ...PROD, RELAY_FAIR_CLAIM: 'true' };
+    expect(errorFor({ ...FAIR, RELAY_FAIR_ORG_CAP: '0' }).variables).toEqual([
+      'RELAY_FAIR_ORG_CAP',
+    ]);
+    // Above Postgres's int range every claim would fail at the cast, so refuse it at start.
+    expect(errorFor({ ...FAIR, RELAY_FAIR_ORG_CAP: '2147483648' }).variables).toEqual([
+      'RELAY_FAIR_ORG_CAP',
+    ]);
+    expect(errorFor({ ...PROD, RELAY_FAIR_ORG_CAP: '4' }).variables).toEqual([
+      'RELAY_FAIR_ORG_CAP',
+    ]);
+  });
+
   it('REQ-266: the worker counts throttled starts only with both flags on, and never under graded', () => {
     const PROD = { ...BASE, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_THROTTLE_KEYS: 'true' }).variables).toEqual([

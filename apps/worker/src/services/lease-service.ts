@@ -37,6 +37,11 @@ export interface LeaseSettings {
    * concurrency key goes over its limit. Off, the claim statements are the graded ones.
    */
   readonly concurrencyKeys?: boolean;
+  /**
+   * RELAY_FAIR_CLAIM (REQ-742): claim with the fair claim, one job per transaction, holding each
+   * org under `orgCap` live leases when set. Off, the claim statements are the graded ones.
+   */
+  readonly fairClaim?: { readonly orgCap: number | null };
 }
 
 export interface LeaseServiceDeps {
@@ -63,6 +68,7 @@ export interface LeaseRepositories {
     JobRepository,
     | 'claimNext'
     | 'claimKeyed'
+    | 'claimFair'
     | 'claimBatch'
     | 'heartbeat'
     | 'release'
@@ -181,6 +187,22 @@ export function createLeaseService(
 
   /** One claim transaction; the keyed claim re-polls a few times while contended. */
   async function claimOnce(): Promise<{ claimed: ClaimOutcome | null; capped: boolean }> {
+    const fair = settings.fairClaim;
+    if (fair !== undefined) {
+      return uow.transaction(async (repos) => {
+        const claimed = await repos.jobs.claimFair(
+          settings.owner,
+          settings.leaseMs,
+          fair.orgCap,
+          settings.features ?? [],
+        );
+        return {
+          ok: true,
+          claimed,
+          capped: claimed !== null && (await endIfCapped(repos, claimed)),
+        };
+      });
+    }
     if (settings.concurrencyKeys !== true) {
       return uow.transaction(async (repos) => {
         const claimed = await repos.jobs.claimNext(
@@ -227,8 +249,9 @@ export function createLeaseService(
     settings,
     claim,
     async claimMany(limit) {
-      // The keyed claim takes one job per transaction (D-1695), each committed before the next.
-      if (settings.concurrencyKeys === true) {
+      // The keyed and fair claims take one job per transaction (D-1695, D-2015), each committed
+      // before the next, so the next one counts its lease.
+      if (settings.concurrencyKeys === true || settings.fairClaim !== undefined) {
         const leases: Lease[] = [];
         while (leases.length < limit) {
           const lease = await claim();

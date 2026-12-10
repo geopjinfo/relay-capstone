@@ -6824,6 +6824,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Trade-off:** none on the claim: the worker's qual is the constant `true`, so the plan and SKIP LOCKED are unchanged. The trigger and seed inserts run as the owner and the org cascade runs as the owner, so RLS doesn't touch them.
 - **SQL sign-off:** a separate reviewer read the RLS block against the claim statement, the roles and the lint, and signed off on George's behalf. One comment nit is fixed. `fair-claim.int` runs the claim as `relay_worker`; `rls-coverage.int` and the api leak suite pass.
 
+## D-2015 The worker turns on the fair claim alone, one job per transaction (REQ-742 part two)
+- **Date:** 2026-12-10
+- **Decision:** `RELAY_FAIR_CLAIM` (worker only, off by default, refused under graded) makes the lease service call `claimFair` for every claim and take a batch one job per transaction, as the keyed claim does. `RELAY_FAIR_ORG_CAP` (1 or more, unset for none) is the per-org cap. The worker refuses the flag with `RELAY_CONCURRENCY_KEYS` and with `RELAY_CLAIM_BATCH` above 1.
+- **Why:** the fair claim's ordering counts committed leases, so one job per committed transaction is what lets the next claim see the last one. The keyed claim and the fair claim each pick the next job by their own rule; mixing them in one statement is REQ-744's work, so until then the worker refuses the pair rather than silently picking one. Only workers read the flag; the api enqueues the same rows either way, so workers can switch one at a time.
+- **Trade-off:** a worker with the flag pays one claim transaction per job where a batch would have taken several. During a rolling switch, workers with and without the flag claim from the same queue: the unflagged ones still take the oldest job first, so fairness holds only once every worker has it.
+
 ## D-2108 Abuse reports go to info@georgepj.me
 - **Date:** 2026-12-10
 - **Decision:** REQ-784. `ABUSE_ADDRESS` in `apps/site/src/legal.ts` and every page that shows it (landing footer, terms, privacy, acceptable use) use `info@georgepj.me`, replacing the `abuse@georgepj.me` that D-2104 named. Terms and acceptable use move to version 2026-12-10, since the address is part of their text.

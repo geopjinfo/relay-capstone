@@ -1738,6 +1738,10 @@ With `RELAY_INTAKE_HOLD` on as well, a held run's job is parked with its key and
 
 To see why one queued run isn't starting, read `GET /runs/{runId}/wait-reason` (scope `runs:read`, REQ-382). `waiting` names the key, its limit and how many of its runs hold a lease; null means the key has room, the run isn't due yet, it isn't keyed, it already holds a lease, or it is parked (an intake hold included), so look at worker capacity or the hold instead. Run detail shows the same as a chip beside the status.
 
+## Fair claim
+
+Off by default (REQ-742, D-2014, D-2015), for multi-tenant installs where one org's backlog must not hold up the others. Set `RELAY_FAIR_CLAIM=true` (refused under `graded`) on every worker and restart them; the api needs nothing. Optionally set `RELAY_FAIR_ORG_CAP` to the most live leases one org may hold; the cap is soft, so racing claims can pass it by a few. A worker refuses to start with the flag and `RELAY_CONCURRENCY_KEYS`, or with `RELAY_CLAIM_BATCH` above 1. Until every worker has the flag, the ones without it still take the oldest job first. To turn it off, unset the flag and restart the workers.
+
 ## Throttle keys
 
 Off by default (REQ-266, D-1697), and it needs concurrency keys on. Turn it on for the workers first: set `RELAY_THROTTLE_KEYS=true` next to `RELAY_CONCURRENCY_KEYS=true` (both refused under `graded`) on every worker and restart them, then on the api. Either process refuses to start with the throttle flag alone. A throttled run requires the `throttle_keys` feature, so a worker without both flags never takes one. Then add `"throttle": {"key": "{{trigger.body.customer_id}}", "limit": 10, "period_seconds": 60}` to a workflow's `trigger` and publish it; runs started after that carry it.

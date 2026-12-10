@@ -5852,4 +5852,9 @@ Part one (D-2014): the claim statement, not yet used by the worker.
 - An org with `orgCap` live leases is skipped; null means no cap. The cap is soft: claimers racing in one org each see committed leases only, and a reclaim ignores it. With one org it takes the job `claimNext` would.
 - It keeps `FOR UPDATE SKIP LOCKED`, the eligibility rules (`claimableRun`, the priority credit) and the lease write, locks only the job it takes, and updates its org's mark with `SKIP LOCKED` after the run lock, so claimers in one org never wait on each other.
 - It stays inside the claim budget with one org's deep backlog: orgs are found by a loose index scan of `jobs_ready_org_run_at_idx`.
-- Part two: the worker uses it behind `RELAY_FAIR_CLAIM`, off by default, and the REQ-740 drill is re-run with it on.
+
+Part two (D-2015): the worker uses it.
+- With `RELAY_FAIR_CLAIM=true` (refused under graded) the worker claims with `claimFair`, one job per transaction, and `RELAY_FAIR_ORG_CAP` sets the per-org cap (unset: none). Off, the worker sends the graded claim statements unchanged.
+- The worker refuses the flag with `RELAY_CONCURRENCY_KEYS` or with `RELAY_CLAIM_BATCH` above 1, and `RELAY_FAIR_ORG_CAP` without the flag.
+
+Part three: the REQ-740 drill re-run with the flag on, with each tenant in its own org.
