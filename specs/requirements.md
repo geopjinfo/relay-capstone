@@ -5676,4 +5676,7 @@ Part two (D-2015): the worker uses it.
 - With `RELAY_FAIR_CLAIM=true` (refused under graded) the worker claims with `claimFair`, one job per transaction, and `RELAY_FAIR_ORG_CAP` sets the per-org cap (unset: none). Off, the worker sends the graded claim statements unchanged.
 - The worker refuses the flag with `RELAY_CONCURRENCY_KEYS` or with `RELAY_CLAIM_BATCH` above 1, and `RELAY_FAIR_ORG_CAP` without the flag.
 
-Part three: the REQ-740 drill re-run with the flag on, with each tenant in its own org.
+Part three (D-2022): the REQ-740 drill re-run with the flag on, with each tenant in its own org.
+- `pnpm drill:noisy-neighbour --claim fair` runs the workers with `RELAY_FAIR_CLAIM`, `--org-cap` sets `RELAY_FAIR_ORG_CAP`, and `--profile production` runs both arms outside graded; it refuses `--claim fair` with `--workspaces default` or under graded, and `--org-cap` without `--claim fair`.
+- `--kill` crashes one worker with SIGKILL a third of the way into each flood, starts a replacement, and fails the drill unless `pack/scripts/duplication_check.py` passes at the end; each run sends its own notify payload so the check counts one per run.
+- With the flag on, B's p95 queue wait under A's 10,000-run flood is within 2x its near-idle value at 1 and 3 workers, with 0 duplicates after the kill (E-037); the flag stays off by default.

@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Fair claim drill (v3, REQ-742 part three, D-2022): `pnpm drill:noisy-neighbour` takes `--claim fair`, `--org-cap`, `--profile` and `--kill` (kill -9 mid-flood, then the duplication check). With the fair claim, the light org's p95 wait under a 10,000-run flood drops from minutes to about 20 ms, with 0 duplicates after the kill (EXPERIMENTS.md E-037). The flag stays off by default.
 - Fair claim for workers (v3, REQ-742 part two, D-2015): `RELAY_FAIR_CLAIM=true` (off by default, refused under graded) makes the worker claim with the fair claim, one job per transaction; `RELAY_FAIR_ORG_CAP` caps one org's live leases. The worker refuses it with concurrency keys or a claim batch above 1. Off, the claim is unchanged.
 - Fair claim statement (v3, REQ-742 part one, D-2014): `claimFair` serves the org with the fewest live leases and, among those, the one served longest ago, with an optional per-org cap, keeping SKIP LOCKED and the expired-lease-first rule. Migration 0159 adds `org_claim_marks`, with RLS on, a worker policy and the api org policy. Nothing calls it yet.
 - ASVS L2 re-run in multi mode (REQ-768 part two, D-2109): every requirement in `docs/asvs-l2-report.md` gets a multi-mode verdict (160 Met, 9 Partial, 1 Not met, 17 Exception, 66 N/A) backed by the API and database leak suites, and the B17 threat rows whose REQs landed move to Built or Partial.
