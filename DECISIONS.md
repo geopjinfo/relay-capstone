@@ -7397,3 +7397,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `TableSkeleton` renders an `aria-hidden` table with the list's column heads and six rows of pulsing bars inside one `role=status` "Loading...", using the global table styles, so it lines up with the table that replaces it. The runs and workflows lists use it in place of `Loading`.
 - **Why:** the app preview audit's Runs list row asks for skeleton rows on first load. Three short bars and then a full table made the page jump; the same heads and row height keep the layout still.
 - **Trade-off:** the column names live twice (the skeleton list and the real `<th>`s); a test pins both lists so a renamed column shows up.
+
+## D-2279 Status chips cross-fade on a status change
+- **Date:** 2026-12-10
+- **Decision:** `.status-badge` transitions `color` and `background-color` over `--dur-watch`, and `StatusChip` keys its icon and label by status, fading them in with `chip-swap` only when the status changed after the chip first rendered (derived state during render, no effect). Cut motion drops both.
+- **Why:** the app preview audit's Runs list row asks the chip to cross-fade when a run finishes. The row flash (REQ-352) says something changed; the chip easing to its new colour says what.
+- **Trade-off:** the chip gains one inner span; tests that read its text are unaffected. A chip remounted by its list (a new page) draws still, which is the point: only a change seen in place fades.
