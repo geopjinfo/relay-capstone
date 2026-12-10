@@ -1,0 +1,175 @@
+import { Menu } from '@base-ui/react/menu';
+import { useRouter } from '@tanstack/react-router';
+import type { MyOrgs } from '@relay/contract';
+import { useState, type JSX } from 'react';
+import {
+  currentSpace,
+  useActiveWorkspace,
+  useCreateOrg,
+  useCreateWorkspace,
+  useEnterWorkspace,
+  useForgetUnusableWorkspace,
+  useMyOrgs,
+} from '../hooks/use-org-settings.js';
+import { CreateSpaceDialog } from '../routes/org/create-space-dialog.js';
+import { buttonClass } from './button.js';
+import { useToast } from './toaster.js';
+
+const ITEM =
+  'flex cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-fg no-underline data-highlighted:bg-hover';
+const LABEL = 'label-caps px-2 pt-2 pb-1 text-fg-muted';
+
+/**
+ * The header's org and workspace menu (REQ-731): every org the user is in with its active
+ * workspaces, the current one checked, and create entries where the user may create. Picking a
+ * workspace makes this tab send it with every call and reloads what the pages show. Hidden
+ * when the api has no `/me/orgs` (single mode before v3).
+ */
+export function OrgSwitcher(): JSX.Element | null {
+  const switchTo = useEnterWorkspace();
+  const router = useRouter();
+  const orgs = useMyOrgs();
+  const active = useActiveWorkspace();
+  const [creating, setCreating] = useState<'org' | 'workspace' | null>(null);
+  const here = orgs.data ? currentSpace(orgs.data, active) : null;
+  const createWorkspace = useCreateWorkspace(here?.org.slug ?? null);
+  const createOrg = useCreateOrg();
+  const toast = useToast();
+  useForgetUnusableWorkspace(orgs.data);
+
+  if (!orgs.data || here === null || switchTo === null) return null;
+  const data = orgs.data;
+
+  const enter = (workspaceId: string): void => {
+    if (workspaceId === here.workspace?.id && active !== null) return;
+    switchTo(workspaceId);
+    // The overview is the one page sure to exist in the new workspace.
+    void router.navigate({ to: '/' });
+  };
+  const canAddWorkspace = here.org.role === 'owner' || here.org.role === 'admin';
+  const label = here.workspace ? `${here.org.name} / ${here.workspace.name}` : here.org.name;
+  // Moves in only once the re-read list has what was made: a pick the list lacks would be
+  // dropped as unusable. A list that lags gets a word instead of a silent close.
+  const enterOnceListed = (name: string, pick: (fresh: MyOrgs) => string | null): void => {
+    void orgs.refetch().then((fresh) => {
+      setCreating(null);
+      const id = fresh.data ? pick(fresh.data) : null;
+      if (id !== null) {
+        enter(id);
+        return;
+      }
+      toast({
+        title: `${name} was created`,
+        description: 'It isn’t in the menu yet. Reload the page to open it.',
+        tone: 'error',
+      });
+    });
+  };
+  const open = (kind: 'org' | 'workspace'): void => {
+    createWorkspace.reset();
+    createOrg.reset();
+    setCreating(kind);
+  };
+
+  return (
+    <>
+      <Menu.Root modal={false}>
+        <Menu.Trigger className={buttonClass('secondary', 'max-w-72 truncate text-left')}>
+          <span className="sr-only">Organization and workspace: </span>
+          {label}
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner align="start" sideOffset={4} className="z-20">
+            <Menu.Popup className="max-h-[70vh] max-w-[calc(100vw-2rem)] overflow-auto rounded-control border border-border-strong bg-surface p-1 text-sm shadow-popover">
+              <Menu.RadioGroup
+                value={here.workspace?.id ?? ''}
+                onValueChange={(value: unknown) => {
+                  if (typeof value === 'string') enter(value);
+                }}
+              >
+                {data.orgs.map((org) => (
+                  <Menu.Group key={org.id}>
+                    <Menu.GroupLabel className={LABEL}>
+                      {org.name}
+                      {org.personal && ' (personal)'}
+                    </Menu.GroupLabel>
+                    {org.workspaces
+                      .filter((w) => !w.archived)
+                      .map((w) => (
+                        <Menu.RadioItem key={w.id} value={w.id} className={ITEM} closeOnClick>
+                          <span className="w-4" aria-hidden="true">
+                            <Menu.RadioItemIndicator>✓</Menu.RadioItemIndicator>
+                          </span>
+                          {w.name}
+                        </Menu.RadioItem>
+                      ))}
+                  </Menu.Group>
+                ))}
+              </Menu.RadioGroup>
+              {(canAddWorkspace || data.can_create_org) && (
+                <Menu.Separator className="my-1 border-t border-border" />
+              )}
+              {canAddWorkspace && (
+                <Menu.Item
+                  className={ITEM}
+                  onClick={() => {
+                    open('workspace');
+                  }}
+                >
+                  New workspace in {here.org.name}
+                </Menu.Item>
+              )}
+              {data.can_create_org && (
+                <Menu.Item
+                  className={ITEM}
+                  onClick={() => {
+                    open('org');
+                  }}
+                >
+                  New organization
+                </Menu.Item>
+              )}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+      {creating !== null && (
+        <CreateSpaceDialog
+          kind={creating}
+          open
+          orgSlug={creating === 'workspace' ? here.org.slug : null}
+          busy={createWorkspace.isPending || createOrg.isPending}
+          error={creating === 'workspace' ? createWorkspace.error : createOrg.error}
+          onCancel={() => {
+            setCreating(null);
+          }}
+          onCreate={(body) => {
+            if (creating === 'workspace') {
+              createWorkspace.mutate(body, {
+                onSuccess: (made) => {
+                  enterOnceListed(body.name, (fresh) =>
+                    fresh.orgs.some((o) => o.workspaces.some((w) => w.id === made.id))
+                      ? made.id
+                      : null,
+                  );
+                },
+              });
+              return;
+            }
+            createOrg.mutate(body, {
+              onSuccess: () => {
+                enterOnceListed(
+                  body.name,
+                  (fresh) =>
+                    fresh.orgs
+                      .find((o) => o.slug === body.slug)
+                      ?.workspaces.find((w) => !w.archived)?.id ?? null,
+                );
+              },
+            });
+          }}
+        />
+      )}
+    </>
+  );
+}

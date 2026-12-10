@@ -44,6 +44,8 @@ export interface ApiClientDeps {
   onSessionEnded?: () => void;
   newRequestId?: () => string;
   timeoutMs?: number;
+  /** The tab's chosen workspace, sent as `X-Relay-Workspace` once one is picked (REQ-731). */
+  workspace?: { get: () => string | null };
 }
 
 export interface RequestOptions {
@@ -119,9 +121,16 @@ function parseBody(text: string): Parsed {
   }
 }
 
+const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 export function createApiClient(deps: ApiClientDeps): ApiClient {
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
   const timeoutMs = deps.timeoutMs ?? API_TIMEOUT_MS;
+  const workspaceHeader = (): Record<string, string> => {
+    const id = deps.workspace?.get() ?? null;
+    // Storage another script on the origin could edit: only an id-shaped value goes out.
+    return id === null || !WORKSPACE_ID.test(id) ? {} : { 'x-relay-workspace': id };
+  };
 
   return {
     async openRunEvents(lastEventId, signal, session) {
@@ -133,6 +142,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
           'x-relay-csrf': '1',
           ...(lastEventId === '' ? {} : { 'last-event-id': lastEventId }),
           ...(session === undefined ? {} : { [RUN_EVENT_SESSION_HEADER]: session }),
+          ...workspaceHeader(),
         },
         signal,
       });
@@ -153,6 +163,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
         'x-request-id': requestId,
         // A signed-in change must carry it (REQ-217); only script on this origin can add it.
         'x-relay-csrf': '1',
+        ...workspaceHeader(),
       };
       const token = options.cookieOnly === true ? null : deps.tokens.get();
       if (token !== null) headers.authorization = `Bearer ${token}`;
