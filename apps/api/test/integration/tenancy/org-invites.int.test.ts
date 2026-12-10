@@ -167,7 +167,7 @@ describe('org invites, part one (REQ-732, D-2205)', () => {
     expect(codeOf(existing.body)).toBe('already_member');
     expect(await mailTo(email)).toEqual([]);
     expect(await mailTo(mo.email)).toEqual([]);
-    // A refusal rolls back the link issued before it, so it uses none of the address's limit.
+    // The org's refusals come before the link is issued, so they use none of the address's limit.
     const links = await owner.db
       .selectFrom('account_tokens')
       .select('id')
@@ -224,6 +224,7 @@ describe('org invites, part one (REQ-732, D-2205)', () => {
     // Each spelled differently: the limit counts the address, not the text sent.
     const spelled = (i: number) =>
       email.replace(/[a-z]/g, (ch, at: number) => ((i >> (at % 6)) & 1 ? ch.toUpperCase() : ch));
+    let fifth = '';
     for (let i = 0; i < 5; i += 1) {
       const res = await send(ana, 'POST', `/orgs/${slug}/invites`, {
         email: ` ${spelled(i)} `,
@@ -231,6 +232,7 @@ describe('org invites, part one (REQ-732, D-2205)', () => {
         workspaces: [],
       });
       expect(res.statusCode, res.body).toBe(201);
+      fifth = OrgInvite.parse(JSON.parse(res.body)).id;
     }
     const sixth = await send(ana, 'POST', `/orgs/${slug}/invites`, {
       email: spelled(5),
@@ -240,11 +242,35 @@ describe('org invites, part one (REQ-732, D-2205)', () => {
     expect(sixth.statusCode).toBe(429);
     expect(sixth.headers['retry-after']).toBe('3600');
     expect(await mailTo(email)).toHaveLength(5);
-    // The 429 comes after the invite row is written; the refusal rolls it back with no link.
+    // The 429 comes after the sixth invite replaced the fifth; the refusal rolls that back, so
+    // the fifth, whose mail went out, is still the open one.
     const open = OrgMembers.parse(
       JSON.parse((await send(ana, 'GET', `/orgs/${slug}/members`)).body),
     ).invites.filter((i) => i.email === email);
-    expect(open).toHaveLength(1);
+    expect(open.map((i) => i.id)).toEqual([fifth]);
+    const links = await owner.db
+      .selectFrom('account_tokens')
+      .select('id')
+      .where('purpose', '=', 'invite')
+      .where('email', '=', email)
+      .execute();
+    expect(links).toHaveLength(5);
+  });
+
+  it('REQ-732: two orgs inviting one address at once share its last link of the hour', async () => {
+    const third = SwitcherOrg.parse(
+      JSON.parse((await send(ana, 'POST', '/orgs', { name: 'Third', slug: `third-${slug}` })).body),
+    );
+    const email = `${randomUUID().slice(0, 8)}@person.test`;
+    const body = { email, org_role: 'member', workspaces: [] };
+    for (let i = 0; i < 4; i += 1) {
+      expect((await send(ana, 'POST', `/orgs/${slug}/invites`, body)).statusCode).toBe(201);
+    }
+    const both = await Promise.all([
+      send(ana, 'POST', `/orgs/${slug}/invites`, body),
+      send(ana, 'POST', `/orgs/${third.slug}/invites`, body),
+    ]);
+    expect(both.map((r) => r.statusCode).sort()).toEqual([201, 429]);
     const links = await owner.db
       .selectFrom('account_tokens')
       .select('id')

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, createOrgInviteRepository, type OrgInviteRepository } from '@relay/db';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
@@ -247,6 +248,35 @@ describe('org invite repository (REQ-732, D-2205)', () => {
       `SELECT revoked_at IS NOT NULL AS revoked FROM org_invites WHERE id = 'inv_houropen'`,
     );
     expect(kept.rows).toEqual([{ revoked: false }]);
+  });
+
+  it('REQ-732: lockFor holds an address across orgs until commit, and other addresses go by', async () => {
+    const kdb = createDb(apiPool);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    let locked: () => void = () => undefined;
+    const isLocked = new Promise<void>((r) => {
+      locked = r;
+    });
+    const first = kdb.transaction().execute(async (tx) => {
+      await createOrgInviteRepository(tx).lockFor('org_inv', 'shared@person.test');
+      locked();
+      await held;
+    });
+    await isLocked;
+    const tryLock = (org: string, email: string) =>
+      kdb.transaction().execute(async (tx) => {
+        await sql`SET LOCAL lock_timeout = '300ms'`.execute(tx);
+        await createOrgInviteRepository(tx).lockFor(org, email);
+      });
+    // Same address from another org waits on the address lock; another address only on the org.
+    await expect(tryLock('org_other', 'shared@person.test')).rejects.toThrow(/lock timeout/);
+    await expect(tryLock('org_other', 'else@person.test')).resolves.toBeUndefined();
+    release();
+    await first;
+    await expect(tryLock('org_other', 'shared@person.test')).resolves.toBeUndefined();
   });
 
   it('REQ-732: the api role reads and writes org_invites only through the functions', async () => {
