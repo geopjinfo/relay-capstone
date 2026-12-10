@@ -134,4 +134,29 @@ describe('per-workspace background loops (REQ-715)', () => {
     await loops[0]?.run();
     expect(fires).toBe(3);
   });
+
+  it('REQ-730: schedules skip archived workspaces; cleanup loops still visit them (D-2143)', () => {
+    const tick = () => Promise.resolve();
+    const loops = perWorkspaceLoops(
+      {
+        scheduler: {
+          fireNext: () => Promise.resolve('idle'),
+          reconcile: () => Promise.resolve({ added: 0, removed: 0 }),
+        },
+      },
+      {
+        limitsSweeper: { sweep: tick },
+        retentionJob: { pass: tick },
+        limitsEveryMs: 10_000,
+        retentionEveryMs: 10_000,
+        log,
+      },
+    );
+    expect(loops.map((l) => [l.name, l.activeOnly === true])).toEqual([
+      ['schedules', true],
+      ['limits', false],
+      ['retention', false],
+    ]);
+  });
 });
+
