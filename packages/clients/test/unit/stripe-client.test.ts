@@ -19,10 +19,10 @@ afterEach(async () => {
   await agent.close();
 });
 
-function reply(path: string, statusCode: number, data: object) {
+function reply(path: string, statusCode: number, data: object, method: 'GET' | 'POST' = 'POST') {
   agent
     .get('https://api.stripe.com')
-    .intercept({ path, method: 'POST' })
+    .intercept({ path, method })
     .reply((opts) => {
       seen.push({
         path,
@@ -165,5 +165,88 @@ describe('Stripe client (REQ-771)', () => {
         idempotencyKey: 'k',
       }),
     ).rejects.toMatchObject({ name: 'StripeError', code: 'invalid_response' });
+  });
+
+  const PRICE = {
+    id: 'price_year',
+    currency: 'usd',
+    unit_amount: 20000,
+    recurring: { interval: 'year' },
+  };
+  const CHANGE = {
+    customerId: 'cus_1',
+    subscriptionId: 'sub_1',
+    itemId: 'si_1',
+    priceId: 'price_year',
+    prorationDate: 1_800_000_000,
+  };
+
+  it('REQ-771: prices and subscriptions are read with a GET that carries no idempotency key', async () => {
+    reply('/v1/prices/price_year', 200, PRICE, 'GET');
+    reply(
+      '/v1/subscriptions/sub_1',
+      200,
+      {
+        id: 'sub_1',
+        items: {
+          data: [
+            { id: 'si_1', current_period_end: 1_802_000_000, price: { ...PRICE, id: 'price_m' } },
+          ],
+        },
+      },
+      'GET',
+    );
+    expect(await stripe().getPrice('price_year')).toEqual({
+      id: 'price_year',
+      currency: 'usd',
+      unitAmount: 20000,
+      interval: 'year',
+    });
+    expect(seen[0]?.headers['idempotency-key']).toBeUndefined();
+    expect(seen[0]?.headers['stripe-version']).toBe(STRIPE_API_VERSION);
+    expect(await stripe().getSubscription('sub_1')).toMatchObject({
+      id: 'sub_1',
+      itemId: 'si_1',
+      currentPeriodEnd: 1_802_000_000,
+      price: { id: 'price_m' },
+    });
+  });
+
+  it('REQ-771: a subscription with more than one item is refused, since Relay made it with one', async () => {
+    const item = { id: 'si_1', current_period_end: 1, price: PRICE };
+    reply('/v1/subscriptions/sub_2', 200, { id: 'sub_2', items: { data: [item, item] } }, 'GET');
+    await expect(stripe().getSubscription('sub_2')).rejects.toMatchObject({
+      code: 'invalid_response',
+    });
+  });
+
+  it('REQ-771: the preview and the change send the same item, price and proration time', async () => {
+    reply('/v1/invoices/create_preview', 200, {
+      amount_due: 18500,
+      currency: 'usd',
+      lines: { data: [{ amount: -1500 }, { amount: 20000 }] },
+    });
+    reply('/v1/subscriptions/sub_1', 200, { id: 'sub_1' });
+    expect(await stripe().previewPriceChange(CHANGE)).toEqual({
+      amountDue: 18500,
+      currency: 'usd',
+      credit: -1500,
+    });
+    expect(Object.fromEntries(seen[0]?.form ?? [])).toEqual({
+      customer: 'cus_1',
+      subscription: 'sub_1',
+      'subscription_details[items][0][id]': 'si_1',
+      'subscription_details[items][0][price]': 'price_year',
+      'subscription_details[proration_date]': '1800000000',
+      'subscription_details[proration_behavior]': 'always_invoice',
+    });
+    await stripe().changePrice(CHANGE, 'relay-change-1');
+    expect(seen[1]?.headers['idempotency-key']).toBe('relay-change-1');
+    expect(Object.fromEntries(seen[1]?.form ?? [])).toEqual({
+      'items[0][id]': 'si_1',
+      'items[0][price]': 'price_year',
+      proration_date: '1800000000',
+      proration_behavior: 'always_invoice',
+    });
   });
 });

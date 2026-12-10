@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Dispatcher } from 'undici';
 import { z } from 'zod';
 import { exchange, type ExchangeResponse } from '../http/exchange.js';
@@ -30,6 +31,64 @@ const errorBody = z.object({
 });
 const session = z.object({ id: z.string(), url: z.url() });
 const customer = z.object({ id: z.string().startsWith('cus_') });
+const recurringPrice = z.object({
+  id: z.string(),
+  currency: z.string(),
+  unit_amount: z.number().int().nonnegative(),
+  recurring: z.object({ interval: z.enum(['day', 'week', 'month', 'year']) }),
+});
+const subscription = z.object({
+  id: z.string(),
+  items: z.object({
+    data: z
+      .array(
+        z.object({
+          id: z.string(),
+          current_period_end: z.number().int(),
+          price: recurringPrice,
+        }),
+      )
+      .min(1),
+  }),
+});
+const preview = z.object({
+  amount_due: z.number().int(),
+  currency: z.string(),
+  lines: z.object({ data: z.array(z.object({ amount: z.number().int() })) }),
+});
+
+/** A recurring price as Stripe holds it: amounts in the currency's smallest unit. */
+export interface StripePrice {
+  readonly id: string;
+  readonly currency: string;
+  readonly unitAmount: number;
+  readonly interval: 'day' | 'week' | 'month' | 'year';
+}
+
+/** The one priced item a Relay subscription has, and when its paid period ends (Unix seconds). */
+export interface StripeSubscription {
+  readonly id: string;
+  readonly itemId: string;
+  readonly price: StripePrice;
+  readonly currentPeriodEnd: number;
+}
+
+/** Switching the subscription's item to another price, prorated as of `prorationDate`. */
+export interface PriceChange {
+  readonly customerId: string;
+  readonly subscriptionId: string;
+  readonly itemId: string;
+  readonly priceId: string;
+  /** Unix seconds; the preview and the change pass the same one so they charge the same. */
+  readonly prorationDate: number;
+}
+
+/** What the switch would charge now: `credit` is the unused time handed back (zero or less). */
+export interface PriceChangePreview {
+  readonly amountDue: number;
+  readonly currency: string;
+  readonly credit: number;
+}
 
 export interface CheckoutRequest {
   readonly customerId: string;
@@ -63,6 +122,11 @@ export interface StripeClient {
     idempotencyKey: string,
   ): Promise<{ readonly id: string; readonly url: string }>;
   sendMeterEvent(event: MeterEvent): Promise<void>;
+  getPrice(priceId: string): Promise<StripePrice>;
+  getSubscription(subscriptionId: string): Promise<StripeSubscription>;
+  previewPriceChange(change: PriceChange): Promise<PriceChangePreview>;
+  /** Invoices the prorated difference at once, so a move to yearly is paid when it is made. */
+  changePrice(change: PriceChange, idempotencyKey: string): Promise<void>;
 }
 
 // Stripe's API takes form bodies; nested keys go in brackets.
@@ -83,21 +147,22 @@ function parsed<T>(schema: z.ZodType<T>, body: unknown): T {
 export function createStripeClient(config: StripeClientConfig): StripeClient {
   const base = (config.baseUrl ?? 'https://api.stripe.com').replace(/\/+$/, '');
 
-  async function post(
+  // A GET passes no form and no key: reads are safe to repeat.
+  async function call(
     path: string,
-    form: Readonly<Record<string, string>>,
-    idempotencyKey: string,
+    form: Readonly<Record<string, string>> | null,
+    idempotencyKey: string | null,
   ): Promise<unknown> {
     const res: ExchangeResponse = await exchange(
       {
-        method: 'POST',
+        method: form === null ? 'GET' : 'POST',
         url: `${base}${path}`,
         headers: {
           authorization: `Bearer ${config.secretKey}`,
           'stripe-version': STRIPE_API_VERSION,
-          'idempotency-key': idempotencyKey,
+          ...(idempotencyKey === null ? {} : { 'idempotency-key': idempotencyKey }),
         },
-        form,
+        ...(form === null ? {} : { form }),
       },
       {
         timeoutMs: config.timeoutMs,
@@ -117,6 +182,20 @@ export function createStripeClient(config: StripeClientConfig): StripeClient {
         : `Stripe answered ${String(res.status)}`,
     );
   }
+
+  const post = (path: string, form: Readonly<Record<string, string>>, key: string) =>
+    call(path, form, key);
+  const priceOf = (p: z.infer<typeof recurringPrice>): StripePrice => ({
+    id: p.id,
+    currency: p.currency,
+    unitAmount: p.unit_amount,
+    interval: p.recurring.interval,
+  });
+  const changeForm = (c: PriceChange): Record<string, string> => ({
+    'items[0][id]': c.itemId,
+    'items[0][price]': c.priceId,
+    proration_date: String(c.prorationDate),
+  });
 
   return {
     async createCustomer(orgId, idempotencyKey) {
@@ -167,6 +246,54 @@ export function createStripeClient(config: StripeClientConfig): StripeClient {
           timestamp: String(event.timestamp),
         },
         event.identifier,
+      );
+    },
+    async getPrice(priceId) {
+      return priceOf(
+        parsed(recurringPrice, await call(`/v1/prices/${encodeURIComponent(priceId)}`, null, null)),
+      );
+    },
+    async getSubscription(subscriptionId) {
+      const sub = parsed(
+        subscription,
+        await call(`/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, null, null),
+      );
+      // Checkout makes one line item per subscription (createCheckoutSession).
+      const [item] = sub.items.data;
+      if (item === undefined || sub.items.data.length !== 1)
+        throw new StripeError(200, 'invalid_response', 'the subscription has more than one item');
+      return {
+        id: sub.id,
+        itemId: item.id,
+        price: priceOf(item.price),
+        currentPeriodEnd: item.current_period_end,
+      };
+    },
+    async previewPriceChange(change) {
+      const form: Record<string, string> = {
+        customer: change.customerId,
+        subscription: change.subscriptionId,
+        'subscription_details[items][0][id]': change.itemId,
+        'subscription_details[items][0][price]': change.priceId,
+        'subscription_details[proration_date]': String(change.prorationDate),
+        'subscription_details[proration_behavior]': 'always_invoice',
+      };
+      // A preview creates nothing, so a fresh key each time is safe.
+      const body = parsed(
+        preview,
+        await post('/v1/invoices/create_preview', form, `relay-preview-${randomUUID()}`),
+      );
+      return {
+        amountDue: body.amount_due,
+        currency: body.currency,
+        credit: body.lines.data.reduce((sum, l) => (l.amount < 0 ? sum + l.amount : sum), 0),
+      };
+    },
+    async changePrice(change, idempotencyKey) {
+      await post(
+        `/v1/subscriptions/${encodeURIComponent(change.subscriptionId)}`,
+        { ...changeForm(change), proration_behavior: 'always_invoice' },
+        idempotencyKey,
       );
     },
   };
