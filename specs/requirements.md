@@ -2146,6 +2146,7 @@ Depends on REQ-340 and REQ-327. Decision D-1758.
 - Proof points and FAQ answers settle in as they scroll into view: a fade and an 8 px rise driven by `animation-timeline: view()`, so they follow the scroll and never play on their own. Browsers without scroll timelines, and reduced motion, show them as they are.
 - As the hero scrolls out, its Trace mark drifts up against the scroll on the hero's own view timeline, by at most 12 px (ADR-0013's parallax cap, D-2158). It's scroll-linked, so it never plays by itself, and it stays put under reduced motion or without scroll timelines.
 - Every animation on the page runs once; nothing loops, and the page still loads no script. Only `opacity`, `transform` and `stroke-dashoffset` move (ADR-0005 rule 3).
+- A crash story sits between the demo and the proof points: five steps (webhook, model choice, approval, worker crash, reclaim with the same key) beside a drawn run trace. On screens 48rem and wider, with scroll timelines and no reduced-motion preference, the section pins while it scrolls through about four screens, an accent rail marks the current step, and the trace's bars draw and its tags appear in step. Everywhere else, including no-JS and keyboard readers, it is a plain ordered list beside the finished trace, which is `aria-hidden` and holds no controls (D-2159).
 - When the live demo arrives (REQ-392) it uses `motion/mini` `animate` only, inside the 30 KB script cap, with a Live/Paused control.
 
 ### REQ-400 Performance and SEO (v2 Must, G7h)
