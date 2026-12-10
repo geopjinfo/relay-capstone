@@ -744,6 +744,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - Dunning holds read the request's org in multi mode, with a two-tenant test that one org's overdue invoice never holds another org's triggers (REQ-773, REQ-711).
+- The Audit log table no longer collapses at 1280 px: it scrolls in its own region when narrow, and the event detail only takes a column while it is open and there is room (D-1985, REQ-257).
 - The main navigation has an icon per section and groups the signed-in sections under Build, AI and Admin, as in the app preview (D-1983, REQ-241).
 - Graph cards read at 14 px and lift off the canvas, KPI tiles take the same card elevation, read-only graphs are taller, and the overview's range picker is one segmented control (D-1982, REQ-303).
 - The console matches the brand C mock-ups, not only their colours (D-1980, REQ-302, REQ-303): panels without a colour class draw a hairline instead of an ink border, body text is 14/20 and table text 13/18, table heads are mono caps labels on a subtle band, the audit log table fills the page without breaking times mid-word, links carry a quiet underline, the overview's KPI tiles use mono numbers, and on wide screens the builder shows the canvas, Steps and the step form side by side in their tab order, opens its canvas at 85 to 100% zoom clear of the search and map panels (D-1981; read-only graphs still fit the whole flow), textareas keep their field edge, and clamps step descriptions to two lines.

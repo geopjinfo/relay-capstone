@@ -6592,3 +6592,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** every main-nav link leads with a 16 px Lucide icon (hidden from screen readers) and rows become 32 px, muted until current. A signed-in nav groups the sections after Approvals under mono caps labels as in the app preview: Build (Templates, Integrations), AI (AI requests, AI usage, AI evals, AI add-ons) and Admin (Audit log, Settings). Audit log moves from after Approvals to Admin. The labels are plain text shown from md up; the wrapped mobile row has no room for them.
 - **Why:** the design audit ranked the ungrouped, icon-less text list as the biggest chrome gap against the preview. Keeping the icon `aria-hidden` and the label as the link's only text leaves every link name, and every test that finds a link by name, unchanged.
 - **Trade-off:** the approvals count badge and the workspace switcher from the preview are left to later passes, because the badge adds a call on every page.
+
+## D-1985 The audit table scrolls instead of squeezing, and the detail splits only when open
+- **Date:** 2026-12-10
+- **Decision:** the audit table sits in a named scroll region with a 48rem minimum width from md up (Actor, Action and Target at least 8, 9 and 10rem), its header row, time, channel and outcome cells don't wrap, and the Audit log page gives the event detail its own 24rem column only while an event is open and the content slot is 64rem or wider (a container query, not the viewport).
+- **Why:** from `xl:` the page kept an empty 24rem detail column even with no event open, so at 1280 px the table got about 400 px for six columns and Action and Target fell to one character a line (caught in the demo video re-cut). The slot, not the window, decides whether two columns fit, because the nav and filters take a fixed share.
+- **Trade-off:** on a 1280 px screen the detail opens below the table rather than beside it.
