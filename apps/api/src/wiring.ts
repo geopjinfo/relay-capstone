@@ -1433,7 +1433,9 @@ export function wireApi(w: Wiring): WiredApi {
     ? createRateLimiter({
         repo: rateLimitBucketsFor(w),
         policy: ratePolicy,
-        limitFor: async (scope) => (await settings.runtime(scope)).value,
+        // The session limit (REQ-787) is the operator's alone; the others are runtime settings.
+        limitFor: async (scope) =>
+          scope === 'session' ? ratePolicy.limits.session : (await settings.runtime(scope)).value,
         ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
         log: w.logger,
       })

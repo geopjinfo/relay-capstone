@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Signed-in request limit in multi mode (REQ-787, D-2111): with `RELAY_TENANCY=multi` and `RELAY_RATE_LIMITS` on, each signed-in user gets `RELAY_RATE_SESSION` (default 1200) platform requests per window across all their sessions, then 429 `rate_limited` with `Retry-After`. Migration 0143 adds the `session` scope to `rate_limit_buckets`. Single mode and the graded OpenAPI document are unchanged; ASVS V2.4.1 moves from Not met to Partial in multi mode.
 - ASVS L2 re-run in multi mode (REQ-768 part two, D-2109): every requirement in `docs/asvs-l2-report.md` gets a multi-mode verdict (160 Met, 9 Partial, 1 Not met, 17 Exception, 66 N/A) backed by the API and database leak suites, and the B17 threat rows whose REQs landed move to Built or Partial.
 - Cross-tenant API leak suite, part three (REQ-760, D-2035): tenant B gets one of each resource the probes name, so every one of the 299 production operations is now a probe, list, write or upsert, or exempt with a reason; none waits on seed data. Nested probes also run under A's own parent with B's child id, B's snapshot now covers org- and user-keyed tables, and a control reads each seeded resource a GET probe names as B to prove the ids are real.
 - Cross-tenant API leak suite, part two (REQ-760, D-2034): the suite runs in multi mode as tenant A's owner session, so the 43 routes the demo token couldn't reach are probed for real. Gateway-answered AI routes are exempt like the other gateway routes.
