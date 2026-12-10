@@ -1527,6 +1527,7 @@ Decisions D-1699 (design) and D-1760 (SQL and lock sign-off). Behind `RELAY_INTA
 - A 200 whose body is only `{"error": {...}}` fails the call as `upstream_http` with that numeric code as its status, classed like any HTTP status (502 and 429 transient, 400 permanent) and transient when the code isn't a number, instead of `upstream_invalid_response`.
 - The upstream `provider` and `usage.cost` of a reply are copied to the call's `meta` as `upstream_provider` and `usage_cost_usd`, which the trace keeps (feeds REQ-281).
 - Built and tested against recorded OpenRouter shapes; no test calls OpenRouter, and the graded profile is unchanged (D-592).
+- With `AI_REASONING_EFFORT` set, the token limit goes as `max_completion_tokens` instead of `max_tokens`, so the same config also runs straight at OpenAI's reasoning models, which refuse `max_tokens` (D-2310). Unset, the body keeps `max_tokens`.
 
 ### REQ-289 Per-node model choice from an allowlist (v2 Could, G6, size S)
 Dependency REQ-288. Decisions D-1505 and D-1506. The workflow definition doesn't change (ADR-0006): the choice is worker provider config.

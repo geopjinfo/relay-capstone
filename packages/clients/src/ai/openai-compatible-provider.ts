@@ -50,7 +50,10 @@ export interface OpenAiCompatibleConfig {
   readonly stepHeaders?: boolean;
   /** AI_PROVIDER_ROUTING (REQ-288): OpenRouter's `provider` object, sent only when set. */
   readonly routing?: Readonly<Record<string, unknown>>;
-  /** AI_REASONING_EFFORT (REQ-288, D-590): sent as `reasoning_effort` only when set. */
+  /**
+   * AI_REASONING_EFFORT (REQ-288, D-590): sent as `reasoning_effort` only when set, and then the
+   * token limit goes as `max_completion_tokens` instead of `max_tokens` (D-2310).
+   */
   readonly reasoningEffort?: ReasoningEffort;
   /** AI_SEED (REQ-288): sent as `seed` only when set; best effort upstream. */
   readonly seed?: number;
@@ -239,7 +242,10 @@ export class OpenAiCompatibleProvider implements AiProvider {
           model: req.route === undefined ? req.model : req.route.name,
           messages: req.messages,
           temperature: req.temperature,
-          max_tokens: req.maxTokens,
+          // A reasoning effort means a reasoning model, which OpenAI refuses max_tokens for (D-2310).
+          ...(this.config.reasoningEffort === undefined
+            ? { max_tokens: req.maxTokens }
+            : { max_completion_tokens: req.maxTokens }),
           ...(this.config.routing === undefined ? {} : { provider: this.config.routing }),
           ...(this.config.reasoningEffort === undefined
             ? {}
