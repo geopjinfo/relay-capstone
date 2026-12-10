@@ -11,6 +11,7 @@ import {
 } from '@relay/adapters-redis';
 import {
   createDb,
+  createTenantLookupRepository,
   createIntakeHoldRepository,
   createPool,
   createRunEventRepository,
@@ -53,6 +54,8 @@ import {
   embedderFor,
 } from '@relay/clients';
 import { DEFAULT_TENANT, runAsTenant, setTenancyMode } from './tenancy/request-tenant.js';
+import { perWorkspaceLoops, type LoopSpec } from './tenancy/background-loops.js';
+import { perWorkspace } from './tenancy/per-workspace.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -444,7 +447,10 @@ const demoSweep =
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
 // Set once the api listens; shutdown stops it if it started.
-const running: { scheduler?: { stop(): Promise<void> } } = {};
+const running: {
+  scheduler?: { stop(): Promise<void> };
+  perWorkspace?: readonly { stop(): Promise<void> }[];
+} = {};
 const shutdown = createShutdown({
   state,
   drainMs: config.http.drainMs,
@@ -454,6 +460,9 @@ const shutdown = createShutdown({
   closeResources: [
     // Before the pool goes: a fire in flight commits or rolls back first.
     () => running.scheduler?.stop() ?? Promise.resolve(),
+    async () => {
+      await Promise.all((running.perWorkspace ?? []).map((l) => l.stop()));
+    },
     // Before the pool, so a batch in flight commits or rolls back on a live connection.
     () => changeFeed.stop(),
     async () => {
@@ -510,27 +519,55 @@ await app.listen({ host: config.http.host, port: config.http.port });
 await runAsTenant(DEFAULT_TENANT, async () => {
   changeFeed.start();
   fanOut.bus?.start();
-  // Schedules (REQ-233): every replica polls, with no leader; SKIP LOCKED keeps them apart.
-  if (wired.scheduler !== undefined) {
-    // Rows for workflows published before 0023 or while the flag was off; stale rows go.
-    await wired.scheduler.reconcile(logger);
-    running.scheduler = startScheduler(wired.scheduler, { pollMs: SCHEDULER_POLL_MS, log: logger });
+  if (config.tenancy === 'multi') {
+    // Each loop visits every workspace in turn as its tenant (REQ-715, D-2012).
+    const workspaces = createTenantLookupRepository(db);
+    const visit = (l: LoopSpec) =>
+      perWorkspace({ ...l, workspaces: () => workspaces.workspaceIds(), log: logger });
+    if (wired.scheduler !== undefined) {
+      const { scheduler } = wired;
+      await visit({
+        name: 'schedule_reconcile',
+        everyMs: 1,
+        run: () => scheduler.reconcile(logger),
+      }).pass();
+    }
+    const loops = perWorkspaceLoops(wired, {
+      limitsSweeper,
+      retentionJob,
+      limitsEveryMs: config.limits?.sweepMs ?? null,
+      retentionEveryMs: config.retention?.everyMs ?? null,
+      log: logger,
+    }).map(visit);
+    for (const loop of loops) loop.start();
+    running.perWorkspace = loops;
+  } else {
+    // Schedules (REQ-233): every replica polls, with no leader; SKIP LOCKED keeps them apart.
+    if (wired.scheduler !== undefined) {
+      // Rows for workflows published before 0023 or while the flag was off; stale rows go.
+      await wired.scheduler.reconcile(logger);
+      running.scheduler = startScheduler(wired.scheduler, {
+        pollMs: SCHEDULER_POLL_MS,
+        log: logger,
+      });
+    }
+    limitsSweeper?.start();
+    // Bulk actions (REQ-232): every replica works them; SKIP LOCKED keeps items apart.
+    wired.bulkProcessor?.start();
+    // Approval expiry (REQ-287 part three): production with RELAY_APPROVAL_POLICIES only.
+    wired.approvalExpiry?.start();
+    // Approval reminders (REQ-488 part two): with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS.
+    wired.approvalReminders?.start();
+    // Sub-workflows (REQ-285): every replica may route; the unique child key keeps one child a step.
+    wired.childRuns?.start();
+    wired.spendAnomalies?.start();
+    wired.aiDrift?.start();
+    wired.insightDigests?.start();
+    // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
+    retentionJob?.start();
+    // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.
+    demoSweep?.start();
   }
-  limitsSweeper?.start();
-  // Bulk actions (REQ-232): every replica works them; SKIP LOCKED keeps items apart.
-  wired.bulkProcessor?.start();
-  // Approval expiry (REQ-287 part three): production with RELAY_APPROVAL_POLICIES only.
-  wired.approvalExpiry?.start();
-  // Approval reminders (REQ-488 part two): with RELAY_APPROVAL_POLICIES and RELAY_WEBHOOKS.
-  wired.approvalReminders?.start();
-  // Sub-workflows (REQ-285): every replica may route; the unique child key keeps one child a step.
-  wired.childRuns?.start();
-  wired.spendAnomalies?.start();
-  wired.aiDrift?.start();
-  wired.insightDigests?.start();
+  // Usage metering (REQ-751): one rollup across orgs, in both modes.
   usageRollup?.start();
-  // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
-  retentionJob?.start();
-  // The trial sweep (REQ-486): every replica may pass; the cancel and purge locks keep them apart.
-  demoSweep?.start();
 });

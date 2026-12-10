@@ -5593,3 +5593,11 @@ The baseline before any fair-share change (REQ-741 to REQ-745): it measures toda
 - B's queue wait is claim time (`runs.started_at`) less due time (the `now()` its job became due), reported as count, nearest-rank p50 and p95, and max; A's drain time runs from its first run due to its last run finished. Every run of both tenants must succeed or the drill fails.
 - The drill refuses to start while any job is due or leased, and a phase that stops early deletes its unfinished jobs, so an aborted run can't skew the next baseline. Every HTTP call, the mock world's start (proven by its own bound banner, not a health check), each worker's ready line and each stop have a timeout, with SIGKILL after a 10 s grace; a worker or the mock world exiting mid-phase fails it.
 - Output is one markdown row per worker count and the same as one JSON line; a failure prints `FAIL REQ-740 <reason>` and exits 1. A 40-run variant at 1 and 3 workers runs in the e2e suite.
+
+### REQ-715 Background work per workspace (v3 Must, T1)
+Part one (D-2012): the api's loops.
+- In multi mode each api background job (schedules, the limits sweeper, bulk actions, approval expiry and reminders, the sub-workflow router, spend anomalies, AI drift, insight digests, retention) runs as a loop that lists the workspaces through `relay_workspace_ids()` (migration 0141, an owner's function that returns ids only) and runs one tick per workspace, in turn, with that workspace as the tenant. No transaction spans two workspaces.
+- A failure in one workspace is logged with its `workspace_id` and the pass goes on. Shutdown stops each loop and waits for the pass in flight.
+- Schedule rows are reconciled once per workspace at start.
+- Single mode starts the same loops as before, as the default workspace.
+- Part two: the change feed's fan-out, the audit sealer and the worker's own loops.

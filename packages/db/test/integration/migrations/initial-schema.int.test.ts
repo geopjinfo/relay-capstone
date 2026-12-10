@@ -179,6 +179,7 @@ describe('initial migration', () => {
       '0138_org_billing',
       '0139_stripe_meter_reports',
       '0140_workflow_slugs',
+      '0141_workspace_list',
     ]);
   });
 
