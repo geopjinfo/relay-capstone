@@ -23,9 +23,14 @@ import { SessionsContext } from './shell.js';
 
 // Loaded only on `#/try`, so the console's first load is unchanged (REQ-244).
 const TryPage = lazy(() => import('../routes/try/try-page.js'));
+// Sign-up, verify, reset and invite (v3 T2/T3) load only on their own addresses, as `#/try` does.
+const AccessPages = lazy(() => import('../routes/access/access-pages.js'));
 
 /** `#/try` is the hosted trial (REQ-486): outside the router and the sign-in gate. */
 const TRY_HASH = /^#\/try\/?$/;
+
+/** Kept here, not imported, so the access pages stay out of the first-load chunk. */
+const ACCESS_HASH = /^#\/(signup|verify|reset|invite(?:\/[^/?]+)?)\/?(\?.*)?$/;
 
 function subscribeHash(listener: () => void): () => void {
   window.addEventListener('hashchange', listener);
@@ -110,6 +115,7 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
     [services.tokens, sessions],
   );
   const trial = useSyncExternalStore(subscribeHash, () => TRY_HASH.test(window.location.hash));
+  const access = useSyncExternalStore(subscribeHash, () => ACCESS_HASH.test(window.location.hash));
   return (
     // Base UI may not add style elements: the console's CSP has no 'unsafe-inline' (REQ-083).
     <CSPProvider disableStyleElements>
@@ -118,7 +124,17 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
           <SessionsContext value={sessions}>
             <ToastProvider>
               <CloseToastsOnEnd subscribe={onCredentialEnd} />
-              {trial ? <TrialPage demo={services.demo} /> : <RouterProvider router={router} />}
+              {trial ? (
+                <TrialPage demo={services.demo} />
+              ) : access ? (
+                <PageErrorBoundary>
+                  <Suspense fallback={<Loading />}>
+                    <AccessPages />
+                  </Suspense>
+                </PageErrorBoundary>
+              ) : (
+                <RouterProvider router={router} />
+              )}
             </ToastProvider>
           </SessionsContext>
         </QueryClientProvider>
