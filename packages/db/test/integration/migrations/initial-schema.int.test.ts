@@ -207,6 +207,7 @@ describe('initial migration', () => {
       '0168_org_count',
       '0169_support_access',
       '0170_run_agent_turns',
+      '0171_sign_up',
     ]);
   });
 

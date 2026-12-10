@@ -5,6 +5,8 @@ import {
   PasswordResetRequest,
   ResendVerificationRequest,
   SignInOptions,
+  SignupAccepted,
+  SignupRequest,
   VerifyEmailRequest,
 } from '@relay/contract';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
@@ -84,6 +86,33 @@ export function accessRoutes(
             await controller.confirmPasswordReset(
               req.body.token,
               req.body.password,
+              authTrailFor(req),
+            ),
+          ),
+      );
+      app.post(
+        '/signup',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['auth'],
+            body: SignupRequest,
+            response: { 202: SignupAccepted, 429: ErrorBody, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.signUp(
+              {
+                email: req.body.email,
+                password: req.body.password,
+                displayName: req.body.display_name,
+                acceptTermsVersion: req.body.accept_terms_version,
+                inviteToken: req.body.invite_token ?? null,
+                captchaToken: req.body.captcha_token ?? null,
+              },
+              req.ip,
               authTrailFor(req),
             ),
           ),

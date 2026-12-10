@@ -1870,3 +1870,23 @@ describe('terms version config (REQ-727)', () => {
     ]);
   });
 });
+
+describe('sign-up config (REQ-720, REQ-724)', () => {
+  it('REQ-724: sign-up is open by default; the Turnstile pair goes together', () => {
+    const env = { ...BASE, RELAY_DEMO_TOKEN: STRONG };
+    expect(loadApiConfig(env).signup).toEqual({ mode: 'open', turnstile: null });
+    const both = loadApiConfig({
+      ...env,
+      RELAY_SIGNUP: 'invite_only',
+      RELAY_TURNSTILE_SITE_KEY: '0x4AAAAexample',
+      RELAY_TURNSTILE_SECRET: 'turnstile-secret',
+    });
+    expect(both.signup).toEqual({
+      mode: 'invite_only',
+      turnstile: { siteKey: '0x4AAAAexample', secret: 'turnstile-secret', failOpen: false },
+    });
+    expect(errorFor({ ...env, RELAY_TURNSTILE_SITE_KEY: '0x4AAAAexample' }).variables).toEqual([
+      'RELAY_TURNSTILE_SECRET',
+    ]);
+  });
+});

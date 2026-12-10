@@ -55,6 +55,7 @@ import {
   wireRetentionJob,
   type EventStreamTuning,
   type WiredApi,
+  type Wiring,
 } from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
@@ -133,6 +134,8 @@ export async function startApi(
     readonly oidc?: OidcProvider;
     /** Google and GitHub sign-in clients (REQ-722); tests pass fakes. */
     readonly signInProviders?: readonly SignInProviderClient[];
+    /** A stand-in for Cloudflare's Turnstile check (REQ-724). */
+    readonly signupCaptcha?: NonNullable<NonNullable<Wiring['signup']>['captcha']>;
     /** A Google Workspace domain to require, for a test whose mock issuer can't be Google's. */
     readonly oidcHostedDomain?: string;
     /** TXT answers for org domain proof (REQ-736), so a test never asks real DNS. */
@@ -248,6 +251,7 @@ export async function startApi(
       : { connectionCodeExchange: opts.connectionCodeExchange }),
     publicUrl: config.publicUrl,
     termsVersion: config.termsVersion,
+    signup: { mode: config.signup.mode, captcha: opts.signupCaptcha ?? null },
     environment: config.environment,
     demo: config.demo,
     // As main.ts does, with RELAY_BYOK on (REQ-653).

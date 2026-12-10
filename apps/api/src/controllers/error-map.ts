@@ -139,6 +139,10 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   totp_enrolment_required: 403,
   last_sign_in_method: 409,
   sole_org_owner: 409,
+  signup_refused: 400,
+  signup_unavailable: 503,
+  terms_outdated: 409,
+  email_unverified: 403,
 };
 
 /** One line per code for the OpenAPI description and the README catalogue. */
@@ -366,6 +370,14 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Someone else shares one of your orgs, so turn on TOTP at #/settings/account first',
   last_sign_in_method:
     'This provider is the only way to sign in to the account; add a password or link another first',
+  signup_refused:
+    'Sign-up refused a throwaway email address or a failed bot check; use another address or try the check again',
+  signup_unavailable:
+    'The bot check service did not answer, so sign-up is paused; try again shortly',
+  email_unverified:
+    'The account has not verified its email yet; open the emailed link or ask for a new one (multi mode)',
+  terms_outdated:
+    'The terms changed while the form was open; read the current version and accept it',
   sole_org_owner:
     'The account is the only owner of an org or workspace; make someone else an owner, then delete the account',
 };

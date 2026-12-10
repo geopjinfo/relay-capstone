@@ -185,6 +185,7 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
     "Sign-in options are the install's, shown before any tenant is known.",
   ),
   'POST /auth/reset': exempt('A reset is asked for before anyone is signed in.'),
+  'POST /signup': exempt('Sign-up happens before anyone is signed in or any tenant is known.'),
   'POST /auth/reset/confirm': exempt('A reset link is spent before anyone is signed in.'),
   'POST /signup/verify': exempt('A verify link is spent before anyone is signed in.'),
   'POST /signup/resend': exempt('A verify link is asked for before anyone is signed in.'),

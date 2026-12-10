@@ -9,13 +9,13 @@ import type {
 } from '@relay/db';
 import { passwordContextWord, type PasswordHasher } from '../lib/password.js';
 import { accountTokens, type ResendPolicy } from './account-token-service.js';
-import { renderAccountEmail, type AccountEmail } from './account-email-templates.js';
+import { renderAccountEmail } from './account-email-templates.js';
 import { recordAudit } from './audit.js';
 import { authSource, NO_TRAIL, type AuthTrail } from './auth-audit.js';
 import { fail, ok, type Result } from './result.js';
 
 export interface AccountEmailRepositories {
-  readonly tokens: Pick<AccountTokenRepository, 'issue' | 'spend' | 'issuedSince'>;
+  readonly tokens: Pick<AccountTokenRepository, 'issue' | 'spend' | 'issuedSince' | 'retire'>;
   readonly outbox: Pick<EmailOutboxRepository, 'enqueue'>;
   readonly users: Pick<UserRepository, 'findByEmail'>;
   readonly account: Pick<
@@ -23,6 +23,70 @@ export interface AccountEmailRepositories {
     'profile' | 'setPassword' | 'markEmailVerified' | 'endAllSessions'
   >;
   readonly audit: Pick<AuditRepository, 'append'>;
+}
+
+/**
+ * Issues a verify or reset link to the user and queues its email in the caller's transaction,
+ * unless the resend limits say no (D-2050); true when one was queued. The worker sends it.
+ */
+export async function queueAccountLink(
+  repos: {
+    readonly tokens: AccountEmailRepositories['tokens'];
+    readonly outbox: AccountEmailRepositories['outbox'];
+  },
+  links: { readonly publicUrl: string; readonly product: string },
+  purpose: 'verify_email' | 'reset_password',
+  user: { readonly id: string; readonly email: string; readonly displayName: string | null },
+  resendPolicy?: ResendPolicy,
+): Promise<boolean> {
+  const { tokens, outbox } = repos;
+  const allowed = await accountTokens.mayResend(
+    tokens,
+    { purpose, subject: user.id, email: user.email },
+    resendPolicy,
+  );
+  if (!allowed.ok) return false;
+  const minted = await accountTokens.issue(tokens, {
+    purpose,
+    subject: user.id,
+    email: user.email,
+  });
+  const mail: ReturnType<typeof renderAccountEmail> = renderAccountEmail(
+    purpose === 'verify_email'
+      ? { template: 'verify_email', token: minted.token, displayName: user.displayName }
+      : { template: 'reset_password', token: minted.token },
+    links,
+  );
+  await outbox.enqueue({
+    id: `eml_${randomUUID()}`,
+    template: purpose,
+    to: user.email,
+    subject: mail.subject,
+    text: mail.text,
+    html: mail.html,
+  });
+  return true;
+}
+
+/**
+ * A second link for an account still waiting to be verified (D-2200). With a password on the
+ * account it is a reset link, and the open verify links are retired: the password may be one
+ * someone else typed when they signed the address up first, so only a link that makes the inbox
+ * owner pick the password may verify it. Without a password, a verify link.
+ */
+export async function queueFollowUpLink(
+  repos: {
+    readonly tokens: AccountEmailRepositories['tokens'];
+    readonly outbox: AccountEmailRepositories['outbox'];
+  },
+  links: { readonly publicUrl: string; readonly product: string },
+  user: { readonly id: string; readonly email: string; readonly displayName: string | null },
+  hasPassword: boolean,
+  resendPolicy?: ResendPolicy,
+): Promise<boolean> {
+  if (!hasPassword) return queueAccountLink(repos, links, 'verify_email', user, resendPolicy);
+  await repos.tokens.retire('verify_email', user.id);
+  return queueAccountLink(repos, links, 'reset_password', user, resendPolicy);
 }
 
 export interface AccountEmailService {
@@ -51,41 +115,26 @@ export function createAccountEmailService(deps: {
   readonly product?: string;
   readonly resendPolicy?: ResendPolicy;
 }): AccountEmailService {
-  const render = (email: AccountEmail) =>
-    renderAccountEmail(email, { publicUrl: deps.publicUrl, product: deps.product ?? 'Relay' });
+  const links = { publicUrl: deps.publicUrl, product: deps.product ?? 'Relay' };
 
   /** Issues a link of `purpose` to the user and queues its email, unless the throttle says no. */
   const send = (purpose: 'verify_email' | 'reset_password', rawEmail: string) =>
     deps.uow.transaction(async ({ tokens, outbox, users, account }) => {
       const user = await users.findByEmail(rawEmail.trim().toLowerCase());
       if (user === null || user.disabledAt !== null) return { ok: true };
-      if (purpose === 'verify_email' && (await account.profile(user.id))?.emailVerified !== false) {
+      if (purpose === 'reset_password') {
+        await queueAccountLink({ tokens, outbox }, links, purpose, user, deps.resendPolicy);
         return { ok: true };
       }
-      const allowed = await accountTokens.mayResend(
-        tokens,
-        { purpose, subject: user.id, email: user.email },
+      const profile = await account.profile(user.id);
+      if (profile?.emailVerified !== false) return { ok: true };
+      await queueFollowUpLink(
+        { tokens, outbox },
+        links,
+        user,
+        profile.passwordHash !== null,
         deps.resendPolicy,
       );
-      if (!allowed.ok) return { ok: true };
-      const minted = await accountTokens.issue(tokens, {
-        purpose,
-        subject: user.id,
-        email: user.email,
-      });
-      const mail = render(
-        purpose === 'verify_email'
-          ? { template: 'verify_email', token: minted.token, displayName: user.displayName }
-          : { template: 'reset_password', token: minted.token },
-      );
-      await outbox.enqueue({
-        id: `eml_${randomUUID()}`,
-        template: purpose,
-        to: user.email,
-        subject: mail.subject,
-        text: mail.text,
-        html: mail.html,
-      });
       return { ok: true };
     });
 

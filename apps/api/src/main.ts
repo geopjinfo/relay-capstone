@@ -52,6 +52,7 @@ import {
   createErrorReporter,
   createLocalKekSealer,
   createLocalSecretCipher,
+  createTurnstileVerifier,
   embedderFor,
 } from '@relay/clients';
 import { DEFAULT_TENANT, runAsTenant, setTenancyMode } from './tenancy/request-tenant.js';
@@ -390,6 +391,20 @@ const wired = wireApi({
       }),
   publicUrl: config.publicUrl,
   termsVersion: config.termsVersion,
+  signup: {
+    mode: config.signup.mode,
+    captcha:
+      config.signup.turnstile === null
+        ? null
+        : {
+            siteKey: config.signup.turnstile.siteKey,
+            verify: createTurnstileVerifier({
+              secret: config.signup.turnstile.secret,
+              timeoutMs: 5_000,
+            }),
+            failOpen: config.signup.turnstile.failOpen,
+          },
+  },
   environment: config.environment,
   ...(config.secrets === null
     ? {}
