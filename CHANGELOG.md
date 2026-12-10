@@ -794,6 +794,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Knowledge base uploads work when the api logs in as `relay_api` (multi mode): the upload no longer row-locks the base, which needs UPDATE the role doesn't hold, and checks after the insert that the base is still the one it read. Prism's prompt-capture purge runs as `prism_gateway` again for the same reason (D-2250).
 - Flaky REQ-416 route-list failure test (#1030): its 503 now carries `Retry-After: 0`, so the console's two retries run at once instead of ending on the 3 s wait limit, and the test checks all three calls.
 - Empty-state drawings (REQ-306, D-2157): the developer approvals drawing keeps its dashed "still to run" line now that its shapes are measured as length 1; the dashes are scaled to that length instead of drawing solid.
 - v3 org switcher tests (REQ-731): the org picker and menu tests wait for the overlay's exit and for the menu's focus before pressing Escape, so they no longer flake when the console suite is busy.

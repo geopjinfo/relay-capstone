@@ -1,4 +1,5 @@
 // Prompt capture against the real schema (REQ-419 part three).
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCaptureRepository } from '../../src/repositories/capture-repository.js';
 import { createRequestRepository } from '../../src/repositories/request-repository.js';
@@ -109,6 +110,29 @@ describe('prompt capture store', () => {
       'SELECT request_id FROM prism.request_bodies',
     );
     expect(left.rows).toEqual([{ request_id: 'kept' }]);
+  });
+
+  it("REQ-419: the gateway's own login runs both purges, though it may not update a body", async () => {
+    // prism_gateway has SELECT, INSERT, DELETE on request_bodies; a row lock would need UPDATE.
+    const url = new URL(db.url);
+    url.searchParams.set('options', '-c role=prism_gateway');
+    const gateway = new pg.Pool({ connectionString: url.toString(), max: 1 });
+    try {
+      const capture = createCaptureRepository(gateway);
+      await logRow('expired');
+      await capture.write(body('expired'));
+      await logRow('orphan');
+      await capture.write(body('orphan'));
+      await db.pool.query(
+        `UPDATE prism.request_bodies SET created_at = now() - interval '8 days' WHERE request_id = 'expired'`,
+      );
+      await db.pool.query(`DELETE FROM prism.requests WHERE id = 'orphan'`);
+      expect(await capture.purge(10)).toBe(2);
+      const left = await db.pool.query('SELECT request_id FROM prism.request_bodies');
+      expect(left.rows).toEqual([]);
+    } finally {
+      await gateway.end();
+    }
   });
 
   it('REQ-419: without a settings row the purge keeps to the default 7 days', async () => {
