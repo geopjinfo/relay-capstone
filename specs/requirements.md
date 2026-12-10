@@ -1151,6 +1151,7 @@ Depends on REQ-237. Decision D-1140.
 - The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside their own named regions (REQ-256, D-940).
 - Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, signed in or with a token. In a real browser it shows no CSP violation in the light or the dark theme, and the skip link is on screen when focused.
 
+- On a phone (below 640 px) the top bar fits one row at 390 px and wraps below that: the mark without the wordmark, the environment badge, Live (its "Updated" line goes to screen readers while live; a problem stays in view), Help as an icon with its name kept, and the account button cut short with "…". Below md the navigation is one row that scrolls inside itself (below 24rem, as at 320 px or 400% zoom, it wraps instead), words only, current section underlined, with Overview, Workflows, Runs and Approvals in view at 390 px. Nothing becomes fixed or sticky; the preview's bottom tab bar is not used (D-1987).
 ### REQ-242 Primitives on Base UI (v2 Must, G4a)
 - The console renders under Base UI's `CSPProvider` with style elements off, so no primitive adds a `<style>` tag (REQ-083).
 - `StatusChip` shows a status as its text plus an icon hidden from screen readers, coloured by its `data-status` key. Every run, step and workflow status has its icon; an unknown status still shows its text. A running or dispatching status turns only when motion is allowed and shows a still icon otherwise.
@@ -5388,6 +5389,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - Console `#/signup` (D-2091): name, email, password and terms on one form, checked before sending (name, email shape, 12 to 256 characters, terms ticked); a Google or GitHub button per provider the options list. Without the v3 routes (404 on `/auth/options`), or with sign-up closed and no invite, the page says the install joins people by invite. A sent form shows the check-your-inbox page.
 - The signed-out pages (sign-up, verify, reset, invite) move focus to the new heading when a step swaps the page, and to the failure line when a submit fails. An answer with an HTTP status but no Relay error body says Relay couldn't answer, with the status, instead of blaming the connection (D-2120).
 - Console sign-in adds Continue with Google or GitHub, Forgot your password? and Create an account when `/auth/options` lists them, read outside the query cache so signing out still leaves it empty; without the route sign-in looks as before.
+- Sign-up checks on submit, then live per field: each problem sits under its field with `aria-invalid`, the first one takes focus and nudges once, and a missed terms box nudges its row. A strength meter under the password (four segments and a word: Too short, Weak, Fair, Good, Strong) grades length first and character mix a little; it is a guide and refuses nothing. A pressed Google or GitHub button shows a spinner over its padding, so its width stays, and ignores a second press. Under Reduced motion (REQ-348) or `prefers-reduced-motion` nothing shakes and the segments change colour without easing (D-2125).
 
 ### REQ-721 Email verification (v3 Must, T2)
 - `POST /signup/verify` takes a 43-character base64url token (32 random bytes); `POST /signup/resend` takes an email and answers 202 every time.
@@ -5431,6 +5433,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 ### REQ-731 Console org and workspace switcher (v3 Must, T3)
 - `GET /me/orgs` lists every org the user belongs to, with its role, whether it is the personal org, and its workspaces with their slug and role, plus the last used org and workspace and whether the user may create an org.
 - Console header menu (D-2095): the current org and workspace as the button label; every org (personal marked) with its active workspaces, the current one checked; New workspace for org owners and admins and New organization when the user may create one, each through the create dialog, moving into what was made. Picking a workspace makes the tab send `X-Relay-Workspace` on every call, resets cached reads and opens the overview. The current workspace is the one this tab picked, else the last used, else the first active one; archived workspaces are never current. Shown only when `/ops/flags` reports `RELAY_TENANCY` on (multi mode), so single installs never ask for `/me/orgs`; hidden too when the api has no `/me/orgs`. The picked workspace is forgotten on sign-out or any end of the credential. A tab with no pick is pinned to the workspace it shows once the list loads, and a pick the list no longer has as active is replaced by the one the menu shows, so the header never names a workspace the menu doesn't show and another tab's switch can't move this one (D-2099). The run event stream is shared only by tabs in the same workspace and reconnects, from no cursor, when the tab switches; sign-out still reaches every tab. The org list goes stale after a minute, since other people change it, but focus doesn't re-read it. A refused create shows in its dialog. The workspace slug in the route and the deep-link prompt come with tenant routing (T1).
+- After a sign-in in this tab (password, SSO or a provider), someone in more than one org is asked once which to open: a dialog lists the orgs with the last used one marked and picked, Open moves to the chosen org's first active workspace, and Cancel stays where the console opened. A reload doesn't ask again (D-2125).
 
 ### REQ-732 Invites across orgs (v3 Must, T3)
 - An invite names an email, an org role of admin or member (never owner) and optional workspace roles, each workspace once.
@@ -5646,16 +5649,24 @@ Part one (D-2011): the api's caches.
 - In multi mode a runtime setting written in one workspace, read through the cache, never answers another workspace (integration test).
 - Part two covers SSE subscriptions and outbound change-feed dedupe sets, with REQ-762's side-channel suite.
 
+### REQ-715 Background work per workspace (v3 Must, T1)
+Part one (D-2012): the api's loops.
+- In multi mode each api background job (schedules, the limits sweeper, bulk actions, approval expiry and reminders, the sub-workflow router, spend anomalies, AI drift, insight digests, retention) runs as a loop that lists the workspaces through `relay_workspace_ids()` (migration 0141, an owner's function that returns ids only) and runs one tick per workspace, in turn, with that workspace as the tenant. No transaction spans two workspaces.
+- A failure in one workspace is logged with its `workspace_id` and the pass goes on. Shutdown stops each loop and waits for the pass in flight.
+- Schedule rows are reconciled once per workspace at start.
+- Single mode starts the same loops as before, as the default workspace.
+- Part two: the change feed's fan-out, the audit sealer and the worker's own loops.
+
 ## v3 T4 fair-share queueing
 
 ### REQ-740 Noisy-neighbour drill (v3 Must, T4)
-The baseline before any fair-share change (REQ-741 to REQ-745): it measures today's claim and changes no engine code. Decision D-2102, results in EXPERIMENTS.md E-033.
+The baseline before any fair-share change (REQ-741 to REQ-745): it measures today's claim and changes no engine code. Decisions D-2102 and D-2110, results in EXPERIMENTS.md E-033 (shared workspace) and E-034 (own workspaces).
 - `pnpm drill:noisy-neighbour` runs against a migrated Postgres named by `DATABASE_URL`. For each worker count it seeds two tenants, A and B, each with a published one-step workflow, inserts A's due runs and jobs in batches of `--batch` (default 1,000) in the trigger's column shape, then has B trigger one run every `--b-interval-ms` (default 1,000) until A has drained.
 - The runs execute on real worker processes (`apps/worker` with its shipped defaults) against the pack's mock world; the drill starts and stops both itself.
-- Defaults are REQ-740's: `--runs 10000` and `--workers 1,3`, one phase per worker count, each phase with fresh tenants. `--workspaces default` puts both workflows in `ws_default`, since the worker writes steps only there today; `--workspaces own` (each tenant its own org and workspace) is refused until REQ-714 lands.
+- Defaults are REQ-740's: `--runs 10000` and `--workers 1,3`, one phase per worker count, each phase with fresh tenants. `--workspaces own`, the default since worker tenancy (REQ-714), seeds each tenant as its own org and workspace; `--workspaces default` puts both workflows in `ws_default`, as E-033 ran before REQ-714.
 - B's queue wait is claim time (`runs.started_at`) less due time (the `now()` its job became due), reported as count, nearest-rank p50 and p95, and max; A's drain time runs from its first run due to its last run finished. Every run of both tenants must succeed or the drill fails.
 - The drill refuses to start while any job is due or leased, and a phase that stops early deletes its unfinished jobs, so an aborted run can't skew the next baseline. Every HTTP call, the mock world's start (proven by its own bound banner, not a health check), each worker's ready line and each stop have a timeout, with SIGKILL after a 10 s grace; a worker or the mock world exiting mid-phase fails it.
-- Output is one markdown row per worker count and the same as one JSON line; a failure prints `FAIL REQ-740 <reason>` and exits 1. A 40-run variant at 1 and 3 workers runs in the e2e suite.
+- Output is one markdown row per worker count and the same as one JSON line; a failure prints `FAIL REQ-740 <reason>` and exits 1. A 40-run variant at 1 and 3 workers in own workspaces, and a 20-run `default` variant at 1 worker, run in the e2e suite.
 
 ### REQ-715 Background work per workspace (v3 Must, T1)
 Part one (D-2012): the api's loops.
@@ -5670,3 +5681,9 @@ Part one (D-2012): the api's loops.
 - `createUnitOfWork` takes `holdCapMs`. When set, a transaction that holds its pooled connection longer has its running statement cancelled with `pg_cancel_backend`, matched on both backend pid and transaction start so a later borrower of the same connection is never hit, and rolls back with `HoldCapExceededError` (code `hold_cap_exceeded`) whatever the callback returns; it is not retried as a deadlock. Unset, the unit of work runs no extra query.
 - The api reads `DATABASE_HOLD_CAP_MS` (0 to 600000, default 0 = off). When set, every request unit of work built from the api's hooks gets the cap, cancelling through a one-connection pool of its own; the api's background jobs (bulk processor, scheduler, child-run and failure routers, approval and AI sweepers), the purge role and the worker run without it, on units of work of their own. A capped request answers 503 `database_busy` with `Retry-After: 1`.
 - A slow-tenant drill (`pnpm drill:slow-tenant`) runs one tenant's slow transactions on every connection of a 4-connection pool beside another tenant's short ones and reports the second tenant's p50 and p95 with the cap off and on (EXPERIMENTS.md E-032); with the cap on that p95 stays under twice the cap and none of its requests fail.
+
+### REQ-741 Org id on jobs (v3 Must, T4, GR)
+- Migration 0143 adds a nullable `jobs.org_id` and a trigger that sets it from the job's workspace on every insert and on any update naming `workspace_id` or `org_id`, overwriting what the writer sent, so no writer changes and no caller can charge another org. The trigger function runs as the owner, because the api role sees only its own workspace. `CHECK (org_id IS NOT NULL)` and a foreign key to `organizations` go in `NOT VALID`; they bind every new row at once.
+- Migration 0144 fills `org_id` on older rows, validates both constraints, and adds `jobs_ready_org_run_at_idx` on `(org_id, run_at) WHERE state = 'ready'` for the fair claim. It refuses to finish if a prebuilt index under that name is invalid or a different shape.
+- With `org_id` on `jobs`, 0144 adds the restrictive `relay_api` org policy `jobs_api_org` (REQ-703 lint), after the backfill; the worker and purge roles are unchanged (D-2020).
+- The claim statements and their plans don't change: the graded claim text stays byte for byte (`job-claim-sql.test`) and the claim still uses `jobs_ready_run_at_idx` (`claim-depth.int.test`).

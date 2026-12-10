@@ -9,6 +9,7 @@ import { useAnnounce } from '../app/announcer.js';
 import { showHintsAgain } from '../help/hints.js';
 import { buttonClass } from './button.js';
 import { ConceptText } from './concept-help.js';
+import { CircleQuestionMark, ICON } from './icons.js';
 
 const ITEM =
   'block cursor-pointer rounded-control px-2 py-1 text-fg no-underline data-highlighted:bg-hover';
@@ -25,8 +26,10 @@ export function HelpMenu(): JSX.Element {
   return (
     <>
       <Menu.Root modal={false}>
-        <Menu.Trigger ref={trigger} className={buttonClass('secondary')}>
-          Help
+        <Menu.Trigger ref={trigger} className={buttonClass('secondary', 'gap-1.5')}>
+          <CircleQuestionMark {...ICON} size={16} />
+          {/* The word goes to screen readers only on a phone, so the header stays one row. */}
+          <span className="max-sm:sr-only">Help</span>
         </Menu.Trigger>
         <Menu.Portal>
           <Menu.Positioner align="end" sideOffset={4} className="z-20">

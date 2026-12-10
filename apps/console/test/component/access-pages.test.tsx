@@ -4,7 +4,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { InvitePreview, SignInOptions } from '@relay/contract';
 import { StrictMode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RESEND_COOLDOWN_S } from '../../src/routes/access/verify-page.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
@@ -16,6 +16,17 @@ import { App } from '../../src/app/app.js';
 import { createQueryClient } from '../../src/app/query-client.js';
 import { fakeFetch } from '../support/fake-api.js';
 import { render } from '@testing-library/react';
+
+// Only the sign-up nudge reaches motion here; the stub records it without running anything.
+const miniAnimate = vi.hoisted(() =>
+  vi.fn<(el: Element, frames: unknown, timing: unknown) => unknown>(() => ({
+    stop: () => undefined,
+    then: (done: () => void) => {
+      done();
+    },
+  })),
+);
+vi.mock('motion/mini', () => ({ animate: miniAnimate }));
 
 const TOKEN = 'T'.repeat(43);
 const INVITE = `rly_inv_${'i'.repeat(43)}`;
@@ -84,11 +95,90 @@ describe('v3 sign-up (REQ-720)', () => {
     await user.type(screen.getByLabelText('Work email'), 'ada@example.com');
     await user.type(screen.getByLabelText('Password'), 'short');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('at least 12 characters');
-    await user.type(screen.getByLabelText('Password'), ' but longer now');
+    const password = screen.getByLabelText('Password');
+    expect(password).toHaveFocus();
+    expect(password).toHaveAttribute('aria-invalid', 'true');
+    expect(password).toHaveAccessibleDescription(/at least 12 characters/);
+    await user.type(password, ' but longer now');
+    // Live once a submit was tried: the field clears as soon as it is fixed.
+    expect(password).not.toHaveAttribute('aria-invalid');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Accept the terms');
+    const terms = screen.getByRole('checkbox');
+    expect(terms).toHaveFocus();
+    expect(terms).toHaveAccessibleDescription('Accept the terms to create an account.');
     expect(view.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('REQ-720: errors wait for the first submit, then sit under each field until fixed', async () => {
+    const user = userEvent.setup();
+    await open('#/signup', { 'GET /auth/options': () => json(200, OPTIONS) });
+    const email = await screen.findByLabelText('Work email');
+    await user.type(email, 'ada@');
+    expect(email).not.toHaveAttribute('aria-invalid');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    // The first field in the form that is wrong takes focus; every wrong one says why.
+    expect(screen.getByLabelText('Your name')).toHaveFocus();
+    expect(screen.getByLabelText('Your name')).toHaveAccessibleDescription('Enter your name.');
+    expect(email).toHaveAccessibleDescription(/Enter a valid email address/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.type(email, 'example.com');
+    expect(email).not.toHaveAttribute('aria-invalid');
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-720: the strength meter grades the password and says it in words', async () => {
+    const user = userEvent.setup();
+    await open('#/signup', { 'GET /auth/options': () => json(200, OPTIONS) });
+    const password = await screen.findByLabelText('Password');
+    expect(screen.queryByText(/^Strength:/)).not.toBeInTheDocument();
+    await user.type(password, 'short');
+    expect(password).toHaveAccessibleDescription(/Strength: Too short/);
+    await user.clear(password);
+    await user.type(password, 'twelve chars');
+    expect(password).toHaveAccessibleDescription(/Strength: Weak/);
+    await user.type(password, ' plus more words, 42');
+    expect(password).toHaveAccessibleDescription(/Strength: Strong/);
+  });
+
+  it('REQ-720, REQ-348: the first wrong field nudges once, and under Reduced only takes focus', async () => {
+    const user = userEvent.setup();
+    await open('#/signup', { 'GET /auth/options': () => json(200, OPTIONS) });
+    const create = await screen.findByRole('button', { name: 'Create account' });
+    try {
+      document.documentElement.dataset.motion = 'full';
+      await user.click(create);
+      expect(miniAnimate).toHaveBeenCalledTimes(1);
+      expect(miniAnimate.mock.calls[0]?.[0]).toBe(screen.getByLabelText('Your name'));
+      miniAnimate.mockClear();
+      document.documentElement.dataset.motion = 'reduced';
+      await user.click(create);
+      expect(screen.getByLabelText('Your name')).toHaveFocus();
+      expect(miniAnimate).not.toHaveBeenCalled();
+      // The meter's segments drop their colour easing under the same setting.
+      await user.type(screen.getByLabelText('Password'), 'a long enough phrase');
+      const segment = document.querySelector('[data-level] > span');
+      expect(segment?.className).toContain('motion-cut:transition-none');
+    } finally {
+      delete document.documentElement.dataset.motion;
+    }
+  });
+
+  it('REQ-720: a provider button shows a spinner once pressed and ignores a second press', async () => {
+    const user = userEvent.setup();
+    await open('#/signup', { 'GET /auth/options': () => json(200, OPTIONS) });
+    const google = await screen.findByRole('link', { name: 'Continue with Google' });
+    // jsdom can't leave the page; the handler's own work is what is checked.
+    google.addEventListener('click', (event) => {
+      if (!event.defaultPrevented) event.preventDefault();
+    });
+    await user.click(google);
+    expect(google).toHaveAttribute('aria-busy', 'true');
+    expect(google).toHaveAttribute('aria-disabled', 'true');
+    expect(google.querySelector('svg')).not.toBeNull();
+    // The spinner sits over the padding, so the label and the width don't change.
+    expect(google).toHaveAccessibleName('Continue with Google');
+    expect(window.sessionStorage.getItem('relay.fresh-sign-in')).toBe('1');
+    window.sessionStorage.clear();
   });
 
   it('REQ-720: with no v3 routes, or sign-up closed, the page says to ask for an invite', async () => {

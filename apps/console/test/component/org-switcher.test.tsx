@@ -8,6 +8,7 @@ import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderSignedIn } from '../support/render.js';
 import { currentSpace } from '../../src/hooks/use-org-settings.js';
+import { markFreshSignIn } from '../../src/app/fresh-sign-in.js';
 
 const MY_ORGS: MyOrgs = {
   orgs: [
@@ -96,6 +97,46 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
       expect(workspaceOf(view.calls, '/runs')).toBe('ws_9');
     });
     expect(window.sessionStorage.getItem('relay.workspace')).toBe('ws_9');
+  });
+
+  it('REQ-731: after a provider sign-in, someone in two orgs picks one, last used marked and picked', async () => {
+    const user = userEvent.setup();
+    markFreshSignIn(true);
+    const view = open();
+    const dialog = await screen.findByRole('alertdialog', { name: 'Choose an organization' });
+    const acme = within(dialog).getByRole('radio', { name: /Acme/ });
+    expect(acme).toBeChecked();
+    expect(within(dialog).getByText('Last used')).toBeInTheDocument();
+    // The modal hides the page behind it, so the check covers the dialog itself.
+    expect(await axeViolations(dialog)).toEqual([]);
+    // Asked once: the mark is spent as soon as the question is up.
+    expect(window.sessionStorage.getItem('relay.fresh-sign-in')).toBeNull();
+    await user.click(within(dialog).getByRole('radio', { name: /Ada \(personal\)/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Open' }));
+    expect(await switcher(/Ada \/ Main/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(workspaceOf(view.calls, '/runs')).toBe('ws_9');
+    });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('REQ-731: keeping the last used org, or cancelling, stays where the console opened', async () => {
+    const user = userEvent.setup();
+    markFreshSignIn();
+    const view = open();
+    const dialog = await screen.findByRole('alertdialog', { name: 'Choose an organization' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(await switcher(/Acme \/ Production/)).toBeInTheDocument();
+    expect(workspaceOf(view.calls, '/runs')).toBeNull();
+  });
+
+  it('REQ-731: someone in one org, or not just signed in, is never asked', async () => {
+    markFreshSignIn();
+    open({ 'GET /me/orgs': () => json(200, { ...MY_ORGS, orgs: MY_ORGS.orgs.slice(0, 1) }) });
+    await pageHeading(/./);
+    expect(await switcher(/Acme \/ Production/)).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   it('REQ-731: creates a workspace from the menu and moves into it', async () => {
