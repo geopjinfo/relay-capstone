@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 import {
   AiInsights,
   SPEND_DIGEST_EVENT_TYPE,
@@ -113,7 +114,7 @@ export interface InsightDigestSweeperOptions {
   readonly insights: AiInsightService;
   /** RELAY_AI_INSIGHTS_WORDING: the summary is worded through the default route (part three). */
   readonly worder?: InsightWorder;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   readonly everyMs: number;
   /** Whether a digest goes out as deliveries: only with RELAY_WEBHOOKS on. */
   readonly notify: boolean;
@@ -167,7 +168,7 @@ export function createInsightDigestSweeper(
             .catch((err: unknown) => {
               opts.log.warn(
                 {
-                  workspace_id: opts.workspaceId,
+                  workspace_id: workspaceOf(opts.workspaceId),
                   error: err instanceof Error ? err.name : 'unknown',
                 },
                 'ai insight digest wording failed, template kept',
@@ -193,7 +194,7 @@ export function createInsightDigestSweeper(
         const payload = digestPayload(digest, insights, at);
         // A workflow's endpoint gets that workflow's events; the digest is the workspace's.
         const deliveries: DerivedDelivery[] = (
-          await webhookDerive.activeEndpoints(opts.workspaceId)
+          await webhookDerive.activeEndpoints(workspaceOf(opts.workspaceId))
         )
           .filter((ep) => ep.workflowId === null && ep.eventTypes.includes(SPEND_DIGEST_EVENT_TYPE))
           .map((ep) => ({
@@ -203,7 +204,7 @@ export function createInsightDigestSweeper(
             eventType: SPEND_DIGEST_EVENT_TYPE,
             payload,
           }));
-        await webhookDerive.insert(opts.workspaceId, deliveries);
+        await webhookDerive.insert(workspaceOf(opts.workspaceId), deliveries);
       }
       return { ok: true as const, value: digest };
     });

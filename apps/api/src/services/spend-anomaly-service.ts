@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 import { SPEND_ANOMALY_EVENT_TYPE, type SpendAnomalyWebhookPayload } from '@relay/contract';
 import type {
   AuditRepository,
@@ -79,7 +80,7 @@ export interface SpendAnomalySweeperOptions {
     readonly spendAnomalies: SpendAnomalyRepository;
     readonly webhookDerive: WebhookDeriveRepository;
   }>;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   readonly everyMs: number;
   /** Whether flags go out as deliveries: only with RELAY_WEBHOOKS on. */
   readonly notify: boolean;
@@ -151,9 +152,9 @@ export function createSpendAnomalySweeper(opts: SpendAnomalySweeperOptions): Spe
         flags.map((f) => ({ ...f, id: `san_${randomBytes(16).toString('hex')}` })),
       );
       if (opts.notify && recorded.length > 0) {
-        const endpoints = (await webhookDerive.activeEndpoints(opts.workspaceId)).filter((ep) =>
-          ep.eventTypes.includes(SPEND_ANOMALY_EVENT_TYPE),
-        );
+        const endpoints = (
+          await webhookDerive.activeEndpoints(workspaceOf(opts.workspaceId))
+        ).filter((ep) => ep.eventTypes.includes(SPEND_ANOMALY_EVENT_TYPE));
         const deliveries: DerivedDelivery[] = recorded.flatMap((a) => {
           const eventId = anomalyEventIdOf(a.seq);
           const payload = anomalyPayload(a, eventId, at);
@@ -170,7 +171,7 @@ export function createSpendAnomalySweeper(opts: SpendAnomalySweeperOptions): Spe
               payload,
             }));
         });
-        await webhookDerive.insert(opts.workspaceId, deliveries);
+        await webhookDerive.insert(workspaceOf(opts.workspaceId), deliveries);
       }
       return { ok: true, value: recorded };
     });

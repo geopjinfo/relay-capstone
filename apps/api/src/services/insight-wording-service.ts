@@ -1,4 +1,5 @@
 import { AiDefaultRoute, RUN_KEY_SEAL_NAME } from '@relay/contract';
+import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 import type { AiRunKeyRepository, SecretReader, SettingsRepository, UnitOfWork } from '@relay/db';
 import {
   SecretIntegrityError,
@@ -36,12 +37,13 @@ export function createInsightWorder(deps: {
   readonly uow: UnitOfWork<WordingReads>;
   readonly cipher: SecretCipher;
   readonly chat: RouteChat;
-  readonly workspaceId: string;
+  readonly workspaceId: WorkspaceRef;
   readonly log: Logger;
 }): InsightWorder {
-  const ws = deps.workspaceId;
+  // Read at each use: a per-workspace loop runs this for one workspace at a time (REQ-715).
+  const ws = (): string => workspaceOf(deps.workspaceId);
   const template = (reason: string): WordingOutcome => {
-    deps.log.info({ workspace_id: ws, reason }, 'ai insight digest kept its template summary');
+    deps.log.info({ workspace_id: ws(), reason }, 'ai insight digest kept its template summary');
     return { kind: 'template', reason };
   };
 
@@ -50,7 +52,7 @@ export function createInsightWorder(deps: {
       ok: true as const,
       route: (await settings.get(DEFAULT_ROUTE_KEY))?.value,
       sealed: await runKeys.readSealed(),
-      key: await secretReads.key(ws),
+      key: await secretReads.key(ws()),
     }));
     const parsed = StoredRoute.safeParse(read.route);
     const route = parsed.success ? parsed.data.route : null;
@@ -60,10 +62,10 @@ export function createInsightWorder(deps: {
     let apiKey: string;
     let dataKey: Buffer | undefined;
     try {
-      dataKey = await deps.cipher.unwrap(ws, read.key);
+      dataKey = await deps.cipher.unwrap(ws(), read.key);
       apiKey = deps.cipher.open(
         dataKey,
-        { workspaceId: ws, name: RUN_KEY_SEAL_NAME, version: read.sealed.generation },
+        { workspaceId: ws(), name: RUN_KEY_SEAL_NAME, version: read.sealed.generation },
         read.sealed.ciphertext,
       );
     } catch (err) {
