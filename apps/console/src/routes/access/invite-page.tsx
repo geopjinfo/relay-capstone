@@ -7,6 +7,8 @@ import { Panel } from '../../components/panel.js';
 import { Time } from '../../components/time.js';
 import { useAccessActions, useInvitePreview } from '../../hooks/use-access.js';
 import { rememberInvite } from '../../app/pending-invite.js';
+import { DrawnCheck } from '../../motion/drawn-check.js';
+import { useEntrance } from '../../motion/use-entrance.js';
 import {
   AccessLayout,
   failureText,
@@ -53,6 +55,7 @@ export function InvitePage(props: { token: string }): JSX.Element {
     'idle',
   );
   const [failure, setFailure] = useState<AcceptFailure | null>(null);
+  const joinedEntrance = useEntrance();
 
   // The token stays in this page's memory; the address bar and history keep only #/invite.
   useEffect(() => {
@@ -102,10 +105,15 @@ export function InvitePage(props: { token: string }): JSX.Element {
   if (state === 'joined') {
     return (
       <AccessLayout title={`You joined ${invite.org_name}`}>
-        <p role="status">Pick it from the organization menu at the top of the console.</p>
-        <p>
-          <a href="#/">Open Relay</a>
-        </p>
+        <div ref={joinedEntrance} className="grid gap-3">
+          <p role="status" className="m-0 flex items-center gap-2">
+            <DrawnCheck />
+            <span>Pick it from the organization menu at the top of the console.</span>
+          </p>
+          <p className="m-0">
+            <a href="#/">Open Relay</a>
+          </p>
+        </div>
       </AccessLayout>
     );
   }
