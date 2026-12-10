@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Sample, SampleSummary, Workflow } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
@@ -73,7 +73,7 @@ async function openRunNow(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Run now from a saved sample', () => {
-  it('REQ-251: Run now opens filled from the first trigger sample and starts with it', async () => {
+  it('REQ-251: Run now opens filled from the first sample without personal data and starts with it', async () => {
     const user = userEvent.setup();
     const { calls } = renderSignedIn({
       hash: `#/workflows/${WF}`,
@@ -82,10 +82,13 @@ describe('Run now from a saved sample', () => {
     const dialog = await openRunNow(user);
     const box = within(dialog).getByRole('textbox', { name: 'Trigger input (a JSON object)' });
     await waitFor(() => {
-      expect(JSON.parse(textOf(box))).toEqual(data['smp_1']);
+      expect(JSON.parse(textOf(box))).toEqual(data['smp_2']);
     });
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      'Filled from the sample "Small order".',
+    );
     const from = within(dialog).getByRole('combobox', { name: 'Start from' });
-    expect(from).toHaveValue('smp_1');
+    expect(from).toHaveValue('smp_2');
     // Pins are test-only step outputs, never a trigger body.
     expect(
       within(from)
@@ -96,30 +99,82 @@ describe('Run now from a saved sample', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Start run' }));
     await screen.findByRole('link', { name: 'Open run run_new_1' });
     const sent = calls.find((c) => c.method === 'POST');
-    expect(JSON.parse(sent?.body ?? '')).toEqual({ input: data['smp_1'] });
+    expect(JSON.parse(sent?.body ?? '')).toEqual({ input: data['smp_2'] });
     expect(sampleCalls(calls)).toEqual([
       `GET /workflows/${WF}/samples`,
-      `GET /workflows/${WF}/samples/smp_1`,
+      `GET /workflows/${WF}/samples/smp_2`,
     ]);
   });
 
-  it('REQ-251: Start from switches samples or back to empty input', async () => {
+  it('REQ-251: with only personal samples it fills from the first and says so', async () => {
     const user = userEvent.setup();
-    renderSignedIn({ hash: `#/workflows/${WF}`, routes: routes(workflowFor(WF), [big, small]) });
+    renderSignedIn({ hash: `#/workflows/${WF}`, routes: routes(workflowFor(WF), [big]) });
     const dialog = await openRunNow(user);
+    await waitFor(() => {
+      expect(within(dialog).getByRole('status')).toHaveTextContent(
+        'Filled from the sample "Big order". It holds personal data: check it before you start a run.',
+      );
+    });
+  });
+
+  it('REQ-251: Start from switches samples or back to empty input, and Empty input stays picked', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ hash: `#/workflows/${WF}`, routes: routes(workflowFor(WF), [small, big]) });
+    let dialog = await openRunNow(user);
     const box = within(dialog).getByRole('textbox', { name: 'Trigger input (a JSON object)' });
     const from = within(dialog).getByRole('combobox', { name: 'Start from' });
-    await user.selectOptions(from, 'smp_2');
     await waitFor(() => {
-      expect(JSON.parse(textOf(box))).toEqual(data['smp_2']);
+      expect(from).toHaveValue('smp_2');
+    });
+    await user.selectOptions(from, 'smp_1');
+    await waitFor(() => {
+      expect(JSON.parse(textOf(box))).toEqual(data['smp_1']);
     });
     await user.selectOptions(from, '');
     expect(box).toHaveValue('{}');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    dialog = await openRunNow(user);
+    expect(within(dialog).getByRole('combobox', { name: 'Start from' })).toHaveValue('');
+    expect(within(dialog).getByRole('textbox')).toHaveValue('{}');
   });
 
-  it('REQ-251: typed input is never replaced, and no samples means the plain dialog', async () => {
+  it('REQ-251: typing while a sample is read keeps what was typed, and Start run waits for the read', async () => {
     const user = userEvent.setup();
-    renderSignedIn({ hash: `#/workflows/${WF}`, routes: routes(workflowFor(WF), [big]) });
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: routes(workflowFor(WF), [small], {
+        [`GET /workflows/${WF}/samples/smp_2`]: async () => {
+          await held;
+          return json(200, { ...small, data: data['smp_2'] ?? {} } satisfies Sample);
+        },
+      }),
+    });
+    const dialog = await openRunNow(user);
+    await waitFor(() => {
+      expect(within(dialog).getByRole('status')).toHaveTextContent(
+        'Reading the sample "Small order"...',
+      );
+    });
+    expect(within(dialog).getByRole('button', { name: 'Start run' })).toBeDisabled();
+    const box = within(dialog).getByRole('textbox', { name: 'Trigger input (a JSON object)' });
+    await user.clear(box);
+    await user.type(box, '{{"mine": 1}');
+    expect(within(dialog).getByRole('button', { name: 'Start run' })).toBeEnabled();
+    release();
+    await act(async () => {
+      await held;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(box).toHaveValue('{"mine": 1}');
+  });
+
+  it('REQ-251: typed input is never replaced on reopen', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ hash: `#/workflows/${WF}`, routes: routes(workflowFor(WF), [small]) });
     let dialog = await openRunNow(user);
     let box = within(dialog).getByRole('textbox', { name: 'Trigger input (a JSON object)' });
     await waitFor(() => {
@@ -133,17 +188,55 @@ describe('Run now from a saved sample', () => {
     expect(box).toHaveValue('{"mine": 1}');
   });
 
-  it('REQ-251: a workflow with no samples, or a store that says no, keeps the empty input', async () => {
+  it('REQ-251: a failed sample read shows its error and leaves the input and Start from as they were', async () => {
     const user = userEvent.setup();
     renderSignedIn({
       hash: `#/workflows/${WF}`,
-      routes: routes(workflowFor(WF), [], {
-        [`GET /workflows/${WF}/samples`]: () => apiError(403, 'forbidden', 'no'),
+      routes: routes(workflowFor(WF), [small], {
+        [`GET /workflows/${WF}/samples/smp_2`]: () =>
+          apiError(500, 'internal_error', 'Something broke'),
       }),
     });
     const dialog = await openRunNow(user);
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
     expect(within(dialog).getByRole('textbox')).toHaveValue('{}');
-    expect(within(dialog).queryByRole('combobox', { name: 'Start from' })).toBeNull();
-    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(within(dialog).getByRole('combobox', { name: 'Start from' })).toHaveValue('');
+    expect(within(dialog).getByRole('button', { name: 'Start run' })).toBeEnabled();
+  });
+
+  it('REQ-251: no samples, or a store that says no, keeps the plain dialog with no error', async () => {
+    for (const answer of [
+      () => json(200, { samples: [] }),
+      () => apiError(403, 'forbidden', 'no'),
+    ]) {
+      const user = userEvent.setup();
+      const { unmount } = renderSignedIn({
+        hash: `#/workflows/${WF}`,
+        routes: routes(workflowFor(WF), [], { [`GET /workflows/${WF}/samples`]: answer }),
+      });
+      const dialog = await openRunNow(user);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(within(dialog).getByRole('textbox')).toHaveValue('{}');
+      expect(within(dialog).queryByRole('combobox', { name: 'Start from' })).toBeNull();
+      expect(within(dialog).queryByRole('alert')).toBeNull();
+      unmount();
+    }
+  });
+
+  it('REQ-251: a sample read stays out of the query cache', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: routes(workflowFor(WF), [small]),
+    });
+    const dialog = await openRunNow(user);
+    await waitFor(() => {
+      expect(within(dialog).getByRole('textbox')).not.toHaveValue('{}');
+    });
+    const cached = queryClient
+      .getQueryCache()
+      .getAll()
+      .map((q) => JSON.stringify(q.state.data ?? null));
+    expect(cached.some((d) => d.includes('A-2'))).toBe(false);
   });
 });
