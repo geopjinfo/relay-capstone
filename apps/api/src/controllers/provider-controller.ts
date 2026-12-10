@@ -50,6 +50,7 @@ const ERROR_PARAM: Record<ProviderFailureReason, SignInError> = {
   reauth_required: 'reauth_required',
   terms_outdated: 'terms_outdated',
   signup_refused: 'signup_refused',
+  sso_required: 'sso_required',
 };
 const NO_STORE = { 'cache-control': 'no-store' };
 

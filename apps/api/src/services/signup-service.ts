@@ -71,6 +71,11 @@ export function createSignupService(deps: {
   readonly newUserId?: () => string;
   /** `org_` or `ws_` plus a ULID (REQ-730); wiring passes @relay/db's newTenantId. */
   readonly newTenantId: (prefix: 'org' | 'ws') => string;
+  /**
+   * Whether an org enforces its own provider for this email's domain (REQ-736, D-2204): such an
+   * address gets no password account. Public through /auth/sso/start, so it reveals no account.
+   */
+  readonly ssoRequired?: (email: string) => Promise<boolean>;
 }): SignupService {
   const links = { publicUrl: deps.publicUrl, product: deps.product ?? 'Relay' };
   const newUserId = deps.newUserId ?? (() => `usr_${randomUUID()}`);
@@ -103,6 +108,12 @@ export function createSignupService(deps: {
               'Sign-up is unavailable right now. Try again shortly.',
             );
         }
+      }
+      if (deps.ssoRequired !== undefined && (await deps.ssoRequired(email))) {
+        return fail(
+          'sso_required',
+          'Your organization signs you in through its own provider. Use Sign in with SSO.',
+        );
       }
       if (request.acceptTermsVersion !== deps.termsVersion) {
         return fail('terms_outdated', 'The terms changed while the form was open; read them again');

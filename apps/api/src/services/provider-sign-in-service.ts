@@ -63,7 +63,8 @@ export type ProviderFailureReason =
   | 'identity_taken'
   | 'reauth_required'
   | 'terms_outdated'
-  | 'signup_refused';
+  | 'signup_refused'
+  | 'sso_required';
 
 export type ProviderOutcome =
   | {
@@ -149,6 +150,8 @@ export function createProviderSignInService(deps: {
     readonly newUserId?: () => string;
     /** `org_` or `ws_` plus a ULID (REQ-730); wiring passes @relay/db's newTenantId. */
     readonly newTenantId: (prefix: 'org' | 'ws') => string;
+    /** True when an org enforces its own provider for the address (REQ-736, D-2204). */
+    readonly ssoRequired?: (email: string) => Promise<boolean>;
   };
 }): ProviderSignInService {
   const now = deps.now ?? Date.now;
@@ -186,6 +189,9 @@ export function createProviderSignInService(deps: {
       return { ok: false, reason: 'signup_refused', detail: 'no caller address', flow };
     const verdict = await signup.guard({ ip, email, captchaToken: null });
     if (!verdict.ok) return { ok: false, reason: 'signup_refused', detail: verdict.reason, flow };
+    if (signup.ssoRequired !== undefined && (await signup.ssoRequired(email))) {
+      return { ok: false, reason: 'sso_required', detail: 'org enforces its own provider', flow };
+    }
     if (flow.terms !== signup.termsVersion) {
       return {
         ok: false,
