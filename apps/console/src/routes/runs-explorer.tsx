@@ -30,6 +30,7 @@ import { LiveStatusChip } from '../components/live-status-chip.js';
 import { Time } from '../components/time.js';
 import { useRunCounts, useRunHistory } from '../hooks/use-runs.js';
 import { useSavedViews } from '../hooks/use-saved-views.js';
+import { useRowEntrance } from '../motion/use-row-entrance.js';
 import { useChangeFlash } from '../motion/use-change-flash.js';
 import { ContextualHint } from '../components/contextual-hint.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
@@ -50,7 +51,7 @@ function byDuration(rows: RunSummary[]): RunSummary[] {
 }
 
 /** One run; a poll that changes its status flashes the row once (REQ-352). */
-function RunRow(props: { run: RunSummary; now: number }): JSX.Element {
+function RunRow(props: { run: RunSummary; now: number; entering: boolean }): JSX.Element {
   const { run } = props;
   const { ref, updated } = useChangeFlash<HTMLTableRowElement>(run.status);
   const retry = retryOf(run);
@@ -60,7 +61,7 @@ function RunRow(props: { run: RunSummary; now: number }): JSX.Element {
     <tr
       role="row"
       ref={ref}
-      className="max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2"
+      className={`max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2 ${props.entering ? 'row-enter' : ''}`}
     >
       <td role="cell" data-label="Run" className={`${CELL} md:whitespace-nowrap`}>
         <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
@@ -154,6 +155,7 @@ export function RunsExplorer(props: {
   );
   const rows = filter.sort === 'longest' ? byDuration(history.rows) : history.rows;
   const held = useHeldRows(rows, first.data?.runs, filter.sort);
+  const entering = useRowEntrance(held.visible.map((r) => r.run_id));
   const byStatus = counts.data?.runs.by_status;
   const byTrigger: Partial<Record<string, number>> | undefined = counts.data?.runs.by_trigger;
 
@@ -397,7 +399,12 @@ export function RunsExplorer(props: {
                 </thead>
                 <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
                   {held.visible.map((run) => (
-                    <RunRow key={run.run_id} run={run} now={history.first.dataUpdatedAt} />
+                    <RunRow
+                      key={run.run_id}
+                      run={run}
+                      now={history.first.dataUpdatedAt}
+                      entering={entering.has(run.run_id)}
+                    />
                   ))}
                 </tbody>
               </table>

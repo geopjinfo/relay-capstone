@@ -1854,6 +1854,7 @@ Depends on REQ-301. Decision D-1508.
 - On the v2 runs list a poll never moves a row: rows on screen keep their order (in both sorts), runs that arrive on the polled first page wait behind a "Show N new runs" button that puts them in place, and Load more appends at once. Changing the sort starts the order again.
 - A row whose status a poll changes tints its background once at `--dur-watch` through `src/motion/animate.ts`; under reduced motion nothing moves and the row shows a static "updated" mark (ADR-0005 rule 9).
 - The status chip in a runs-list row and in the run detail summary morphs in (opacity and scale) at `--dur-instant` through `useMotion` when a poll changes it, and does nothing under reduced motion.
+- On the runs and workflows lists, the first load after the page opens staggers its first 16 rows in: each fades up 4 px at `--dur-watch`, 20 ms after the one above (D-2156, ADR-0013). Rows past 16, Load more, polls, filters and sorts never stagger, and cut motion (REQ-348) shows every row at once. Loading still shows the skeleton (REQ-242), never a spinner.
 - Pausing Live (REQ-253a) also stops the running chip's turning icon on every screen of a signed-in tab; resuming starts it again. A token tab has no Live and stays as v1.
 - `prefersReducedMotion()` treats a browser without `matchMedia` as reduced. No new api call or dependency.
 

@@ -553,6 +553,76 @@
   }
 }
 
+/*
+ * A list's first load staggers its first 16 rows in (ADR-0013, D-2156): each fades up 4 px at
+ * the watched step, 20 ms after the one above. useRowEntrance decides which rows get the class,
+ * so a poll, filter or sort never replays it. Cut motion shows them at once.
+ */
+.row-enter {
+  animation: row-enter var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+.row-enter:nth-child(2) {
+  animation-delay: calc(var(--dur-instant) / 4 * 1);
+}
+.row-enter:nth-child(3) {
+  animation-delay: calc(var(--dur-instant) / 4 * 2);
+}
+.row-enter:nth-child(4) {
+  animation-delay: calc(var(--dur-instant) / 4 * 3);
+}
+.row-enter:nth-child(5) {
+  animation-delay: calc(var(--dur-instant) / 4 * 4);
+}
+.row-enter:nth-child(6) {
+  animation-delay: calc(var(--dur-instant) / 4 * 5);
+}
+.row-enter:nth-child(7) {
+  animation-delay: calc(var(--dur-instant) / 4 * 6);
+}
+.row-enter:nth-child(8) {
+  animation-delay: calc(var(--dur-instant) / 4 * 7);
+}
+.row-enter:nth-child(9) {
+  animation-delay: calc(var(--dur-instant) / 4 * 8);
+}
+.row-enter:nth-child(10) {
+  animation-delay: calc(var(--dur-instant) / 4 * 9);
+}
+.row-enter:nth-child(11) {
+  animation-delay: calc(var(--dur-instant) / 4 * 10);
+}
+.row-enter:nth-child(12) {
+  animation-delay: calc(var(--dur-instant) / 4 * 11);
+}
+.row-enter:nth-child(13) {
+  animation-delay: calc(var(--dur-instant) / 4 * 12);
+}
+.row-enter:nth-child(14) {
+  animation-delay: calc(var(--dur-instant) / 4 * 13);
+}
+.row-enter:nth-child(15) {
+  animation-delay: calc(var(--dur-instant) / 4 * 14);
+}
+.row-enter:nth-child(16) {
+  animation-delay: calc(var(--dur-instant) / 4 * 15);
+}
+
+@keyframes row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* The dimmed page behind a modal dialog (REQ-303). */
 @utility scrim {
   background: var(--scrim);
