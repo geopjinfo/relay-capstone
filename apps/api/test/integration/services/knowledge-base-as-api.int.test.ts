@@ -111,4 +111,37 @@ describe('knowledge base uploads as relay_api', () => {
     );
     expect(left.rows).toEqual([{ n: 0 }]);
   });
+
+  it('REQ-475: a base removed while an upload transaction is open waits for it, then takes the document with it', async () => {
+    const kb = service();
+    expect((await kb.create('held', CLI_SOURCE)).ok).toBe(true);
+    const upload = await apiPool.connect();
+    try {
+      await upload.query('BEGIN');
+      await upload.query(`SELECT set_config('relay.workspace_id', $1, true)`, [
+        DEFAULT_WORKSPACE_ID,
+      ]);
+      // The insert's foreign key check is what holds the base; the upload takes no lock of its own.
+      await upload.query(
+        `INSERT INTO kb_documents (workspace_id, kb_name, title, bytes, chunk_count)
+         VALUES ($1, 'held', 'Held', 4, 1)`,
+        [DEFAULT_WORKSPACE_ID],
+      );
+      let removed = false;
+      const remove = kb.remove('held', CLI_SOURCE).then((r) => {
+        removed = r.ok;
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(removed).toBe(false);
+      await upload.query('COMMIT');
+      await remove;
+      expect(removed).toBe(true);
+    } finally {
+      upload.release();
+    }
+    const left = await db.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM kb_documents WHERE kb_name = 'held'`,
+    );
+    expect(left.rows).toEqual([{ n: 0 }]);
+  });
 });

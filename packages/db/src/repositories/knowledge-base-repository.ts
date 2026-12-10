@@ -4,6 +4,13 @@ import { sqlState } from '../errors.js';
 import type { WorkspaceScope } from './tenancy.js';
 
 const FOREIGN_KEY_VIOLATION = '23503';
+const BASE_FOREIGN_KEY = 'kb_documents_workspace_id_kb_name_fkey';
+
+function constraintOf(err: unknown): string | undefined {
+  return typeof err === 'object' && err !== null && 'constraint' in err
+    ? String(err.constraint)
+    : undefined;
+}
 
 /** Every chunk and query vector has this many dimensions (REQ-475, D-1662). */
 export const KB_EMBEDDING_DIMS = 1536;
@@ -219,7 +226,9 @@ export function createKnowledgeBaseRepository(
       try {
         stored = await repo.addDocument(base.name, doc, by);
       } catch (err) {
-        if (sqlState(err) === FOREIGN_KEY_VIOLATION) return null;
+        // Only the base's key: a chunk pointing at the wrong document is a bug, not a removal.
+        if (sqlState(err) === FOREIGN_KEY_VIOLATION && constraintOf(err) === BASE_FOREIGN_KEY)
+          return null;
         throw err;
       }
       const now = await repo.get(base.name);
