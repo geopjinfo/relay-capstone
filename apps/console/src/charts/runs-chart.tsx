@@ -85,6 +85,28 @@ function peakFailure(columns: readonly Column[]): number | null {
  * console's CSP forbids (REQ-083). Failed sits on the baseline, filled with the hatch; other
  * runs sit above it after a gap.
  */
+/**
+ * A bar's stack from the baseline up (D-2286): failed (hatched), waiting for approval, succeeded,
+ * then every other run. Failed sits on the baseline so the worst news is always measured from
+ * zero; segments with no runs are left out.
+ */
+const SERIES = ['failed', 'waiting', 'succeeded', 'other'] as const;
+type Series = (typeof SERIES)[number];
+
+function segments(c: Column): { series: Series; count: number }[] {
+  const waiting = c.by_status.waiting_approval;
+  const counts: Record<Series, number> = {
+    failed: c.by_status.failed,
+    waiting,
+    succeeded: c.by_status.succeeded,
+    other: c.total - c.by_status.failed - waiting - c.by_status.succeeded,
+  };
+  return SERIES.filter((series) => counts[series] > 0).map((series) => ({
+    series,
+    count: counts[series],
+  }));
+}
+
 function Bars(props: { columns: readonly Column[]; max: number }): JSX.Element {
   const { columns, max } = props;
   // React's ids hold characters a url(#…) reference can't, so keep only the safe ones.
@@ -124,39 +146,36 @@ function Bars(props: { columns: readonly Column[]; max: number }): JSX.Element {
               height={EMPTY_TICK}
             />
           );
-        const failed = c.by_status.failed;
-        const other = c.total - failed;
         const height = Math.max((c.total / max) * PLOT, MIN_SEGMENT);
-        const failedHeight =
-          failed === 0
-            ? 0
-            : other === 0
-              ? height
-              : Math.max((failed / c.total) * height, MIN_SEGMENT);
-        const otherHeight =
-          other === 0 ? 0 : Math.max(height - failedHeight - (failed > 0 ? GAP : 0), MIN_SEGMENT);
+        const parts = segments(c);
+        let y = PLOT;
         return (
           <g key={c.start}>
-            {failed > 0 && (
-              <rect
-                data-series="failed"
-                x={x}
-                y={PLOT - failedHeight}
-                width={BAR}
-                height={failedHeight}
-                fill={`url(#${hatch})`}
-              />
-            )}
-            {other > 0 && (
-              <rect
-                data-series="other"
-                className="chart-other"
-                x={x}
-                y={PLOT - failedHeight - (failed > 0 ? GAP : 0) - otherHeight}
-                width={BAR}
-                height={otherHeight}
-              />
-            )}
+            {parts.map((part, at) => {
+              // Every segment but the top one is its share of the bar; the top one takes what is
+              // left after the 1-unit gaps, so the bar's height stays to scale.
+              const used = PLOT - y;
+              const h =
+                at === parts.length - 1
+                  ? Math.max(height - used, MIN_SEGMENT)
+                  : Math.max((part.count / c.total) * height, MIN_SEGMENT);
+              y -= h;
+              const rect = (
+                <rect
+                  key={part.series}
+                  data-series={part.series}
+                  x={x}
+                  y={y}
+                  width={BAR}
+                  height={h}
+                  {...(part.series === 'failed'
+                    ? { fill: `url(#${hatch})` }
+                    : { className: `chart-${part.series}` })}
+                />
+              );
+              y -= GAP;
+              return rect;
+            })}
           </g>
         );
       })}
@@ -237,6 +256,17 @@ export function RunsChart(props: {
         <span className="flex items-center gap-1.5">
           <span aria-hidden="true" className="chart-failed inline-block size-3 rounded-control" />
           Failed
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="chart-waiting inline-block size-3 rounded-control" />
+          Needs approval
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="chart-succeeded inline-block size-3 rounded-control"
+          />
+          Succeeded
         </span>
         <span className="flex items-center gap-1.5">
           <span aria-hidden="true" className="chart-other inline-block size-3 rounded-control" />

@@ -64,6 +64,8 @@
   --color-status-cancelled-bg: var(--status-cancelled-bg);
   --color-status-cancelled-dot: var(--status-cancelled-dot);
   --color-chart-other: var(--chart-other);
+  --color-chart-succeeded: var(--chart-succeeded);
+  --color-chart-waiting: var(--chart-waiting);
   --color-chart-failed: var(--chart-failed);
   --color-cat-trigger-fg: var(--cat-trigger-fg);
   --color-cat-trigger-bg: var(--cat-trigger-bg);
@@ -429,6 +431,16 @@
     background: var(--chart-other);
   }
 
+  .chart-succeeded {
+    fill: var(--chart-succeeded);
+    background: var(--chart-succeeded);
+  }
+
+  .chart-waiting {
+    fill: var(--chart-waiting);
+    background: var(--chart-waiting);
+  }
+
   .chart-failed {
     background: repeating-linear-gradient(
       135deg,
@@ -447,6 +459,8 @@
 
   @media (forced-colors: active) {
     .chart-other,
+    .chart-succeeded,
+    .chart-waiting,
     .chart-failed-ink {
       fill: CanvasText;
       background: CanvasText;
