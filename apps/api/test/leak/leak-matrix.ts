@@ -172,6 +172,13 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'GET /auth/{provider}/start': exempt('Sign-in starts before any tenant is known.'),
   'GET /auth/{provider}/callback': exempt('Sign-in finishes before any tenant is known.'),
   'GET /account': exempt('Account routes act on the signed-in person, not on a tenant.'),
+  'GET /auth/options': exempt(
+    "Sign-in options are the install's, shown before any tenant is known.",
+  ),
+  'POST /auth/reset': exempt('A reset is asked for before anyone is signed in.'),
+  'POST /auth/reset/confirm': exempt('A reset link is spent before anyone is signed in.'),
+  'POST /signup/verify': exempt('A verify link is spent before anyone is signed in.'),
+  'POST /signup/resend': exempt('A verify link is asked for before anyone is signed in.'),
   'PATCH /account': exempt('Account routes act on the signed-in person, not on a tenant.'),
   'POST /account/password': exempt('Account routes act on the signed-in person, not on a tenant.'),
   'POST /account/totp': exempt('Account routes act on the signed-in person, not on a tenant.'),

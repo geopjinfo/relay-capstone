@@ -203,3 +203,44 @@ describe('account repository (REQ-726, D-2132)', () => {
     ).rejects.toThrow(/permission denied/);
   });
 });
+
+describe('account repository for emailed links (REQ-721, REQ-723, D-2136)', () => {
+  it('REQ-721: marking an address verified keeps the first time, and an unknown user is false', async () => {
+    const id = await newUser();
+    const first = new Date('2026-12-01T00:00:00Z');
+    expect(await account.markEmailVerified(id)).toBe(true);
+    await ownerPool.query('UPDATE users SET email_verified_at = $2 WHERE id = $1', [id, first]);
+    expect(await account.markEmailVerified(id)).toBe(true);
+    const row = await ownerPool.query<{ email_verified_at: Date }>(
+      'SELECT email_verified_at FROM users WHERE id = $1',
+      [id],
+    );
+    expect(row.rows[0]?.email_verified_at.toISOString()).toBe(first.toISOString());
+    expect(await account.markEmailVerified(`usr_${randomUUID()}`)).toBe(false);
+  });
+
+  it("REQ-723: ending all sessions ends only that user's", async () => {
+    const id = await newUser();
+    const other = await newUser();
+    for (const user of [id, id, other]) {
+      await ownerPool.query(
+        `INSERT INTO sessions (id, token_sha256, user_id, method, expires_at)
+         VALUES ($1, $2, $3, 'local', now() + interval '1 hour')`,
+        [`ses_${randomUUID()}`, randomBytes(32), user],
+      );
+    }
+    expect(await account.endAllSessions(id)).toBe(2);
+    const left = await ownerPool.query<{ user_id: string }>(
+      'SELECT user_id FROM sessions WHERE user_id = ANY($1)',
+      [[id, other]],
+    );
+    expect(left.rows.map((r) => r.user_id)).toEqual([other]);
+  });
+
+  it('REQ-721: the api role can mark an address verified but still not change the email', async () => {
+    const id = await newUser();
+    await expect(
+      apiPool.query("UPDATE users SET email = 'x@example.com' WHERE id = $1", [id]),
+    ).rejects.toThrow(/permission denied/);
+  });
+});

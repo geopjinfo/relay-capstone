@@ -5377,6 +5377,7 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - Sign-up request: email trimmed and lower-cased, a password of 12 to 256 characters, a display name, the accepted terms version and an optional `rly_inv_` invite token; unknown fields are refused.
 - `POST /signup` answers 202 with `{ status: "verification_sent" }` whether or not the address has an account, so the form reveals nothing about who has signed up.
 - `GET /auth/options` tells the console the tenancy mode, the sign-in methods, whether sign-up is open, the Turnstile site key (or null) and the current terms version.
+- `GET /auth/options` is served in production in both modes; the terms version is `RELAY_TERMS_VERSION` (default `2026-12-01`). Until `POST /signup` lands it says `signup: false` and `captcha_site_key: null`.
 - Console `#/signup` (D-2091): name, email, password and terms on one form, checked before sending (name, email shape, 12 to 256 characters, terms ticked); a Google or GitHub button per provider the options list. Without the v3 routes (404 on `/auth/options`), or with sign-up closed and no invite, the page says the install joins people by invite. A sent form shows the check-your-inbox page.
 - Console sign-in adds Continue with Google or GitHub, Forgot your password? and Create an account when `/auth/options` lists them, read outside the query cache so signing out still leaves it empty; without the route sign-in looks as before.
 
@@ -5384,6 +5385,8 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - `POST /signup/verify` takes a 43-character base64url token (32 random bytes); `POST /signup/resend` takes an email and answers 202 every time.
 - A refused link is `token_invalid`, `token_expired` or `token_used`, each an api error code in the registry and sent only by production routes, so the graded OpenAPI document doesn't change.
 - Console `#/verify?token=…` spends the token once (one POST even when React mounts twice), drops it from the address bar, and shows confirmed or the one line for the refusal; `#/verify?email=…` offers a resend on a 60 s cooldown.
+- Production, multi mode, with `RELAY_PUBLIC_URL` (D-2136); elsewhere both routes answer 404. Resend queues a link only for an account whose email isn't verified yet, at most one a minute and five an hour per account and per address, and answers the same whether it queued one or not. The token row and the outbox row commit together and the worker sends the email (REQ-728).
+- Spending a verify link marks the address verified, only while the account still has the address the link went to; a reset link is not a verify link.
 
 ### REQ-722 Sign in with Google or GitHub (v3 Must, T2)
 - Production, multi mode, each provider on when its client id and secret are set and `RELAY_PUBLIC_URL` is https; the callback is `RELAY_PUBLIC_URL/auth/{provider}/callback`. A provider not set up answers 404, as does the graded api.
@@ -5396,6 +5399,8 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 ### REQ-723 Password reset by email (v3 Must, T2)
 - `POST /auth/reset` takes an email and answers 202 every time.
 - `POST /auth/reset/confirm` takes a 43-character base64url token and a new password of 12 to 256 characters; a refused token is `token_invalid`, `token_expired` or `token_used`.
+- Production, multi mode, with local passwords on and `RELAY_PUBLIC_URL` set (D-2136); elsewhere both routes answer 404 and `/auth/options` says `password_reset: false`. A link goes only to an enabled account, under the same per-account and per-address limits as resend, and lasts an hour.
+- A confirmed reset sets the password through the same fenced owner's function as a change, marks the address verified, ends every session and keeps API keys, and is audited as `password_reset`. A password that fails the rules leaves the link usable; a used one is `token_used`.
 - Console `#/reset` asks for a link and answers the same whatever the address; `#/reset?token=…` drops the token from the address bar, checks the two passwords match and are long enough, and says every session ended and API keys still work.
 
 ### REQ-726 Account and org lifecycle (v3 Must, T2)

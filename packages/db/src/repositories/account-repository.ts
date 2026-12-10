@@ -46,6 +46,10 @@ export interface AccountRepository {
    * to sign in (no password and no other link): then `last_method`, and nothing changes.
    */
   unlinkIdentity(userId: string, issuer: string): Promise<UnlinkOutcome>;
+  /** Marks the email verified, keeping the first time it was; false for an unknown user. */
+  markEmailVerified(userId: string): Promise<boolean>;
+  /** Ends every session of the user, such as after a password reset; how many ended. */
+  endAllSessions(userId: string): Promise<number>;
 }
 
 export type UnlinkOutcome = 'unlinked' | 'not_linked' | 'last_method';
@@ -122,6 +126,20 @@ export function createAccountRepository(db: Kysely<Database>): AccountRepository
         .where('user_id', '=', userId)
         .where('id', '<>', keepSessionId)
         .executeTakeFirst();
+      return Number(res.numDeletedRows);
+    },
+
+    async markEmailVerified(userId) {
+      const res = await db
+        .updateTable('users')
+        .set({ email_verified_at: sql<Date>`coalesce(email_verified_at, now())` })
+        .where('id', '=', userId)
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1;
+    },
+
+    async endAllSessions(userId) {
+      const res = await db.deleteFrom('sessions').where('user_id', '=', userId).executeTakeFirst();
       return Number(res.numDeletedRows);
     },
 

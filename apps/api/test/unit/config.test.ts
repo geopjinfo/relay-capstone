@@ -1814,3 +1814,14 @@ describe('Google and GitHub sign-in config (REQ-722)', () => {
     expect(graded.signInProviders).toEqual({ google: null, github: null });
   });
 });
+
+describe('terms version config (REQ-727)', () => {
+  it('REQ-727: RELAY_TERMS_VERSION defaults, is taken as set, and a malformed one fails at startup', () => {
+    const env = { ...BASE, RELAY_DEMO_TOKEN: STRONG };
+    expect(loadApiConfig(env).termsVersion).toBe('2026-12-01');
+    expect(loadApiConfig({ ...env, RELAY_TERMS_VERSION: 'v2.1' }).termsVersion).toBe('v2.1');
+    expect(errorFor({ ...env, RELAY_TERMS_VERSION: 'v 2' }).variables).toEqual([
+      'RELAY_TERMS_VERSION',
+    ]);
+  });
+});
