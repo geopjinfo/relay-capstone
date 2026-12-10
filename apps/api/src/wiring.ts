@@ -277,6 +277,10 @@ import { authRoutes } from './routes/auth-routes.js';
 import { accountRoutes } from './routes/account-routes.js';
 import { createAccountController } from './controllers/account-controller.js';
 import { createAccountService } from './services/account-service.js';
+import { createProviderSignInService } from './services/provider-sign-in-service.js';
+import { createProviderController } from './controllers/provider-controller.js';
+import { providerRoutes } from './routes/provider-routes.js';
+import type { SignInProviderClient } from './lib/sign-in-providers.js';
 import { createTotpEnrolmentService } from './services/totp-enrolment-service.js';
 import {
   createLoginService,
@@ -659,6 +663,8 @@ export interface Wiring {
   /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
   readonly oidcRequireMfa?: boolean;
   /** The Google Workspace domain and group roles from RELAY_OIDC_* (REQ-472). */
+  /** Google and GitHub sign-in clients (REQ-722), built from config by main.ts. */
+  readonly signInProviders?: readonly SignInProviderClient[];
   readonly oidcPolicy?: {
     /** The install's own issuer, kept off the account page's list of links (REQ-726). */
     readonly issuer?: string;
@@ -1860,6 +1866,8 @@ export function wireApi(w: Wiring): WiredApi {
     (ex) => ({
       totp: createTotpRepository(ex),
       account: createAccountRepository(ex),
+      users: createUserRepository(ex),
+      sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
       audit: createAuditRepository(ex),
     }),
@@ -2021,8 +2029,27 @@ export function wireApi(w: Wiring): WiredApi {
     tenancy: tenancyMode(),
     log: w.logger,
   });
+  // Google and GitHub sign-in (REQ-722): production, multi mode, each provider set up in env.
+  const providerSignIn =
+    production && tenancyMode() === 'multi' && (w.signInProviders?.length ?? 0) > 0
+      ? createProviderSignInService({
+          clients: w.signInProviders ?? [],
+          uow: totpUow,
+          lifetimesFor: () => runAsTenant(tenantOrDefault(), lifetimesFor),
+        })
+      : undefined;
+  const providerRouteList = production
+    ? [
+        providerSignIn === undefined
+          ? providerRoutes(null, [])
+          : providerRoutes(
+              createProviderController({ service: providerSignIn, sessions: loginService }),
+              providerSignIn.providers,
+            ),
+      ]
+    : [];
   const accountRouteList =
-    production && localOn
+    production && (localOn || providerSignIn !== undefined)
       ? [
           accountRoutes(
             createAccountController({
@@ -2036,6 +2063,7 @@ export function wireApi(w: Wiring): WiredApi {
                   ? {}
                   : { installIssuer: w.oidcPolicy.issuer }),
               }),
+              ...(providerSignIn === undefined ? {} : { providers: providerSignIn }),
             }),
             {
               ...eventsDep,
@@ -2786,6 +2814,7 @@ export function wireApi(w: Wiring): WiredApi {
       }),
       ...loginRoutes,
       ...accountRouteList,
+      ...providerRouteList,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,

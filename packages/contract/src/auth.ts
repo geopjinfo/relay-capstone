@@ -63,8 +63,19 @@ export const AuthMethods = z.strictObject({
 export type AuthMethods = z.infer<typeof AuthMethods>;
 
 /**
- * Why an OIDC sign-in sent the browser back to the console's sign-in page, as its `error`
- * parameter (REQ-211). The console shows one line for each.
+ * Why an OIDC, Google or GitHub sign-in sent the browser back to the console, as its `error`
+ * parameter (REQ-211, REQ-722). The console shows one line for each. `link_required`: the email can't
+ * link on its own (TOTP is on, the Relay email isn't verified, or the provider doesn't vouch for
+ * the address), so the person signs in as before and links from the account page; `identity_taken`: the provider account is linked to someone else, or this account
+ * already has another one at that provider; `reauth_required`: linking needs a sign-in within the
+ * last 10 minutes.
  */
 export type SignInError =
-  'sso_unavailable' | 'sso_failed' | 'no_account' | 'mfa_required' | 'totp_enrolment_required';
+  | 'sso_unavailable'
+  | 'sso_failed'
+  | 'no_account'
+  | 'mfa_required'
+  | 'totp_enrolment_required'
+  | 'link_required'
+  | 'identity_taken'
+  | 'reauth_required';

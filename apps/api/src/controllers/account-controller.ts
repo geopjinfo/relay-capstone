@@ -1,7 +1,8 @@
-import type { Account, ErrorBody, TotpEnrolment } from '@relay/contract';
+import type { Account, ErrorBody, SignInProvider, TotpEnrolment } from '@relay/contract';
 import type { AccountService, AccountView } from '../services/account-service.js';
 import type { AuthTrail } from '../services/auth-audit.js';
 import type { LoginService } from '../services/login-service.js';
+import type { ProviderSignInService } from '../services/provider-sign-in-service.js';
 import type { AccountUser, TotpEnrolmentService } from '../services/totp-enrolment-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
@@ -9,6 +10,11 @@ import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js
 const NO_STORE = { 'cache-control': 'no-store' };
 
 export interface AccountController {
+  unlinkIdentity(
+    token: string | null,
+    provider: SignInProvider,
+    trail: AuthTrail,
+  ): Promise<HttpResult<null | ErrorBody>>;
   getAccount(token: string | null): Promise<HttpResult<Account | ErrorBody>>;
   updateAccount(
     token: string | null,
@@ -42,6 +48,8 @@ export function createAccountController(deps: {
   readonly sessions: Pick<LoginService, 'current'>;
   readonly totp: TotpEnrolmentService;
   readonly account: AccountService;
+  /** Google and GitHub sign-in (REQ-722); absent when neither is set up. */
+  readonly providers?: ProviderSignInService;
 }): AccountController {
   const signedIn = async (
     token: string | null,
@@ -71,6 +79,25 @@ export function createAccountController(deps: {
     res.ok ? { status, body: null, headers: NO_STORE } : toErrorResult(res.error);
 
   return {
+    async unlinkIdentity(token, provider, trail) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      if (deps.providers === undefined) {
+        return toErrorResult({ code: 'not_found', message: `${provider} is not linked` });
+      }
+      // Unlinking ends every other session, so a stolen older session can't use it to cut
+      // the owner off.
+      if (!deps.providers.recent(who.signedInAt)) {
+        return toErrorResult({
+          code: 'forbidden',
+          message: 'Sign in again, then unlink within 10 minutes',
+        });
+      }
+      return done(
+        SUCCESS_STATUS.unlinkIdentity,
+        await deps.providers.unlink(caller(who), provider, trail),
+      );
+    },
     async getAccount(token) {
       const who = await signedIn(token);
       if (!who.ok) return who.result;

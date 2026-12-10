@@ -16,6 +16,10 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
     'Your provider signed you in with one factor. Turn on two-step sign-in there, then start again.',
   totp_enrolment_required:
     'Admins and owners must enrol a Relay authenticator. Contact your operator to set up TOTP, then sign in again.',
+  link_required:
+    'An account with this email already exists. Sign in with your password, then link this provider from your account page.',
+  identity_taken: 'That provider account is already linked to another Relay account.',
+  reauth_required: 'For your safety, sign in again before linking a provider.',
 };
 
 function providerError(code: string | null): string | null {

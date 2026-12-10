@@ -170,4 +170,36 @@ describe('account repository (REQ-726, D-2132)', () => {
       { issuer: 'https://accounts.google.com', email: 'me@gmail.com' },
     ]);
   });
+
+  it('REQ-722: a link goes only while the account keeps another way to sign in', async () => {
+    const link = (user: string, issuer: string) =>
+      ownerPool.query(
+        'INSERT INTO user_identities (issuer, subject, user_id) VALUES ($1, $2, $3)',
+        [issuer, randomUUID(), user],
+      );
+    const google = 'https://accounts.google.com';
+    const github = 'https://github.com';
+    const withPassword = await newUser();
+    await link(withPassword, google);
+    expect(await account.unlinkIdentity(withPassword, google)).toBe('unlinked');
+    expect(await account.unlinkIdentity(withPassword, google)).toBe('not_linked');
+
+    const providerOnly = await newUser({ password: false });
+    await link(providerOnly, google);
+    await link(providerOnly, github);
+    // Two unlinks at once: the user row lock lets one through and the other sees the last link.
+    const both = await Promise.all([
+      account.unlinkIdentity(providerOnly, google),
+      account.unlinkIdentity(providerOnly, github),
+    ]);
+    expect([...both].sort()).toEqual(['last_method', 'unlinked']);
+    const left = await ownerPool.query('SELECT 1 FROM user_identities WHERE user_id = $1', [
+      providerOnly,
+    ]);
+    expect(left.rowCount).toBe(1);
+    // The api role can't delete a link itself.
+    await expect(
+      apiPool.query('DELETE FROM user_identities WHERE user_id = $1', [providerOnly]),
+    ).rejects.toThrow(/permission denied/);
+  });
 });

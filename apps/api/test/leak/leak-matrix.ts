@@ -166,6 +166,11 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
   'POST /auth/logout': exempt(
     'Sign-in and session routes act on the caller, not on a tenant resource.',
   ),
+  'DELETE /account/identities/{provider}': exempt(
+    'Account routes act on the signed-in person, not on a tenant.',
+  ),
+  'GET /auth/{provider}/start': exempt('Sign-in starts before any tenant is known.'),
+  'GET /auth/{provider}/callback': exempt('Sign-in finishes before any tenant is known.'),
   'GET /account': exempt('Account routes act on the signed-in person, not on a tenant.'),
   'PATCH /account': exempt('Account routes act on the signed-in person, not on a tenant.'),
   'POST /account/password': exempt('Account routes act on the signed-in person, not on a tenant.'),

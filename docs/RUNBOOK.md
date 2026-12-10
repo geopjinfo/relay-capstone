@@ -1280,6 +1280,16 @@ A builder user can catch one real request as a trigger sample without starting a
 - **429.** Capture addresses count against the same per-address limit as `/hooks` (`hook_ip`); a sender behind a proxy needs `RELAY_TRUSTED_PROXIES` set, or every sender shares one address.
 - **Logs.** The request line shows `/capture/[Redacted]`; the token is in no log, trace or table. A token found elsewhere (a chat paste) is spent by sending it any JSON object.
 
+## Google and GitHub sign-in
+
+Multi-mode installs (REQ-722). These are people's own Google and GitHub accounts, apart from the install-wide OIDC sign-in below.
+
+1. Google: in Google Cloud console, APIs & Services > Credentials, create an OAuth client ID of type Web application, with the authorised redirect URI `<RELAY_PUBLIC_URL>/auth/google/callback`. The consent screen needs only the `openid`, `email` and `profile` scopes.
+2. GitHub: in GitHub, Settings > Developer settings > OAuth Apps, register an app with the homepage `<RELAY_PUBLIC_URL>` and the callback URL `<RELAY_PUBLIC_URL>/auth/github/callback`, then generate a client secret.
+3. Set `RELAY_GOOGLE_CLIENT_ID` and `RELAY_GOOGLE_CLIENT_SECRET`, or `RELAY_GITHUB_CLIENT_ID` and `RELAY_GITHUB_CLIENT_SECRET` (each secret may come from `<NAME>_FILE`), with `RELAY_PUBLIC_URL` on https, and restart the api.
+
+If a callback lands on `#/sign-in?error=sso_failed`, the flow cookie was missing or older than 10 minutes, or the redirect URI registered with the provider differs from the one above by even a trailing slash. `link_required` means the email can't be trusted to link on its own (TOTP is on, Relay never verified the account's email, or Google doesn't vouch for a non-Gmail, non-Workspace address): the person signs in as before and links from the account page, within 10 minutes of signing in (`reauth_required` otherwise). Provider Google sign-in can't run alongside `RELAY_OIDC_LOGIN` through Google; the api refuses to start. Rotate a client secret by setting the new one and restarting; flows in progress fail once and start again.
+
 ## OIDC sign-in
 
 People sign in at the console, `https://<api host>/console/`. With either sign-in flag on, a tab that holds no token shows the sign-in page: "Sign in with SSO" when OIDC is on, the email, password and code form when local login is on, and "Use an API token instead" for the demo token or an API key. With both flags off, and always under graded, the console shows the token prompt, as v1 did.

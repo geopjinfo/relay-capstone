@@ -5405,6 +5405,14 @@ Request and response schemas in `packages/contract` that the v3 console screens 
 - A refused link is `token_invalid`, `token_expired` or `token_used`, each an api error code in the registry and sent only by production routes, so the graded OpenAPI document doesn't change.
 - Console `#/verify?token=…` spends the token once (one POST even when React mounts twice), drops it from the address bar, and shows confirmed or the one line for the refusal; `#/verify?email=…` offers a resend on a 60 s cooldown.
 
+### REQ-722 Sign in with Google or GitHub (v3 Must, T2)
+- Production, multi mode, each provider on when its client id and secret are set and `RELAY_PUBLIC_URL` is https; the callback is `RELAY_PUBLIC_URL/auth/{provider}/callback`. A provider not set up answers 404, as does the graded api.
+- `GET /auth/{provider}/start?intent=signin|signup|link&invite=rly_inv_…` redirects to the provider with state and a PKCE S256 challenge kept in a 10-minute `__Host-` cookie; Google also checks the ID token's nonce. GitHub reads the numeric user id and the primary email only when GitHub marks it verified.
+- The callback signs in the Relay account already linked to the provider account. Otherwise it links by email only when the provider still vouches for the address (Google: a Gmail or Workspace address; GitHub: the verified primary), Relay verified the account's email, and the account has no TOTP; any of those missing is `link_required`, and the person signs in as before and links from the account page. No match is `no_account` (sign-up from a provider comes with REQ-720). Provider sign-in can't be turned on alongside an install-wide OIDC sign-in through Google.
+- An invite in the flow is carried through: a signed-in callback lands on `#/invite/{token}`, a refused one keeps `invite` on the sign-in or sign-up page.
+- `intent=link` needs a session signed in within the last 10 minutes (`reauth_required` otherwise), checked at start and at the callback, and links the provider account to it; one linked to another user, or a second account at the same provider, is `identity_taken`. A callback with a forged state, at the other provider's path, or after the 10-minute flow is `sso_failed` and clears the flow cookie; the provider refuses a code used twice. The code, state and invite are kept out of the request log.
+- `DELETE /account/identities/{provider}` needs a sign-in within the last 10 minutes, unlinks and ends every other session of the account; it is refused with 409 `last_sign_in_method` when the account has no password and no other link, and two unlinks at once can't both pass.
+
 ### REQ-723 Password reset by email (v3 Must, T2)
 - `POST /auth/reset` takes an email and answers 202 every time.
 - `POST /auth/reset/confirm` takes a 43-character base64url token and a new password of 12 to 256 characters; a refused token is `token_invalid`, `token_expired` or `token_used`.

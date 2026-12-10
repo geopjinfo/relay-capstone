@@ -42,6 +42,7 @@ function setup(opts: {
       rename: vi.fn(() => Promise.resolve(true)),
       setPassword: vi.fn(() => Promise.resolve(opts.setPassword ?? true)),
       endOtherSessions: vi.fn(() => Promise.resolve(0)),
+      unlinkIdentity: vi.fn(() => Promise.resolve('unlinked' as const)),
     },
     totp: { inSharedOrg: vi.fn(() => Promise.resolve(false)) },
     throttle: {

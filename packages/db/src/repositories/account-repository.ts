@@ -41,7 +41,17 @@ export interface AccountRepository {
   setPassword(userId: string, expectedHash: string | null, newHash: string): Promise<boolean>;
   /** Ends every session of the user but `keepSessionId`; how many ended. */
   endOtherSessions(userId: string, keepSessionId: string): Promise<number>;
+  /**
+   * Removes the user's link at `issuer` through an owner's function, unless it is their last way
+   * to sign in (no password and no other link): then `last_method`, and nothing changes.
+   */
+  unlinkIdentity(userId: string, issuer: string): Promise<UnlinkOutcome>;
 }
+
+export type UnlinkOutcome = 'unlinked' | 'not_linked' | 'last_method';
+const UNLINK_OUTCOMES: readonly string[] = ['unlinked', 'not_linked', 'last_method'];
+const isUnlinkOutcome = (v: unknown): v is UnlinkOutcome =>
+  typeof v === 'string' && UNLINK_OUTCOMES.includes(v);
 
 export function createAccountRepository(db: Kysely<Database>): AccountRepository {
   return {
@@ -113,6 +123,14 @@ export function createAccountRepository(db: Kysely<Database>): AccountRepository
         .where('id', '<>', keepSessionId)
         .executeTakeFirst();
       return Number(res.numDeletedRows);
+    },
+
+    async unlinkIdentity(userId, issuer) {
+      const { rows } = await sql<{ outcome: unknown }>`
+        SELECT relay_unlink_identity(${userId}, ${issuer}) AS outcome`.execute(db);
+      const outcome = rows[0]?.outcome;
+      if (!isUnlinkOutcome(outcome)) throw new Error('relay_unlink_identity answered unexpectedly');
+      return outcome;
     },
   };
 }

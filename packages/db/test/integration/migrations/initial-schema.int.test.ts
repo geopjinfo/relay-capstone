@@ -186,6 +186,7 @@ describe('initial migration', () => {
       '0145_totp_enrolment',
       '0146_session_rate_scope',
       '0147_account_settings',
+      '0148_identity_unlink',
     ]);
   });
 
