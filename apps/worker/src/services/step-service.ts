@@ -15,6 +15,7 @@ import {
   decideRetry,
   DomainError,
   equalJitterMs,
+  extensionRefusal,
   isNodeType,
   nodeConnectionRefs,
   nodeRetryPolicy,
@@ -375,6 +376,8 @@ function cancelledRow(
  * fenced transaction; no transaction is open across an executor call.
  */
 export function createStepService(deps: StepServiceDeps): { readonly runHandler: RunHandler } {
+  // Extension node types the org plan can leave out (REQ-765); the pack's types are always on.
+  const extensionTypes: ReadonlySet<string> = new Set(deps.extension?.nodeTypes ?? []);
   const { uow, catalog, executors, stepCeiling } = deps;
 
   function runEnded(
@@ -919,6 +922,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       ...trace,
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
+      ...(p.run.runtimeLimits === undefined ? {} : { runtimeLimits: p.run.runtimeLimits }),
       ...(aiRoute === undefined ? {} : { aiRoute }),
       ...(p.run.snapshot.ai_cache === true ? { aiCache: true } : {}),
       ...(deps.nodeModels === undefined ? {} : { nodeModels: pinnedModels(p) }),
@@ -1144,6 +1148,19 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           ? { ...result, next: continuation.targetNodeId }
           : result;
       return commitResult(lease, ctx, p, planned, resumed, attempt, null);
+    }
+    // Before any dispatch row, budget hold or secret: a type the org's plan leaves out sends nothing.
+    const notInPlan =
+      planned.result === undefined
+        ? extensionRefusal(planned.nodeType, extensionTypes, p.run.runtimeLimits)
+        : null;
+    if (notInPlan !== null) {
+      const failed: StepResult = {
+        kind: 'failed',
+        class: 'permanent',
+        error: { code: 'not_in_plan', message: notInPlan },
+      };
+      return commitResult(lease, ctx, p, planned, failed, attempt, null);
     }
     if (open?.status === 'dispatching') {
       // The previous lease may have sent. Invalidate its evidence before reusing its key.

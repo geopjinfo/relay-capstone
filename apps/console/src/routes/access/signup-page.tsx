@@ -1,10 +1,13 @@
 import type { SignInOptions, SignupRequest } from '@relay/contract';
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '@relay/contract/tenancy-rules';
-import { useState, type JSX, type SubmitEvent } from 'react';
+import { useId, useRef, useState, type JSX, type SubmitEvent } from 'react';
 import { useAccessActions } from '../../hooks/use-access.js';
 import { providerError } from '../sign-in-page.js';
-import { Button, buttonClass } from '../../components/button.js';
+import { Button } from '../../components/button.js';
+import { ProviderLink } from '../../components/provider-link.js';
+import { nudge } from '../../motion/nudge.js';
 import { AccessLayout, Field, failureText, PASSWORD_HINT, FailureLine } from './access-shared.js';
+import { PasswordStrength } from './password-strength.js';
 
 const PROVIDER_NAMES = { google: 'Google', github: 'GitHub' } as const;
 
@@ -30,22 +33,32 @@ export function providerSignupHref(
   return `/auth/${provider}/start?${query.toString()}`;
 }
 
-/** The first thing the form would be refused for, checked before anything is sent. */
-export function signupProblem(
-  form: { email: string; password: string; name: string },
-  terms: boolean,
-): string | null {
-  if (form.name.trim() === '') return 'Enter your name.';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return 'Enter a valid email address.';
-  if (form.password.length < MIN_PASSWORD_LENGTH || form.password.length > MAX_PASSWORD_LENGTH) {
-    return `Use a password of at least ${String(MIN_PASSWORD_LENGTH)} characters.`;
+type SignupForm = { email: string; password: string; name: string };
+export type SignupErrors = Partial<Record<keyof SignupForm | 'terms', string>>;
+
+/** Why each part of the form would be refused, checked before anything is sent. */
+export function signupErrors(form: SignupForm, terms: boolean): SignupErrors {
+  const errors: SignupErrors = {};
+  if (form.name.trim() === '') errors.name = 'Enter your name.';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+    errors.email = 'Enter a valid email address, like name@company.com.';
   }
-  return terms ? null : 'Accept the terms to create an account.';
+  if (form.password.length < MIN_PASSWORD_LENGTH) {
+    errors.password = `Use a password of at least ${String(MIN_PASSWORD_LENGTH)} characters.`;
+  } else if (form.password.length > MAX_PASSWORD_LENGTH) {
+    errors.password = `Use a password of at most ${String(MAX_PASSWORD_LENGTH)} characters.`;
+  }
+  if (!terms) errors.terms = 'Accept the terms to create an account.';
+  return errors;
 }
+
+const FIELD_ORDER = ['name', 'email', 'password', 'terms'] as const;
 
 /**
  * `#/signup` (REQ-720, REQ-722, REQ-727). Email and password, or a provider button that starts
  * the provider's flow. From an invite the token rides along, so no personal org is made (D-V3-7).
+ * Checked on submit, then live per field: each error sits under its field, and the first one
+ * takes focus with one nudge, which Reduced motion cuts (REQ-348).
  */
 export function SignupPage(props: {
   options: SignInOptions;
@@ -59,16 +72,37 @@ export function SignupPage(props: {
   const [terms, setTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // Errors show only after the first submit, so nobody is told off while still typing.
+  const [tried, setTried] = useState(false);
+  const strengthId = useId();
+  const termsErrorId = useId();
+  const nameInput = useRef<HTMLInputElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const passwordInput = useRef<HTMLInputElement>(null);
+  const termsInput = useRef<HTMLInputElement>(null);
+  const termsRow = useRef<HTMLLabelElement>(null);
   const { options } = props;
   // On an invite-only install an invite opens the form, but a provider can't sign up yet.
   const providerSignup = options.signup && options.providers.length > 0;
+  const errors = tried ? signupErrors(form, terms) : {};
 
   const submit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (busy) return;
-    const problem = signupProblem(form, terms);
-    if (problem !== null) {
-      setFailure(problem);
+    setTried(true);
+    const found = signupErrors(form, terms);
+    const first = FIELD_ORDER.find((key) => found[key] !== undefined);
+    if (first !== undefined) {
+      setFailure(null);
+      const input = {
+        name: nameInput,
+        email: emailInput,
+        password: passwordInput,
+        terms: termsInput,
+      }[first].current;
+      input?.focus();
+      const shaken = first === 'terms' ? termsRow.current : input;
+      if (shaken !== null) nudge(shaken);
       return;
     }
     // The api trims and lower-cases too; doing it here keeps the inbox page's address the same.
@@ -102,12 +136,11 @@ export function SignupPage(props: {
         <ul className="grid gap-2" aria-label="Sign up with a provider">
           {options.providers.map((provider) => (
             <li key={provider}>
-              <a
-                className={buttonClass('secondary', 'w-full')}
+              <ProviderLink
+                provider={PROVIDER_NAMES[provider]}
                 href={providerSignupHref(provider, options.terms_version, props.inviteToken)}
-              >
-                Continue with {PROVIDER_NAMES[provider]}
-              </a>
+                label={`Continue with ${PROVIDER_NAMES[provider]}`}
+              />
             </li>
           ))}
         </ul>
@@ -124,6 +157,8 @@ export function SignupPage(props: {
           <Field
             label="Your name"
             autoComplete="name"
+            ref={nameInput}
+            error={errors.name ?? null}
             value={form.name}
             onChange={(name) => {
               setForm((f) => ({ ...f, name }));
@@ -133,6 +168,8 @@ export function SignupPage(props: {
             label="Work email"
             type="email"
             autoComplete="email"
+            ref={emailInput}
+            error={errors.email ?? null}
             value={form.email}
             onChange={(email) => {
               setForm((f) => ({ ...f, email }));
@@ -144,14 +181,22 @@ export function SignupPage(props: {
             autoComplete="new-password"
             minLength={MIN_PASSWORD_LENGTH}
             hint={PASSWORD_HINT}
+            ref={passwordInput}
+            error={errors.password ?? null}
+            describedBy={form.password === '' ? undefined : strengthId}
             value={form.password}
             onChange={(password) => {
               setForm((f) => ({ ...f, password }));
             }}
-          />
-          <label className="flex items-start gap-2">
+          >
+            <PasswordStrength password={form.password} id={strengthId} />
+          </Field>
+          <label ref={termsRow} className="flex items-start gap-2">
             <input
+              ref={termsInput}
               type="checkbox"
+              aria-invalid={errors.terms === undefined ? undefined : true}
+              aria-describedby={errors.terms === undefined ? undefined : termsErrorId}
               checked={terms}
               onChange={(event) => {
                 setTerms(event.target.checked);
@@ -162,6 +207,11 @@ export function SignupPage(props: {
               <a href="/legal/privacy">privacy notice</a>.
             </span>
           </label>
+          {errors.terms !== undefined && (
+            <p id={termsErrorId} className="m-0 text-sm text-danger-text">
+              {errors.terms}
+            </p>
+          )}
           <Button variant="primary" type="submit" aria-disabled={busy}>
             {busy ? 'Creating account...' : 'Create account'}
           </Button>

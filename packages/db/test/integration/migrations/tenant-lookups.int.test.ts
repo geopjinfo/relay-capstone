@@ -86,4 +86,34 @@ describe('tenant lookups (0135)', () => {
     expect([...ids.listed].sort()).toEqual(ids.listed);
     expect(ids.visible).toBe(1);
   });
+
+  it('REQ-730: an archived workspace drops out of key and webhook lookups and the active list, and comes back on restore', async () => {
+    await db.pool.query(
+      `INSERT INTO api_keys (id, workspace_id, name, prefix, secret_sha256, scopes)
+       VALUES ('key_lk_arch', 'ws_lk', 'k', 'rly_test_lkarch01', decode(repeat('01', 32), 'hex'), '{workflows:read}')`,
+    );
+    const read = () =>
+      asApi(null, async (c) => {
+        const key = await c.query(
+          `SELECT id FROM relay_api_key_lookup(decode(repeat('01', 32), 'hex'))`,
+        );
+        const ws = await c.query<{ ws: string | null }>(
+          'SELECT relay_workflow_workspace($1) AS ws',
+          [wfB],
+        );
+        const active = await c.query<{ id: string }>('SELECT relay_active_workspace_ids() AS id');
+        const all = await c.query<{ id: string }>('SELECT relay_workspace_ids() AS id');
+        return {
+          key: key.rowCount,
+          ws: ws.rows[0]?.ws ?? null,
+          active: active.rows.some((r) => r.id === 'ws_lk'),
+          all: all.rows.some((r) => r.id === 'ws_lk'),
+        };
+      });
+    expect(await read()).toEqual({ key: 1, ws: 'ws_lk', active: true, all: true });
+    await db.pool.query(`UPDATE workspaces SET archived_at = now() WHERE id = 'ws_lk'`);
+    expect(await read()).toEqual({ key: 0, ws: null, active: false, all: true });
+    await db.pool.query(`UPDATE workspaces SET archived_at = NULL WHERE id = 'ws_lk'`);
+    expect(await read()).toEqual({ key: 1, ws: 'ws_lk', active: true, all: true });
+  });
 });

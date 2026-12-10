@@ -145,8 +145,12 @@ export function createAccessRepository(
   return {
     async accessOf(userId) {
       // One statement: the membership, with each of its grants as a row (none gives one row).
+      // An archived workspace has no members to act in it until it is restored (D-2143).
       const rows = await db
         .selectFrom('workspace_memberships as m')
+        .innerJoin('workspaces as w', (j) =>
+          j.onRef('w.id', '=', 'm.workspace_id').on('w.archived_at', 'is', null),
+        )
         .leftJoin('workflow_grants as g', (j) =>
           j.onRef('g.workspace_id', '=', 'm.workspace_id').onRef('g.user_id', '=', 'm.user_id'),
         )

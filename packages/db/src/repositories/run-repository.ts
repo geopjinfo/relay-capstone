@@ -13,6 +13,8 @@ import {
   onFailureSchema,
   parseDefinition,
   requiredFeatures,
+  runRuntimeLimitsSchema,
+  type RunRuntimeLimits,
   type Lease,
   type WorkflowDefinition,
 } from '@relay/engine';
@@ -119,6 +121,8 @@ export interface RunState {
   readonly recoveryContinuation?: RecoveryContinuation | null;
   /** Node id to model, pinned at the first claim with RELAY_AI_NODE_MODELS on (REQ-289); null until then. */
   readonly aiNodeModels?: Readonly<Record<string, string>> | null;
+  /** The org plan's runtime limits stamped when the run was created (REQ-765); absent means none. */
+  readonly runtimeLimits?: RunRuntimeLimits;
 }
 
 const secretBinding = z.strictObject({
@@ -431,6 +435,7 @@ const COLUMNS = [
   'recovery_continuation',
   'ai_node_models',
   'secret_binding',
+  'runtime_limits',
 ] as const;
 
 const secretPins = z.record(z.string(), z.number().int().min(1));
@@ -505,7 +510,16 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     ...(row.secret_binding == null
       ? {}
       : { secretBinding: parseSecretBinding(row.id, row.secret_binding) }),
+    ...(row.runtime_limits == null
+      ? {}
+      : { runtimeLimits: parseRuntimeLimits(row.id, row.runtime_limits) }),
   };
+}
+
+function parseRuntimeLimits(id: string, value: unknown): RunRuntimeLimits {
+  const parsed = runRuntimeLimitsSchema.safeParse(value);
+  if (!parsed.success) throw bad(id, 'runtime_limits', parsed.error);
+  return parsed.data;
 }
 
 function parseSecretBinding(id: string, value: unknown): SecretBinding {

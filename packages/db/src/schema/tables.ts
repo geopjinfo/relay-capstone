@@ -92,6 +92,8 @@ export interface RunsTable {
   ai_node_models: ColumnType<unknown, string | null | undefined, string | null>;
   /** The tenant and the names its bindings replaced (REQ-384); null for every other run. */
   secret_binding: ColumnType<unknown, string | null | undefined, string | null>;
+  /** Stamped by the insert trigger from the org plan (REQ-765, 0143); never written by code. */
+  runtime_limits: ColumnType<unknown, never, never>;
   /** A child run's parent and the call_workflow step that started it (REQ-285); null otherwise. */
   parent_run_id: Defaulted<string | null>;
   parent_step_seq: Defaulted<number | null>;
@@ -197,6 +199,8 @@ export interface JobsTable {
   intake_held_at: Timestamp | null;
   /** When a hold let the job go; the queue TTL restarts from it (REQ-385). */
   intake_released_at: Timestamp | null;
+  /** The workspace's org, filled on insert by a trigger (REQ-741); the fair claim groups by it. */
+  org_id: ColumnType<string, never, never>;
 }
 
 /** Runs admitted per open throttle window (REQ-266); only the keyed claim writes it. */
@@ -253,10 +257,10 @@ export interface UsersTable {
   display_name: string | null;
   created_at: CreatedAt;
   disabled_at: Timestamp | null;
-  /** The api role can't update users; only relay_touch_workspace writes this (REQ-731). */
-  last_workspace_id: Generated<string | null>;
   /** When the email was proved (REQ-721, D-2132); null until a sign-up verifies it. */
   email_verified_at: Defaulted<Date | null>;
+  /** The api role can't update users; only relay_touch_workspace writes this (REQ-731). */
+  last_workspace_id: Generated<string | null>;
 }
 
 export interface OrgMembershipsTable {
@@ -1148,7 +1152,7 @@ export interface WebhookDeliveriesTable {
 /** One rate-limit bucket's fixed window (REQ-260); the id is hashed with its scope. */
 export interface RateLimitBucketsTable {
   bucket_sha256: Buffer;
-  scope: 'hook_ip' | 'hook_workflow' | 'api_key' | 'signup_ip' | 'signup_net';
+  scope: 'hook_ip' | 'hook_workflow' | 'api_key' | 'session' | 'signup_ip' | 'signup_net';
   window_started_at: Defaulted<Date>;
   hits: Defaulted<number>;
   updated_at: Defaulted<Date>;

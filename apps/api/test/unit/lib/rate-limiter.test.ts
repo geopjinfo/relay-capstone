@@ -47,7 +47,10 @@ describe('rate limiter', () => {
     const limited: RateScope[] = [];
     const limiter = createRateLimiter({
       repo,
-      policy: { windowSeconds: 60, limits: { hook_ip: 2, hook_workflow: 5, api_key: 1 } },
+      policy: {
+        windowSeconds: 60,
+        limits: { hook_ip: 2, hook_workflow: 5, api_key: 1, session: 3 },
+      },
       onLimited: (s) => limited.push(s),
       sweepEvery: 0,
     });
@@ -115,8 +118,24 @@ describe('rate limiter', () => {
   it('REQ-260: the defaults are a one-minute window with hooks per address under hooks per workflow', () => {
     expect(DEFAULT_RATE_LIMITS).toEqual({
       windowSeconds: 60,
-      limits: { hook_ip: 300, hook_workflow: 600, api_key: 600 },
+      limits: { hook_ip: 300, hook_workflow: 600, api_key: 600, session: 1_200 },
     });
+  });
+
+  it('REQ-787: a signed-in user gets 1200 requests a minute by default, in a bucket apart from keys', async () => {
+    const { repo } = fakeRepo();
+    const limiter = createRateLimiter({
+      repo,
+      policy: { ...DEFAULT_RATE_LIMITS, limits: { ...DEFAULT_RATE_LIMITS.limits, session: 1 } },
+      sweepEvery: 0,
+    });
+    expect(DEFAULT_RATE_LIMITS.limits.session).toBe(1_200);
+    expect(await limiter.check('session', 'usr_1')).toEqual({ allowed: true });
+    expect(await limiter.check('session', 'usr_1')).toEqual({
+      allowed: false,
+      retryAfterSeconds: 42,
+    });
+    expect(await limiter.check('api_key', 'usr_1')).toEqual({ allowed: true });
   });
 
   it('REQ-260: a lost database in a check is DatabaseFailureError; any other error passes through', async () => {

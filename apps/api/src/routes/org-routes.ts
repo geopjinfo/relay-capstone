@@ -4,7 +4,12 @@ import {
   MyOrgs,
   NoBody,
   OrgCreate,
+  OrgMember,
+  OrgMemberParams,
+  OrgMembers,
+  OrgMemberUpdate,
   OrgUpdate,
+  OwnershipTransfer,
   OrgWorkspace,
   OrgWorkspaces,
   SlugCheck,
@@ -168,6 +173,59 @@ export function orgRoutes(
             ),
         );
       }
+      app.get(
+        '/orgs/:slug/members',
+        { schema: { tags: ['orgs'], params: OrgParams, response: { 200: OrgMembers, ...reads } } },
+        async (req, reply) =>
+          sendResult(reply, await controller.listMembers(token(req), req.params.slug)),
+      );
+      app.patch(
+        '/orgs/:slug/members/:userId',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['orgs'],
+            params: OrgMemberParams,
+            body: OrgMemberUpdate,
+            response: { 200: OrgMember, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.updateMember(token(req), req.params.slug, req.params.userId, req.body),
+          ),
+      );
+      // Naming yourself leaves the org.
+      app.delete(
+        '/orgs/:slug/members/:userId',
+        {
+          bodyLimit: EMPTY_BODY_BYTES,
+          schema: { tags: ['orgs'], params: OrgMemberParams, response: { 204: NoBody, ...writes } },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.removeMember(token(req), req.params.slug, req.params.userId),
+          ),
+      );
+      app.post(
+        '/orgs/:slug/transfer',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['orgs'],
+            params: OrgParams,
+            body: OwnershipTransfer,
+            response: { 204: NoBody, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.transferOrg(token(req), req.params.slug, req.body.user_id),
+          ),
+      );
       done();
     });
   };

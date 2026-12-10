@@ -1,5 +1,5 @@
 -- Up Migration
--- Sign-up with Google or GitHub (REQ-720, REQ-722, D-2202). Like relay_sign_up (0151), but the
+-- Sign-up with Google or GitHub (REQ-720, REQ-722, D-2202). Like relay_sign_up (0158), but the
 -- account has no password: its email is verified at once, since the provider vouched for it,
 -- and the provider link is made in the same subtransaction, so the account never exists
 -- without a way to sign in. A taken email, org slug or provider account writes nothing.

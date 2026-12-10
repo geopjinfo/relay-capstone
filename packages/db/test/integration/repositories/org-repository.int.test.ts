@@ -42,6 +42,7 @@ beforeAll(async () => {
   url.username = login;
   url.password = password;
   apiPool = new pg.Pool({ connectionString: url.toString(), max: 2 });
+  apiPool.on('error', () => undefined);
   orgs = createOrgRepository(createDb(apiPool));
 });
 afterAll(async () => {
@@ -350,5 +351,388 @@ describe('org and workspace changes (REQ-730)', () => {
     expect(await orgs.updateWorkspace(ANA, 'org_default', 'default', { name: 'Main' })).toBe(
       'done',
     );
+  });
+});
+
+describe('org members (REQ-733)', () => {
+  const OWN = 'usr_m_own';
+  const ADM = 'usr_m_adm';
+  const MEM = 'usr_m_mem';
+  const OUT = 'usr_m_out';
+  beforeAll(async () => {
+    await db.pool.query(`
+      INSERT INTO users (id, email, display_name) VALUES
+        ('${OWN}', 'own@example.com', 'Owen'), ('${ADM}', 'adm@example.com', NULL),
+        ('${MEM}', 'mem@example.com', 'Mia'), ('${OUT}', 'out@example.com', NULL);
+      INSERT INTO organizations (id, name, slug) VALUES ('org_m', 'Team', 'team-m'),
+        ('org_m2', 'Other', 'other-m');
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES
+        ('ws_m_a', 'org_m', 'A', 'aaa'), ('ws_m_b', 'org_m', 'B', 'bbb'),
+        ('ws_m_x', 'org_m2', 'X', 'xxx');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES
+        ('${OWN}', 'org_m', 'owner'), ('${ADM}', 'org_m', 'admin'), ('${MEM}', 'org_m', 'member'),
+        ('${OUT}', 'org_m2', 'owner');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_m_a', '${OWN}', 'owner'), ('ws_m_a', '${MEM}', 'editor'),
+        ('ws_m_b', '${MEM}', 'owner'), ('ws_m_b', '${ADM}', 'admin'),
+        ('ws_m_x', '${OUT}', 'owner');
+    `);
+  });
+
+  it('REQ-733: owners and admins list every member with org and workspace roles; others see nothing', async () => {
+    const rows = await orgs.members(ADM, 'org_m');
+    expect(rows.map((r) => [r.email, r.orgRole, r.totpEnabled])).toEqual([
+      ['adm@example.com', 'admin', false],
+      ['mem@example.com', 'member', false],
+      ['own@example.com', 'owner', false],
+    ]);
+    expect(rows.find((r) => r.userId === MEM)?.workspaces).toEqual([
+      { workspaceId: 'ws_m_a', role: 'editor' },
+      { workspaceId: 'ws_m_b', role: 'owner' },
+    ]);
+    expect(await orgs.members(MEM, 'org_m')).toEqual([]);
+    expect(await orgs.members(OUT, 'org_m')).toEqual([]);
+  });
+
+  it("REQ-733: an admin changes another member's org and workspace roles, never the owner's or their own", async () => {
+    expect(await orgs.updateMember(ADM, 'org_m', MEM, { orgRole: 'admin' })).toBe('done');
+    expect(await orgs.updateMember(ADM, 'org_m', OWN, { orgRole: 'member' })).toBe('protected');
+    expect(await orgs.updateMember(ADM, 'org_m', ADM, { orgRole: 'member' })).toBe('protected');
+    expect(await orgs.updateMember(ADM, 'org_m', OUT, { orgRole: 'member' })).toBe('not_member');
+    expect(await orgs.updateMember(OUT, 'org_m', MEM, { orgRole: 'member' })).toBe('denied');
+    expect(
+      await orgs.updateMember(ADM, 'org_m', MEM, {
+        workspaces: [{ workspaceId: 'ws_m_x', role: 'viewer' }],
+      }),
+    ).toBe('invalid_workspace');
+    // Dropping B would leave it with no owner.
+    expect(
+      await orgs.updateMember(ADM, 'org_m', MEM, {
+        orgRole: 'member',
+        workspaces: [{ workspaceId: 'ws_m_a', role: 'viewer' }],
+      }),
+    ).toBe('last_owner');
+    expect((await orgs.members(ADM, 'org_m')).find((r) => r.userId === MEM)).toMatchObject({
+      orgRole: 'admin',
+      workspaces: [
+        { workspaceId: 'ws_m_a', role: 'editor' },
+        { workspaceId: 'ws_m_b', role: 'owner' },
+      ],
+    });
+    expect(
+      await orgs.updateMember(ADM, 'org_m', MEM, {
+        orgRole: 'member',
+        workspaces: [
+          { workspaceId: 'ws_m_a', role: 'viewer' },
+          { workspaceId: 'ws_m_b', role: 'owner' },
+        ],
+      }),
+    ).toBe('done');
+    expect((await orgs.members(ADM, 'org_m')).find((r) => r.userId === MEM)).toMatchObject({
+      orgRole: 'member',
+      workspaces: [
+        { workspaceId: 'ws_m_a', role: 'viewer' },
+        { workspaceId: 'ws_m_b', role: 'owner' },
+      ],
+    });
+  });
+
+  it('REQ-733: removing a member drops their workspace roles and keys; one who owns a workspace alone is refused until it has another owner', async () => {
+    await db.pool.query(
+      `INSERT INTO api_keys (id, workspace_id, name, prefix, secret_sha256, scopes, created_by_user_id)
+       VALUES ('key_m_1', 'ws_m_b', 'k', 'rly_test_memkey01', decode(repeat('02', 32), 'hex'),
+               '{workflows:read}', '${MEM}');
+       UPDATE users SET last_workspace_id = 'ws_m_b' WHERE id = '${MEM}'`,
+    );
+    expect(await orgs.removeMember(MEM, 'org_m', ADM)).toBe('denied');
+    expect(await orgs.removeMember(ADM, 'org_m', OWN)).toBe('protected');
+    // Mia owns B alone: nothing is reassigned behind anyone's back.
+    expect(await orgs.removeMember(ADM, 'org_m', MEM)).toBe('last_owner');
+    expect((await orgs.members(ADM, 'org_m')).some((r) => r.userId === MEM)).toBe(true);
+    await db.pool.query(
+      `UPDATE workspace_memberships SET role = 'owner' WHERE workspace_id = 'ws_m_b' AND user_id = '${ADM}'`,
+    );
+    expect(await orgs.removeMember(ADM, 'org_m', MEM)).toBe('done');
+    const left = await db.pool.query(
+      `SELECT (SELECT count(*)::int FROM org_memberships WHERE user_id = '${MEM}') AS org,
+              (SELECT count(*)::int FROM workspace_memberships WHERE user_id = '${MEM}') AS ws,
+              (SELECT revoked_at IS NOT NULL FROM api_keys WHERE id = 'key_m_1') AS revoked,
+              (SELECT last_workspace_id FROM users WHERE id = '${MEM}') AS last,
+              (SELECT count(*)::int FROM workspace_memberships
+                WHERE workspace_id = 'ws_m_b' AND user_id = '${OWN}') AS owen`,
+    );
+    expect(left.rows[0]).toEqual({ org: 0, ws: 0, revoked: true, last: null, owen: 0 });
+    expect(await orgs.removeMember(ADM, 'org_m', MEM)).toBe('not_member');
+  });
+
+  it('REQ-733: a member leaves on their own, the owner only after handing the org on', async () => {
+    expect(await orgs.removeMember(OWN, 'org_m', OWN)).toBe('protected');
+    expect(await orgs.transferOrg(ADM, 'org_m', ADM)).toBe('protected');
+    expect(await orgs.transferOrg(ADM, 'org_m', OWN)).toBe('denied');
+    expect(await orgs.transferOrg(OWN, 'org_m', OUT)).toBe('not_member');
+    expect(await orgs.transferOrg(OWN, 'org_m', ADM)).toBe('done');
+    const roles = await db.pool.query<{ user_id: string; role: string }>(
+      `SELECT user_id, role FROM org_memberships WHERE org_id = 'org_m' ORDER BY user_id`,
+    );
+    expect(roles.rows).toEqual([
+      { user_id: ADM, role: 'owner' },
+      { user_id: OWN, role: 'admin' },
+    ]);
+    // Owen owns A alone, so A needs another owner before he can leave.
+    expect(await orgs.removeMember(OWN, 'org_m', OWN)).toBe('last_owner');
+    await db.pool.query(
+      `INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES ('ws_m_a', '${ADM}', 'owner')`,
+    );
+    expect(await orgs.removeMember(OWN, 'org_m', OWN)).toBe('done');
+    expect((await orgs.members(ADM, 'org_m')).map((r) => r.userId)).toEqual([ADM]);
+  });
+
+  it('REQ-733: someone with only a workspace role counts as a member, and dropping a workspace revokes their keys there', async () => {
+    const WSO = 'usr_m_wso';
+    await db.pool.query(`
+      INSERT INTO users (id, email) VALUES ('${WSO}', 'wso@example.com');
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_m_c', 'org_m', 'C', 'ccc');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_m_c', '${ADM}', 'owner'), ('ws_m_c', '${WSO}', 'editor'), ('ws_m_b', '${WSO}', 'viewer');
+      INSERT INTO api_keys (id, workspace_id, name, prefix, secret_sha256, scopes, created_by_user_id)
+      VALUES ('key_m_c', 'ws_m_c', 'k', 'rly_test_wsokey01', decode(repeat('03', 32), 'hex'),
+              '{workflows:read}', '${WSO}');
+      UPDATE users SET last_workspace_id = 'ws_m_c' WHERE id = '${WSO}';
+    `);
+    expect((await orgs.members(ADM, 'org_m')).find((r) => r.userId === WSO)).toMatchObject({
+      orgRole: 'member',
+      workspaces: [
+        { workspaceId: 'ws_m_b', role: 'viewer' },
+        { workspaceId: 'ws_m_c', role: 'editor' },
+      ],
+    });
+    expect(
+      await orgs.updateMember(ADM, 'org_m', WSO, {
+        workspaces: [{ workspaceId: 'ws_m_b', role: 'viewer' }],
+      }),
+    ).toBe('done');
+    const after = await db.pool.query(
+      `SELECT (SELECT revoked_at IS NOT NULL FROM api_keys WHERE id = 'key_m_c') AS revoked,
+              (SELECT last_workspace_id FROM users WHERE id = '${WSO}') AS last,
+              (SELECT count(*)::int FROM org_memberships WHERE user_id = '${WSO}') AS org`,
+    );
+    expect(after.rows[0]).toEqual({ revoked: true, last: null, org: 0 });
+    expect(await orgs.updateMember(ADM, 'org_m', WSO, { orgRole: 'admin' })).toBe('done');
+    expect((await orgs.members(ADM, 'org_m')).find((r) => r.userId === WSO)?.orgRole).toBe('admin');
+    expect(await orgs.removeMember(ADM, 'org_m', WSO)).toBe('done');
+    expect((await orgs.members(ADM, 'org_m')).map((r) => r.userId)).toEqual([ADM]);
+  });
+
+  it("REQ-733: a sole workspace owner can't be removed from an org with no owner to take it", async () => {
+    await db.pool.query(`
+      INSERT INTO organizations (id, name, slug) VALUES ('org_m3', 'Ownerless', 'ownerless-m');
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_m_o', 'org_m3', 'O', 'ooo');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES
+        ('${ADM}', 'org_m3', 'admin'), ('${MEM}', 'org_m3', 'member');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_m_o', '${MEM}', 'owner');
+    `);
+    expect(await orgs.removeMember(ADM, 'org_m3', MEM)).toBe('last_owner');
+    // A workspace-only member may still leave on their own.
+    await db.pool.query(`
+      INSERT INTO users (id, email) VALUES ('usr_m_solo', 'solo@example.com');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role)
+        VALUES ('ws_m_o', 'usr_m_solo', 'viewer');
+    `);
+    expect(await orgs.removeMember('usr_m_solo', 'org_m3', 'usr_m_solo')).toBe('done');
+    const gone = await db.pool.query(
+      `SELECT count(*)::int AS n FROM workspace_memberships WHERE user_id = 'usr_m_solo'`,
+    );
+    expect(gone.rows[0]).toEqual({ n: 0 });
+    const kept = await db.pool.query(
+      `SELECT count(*)::int AS n FROM org_memberships WHERE org_id = 'org_m3' AND user_id = '${MEM}'`,
+    );
+    expect(kept.rows[0]).toEqual({ n: 1 });
+  });
+});
+
+describe('slug redirects (REQ-707)', () => {
+  const CY = 'usr_org_cy';
+  beforeAll(async () => {
+    await db.pool.query(`
+      INSERT INTO users (id, email) VALUES ('${CY}', 'cy@example.com');
+      INSERT INTO organizations (id, name, slug) VALUES ('org_moves', 'Moves', 'moves-old');
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES
+        ('ws_moves_a', 'org_moves', 'A', 'alpha'), ('ws_moves_b', 'org_moves', 'B', 'beta');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES ('${CY}', 'org_moves', 'owner');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_moves_a', '${CY}', 'owner'), ('ws_moves_b', '${CY}', 'owner');
+    `);
+  });
+
+  it('REQ-707: a re-slugged org answers to its old slug for 30 days, only for its members, and nobody else can take it', async () => {
+    expect(await orgs.updateOrg(CY, 'org_moves', { slug: 'moves-new' })).toBe('done');
+    expect(await orgs.orgBySlug(CY, 'moves-old')).toMatchObject({
+      orgId: 'org_moves',
+      slug: 'moves-new',
+    });
+    expect(await orgs.orgBySlug(BEN, 'moves-old')).toBeNull();
+    expect(await orgs.slugTaken(BEN, 'org', 'moves-old')).toBe(true);
+    expect(
+      await orgs.createOrg(BEN, {
+        id: 'org_squat',
+        name: 'S',
+        slug: 'moves-old',
+        workspaceId: 'ws_squat',
+      }),
+    ).toBe('slug_taken');
+    expect(await orgs.updateOrg(BEN, 'org_ben', { slug: 'moves-old' })).toBe('slug_taken');
+    const kept = await db.pool.query<{ days: number }>(
+      `SELECT round(extract(epoch FROM expires_at - now()) / 86400)::int AS days
+         FROM slug_redirects WHERE org_id = 'org_moves' AND old_slug = 'moves-old'`,
+    );
+    expect(kept.rows).toEqual([{ days: 30 }]);
+  });
+
+  it('REQ-707: an org takes its own old slug back, and an expired redirect frees the slug', async () => {
+    expect(await orgs.updateOrg(CY, 'org_moves', { slug: 'moves-old' })).toBe('done');
+    expect((await orgs.orgBySlug(CY, 'moves-new'))?.slug).toBe('moves-old');
+    const left = await db.pool.query(
+      `SELECT old_slug FROM slug_redirects WHERE org_id = 'org_moves' AND kind = 'org'`,
+    );
+    expect(left.rows).toEqual([{ old_slug: 'moves-new' }]);
+    await db.pool.query(`UPDATE slug_redirects SET expires_at = now() WHERE org_id = 'org_moves'`);
+    expect(await orgs.orgBySlug(CY, 'moves-new')).toBeNull();
+    expect(await orgs.slugTaken(BEN, 'org', 'moves-new')).toBe(false);
+    expect(
+      await orgs.createOrg(BEN, {
+        id: 'org_later',
+        name: 'L',
+        slug: 'moves-new',
+        workspaceId: 'ws_later',
+      }),
+    ).toBe('done');
+  });
+
+  it("REQ-707: a re-slugged workspace is still found by its old slug, which the org's other workspaces can't take", async () => {
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha', { slug: 'alpha-two' })).toBe(
+      'done',
+    );
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha', { name: 'A renamed' })).toBe(
+      'done',
+    );
+    expect(
+      (await orgs.workspaces(CY, 'org_moves')).find((w) => w.id === 'ws_moves_a'),
+    ).toMatchObject({ slug: 'alpha-two', name: 'A renamed' });
+    expect(await orgs.slugTaken(CY, 'workspace', 'alpha', 'org_moves')).toBe(true);
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'beta', { slug: 'alpha' })).toBe(
+      'slug_taken',
+    );
+    expect(
+      await orgs.createWorkspace(CY, 'org_moves', { id: 'ws_moves_c', name: 'C', slug: 'alpha' }),
+    ).toBe('slug_taken');
+    // The same slug in another org is unaffected.
+    expect(await orgs.slugTaken(BEN, 'workspace', 'alpha', 'org_ben')).toBe(false);
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha-two', { slug: 'alpha' })).toBe(
+      'done',
+    );
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha', { name: 'A' })).toBe('done');
+  });
+
+  it('REQ-707: an expired workspace redirect resolves nothing, frees the slug, and is cleared by a re-slug that touches it', async () => {
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'beta', { slug: 'beta-two' })).toBe('done');
+    await db.pool.query(
+      `UPDATE slug_redirects SET expires_at = now() WHERE org_id = 'org_moves' AND old_slug = 'beta'`,
+    );
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'beta', { name: 'X' })).toBe('denied');
+    expect(await orgs.slugTaken(CY, 'workspace', 'beta', 'org_moves')).toBe(false);
+    expect(await orgs.updateWorkspace(CY, 'org_moves', 'alpha', { slug: 'beta' })).toBe('done');
+    const rows = await db.pool.query<{ old_slug: string; target_workspace: string }>(
+      `SELECT old_slug, target_workspace FROM slug_redirects
+        WHERE org_id = 'org_moves' AND kind = 'workspace' ORDER BY old_slug`,
+    );
+    // The expired 'beta' row is gone; the live ones from earlier renames stay.
+    expect(rows.rows).toEqual([
+      { old_slug: 'alpha', target_workspace: 'ws_moves_a' },
+      { old_slug: 'alpha-two', target_workspace: 'ws_moves_a' },
+    ]);
+  });
+});
+
+describe('member change lock order (REQ-733)', () => {
+  const OWN = 'usr_org_lock_own';
+  const MEM = 'usr_org_lock_mem';
+  beforeAll(async () => {
+    await db.pool.query(`
+      INSERT INTO users (id, email) VALUES ('${OWN}', 'lockown@example.com'), ('${MEM}', 'lockmem@example.com');
+      INSERT INTO organizations (id, name, slug) VALUES ('org_lock', 'Lock', 'lock-org');
+      INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_lock', 'org_lock', 'L', 'lock-ws');
+      INSERT INTO org_memberships (user_id, org_id, role) VALUES
+        ('${OWN}', 'org_lock', 'owner'), ('${MEM}', 'org_lock', 'member');
+      INSERT INTO workspace_memberships (workspace_id, user_id, role) VALUES
+        ('ws_lock', '${OWN}', 'owner'), ('ws_lock', '${MEM}', 'editor');
+    `);
+  });
+
+  // Holds `lock` on one connection and runs `call` on another with a short lock timeout.
+  async function waitsBehind(lock: string, call: string): Promise<string | undefined> {
+    const holder = await db.pool.connect();
+    const caller = await db.pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(lock);
+      await caller.query('BEGIN');
+      await caller.query(`SET LOCAL lock_timeout = '200ms'`);
+      try {
+        await caller.query(call);
+        return undefined;
+      } catch (err) {
+        return typeof err === 'object' && err !== null && 'code' in err
+          ? String(err.code)
+          : 'error';
+      }
+    } finally {
+      await caller.query('ROLLBACK');
+      await holder.query('ROLLBACK');
+      caller.release();
+      holder.release();
+    }
+  }
+
+  it("REQ-733: a transfer, removal or role change waits on the target's users row, where account deletion starts", async () => {
+    const lock = `SELECT 1 FROM users WHERE id = '${MEM}' FOR UPDATE`;
+    for (const call of [
+      `SELECT relay_transfer_org('${OWN}', 'org_lock', '${MEM}')`,
+      `SELECT relay_remove_org_member('${OWN}', 'org_lock', '${MEM}')`,
+      `SELECT relay_update_org_member('${OWN}', 'org_lock', '${MEM}', 'admin', NULL)`,
+    ]) {
+      expect(await waitsBehind(lock, call), call).toBe('55P03');
+    }
+  });
+
+  it('REQ-733: member changes wait on the org row that account deletion locks for orgs it owns', async () => {
+    const lock = `SELECT 1 FROM organizations WHERE id = 'org_lock' FOR NO KEY UPDATE`;
+    for (const call of [
+      `SELECT relay_transfer_org('${OWN}', 'org_lock', '${MEM}')`,
+      `SELECT relay_remove_org_member('${OWN}', 'org_lock', '${MEM}')`,
+    ]) {
+      expect(await waitsBehind(lock, call), call).toBe('55P03');
+    }
+  });
+
+  it('REQ-733: removal and role changes take the workspace member lock before any row', async () => {
+    const lock = `SELECT pg_advisory_xact_lock(hashtextextended('relay.members:ws_lock', 0))`;
+    for (const call of [
+      `SELECT relay_remove_org_member('${OWN}', 'org_lock', '${MEM}')`,
+      `SELECT relay_update_org_member('${OWN}', 'org_lock', '${MEM}', 'admin', NULL)`,
+    ]) {
+      expect(await waitsBehind(lock, call), call).toBe('55P03');
+    }
+  });
+
+  it("REQ-733: org and workspace writes wait on the caller's users row, so they queue behind deleting that account", async () => {
+    const lock = `SELECT 1 FROM users WHERE id = '${OWN}' FOR UPDATE`;
+    for (const call of [
+      `SELECT relay_update_org('${OWN}', 'org_lock', 'Renamed', NULL)`,
+      `SELECT relay_update_workspace('${OWN}', 'org_lock', 'lock-ws', 'Renamed', NULL, NULL)`,
+      `SELECT relay_create_workspace('${OWN}', 'org_lock', 'ws_lock_two', 'Two', 'lock-two')`,
+    ]) {
+      expect(await waitsBehind(lock, call), call).toBe('55P03');
+    }
   });
 });
