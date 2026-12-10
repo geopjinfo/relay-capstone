@@ -80,6 +80,7 @@ import {
   createRateLimitRepository,
   createPurgeRepository,
   createOrgPlanRepository,
+  createOrgRepository,
   createUsageRepository,
   createMeterReportRepository,
   type UsageMeter,
@@ -272,6 +273,7 @@ import { createInFlight } from './services/auth-audit.js';
 import { createOidcLoginService } from './services/oidc-login-service.js';
 import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
+import { orgRoutes } from './routes/org-routes.js';
 import {
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -391,8 +393,10 @@ import { createRetentionController } from './controllers/retention-controller.js
 import { createBillingController } from './controllers/billing-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
+import { createOrgController } from './controllers/org-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
 import { createMembersService } from './services/members-service.js';
+import { createOrgService } from './services/org-service.js';
 import { createHierarchyController } from './controllers/hierarchy-controller.js';
 import { hierarchyRoutes } from './routes/hierarchy-routes.js';
 import { createHierarchyService } from './services/hierarchy-service.js';
@@ -1858,6 +1862,15 @@ export function wireApi(w: Wiring): WiredApi {
       touch: (id, secs) => sessionStore.touch(id, secs),
     },
     idleSeconds: lifetimes.idleSeconds,
+    ...(tenancyMode() === 'multi'
+      ? {
+          rememberWorkspace: {
+            store: (userId: string, workspaceId: string) =>
+              createOrgRepository(w.db).touchWorkspace(userId, workspaceId),
+            last: createMemoryCache<string>({ clearAtCapacity: 10_000 }),
+          },
+        }
+      : {}),
     ...sessionPolicy,
     ...(production
       ? {
@@ -2717,6 +2730,21 @@ export function wireApi(w: Wiring): WiredApi {
         ...eventsDep,
       }),
       ...loginRoutes,
+      // The switcher's org routes act on the signed-in person, so they need a sign-in (REQ-731).
+      ...(production && loginRoutes.length > 0
+        ? [
+            orgRoutes(
+              createOrgController({
+                sessions: loginService,
+                orgs: createOrgService({
+                  orgs: createOrgRepository(w.db),
+                  multi: () => tenancyMode() === 'multi',
+                }),
+              }),
+              eventsDep,
+            ),
+          ]
+        : []),
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
       ...teams.open,

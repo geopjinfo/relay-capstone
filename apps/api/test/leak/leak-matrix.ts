@@ -218,6 +218,11 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
     'Inbound vendor callback authenticated by the Stripe signature, not a tenant token (REQ-771).',
   ),
   'GET /billing': list(),
+  // The switcher's reads act on the session's user, never a workspace header (REQ-731).
+  'GET /me/orgs': list(),
+  // An org slug is unique install-wide, so whether one is taken is public; a workspace slug in
+  // an org the caller isn't in is a 404 (org-switcher.int.test.ts, REQ-730).
+  'GET /slugs/check': list({ query: { kind: 'org', slug: 'leak-probe' } }),
   'POST /billing/checkout': exempt(
     "Calls Stripe for the session's own org, read from the session and never the request; this suite runs no Stripe.",
   ),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SlugCheckQuery } from '../../src/orgs.js';
 import {
   AccessPolicy,
   AccessPolicyWrite,
@@ -291,5 +292,17 @@ describe('v3 org contract', () => {
       lines: [{ metric: 'ai_spend_micros', used: 5, limit: null, by_workspace: [] }],
     };
     expect(OrgUsage.safeParse(usage).success).toBe(true);
+  });
+});
+
+describe('v3 slug check query (REQ-730)', () => {
+  it('REQ-730: a workspace slug check names its org; an org check needs none and any slug text passes', () => {
+    expect(SlugCheckQuery.safeParse({ kind: 'org', slug: 'Not A Slug' }).success).toBe(true);
+    expect(SlugCheckQuery.safeParse({ kind: 'workspace', slug: 'ops', org: 'acme' }).success).toBe(
+      true,
+    );
+    expect(SlugCheckQuery.safeParse({ kind: 'workspace', slug: 'ops' }).success).toBe(false);
+    expect(SlugCheckQuery.safeParse({ kind: 'team', slug: 'ops' }).success).toBe(false);
+    expect(SlugCheckQuery.safeParse({ kind: 'org', slug: 'x'.repeat(101) }).success).toBe(false);
   });
 });

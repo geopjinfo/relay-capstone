@@ -155,3 +155,30 @@ it('REQ-436: each session verification passes current idle and absolute limits t
     [hash, 300, 3_600],
   ]);
 });
+
+it('REQ-731: the last used workspace is stored once per change, and retried after a failed write', async () => {
+  const store = vi
+    .fn<(userId: string, workspaceId: string) => Promise<void>>()
+    .mockRejectedValueOnce(new Error('db down'))
+    .mockResolvedValue(undefined);
+  const warn = vi.fn();
+  const auth = createSessionAuth({
+    sessions: { findActive: vi.fn().mockResolvedValue(null), touch: vi.fn() },
+    lastTouch: createMemoryCache(),
+    idleSeconds: 120,
+    logger: { warn },
+    rememberWorkspace: { store, last: createMemoryCache<string>() },
+  });
+  auth.rememberWorkspace?.('usr_a', 'ws_1');
+  await vi.waitFor(() => {
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+  auth.rememberWorkspace?.('usr_a', 'ws_1');
+  auth.rememberWorkspace?.('usr_a', 'ws_1');
+  auth.rememberWorkspace?.('usr_a', 'ws_2');
+  expect(store.mock.calls).toEqual([
+    ['usr_a', 'ws_1'],
+    ['usr_a', 'ws_1'],
+    ['usr_a', 'ws_2'],
+  ]);
+});

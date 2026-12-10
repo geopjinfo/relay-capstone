@@ -77,6 +77,8 @@ export const SUCCESS_STATUS = {
   bulkStop: 200,
   getRetention: 200,
   getBilling: 200,
+  getMyOrgs: 200,
+  checkSlug: 200,
   startCheckout: 200,
   openBillingPortal: 200,
   putRetention: 200,
