@@ -15,6 +15,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Session request limit in multi mode now covers the session-cookie routes outside the platform group (REQ-787, D-2625): org, org access, org SSO settings, account, access and provider linking routes count against the user's `session` bucket, so `/slugs/check` and the like are no longer unlimited for a signed-in user.
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed

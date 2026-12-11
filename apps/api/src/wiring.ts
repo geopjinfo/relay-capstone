@@ -148,7 +148,8 @@ import {
   type SecretCipher,
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
-import { BODY_LIMIT_BYTES, type ApiDeps, type RouteRegistrar } from './app.js';
+import { BODY_LIMIT_BYTES, type ApiDeps, type RelayFastify, type RouteRegistrar } from './app.js';
+import { sessionCookieRateLimit } from './routes/rate-limit-hooks.js';
 import { validateSessionLimits, type DemoSettings } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
@@ -3322,6 +3323,14 @@ export function wireApi(w: Wiring): WiredApi {
     recovery,
     addons,
   });
+  // Cookie routes outside the platform group count against the session bucket (REQ-787, D-2625).
+  const sessionLimit = sessionCookieRateLimit({
+    sessions,
+    limiter: rateLimiter ?? null,
+    ...eventsDep,
+  });
+  const sessionLimited = (group: readonly RouteRegistrar[]): RouteRegistrar[] =>
+    group.length === 0 ? [] : [withSessionLimit(sessionLimit, group)];
   return {
     logger: w.logger,
     ...(scheduler === undefined ? {} : { scheduler }),
@@ -3355,13 +3364,17 @@ export function wireApi(w: Wiring): WiredApi {
           : {}),
         ...eventsDep,
       }),
+      // Owns GET /auth/session, which REQ-787 leaves uncounted (D-2327), so outside the limit.
       ...loginRoutes,
-      ...accountRouteList,
-      ...accessRouteList,
-      ...providerRouteList,
+      ...sessionLimited(accountRouteList),
+      ...sessionLimited(accessRouteList),
+      // Its routes are added directly, not in a plugin of their own, so the hook goes on each.
+      ...(providerRouteList.length === 0
+        ? []
+        : [withSessionLimitOnRoutes(sessionLimit, providerRouteList)]),
       // The switcher's org routes act on the signed-in person, so they need a sign-in (REQ-731).
       ...(production && loginRoutes.length > 0
-        ? [
+        ? sessionLimited([
             orgRoutes(
               createOrgController({
                 sessions: loginService,
@@ -3408,11 +3421,11 @@ export function wireApi(w: Wiring): WiredApi {
               }),
               { ...eventsDep, invites: orgInvites !== undefined },
             ),
-          ]
+          ])
         : []),
       // An org's who-may-join policy (REQ-729): both modes, single mode answers 404.
       ...(production && loginRoutes.length > 0
-        ? [orgAccessRoutes(accessPolicyController, eventsDep)]
+        ? sessionLimited([orgAccessRoutes(accessPolicyController, eventsDep)])
         : []),
       // Per-org SSO settings (REQ-736): RELAY_ORG_SSO, secrets sealed under the KEK. Registered in
       // both modes like POST /orgs; single mode refuses, since there SSO is install-wide.
@@ -3420,7 +3433,7 @@ export function wireApi(w: Wiring): WiredApi {
       loginRoutes.length > 0 &&
       flagOn(flags.flags, 'RELAY_ORG_SSO') &&
       w.totpSealer !== undefined
-        ? [
+        ? sessionLimited([
             orgSsoRoutes(
               createOrgSsoController({
                 sessions: loginService,
@@ -3439,7 +3452,7 @@ export function wireApi(w: Wiring): WiredApi {
               }),
               eventsDep,
             ),
-          ]
+          ])
         : []),
       // Sign-in through an org's own provider (REQ-736 part two): needs the public URL for the
       // callback the org registers at its provider.
@@ -4183,6 +4196,43 @@ function eventRoutesFor(w: Wiring, uow: UnitOfWork<Repositories>, on: boolean): 
   return [
     eventRoutes(createEventController(streams), { defaultWorkspaceId: DEFAULT_SCOPE.workspaceId }),
   ];
+}
+
+/**
+ * Registers route groups in one encapsulated scope with `hook` on onRequest, so the hook applies
+ * to them alone and their route files stay as they are. Nested in the public scope, so the docs
+ * plugin's onRoute still sees every route.
+ */
+function withSessionLimit(
+  hook: ReturnType<typeof sessionCookieRateLimit>,
+  registrars: readonly RouteRegistrar[],
+): RouteRegistrar {
+  return (app) => {
+    void app.register((scope: RelayFastify, _opts, done) => {
+      scope.addHook('onRequest', hook);
+      for (const register of registrars) register(scope);
+      done();
+    });
+  };
+}
+
+/**
+ * As withSessionLimit for groups that add their routes straight onto the scope they are given:
+ * the hook goes on each route as it is added, since a nested plugin would move those routes in
+ * the production OpenAPI document. Routes added after this registrar returns are untouched.
+ */
+function withSessionLimitOnRoutes(
+  hook: ReturnType<typeof sessionCookieRateLimit>,
+  registrars: readonly RouteRegistrar[],
+): RouteRegistrar {
+  return (app) => {
+    let adding = true;
+    app.addHook('onRoute', (route) => {
+      if (adding) route.onRequest = [hook, ...[route.onRequest ?? []].flat()];
+    });
+    for (const register of registrars) register(app);
+    adding = false;
+  };
 }
 
 function rateLimitBucketsFor(w: Wiring): RateLimitBuckets {
