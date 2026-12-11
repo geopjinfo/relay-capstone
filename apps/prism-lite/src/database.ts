@@ -52,7 +52,7 @@ export async function createPrismPool(
               ('rate', ARRAY['SELECT', 'INSERT', 'UPDATE']),
               ('cache', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
               ('semantic_cache', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
-              ('capture_settings', ARRAY['SELECT', 'UPDATE']),
+              ('capture_settings', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
               ('request_bodies', ARRAY['SELECT', 'INSERT', 'DELETE']),
               ('model_prices', ARRAY['SELECT']),
               ('routes', ARRAY['SELECT'])

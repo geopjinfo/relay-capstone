@@ -82,3 +82,14 @@ export const UNDO_0024 = `ALTER TABLE prism.workspace_routes DROP COLUMN require
 
 /** Takes 0025 back out, before UNDO_0024, so a test can re-run an earlier migration. */
 export const UNDO_0025 = `ALTER TABLE prism.workspace_routes DROP COLUMN cache; DELETE FROM prism.pgmigrations WHERE name = '0025_route_cache';`;
+
+/** Takes 0026 back out, first of the undos, so a test can re-run an earlier migration. */
+export const UNDO_0026 = `
+  ALTER TABLE prism.request_bodies
+    DROP CONSTRAINT request_bodies_workspace_fkey, DROP COLUMN workspace_id;
+  DELETE FROM prism.capture_settings WHERE workspace_id <> 'ws_default';
+  ALTER TABLE prism.capture_settings
+    DROP CONSTRAINT capture_settings_pkey, DROP COLUMN workspace_id,
+    ADD COLUMN singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton);
+  DELETE FROM prism.pgmigrations WHERE name = '0026_capture_per_workspace';
+`;
