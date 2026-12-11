@@ -1,5 +1,6 @@
 import type { ValidateFunction } from 'ajv';
 import { keyFor } from '../idempotency/key-for.js';
+import { isJsonObject } from '../json-object.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { CodeRunner, CodeSeed } from '../ports/code-runner.js';
 import { compileOutputSchema, errorFieldPath } from '../schema/json-schema.js';
@@ -12,10 +13,6 @@ const MAX_REPORTED_ERRORS = 20;
 
 export interface CodeExecutorDeps {
   readonly runner: CodeRunner;
-}
-
-function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** FNV-1a over the step's key: a stable 32-bit seed with no I/O, so a re-run draws the same. */

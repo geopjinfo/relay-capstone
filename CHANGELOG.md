@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- One object guard, one canonical JSON and one internal-error message in the backend (REQ-790, D-2622): `isJsonObject` from the engine replaces the per-file copies, the eval services use `canonicalJson`, and four ai key and route services share `INTERNAL_ERROR_MESSAGE`; no change in behaviour.
 - Random tokens, webhook secrets and PKCE challenges in the api and worker come from `newToken`, `newWebhookSecret` and `pkceChallenge` in `@relay/clients`, and a test fails on an inline mint (REQ-650, REQ-790, D-2624); no token changes its prefix, size or encoding.
 - Tenancy docs match `main` (REQ-786): README, SAD and RUNBOOK no longer list sign-up, org routes, the platform operator, support access, plan limits or the fair claim as unmerged, and the traceability rows for REQ-730, REQ-733, REQ-736, REQ-780 and REQ-781 read done.
 - Token prompt in the app preview's frame (REQ-038, D-2380): the logo over one panel on the dot grid, and a pasted token is checked at once, so the prompt says the api accepts it, or that it was refused under the field (with a short glow or shake, none under reduced motion), before Continue.
@@ -16,6 +17,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- One actor name and one session-workspace helper for api routes (REQ-790, D-2621): prompt, approval policy and retry policy versions now name the demo token `demo-token` like Git links, bindings and templates, and the seven copied `sessionWorkspace` and six `authorOf` helpers are one definition each, guarded by a test.
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed

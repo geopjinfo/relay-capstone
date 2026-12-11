@@ -1,6 +1,7 @@
 import type { ErrorObject, ValidateFunction } from 'ajv';
 import { DomainError } from '../errors.js';
 import { keyFor } from '../idempotency/key-for.js';
+import { isJsonObject } from '../json-object.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import { ROUTE_VERSION_HEADER, type AiProvider, type ChatMessage } from '../ports/ai-provider.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
@@ -32,10 +33,6 @@ export interface AiExecutorDeps {
   readonly maxTokens: number;
   /** AI_TIMEOUT_MS, sent as the deadline; the provider owns the timer. */
   readonly timeoutMs: number;
-}
-
-function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function systemMessage(schema: Readonly<Record<string, unknown>>): string {

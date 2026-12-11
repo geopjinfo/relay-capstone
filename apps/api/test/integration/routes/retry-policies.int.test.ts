@@ -53,6 +53,8 @@ describe('retry policies (production, RELAY_RETRY_POLICIES)', () => {
       base_ms: 500,
       cap_ms: 4_000,
       retry_on: ['upstream_timeout', 'upstream_http'],
+      // REQ-790: the demo token is named one way across version authors (D-2621).
+      created_by: 'demo-token',
     });
     const second = await put('create_shipment', body(1, { max_attempts: 5, retry_on: [] }));
     expect(second.statusCode, second.body).toBe(200);

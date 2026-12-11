@@ -1,6 +1,6 @@
 import type { AiHealthEnum, AiHealthNode } from '@relay/contract';
 import type { AiDrift, AiHealthStep } from '@relay/db';
-import type { WorkflowDefinition } from '@relay/engine';
+import { isJsonObject, type WorkflowDefinition } from '@relay/engine';
 
 /** An `ai` node of the definition read and the enum fields its output_schema declares. */
 export interface AiNodeShape {
@@ -9,21 +9,17 @@ export interface AiNodeShape {
   readonly enums: readonly { readonly field: string; readonly values: readonly string[] }[];
 }
 
-function isObject(v: unknown): v is Readonly<Record<string, unknown>> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
 /** The definition's `ai` nodes in order, with each top-level output field that lists an enum. */
 export function aiNodeShapes(def: WorkflowDefinition): readonly AiNodeShape[] {
   return def.nodes
     .filter((n) => n.type === 'ai')
     .map((n) => {
       const schema = n.params?.['output_schema'];
-      const props = isObject(schema) ? schema['properties'] : undefined;
+      const props = isJsonObject(schema) ? schema['properties'] : undefined;
       const enums: { field: string; values: string[] }[] = [];
-      if (isObject(props)) {
+      if (isJsonObject(props)) {
         for (const [field, prop] of Object.entries(props)) {
-          const values = isObject(prop) ? prop['enum'] : undefined;
+          const values = isJsonObject(prop) ? prop['enum'] : undefined;
           if (!Array.isArray(values)) continue;
           // JSON text keeps "1" and 1 apart, and a duplicate enum entry counts once.
           enums.push({ field, values: [...new Set(values.map((v) => JSON.stringify(v)))] });

@@ -10,7 +10,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import type { GatewayAdmin, GatewayKeyRequest } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
-import { fail, ok, type Result } from './result.js';
+import { fail, INTERNAL_ERROR_MESSAGE, ok, type Result } from './result.js';
 
 export interface GatewayKeyService {
   /** The workspace's gateway keys, active first, never the key (REQ-423). */
@@ -25,8 +25,6 @@ export interface GatewayKeyService {
   revoke(workspaceId: string, keyId: string, source: AuditSource): Promise<Result<GatewayKey>>;
 }
 
-// The same words as any other internal error, so the reply doesn't say which service failed.
-const UNAVAILABLE = 'Internal error';
 const KeyIdOnly = z.looseObject({ id: GatewayKey.shape.id });
 
 export function createGatewayKeyService(deps: {
@@ -54,7 +52,7 @@ export function createGatewayKeyService(deps: {
         'gateway key change outcome unknown',
       );
     }
-    return fail('internal_error', UNAVAILABLE);
+    return fail('internal_error', INTERNAL_ERROR_MESSAGE);
   }
 
   async function ask<T>(
@@ -110,7 +108,7 @@ export function createGatewayKeyService(deps: {
       return ok(out);
     } catch (err) {
       log.error({ err, audit_action: action, key_id: keyId }, 'gateway key change unaudited');
-      return fail('internal_error', UNAVAILABLE);
+      return fail('internal_error', INTERNAL_ERROR_MESSAGE);
     }
   }
 

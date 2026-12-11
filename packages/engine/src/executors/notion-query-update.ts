@@ -7,10 +7,10 @@ import {
   badName,
   findLimit,
   FIRST_PARTY_ORIGINS,
-  isRecord,
   refused,
   scalarText,
 } from './first-party.js';
+import { isJsonObject } from '../json-object.js';
 import { sendFailure, sentRecord } from './http-call.js';
 import {
   NOTION_ID,
@@ -53,7 +53,7 @@ const fail = (message: string): Fail => ({ ok: false, message });
 function matchEntries(
   match: unknown,
 ): { ok: true; entries: { name: string; type: MatchType; raw: unknown }[] } | Fail {
-  if (!isRecord(match)) return fail('match is not an object');
+  if (!isJsonObject(match)) return fail('match is not an object');
   const pairs = Object.entries(match);
   if (pairs.length === 0) return fail('match is empty');
   if (pairs.length > NOTION_MATCH_MAX)
@@ -62,7 +62,7 @@ function matchEntries(
   for (const [name, holder] of pairs) {
     const at = `match.${name.slice(0, 40)}`;
     if (badName(name, NOTION_NAME_MAX)) return fail(`${at} is not a property name`);
-    const inner = isRecord(holder) ? Object.entries(holder) : [];
+    const inner = isJsonObject(holder) ? Object.entries(holder) : [];
     const [only] = inner;
     if (only === undefined || inner.length !== 1)
       return fail(`${at} is not one type and its value, such as {"title": "..."}`);
@@ -126,14 +126,14 @@ const plainText = (items: unknown): string | null => {
   if (!Array.isArray(items)) return null;
   let text = '';
   for (const item of items) {
-    if (!isRecord(item) || typeof item['plain_text'] !== 'string') return null;
+    if (!isJsonObject(item) || typeof item['plain_text'] !== 'string') return null;
     text += item['plain_text'];
   }
   return text;
 };
 
 const optionNameOf = (option: unknown): string | null =>
-  isRecord(option) && typeof option['name'] === 'string' ? option['name'] : null;
+  isJsonObject(option) && typeof option['name'] === 'string' ? option['name'] : null;
 
 /** One property value as a plain value, or undefined for a type this step doesn't read. */
 function plainValue(property: Readonly<Record<string, unknown>>): unknown {
@@ -154,7 +154,7 @@ function plainValue(property: Readonly<Record<string, unknown>>): unknown {
     case 'multi_select':
       return Array.isArray(raw) ? raw.map(optionNameOf).filter((n) => n !== null) : undefined;
     case 'date':
-      return isRecord(raw) && typeof raw['start'] === 'string' ? raw['start'] : null;
+      return isJsonObject(raw) && typeof raw['start'] === 'string' ? raw['start'] : null;
     case 'url':
     case 'email':
     case 'phone_number':
@@ -169,7 +169,7 @@ function plainValue(property: Readonly<Record<string, unknown>>): unknown {
 // The property must still have the type the match named; a renamed or retyped one never matches.
 function propertyEquals(properties: Readonly<Record<string, unknown>>, c: Condition): boolean {
   const property = Object.hasOwn(properties, c.name) ? properties[c.name] : undefined;
-  if (!isRecord(property) || property['type'] !== c.type) return false;
+  if (!isJsonObject(property) || property['type'] !== c.type) return false;
   const got = plainValue(property);
   if (typeof c.value === 'string') return (got === null ? '' : got) === c.value;
   return got === c.value;
@@ -179,7 +179,7 @@ function plainProperties(properties: Readonly<Record<string, unknown>>): Record<
   // Entries, not assignment: a property named __proto__ must stay a property.
   const entries: [string, unknown][] = [];
   for (const [name, property] of Object.entries(properties)) {
-    if (!isRecord(property)) continue;
+    if (!isJsonObject(property)) continue;
     const value = plainValue(property);
     if (value !== undefined) entries.push([name, value]);
   }
@@ -222,19 +222,19 @@ export function notionQueryPagesExecutor(deps: { client: SideEffectClient }): No
           ctx.signal,
         );
         const body = response.body;
-        const results = isRecord(body) ? body['results'] : undefined;
+        const results = isJsonObject(body) ? body['results'] : undefined;
         if (!Array.isArray(results))
           return {
             ...refused('upstream_invalid_response', 'Notion answered without results'),
             attempts: [sentRecord(response, 'upstream_invalid_response')],
           };
-        const truncated = isRecord(body) && body['has_more'] === true;
+        const truncated = isJsonObject(body) && body['has_more'] === true;
         const pages: unknown[] = [];
         for (const item of results) {
           // A wiki can list data sources too; only pages, and never one in the trash.
-          if (!isRecord(item) || item['object'] !== 'page' || item['in_trash'] === true) continue;
+          if (!isJsonObject(item) || item['object'] !== 'page' || item['in_trash'] === true) continue;
           const properties = item['properties'];
-          if (typeof item['id'] !== 'string' || !isRecord(properties)) continue;
+          if (typeof item['id'] !== 'string' || !isJsonObject(properties)) continue;
           if (!match.conditions.every((c) => propertyEquals(properties, c))) continue;
           pages.push({
             id: item['id'],
@@ -286,8 +286,8 @@ export function notionUpdatePageExecutor(deps: { client: SideEffectClient }): No
           ctx.signal,
         );
         const body = response.body;
-        const id = isRecord(body) ? body['id'] : undefined;
-        const url = isRecord(body) ? body['url'] : undefined;
+        const id = isJsonObject(body) ? body['id'] : undefined;
+        const url = isJsonObject(body) ? body['url'] : undefined;
         if (typeof id !== 'string' || id === '' || typeof url !== 'string')
           return {
             ...refused('upstream_invalid_response', 'Notion answered without the page id and url'),

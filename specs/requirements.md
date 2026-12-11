@@ -5505,6 +5505,13 @@ Follow-up (D-2327):
 - `GET /auth/session` is not counted. The console asks it once when a tab opens, and a 429 there would show the API-token prompt instead of the console, so a user over the limit would never see the 429 that names the limit and its `Retry-After`. Not counting it, the console opens signed in and the user meets the 429 on its first data call. Each call reads the session and the user's role and writes nothing.
 - With the limit in force (multi mode, `RELAY_RATE_LIMITS` on), `GET /settings/limits` adds `session` (`value` from `RELAY_RATE_SESSION`, `unit: requests`, `env: RELAY_RATE_SESSION`) and `org`: the request workspace's org bucket limit (`requests_per_window`: the operator's override, else the plan, else `RELAY_RATE_ORG`; REQ-756, REQ-780) and the limit each of its API keys gets (`api_key_requests_per_window`, picked as the limiter picks it). Both fields are optional in the contract. Single mode, and multi mode with rate limits off, answer as before. The graded OpenAPI document doesn't change; the production document and the SDK show the two optional fields.
 
+### REQ-790 Backend helpers stay single-sourced (v3 Should, audit)
+Decisions D-2621 onward. Follows the 2026-12-11 backend reuse audit (api, worker, engine, db, contract, clients).
+- Each helper the audit found copied has exactly one definition: `actorName` in `apps/api/src/lib/actor-name.ts` and `sessionWorkspace` in `apps/api/src/routes/session-workspace.ts`. `authorOf` is defined nowhere. `test/unit/tooling/backend-reuse.test.ts` fails when a listed helper is missing from its home, defined in a second file, or a removed one comes back.
+- Version and policy authors name the demo token `demo-token` everywhere; `demo-approver` appears in api source only where approval decisions are named (D-2621).
+- `isJsonObject` is defined once in the engine (`packages/engine/src/json-object.ts`), with one browser-safe copy kept in the contract; `canonicalJson` once in `apps/api/src/lib/canonical-json.ts`; `INTERNAL_ERROR_MESSAGE` once in `apps/api/src/services/result.ts`. The object-guard copies the audit didn't list are named in a baseline that only shrinks (D-2622).
+- Random tokens, webhook secrets and PKCE challenges in the api and worker come from one helper each; a test fails on an inline `randomBytes(...).toString('base64url')` elsewhere (D-2624).
+
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
 

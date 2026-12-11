@@ -7,7 +7,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { SecretBindingController } from '../controllers/secret-binding-controller.js';
-import type { Actor } from '../lib/permissions.js';
+import { actorName } from '../lib/actor-name.js';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
@@ -21,12 +21,6 @@ const reads = {
   503: ErrorBody,
 };
 const writes = { ...reads, 413: ErrorBody, 415: ErrorBody, 422: ErrorBody };
-
-/** Who changed a binding, named as Git links name their author (REQ-504). */
-function authorOf(actor: Actor | undefined): string {
-  if (actor === undefined || actor.kind === 'demo_token') return 'demo-token';
-  return actor.kind === 'session' ? actor.userId : actor.keyId;
-}
 
 /** Per-tenant secret bindings (REQ-384). Production profile with RELAY_SECRET_BINDINGS only. */
 export function secretBindingRoutes(controller: SecretBindingController): RouteRegistrar {
@@ -67,7 +61,7 @@ export function secretBindingRoutes(controller: SecretBindingController): RouteR
             req.params.workflowId,
             req.params.tenant,
             req.body,
-            authorOf(actorOf(req)),
+            actorName(actorOf(req)),
             auditSourceFor(req),
           ),
         ),

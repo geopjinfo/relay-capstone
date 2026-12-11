@@ -1,22 +1,11 @@
 import { AiRunKey, ErrorBody } from '@relay/contract';
-import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { RouteRegistrar } from '../app.js';
 import type { AiRunKeyController } from '../controllers/ai-run-key-controller.js';
-import { toErrorResult } from '../controllers/http-result.js';
 import { auditSourceFor } from './audit-source.js';
-import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
+import { sessionWorkspace } from './session-workspace.js';
 
 const errors = { 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
-
-/** The session's workspace, or the 403 already sent: the run key belongs to signed-in members. */
-function sessionWorkspace(req: FastifyRequest, reply: FastifyReply): string | undefined {
-  void reply.header('cache-control', 'no-store');
-  const actor = actorOf(req);
-  if (actor?.kind === 'session') return actor.workspaceId;
-  void sendResult(reply, toErrorResult({ code: 'forbidden', message: 'A session is required' }));
-  return undefined;
-}
 
 /** The workspace's gateway run key, which its runs call routes with (REQ-416). */
 export function aiRunKeyRoutes(controller: AiRunKeyController): RouteRegistrar {
@@ -32,7 +21,7 @@ export function aiRunKeyRoutes(controller: AiRunKeyController): RouteRegistrar {
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, { noStore: true });
         if (workspaceId === undefined) return reply;
         return sendResult(reply, await controller.get(workspaceId));
       },
@@ -49,7 +38,7 @@ export function aiRunKeyRoutes(controller: AiRunKeyController): RouteRegistrar {
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, { noStore: true });
         if (workspaceId === undefined) return reply;
         return sendResult(reply, await controller.mint(workspaceId, auditSourceFor(req)));
       },

@@ -3,13 +3,8 @@ import type { SideEffectClient } from '../ports/side-effect-client.js';
 import type { StepErrorCode, StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
 import { sendFailureOnce, sentRecord } from './http-call.js';
-import {
-  authorization,
-  FIRST_PARTY_ORIGINS,
-  isRecord,
-  refused,
-  scalarText as text,
-} from './first-party.js';
+import { authorization, FIRST_PARTY_ORIGINS, refused, scalarText as text } from './first-party.js';
+import { isJsonObject } from '../json-object.js';
 
 /** Where every slack_message goes; the connection in `auth` must allow this origin (REQ-487). */
 export const SLACK_API_ORIGIN = FIRST_PARTY_ORIGINS.slack_message;
@@ -74,7 +69,7 @@ export function slackMessageExecutor(deps: { client: SideEffectClient }): NodeEx
           ctx.signal,
         );
         const body = response.body;
-        if (!isRecord(body) || typeof body['ok'] !== 'boolean')
+        if (!isJsonObject(body) || typeof body['ok'] !== 'boolean')
           return {
             ...refused('upstream_invalid_response', 'Slack answered without ok'),
             attempts: [sentRecord(response, 'upstream_invalid_response')],
@@ -96,7 +91,7 @@ export function slackMessageExecutor(deps: { client: SideEffectClient }): NodeEx
             attempts: [sentRecord(response, code)],
           };
         }
-        const posted = isRecord(body['message']) ? body['message'] : {};
+        const posted = isJsonObject(body['message']) ? body['message'] : {};
         const threadTs = posted['thread_ts'];
         // The catalog promises strings: a ts that later threads a reply must never render empty.
         if (typeof body['ts'] !== 'string' || body['ts'] === '')

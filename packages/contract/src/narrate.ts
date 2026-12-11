@@ -103,15 +103,15 @@ function capped(items: readonly string[], max: number, last: 'and' | 'or'): stri
   return list(shown, last);
 }
 
-function isRecord(v: unknown): v is Readonly<Record<string, unknown>> {
+function isJsonObject(v: unknown): v is Readonly<Record<string, unknown>> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 function aiFields(schema: unknown): string[] {
-  const props = isRecord(schema) ? schema['properties'] : undefined;
-  if (!isRecord(props)) return [];
+  const props = isJsonObject(schema) ? schema['properties'] : undefined;
+  if (!isJsonObject(props)) return [];
   return Object.entries(props).map(([key, spec]) => {
-    const choices = isRecord(spec) ? spec['enum'] : undefined;
+    const choices = isJsonObject(spec) ? spec['enum'] : undefined;
     const name = clean(key);
     return Array.isArray(choices) && choices.length > 0
       ? `${name} (${capped(

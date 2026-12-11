@@ -1,3 +1,4 @@
+import { isJsonObject } from '../json-object.js';
 import type { NodeDef, WorkflowDefinition } from './definition.js';
 
 /** The key a definition uses to name a registry prompt by its content: `{"$prompt": "<sha256>"}`. */
@@ -13,12 +14,8 @@ export interface PromptRefValue {
   readonly [PROMPT_REF_KEY]: string;
 }
 
-function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function hasPromptKey(value: unknown): value is Readonly<Record<string, unknown>> {
-  return isPlainObject(value) && Object.hasOwn(value, PROMPT_REF_KEY);
+  return isJsonObject(value) && Object.hasOwn(value, PROMPT_REF_KEY);
 }
 
 /** Exactly one own key, `$prompt`, holding a well-formed hash. */

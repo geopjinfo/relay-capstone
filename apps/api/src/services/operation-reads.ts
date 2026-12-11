@@ -1,5 +1,6 @@
 import type { IntegrationRepository, UnitOfWork } from '@relay/db';
 import {
+  isJsonObject,
   OPERATION_METHODS,
   operationKey,
   type PinnedOperation,
@@ -65,7 +66,7 @@ export function simulationOperationReads(
           );
           const method = row?.method.toUpperCase();
           if (row === null || method === undefined || !isMethod(method)) continue;
-          if (!isRecord(row.paramsCheck)) continue;
+          if (!isJsonObject(row.paramsCheck)) continue;
           found.set(operationKey(pin.integration, pin.version, pin.operation), {
             method,
             path: row.path,
@@ -88,8 +89,4 @@ export function simulationOperationReads(
 
 function isMethod(value: string): value is PinnedOperation['method'] {
   return METHODS.has(value);
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

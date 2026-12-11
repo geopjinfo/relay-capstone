@@ -15,7 +15,7 @@ import {
 import type { Logger } from '../observability/logger.js';
 import type { GateVerdict } from './ai-route-gate-service.js';
 import { recordAudit } from './audit.js';
-import { fail, ok, type Result } from './result.js';
+import { fail, INTERNAL_ERROR_MESSAGE, ok, type Result } from './result.js';
 
 export interface AiRouteService {
   /** The latest version of each of the workspace's routes (REQ-415). */
@@ -55,9 +55,6 @@ export interface AiRouteService {
     input: RouteCompleteRequest,
   ): Promise<Result<RouteCompleteResult>>;
 }
-
-// The same words as any other internal error, so the reply doesn't say which service failed.
-const UNAVAILABLE = 'Internal error';
 
 const STEP_MESSAGES = {
   unknown_connection: 'names a connection this workspace does not have',
@@ -132,7 +129,7 @@ export function createAiRouteService(deps: {
         'ai route request unavailable',
       );
     }
-    return fail('internal_error', UNAVAILABLE);
+    return fail('internal_error', INTERNAL_ERROR_MESSAGE);
   }
 
   async function ask<T>(
@@ -262,7 +259,7 @@ export function createAiRouteService(deps: {
         },
         'ai route change unaudited',
       );
-      return fail('internal_error', UNAVAILABLE);
+      return fail('internal_error', INTERNAL_ERROR_MESSAGE);
     }
   }
 
