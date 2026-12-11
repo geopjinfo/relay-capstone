@@ -117,7 +117,7 @@ describe('REQ-719: the demo org on the shared multi-mode stack', () => {
   });
 
   it('REQ-719: compose refuses to start without the demo account email', () => {
-    const out = config(multi, MULTI_ENV);
+    const out = config(multi, { ...TRIAL_ENV, RELAY_DEMO_ACCOUNT_EMAIL: '' });
     expect(out.status).not.toBe(0);
     expect(out.stderr).toContain('RELAY_DEMO_ACCOUNT_EMAIL');
   });
