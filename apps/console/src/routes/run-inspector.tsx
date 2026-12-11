@@ -29,6 +29,7 @@ import { TechnicalDetails } from '../components/technical-details.js';
 import { useView } from '../app/view.js';
 import { useRun, useRunVersion } from '../hooks/use-runs.js';
 import {
+  useAiRequestLogNav,
   useAiUsageNav,
   useApprovalReceiptsOn,
   useBootFlagsQuery,
@@ -36,7 +37,7 @@ import {
 } from '../hooks/use-profile.js';
 import { useRunAiCost } from '../hooks/use-run-ai-cost.js';
 import { useSignedIn } from '../app/use-signed-in.js';
-import { formatMicros } from '../app/ai-request-filter.js';
+import { formatMicros, stepAiRequestsHref } from '../app/ai-request-filter.js';
 import { runSpendCapped } from '../app/ai-usage.js';
 
 /** The [status, newest line] pair the announcer keys on. */
@@ -243,6 +244,7 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
   const signedIn = useSignedIn();
   const receiptsOn = useApprovalReceiptsOn(signedIn);
   const waitReasonOn = useWaitReasonOn(signedIn);
+  const aiRequestLogOn = useAiRequestLogNav(signedIn);
   // Said through the shared announcer, at most once per 5 s for this run (REQ-253a).
   const data = run.data;
   const story = useMemo(
@@ -387,9 +389,17 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                   steps={run.data.steps}
                   {...(retries ? { runId } : {})}
                   actions={
-                    <a href={runStepHref(runId, null)} className="text-sm">
-                      Close step {step.step_seq}
-                    </a>
+                    <>
+                      {/* Only where the log opens, so the link never lands on a page that is off. */}
+                      {step.type === 'ai' && aiRequestLogOn && (
+                        <a href={stepAiRequestsHref(runId, step.step_seq)} className="text-sm">
+                          Gateway calls
+                        </a>
+                      )}
+                      <a href={runStepHref(runId, null)} className="text-sm">
+                        Close step {step.step_seq}
+                      </a>
+                    </>
                   }
                 />
               ))}

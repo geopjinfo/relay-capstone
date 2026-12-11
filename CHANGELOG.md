@@ -42,8 +42,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Added
 - The console names the tab's workspace in the address as `in=<org>/<workspace>` in multi mode, so a copied link opens in that workspace, and a link to another workspace asks before switching (REQ-731 part three, D-2500).
-- The account menu shows who is signed in, lets you pick System, Light or Dark in place, and gives Account, Appearance and Sign out icons, like the app preview (REQ-241, D-2365).
+- Gateway calls link on the run page (REQ-419): an open `ai` step links to the AI request log filtered to its run and step, shown only where the log itself is on.
 - Export my data (REQ-726, D-2407): `POST /account/export` builds a JSON file of the signed-in person's account, sign-ins, memberships, key metadata, sessions and approval decisions, kept 7 days and at most one an hour, and emails a notice in multi mode; `GET /account/exports` lists them and `GET /account/exports/{id}` downloads one. Migration 0200 adds `account_exports`.
+- The account menu shows who is signed in, lets you pick System, Light or Dark in place, and gives Account, Appearance and Sign out icons, like the app preview (REQ-241, D-2365).
 - Prompt capture in the console (REQ-424, D-2472): owners and admins can turn prompt capture on (after a confirm) or off on the AI request log and choose 7, 14 or 30 days. Each call row gets Show prompt, which reads that call's stored text on click and is audited by the api.
 - The REQ-256 Chromium accessibility pass now covers the newer console route inventory, token-tab pages, imported API changes, settings/admin sections, and HTTP retry run and builder step views; six screens that need extra seeding are tracked in #1226 (D-2661).
 - `GET /stats/workflows?hourly=true` adds each workflow's runs and failures per hour of the window, for the workflows list's 24 hour bars (REQ-250).
