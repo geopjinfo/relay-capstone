@@ -69,6 +69,12 @@ beforeAll(async () => {
   await db.pool.query(`UPDATE runs SET triggered_by_user_id = 'usr_gone' WHERE id = $1`, [
     tenants.a.runId,
   ]);
+  // A bigint past 2^53, which a JavaScript number would round to ...992.
+  await db.pool.query(
+    `INSERT INTO jobs (run_id, workspace_id, state, lease_version) VALUES ($1, $2, 'parked', $3)
+     ON CONFLICT (run_id) DO UPDATE SET lease_version = EXCLUDED.lease_version`,
+    [tenants.a.runId, tenants.a.workspaceId, '9007199254740993'],
+  );
   lines = await bundle(tenants.a.orgId);
 });
 
@@ -131,6 +137,11 @@ describe('org export (REQ-769)', () => {
     expect(rows.filter((r) => r.t === 'workspace_keys').map((r) => r.r)).toEqual(
       stored.rows.map((r) => r.row),
     );
+  });
+
+  it('REQ-769: numbers go out exactly as Postgres holds them', () => {
+    const job = lines.find((l) => l.startsWith('{"t":"jobs",'));
+    expect(job).toContain('"lease_version": 9007199254740993');
   });
 
   it('REQ-769: the header and trailer check the file, and a cut or edited file fails', () => {

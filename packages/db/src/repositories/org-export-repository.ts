@@ -13,8 +13,8 @@ export interface OrgExportExcludedTable {
 }
 
 /**
- * Tables with a `workspace_id` or `org_id` that stay behind. Every other such table is exported,
- * so a new tenant table is exported unless it is listed here (the catalog test checks both ways).
+ * Tables with a `workspace_id` or `org_id` that stay behind, each with its reason. What travels
+ * is `ORG_EXPORT_INCLUDED`; a tenant table in neither list stops the export until someone decides.
  */
 export const ORG_EXPORT_EXCLUDED: readonly OrgExportExcludedTable[] = [
   { name: 'ai_operator_usage', reason: "the platform operator's AI key spend, billed here" },
@@ -211,7 +211,8 @@ interface ForeignKey {
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 const FETCH_ROWS = 1000;
 // Every statement names both parameters once, so Postgres types them whatever the filter uses.
-const PARAMS = 'WITH RECURSIVE p AS (SELECT $1::text AS org, $2::text[] AS ws)';
+const PARAMS =
+  'WITH RECURSIVE p AS (SELECT $1::text AS org, $2::text[] AS ws, $3::text[] AS users)';
 
 function q(name: string): string {
   if (!IDENT.test(name)) throw new OrgExportError(`unexpected identifier ${name}`);
@@ -336,22 +337,10 @@ function dependencyOrder(
   return out;
 }
 
-interface Scope {
-  // Every (table, column) of an exported table that refers to users(id).
-  readonly userRefs: readonly { table: CatalogTable; column: string }[];
-}
-
-function filterOf(table: CatalogTable, alias: string, scope: Scope): string {
+function filterOf(table: CatalogTable, alias: string): string {
   if (table.name === 'organizations') return `${alias}.id = (SELECT org FROM p)`;
-  if (table.name === 'users') {
-    // Everyone an exported row names: members (a workspace-only one too, REQ-733), and people who
-    // left but still show as a run's trigger, an approval's decider or a key's creator.
-    const named = scope.userRefs.map(
-      (ref) =>
-        `SELECT r.${q(ref.column)} FROM ${q(ref.table.name)} r WHERE ${tenantFilter(ref.table, 'r')}`,
-    );
-    return named.length === 0 ? 'false' : `${alias}.id IN (${named.join(' UNION ')})`;
-  }
+  // The ids gathered once by `namedUsers`.
+  if (table.name === 'users') return `${alias}.id = ANY((SELECT users FROM p)::text[])`;
   return tenantFilter(table, alias);
 }
 
@@ -359,6 +348,7 @@ function tenantFilter(table: CatalogTable, alias: string): string {
   const parts: string[] = [];
   if (table.hasOrgId) parts.push(`${alias}.org_id = (SELECT org FROM p)`);
   if (table.hasWorkspaceId) parts.push(`${alias}.workspace_id = ANY((SELECT ws FROM p)::text[])`);
+  if (parts.length === 0) throw new OrgExportError(`${table.name} has no org or workspace key`);
   return `(${parts.join(' OR ')})`;
 }
 
@@ -371,12 +361,12 @@ function columnsOf(table: CatalogTable): readonly string[] {
  * comment threads) is ordered by depth from its roots, so a parent always comes first; a row whose
  * parent isn't in the export is a root.
  */
-function rowsSql(table: CatalogTable, selfKeys: readonly ForeignKey[], scope: Scope): string {
+function rowsSql(table: CatalogTable, selfKeys: readonly ForeignKey[]): string {
   const cols = columnsOf(table)
     .map((c) => `t.${q(c)}`)
     .join(', ');
   const order = (table.pk.length > 0 ? table.pk : table.columns).map((c) => `t.${q(c)}`);
-  const from = `${q(table.name)} t WHERE ${filterOf(table, 't', scope)}`;
+  const from = `${q(table.name)} t WHERE ${filterOf(table, 't')}`;
   if (selfKeys.length === 0) {
     return `${PARAMS} SELECT to_jsonb(s)::text AS row
       FROM (SELECT ${cols} FROM ${from} ORDER BY ${order.join(', ')}) s`;
@@ -401,11 +391,11 @@ function rowsSql(table: CatalogTable, selfKeys: readonly ForeignKey[], scope: Sc
       SELECT ${carried.join(', ')}, 0 AS d FROM ${from}
          AND (${childNull} OR NOT EXISTS (
                SELECT 1 FROM ${q(table.name)} r
-                WHERE ${join('t', 'r')} AND ${other('t', 'r')} AND ${filterOf(table, 'r', scope)}))
+                WHERE ${join('t', 'r')} AND ${other('t', 'r')} AND ${filterOf(table, 'r')}))
       UNION ALL
       SELECT ${carried.join(', ')}, depth.d + 1
         FROM ${q(table.name)} t JOIN depth ON ${join('t', 'depth')}
-       WHERE ${filterOf(table, 't', scope)} AND ${other('t', 'depth')}
+       WHERE ${filterOf(table, 't')} AND ${other('t', 'depth')}
     )
     SELECT to_jsonb(s)::text AS row FROM (
       SELECT ${cols} FROM ${q(table.name)} t
@@ -450,22 +440,34 @@ export async function exportOrgBundle(
       catalog.filter((t) => exported.has(t.name)),
       fks,
     );
-    const byName = new Map(tables.map((t) => [t.name, t]));
-    const scope: Scope = {
-      userRefs: fks.flatMap((fk) => {
-        const table = byName.get(fk.child);
-        const [column] = fk.childColumns;
-        return fk.parent === 'users' && fk.child !== 'users' && table !== undefined && column
-          ? [{ table, column }]
-          : [];
-      }),
-    };
-    const params = [orgId, workspaceIds];
+    // Everyone an exported row names: members (a workspace-only one too, REQ-733), and people who
+    // left but still show as a run's trigger, an approval's decider or a key's creator. Gathered
+    // once, so the count and the read don't each scan every row that names a user.
+    const named = fks.flatMap((fk) => {
+      const table = tables.find((t) => t.name === fk.child);
+      const [column] = fk.childColumns;
+      if (fk.parent !== 'users' || fk.child === 'users' || table === undefined) return [];
+      if (column === undefined || fk.childColumns.length !== 1) {
+        throw new OrgExportError(`${fk.child} refers to users by a key the export can't follow`);
+      }
+      return [`SELECT r.${q(column)} AS id FROM ${q(table.name)} r WHERE ${filterOf(table, 'r')}`];
+    });
+    const users =
+      named.length === 0
+        ? []
+        : (
+            await client.query<{ id: string }>(
+              `${PARAMS} SELECT DISTINCT id FROM (${named.join(' UNION ALL ')}) n
+                WHERE id IS NOT NULL ORDER BY id`,
+              [orgId, workspaceIds, []],
+            )
+          ).rows.map((r) => r.id);
+    const params = [orgId, workspaceIds, users];
 
     const summaries: OrgExportTableSummary[] = [];
     for (const table of tables) {
       const counted = await client.query<{ n: string }>(
-        `${PARAMS} SELECT count(*)::text AS n FROM ${q(table.name)} t WHERE ${filterOf(table, 't', scope)}`,
+        `${PARAMS} SELECT count(*)::text AS n FROM ${q(table.name)} t WHERE ${filterOf(table, 't')}`,
         params,
       );
       summaries.push({ name: table.name, rows: Number(counted.rows[0]?.n ?? 0) });
@@ -506,7 +508,7 @@ export async function exportOrgBundle(
     for (const [i, table] of tables.entries()) {
       const self = fks.filter((fk) => fk.child === table.name && fk.parent === table.name);
       await client.query(
-        `DECLARE org_export_rows NO SCROLL CURSOR FOR ${rowsSql(table, self, scope)}`,
+        `DECLARE org_export_rows NO SCROLL CURSOR FOR ${rowsSql(table, self)}`,
         params,
       );
       let written = 0;

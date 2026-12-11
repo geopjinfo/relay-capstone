@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
 import { link, lstat, open, unlink } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   createDb,
@@ -53,7 +54,8 @@ async function run(): Promise<number> {
       // (and the client a little more); the idle guard still ends a session left hanging.
       statementTimeoutMs: 3_600_000,
       queryTimeoutMs: 3_610_000,
-      idleInTransactionTimeoutMs: 60_000,
+      // Writing a batch to slow storage leaves the snapshot idle between reads.
+      idleInTransactionTimeoutMs: 3_600_000,
     },
     { onIdleClientError: () => undefined },
   );
@@ -75,19 +77,22 @@ async function run(): Promise<number> {
     await file.sync();
     await file.close();
     file = null;
-    // link() fails on an existing name, so a file that appeared at --out mid-export survives.
+    // From here the bundle is whole, so no failure deletes it. link() fails on an existing
+    // name, so a file that appeared at --out mid-export survives.
+    created = false;
     try {
       await link(partial, out);
     } catch (err) {
-      if (codeOf(err) !== 'EEXIST') throw err;
-      process.stderr.write(
-        `org-export: --out appeared during the export; the bundle is in ${partial}\n`,
-      );
-      created = false;
+      const why =
+        codeOf(err) === 'EEXIST'
+          ? '--out appeared during the export'
+          : `can't link it to --out (${err instanceof Error ? err.message : String(err)})`;
+      process.stderr.write(`org-export: ${why}; the finished bundle is ${partial}\n`);
       return 2;
     }
     await unlink(partial);
-    created = false;
+    const dir = await open(dirname(out), constants.O_RDONLY);
+    await dir.sync().finally(() => dir.close());
     process.stdout.write(`Exported org ${org} to ${out}.\n`);
     return 0;
   } catch (err) {
