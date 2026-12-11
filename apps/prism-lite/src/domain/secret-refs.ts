@@ -1,7 +1,4 @@
-// The gateway already loads @relay/engine through @relay/clients (config.ts); this adds two
-// pure functions so capture masks with the worker's exact patterns (D-2470).
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- see above.
-import { REDACTION_PATTERNS, scrubText } from '@relay/engine';
+import { REDACTION_PATTERNS, scrubText } from '../provider-connection-dependencies.js';
 
 /** What a masked reference keeps: the shape, never the name. */
 export const MASKED_REF = '{"$secret":"[Redacted]"}';
