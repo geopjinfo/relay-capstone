@@ -68,9 +68,10 @@ export function OrgSwitcher(): JSX.Element | null {
   const [openMenu, setOpenMenu] = useState(false);
   const [afterClose, setAfterClose] = useState<'org' | 'workspace' | null>(null);
   const [query, setQuery] = useState('');
-  // The last link address this tab answered (Switch or Stay here), so it asks once (D-2500).
+  // The link address this tab last answered (Switch or Stay here), so one link asks once; a
+  // link that arrives later starts over (D-2500).
   const [answered, setAnswered] = useState<string | null>(null);
-  const [, setArrived] = useState<string | null>(null);
+  const [, setArrivals] = useState(0);
   const linkedAddress = workspaceSearchFromLocation();
   const linkedMatch = orgs.data ? findWorkspaceAddress(orgs.data, linkedAddress) : null;
   const linkedUsable = linkedMatch !== null && !linkedMatch.workspace.archived;
@@ -125,7 +126,10 @@ export function OrgSwitcher(): JSX.Element | null {
     return router.subscribe('onResolved', () => {
       const linked = workspaceSearchFromLocation();
       if (linked === null || linked === current) replaceWorkspaceSearch(current);
-      else setArrived(linked);
+      else {
+        setAnswered(null);
+        setArrivals((n) => n + 1);
+      }
     });
   }, [router, current, prompt, adopting]);
 
@@ -290,7 +294,9 @@ export function OrgSwitcher(): JSX.Element | null {
             linked={prompted}
             current={{ org: here.org, workspace: here.workspace }}
             onSwitch={() => {
-              if (prompted === null || prompted.workspace.archived) return;
+              // The dialog offers Switch only for a reachable workspace.
+              if (prompted === null) return;
+              replaceWorkspaceSearch(workspaceAddress(prompted.org, prompted.workspace));
               setAnswered(prompt);
               switchTo(prompted.workspace.id);
               focusPageHeading();

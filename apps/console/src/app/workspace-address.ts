@@ -19,25 +19,42 @@ export function workspaceAddressForId(orgs: MyOrgs, workspaceId: string): string
   return null;
 }
 
-function hashParts(): { path: string; params: URLSearchParams } {
-  const raw = window.location.hash.startsWith('#')
-    ? window.location.hash.slice(1)
-    : window.location.hash;
-  const [path = '', query = ''] = raw.split('?', 2);
-  return { path, params: new URLSearchParams(query) };
+// The query after the first `?` of the hash, split into its raw `name=value` pairs, so a rewrite
+// changes only the `in` pair and leaves the others exactly as written.
+function hashParts(): { path: string; pairs: string[] } {
+  const raw = window.location.hash.replace(/^#/, '');
+  const at = raw.indexOf('?');
+  if (at < 0) return { path: raw, pairs: [] };
+  return {
+    path: raw.slice(0, at),
+    pairs: raw
+      .slice(at + 1)
+      .split('&')
+      .filter((p) => p !== ''),
+  };
 }
 
+const isWorkspacePair = (pair: string): boolean => pair.split('=', 1)[0] === WORKSPACE_SEARCH;
+
 export function workspaceSearchFromLocation(): string | null {
-  return hashParts().params.get(WORKSPACE_SEARCH);
+  const pair = hashParts().pairs.find(isWorkspacePair);
+  if (pair === undefined) return null;
+  try {
+    return decodeURIComponent(pair.slice(WORKSPACE_SEARCH.length + 1).replace(/\+/g, ' '));
+  } catch {
+    // A mangled escape names no workspace.
+    return null;
+  }
 }
 
 export function replaceWorkspaceSearch(address: string): void {
-  const { path, params } = hashParts();
-  if (params.get(WORKSPACE_SEARCH) === address) return;
-  params.set(WORKSPACE_SEARCH, address);
-  const query = params.toString();
+  if (workspaceSearchFromLocation() === address) return;
+  const { path, pairs } = hashParts();
+  // Slugs are [a-z0-9-], so only the separator needs to read plainly.
+  const value = encodeURIComponent(address).replace(/%2F/g, '/');
+  const kept = pairs.filter((p) => !isWorkspacePair(p));
   const url = new URL(window.location.href);
-  url.hash = `#${path}${query === '' ? '' : `?${query}`}`;
+  url.hash = `#${path}?${[...kept, `${WORKSPACE_SEARCH}=${value}`].join('&')}`;
   window.history.replaceState(window.history.state, '', url);
 }
 

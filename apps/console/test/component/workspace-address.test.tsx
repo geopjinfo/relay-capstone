@@ -79,11 +79,17 @@ describe('workspace addresses (REQ-731)', () => {
 
   it('REQ-731: a switcher pick replaces in= with the new workspace', async () => {
     const user = userEvent.setup();
-    open();
+    open('#/runs?status=failed');
     await user.click(await switcher(/Acme \/ Production/));
+    const entries = window.history.length;
     await user.click(await screen.findByRole('option', { name: /Staging/ }));
     expect(await switcher(/Acme \/ Staging/)).toBeInTheDocument();
-    expect(workspaceSearch()).toBe('acme/staging');
+    await waitFor(() => {
+      expect(workspaceSearch()).toBe('acme/staging');
+    });
+    // The pick opens the overview (one entry); writing the address adds none of its own.
+    expect(window.history.length).toBe(entries + 1);
+    expect(window.location.hash).toMatch(/[?&]in=acme\/staging(&|$)/);
   });
 
   it('REQ-731: opening a reachable workspace link asks and Switch stays on the page', async () => {
@@ -151,6 +157,33 @@ describe('workspace addresses (REQ-731)', () => {
     });
     expect(window.sessionStorage.getItem('relay.workspace')).toBe('ws_1');
     expect(workspaceSearch()).toBe('acme/prod');
+  });
+
+  it.each(['nope/nothing', 'acme/prod/extra', 'acme'])(
+    'REQ-731: a link to %s, which names no workspace, offers only Stay here',
+    async (address) => {
+      window.sessionStorage.setItem('relay.workspace', 'ws_1');
+      open(`#/runs?in=${address}`);
+      const dialog = await screen.findByRole('alertdialog', { name: 'Open this workspace?' });
+      expect(dialog).toHaveTextContent("You don't have access to that workspace");
+      expect(within(dialog).queryByRole('button', { name: 'Switch' })).toBeNull();
+    },
+  );
+
+  it('REQ-731: the same link opened again after Stay here asks again', async () => {
+    const user = userEvent.setup();
+    window.sessionStorage.setItem('relay.workspace', 'ws_1');
+    open('#/runs?in=acme/staging');
+    const first = await screen.findByRole('alertdialog', { name: 'Open this workspace?' });
+    await user.click(within(first).getByRole('button', { name: 'Stay here' }));
+    await waitFor(() => {
+      expect(workspaceSearch()).toBe('acme/prod');
+    });
+
+    window.location.hash = '#/workflows?in=acme/staging';
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Open this workspace?' }),
+    ).toBeInTheDocument();
   });
 
   it('REQ-731: a tab with nothing picked adopts a reachable in= without the dialog', async () => {
