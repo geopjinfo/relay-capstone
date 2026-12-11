@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../api/api-context.js';
 import { getAiSpendBreakdown } from '../api/ai-spend.js';
 import { useSignedIn } from '../app/use-signed-in.js';
@@ -15,7 +16,8 @@ const LOOKBACK_MS = 30 * 86_400_000;
  * session, so other consoles make no call, and only while the dialog is open on a definition with
  * an AI step. The dialog stays mounted while closed, so its last answer stays in the observer:
  * each opening reads again, and an earlier opening's answer is never shown while that read is
- * pending or after it failed. An open dialog doesn't read again.
+ * pending, paused offline or after it failed, and closing the dialog cancels a read still out.
+ * An open dialog doesn't read again.
  */
 export function usePublishCost(
   workflowId: string,
@@ -23,7 +25,15 @@ export function usePublishCost(
   hasAiStep: boolean,
 ): PublishCost | undefined {
   const { client } = useApi();
+  const queryClient = useQueryClient();
   const enabled = useAiUsageNav(useSignedIn());
+  useEffect(() => {
+    if (!open) return;
+    // A read still out when the dialog closes would answer the next opening, so drop it.
+    return () => {
+      void queryClient.cancelQueries({ queryKey: queryKeys.publishCost(workflowId) });
+    };
+  }, [open, queryClient, workflowId]);
   const spend = useQuery({
     queryKey: queryKeys.publishCost(workflowId),
     queryFn: ({ signal }) =>
@@ -43,7 +53,8 @@ export function usePublishCost(
     refetchOnReconnect: false,
   });
   if (!enabled) return undefined;
-  if (spend.isFetching) return { kind: 'loading' };
+  // Offline, TanStack pauses the read rather than fetching it; it is still this opening's read.
+  if (spend.fetchStatus !== 'idle') return { kind: 'loading' };
   if (spend.isError) return { kind: 'failed' };
   if (spend.data !== undefined) {
     const price = callPriceFromSpend(spend.data, workflowId);

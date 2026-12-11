@@ -2,6 +2,7 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
+import { onlineManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -82,11 +83,15 @@ const bodyOf = (call: Recorded | undefined): WorkflowDefinition => {
 };
 const ids = (call: Recorded | undefined) => bodyOf(call).nodes.map((n) => n.id);
 
-async function openBuilder(validate: Responder, extra: Record<string, Responder> = {}) {
+async function openBuilder(
+  validate: Responder,
+  extra: Record<string, Responder> = {},
+  definition: WorkflowDefinition = workflow.definition,
+) {
   const view = renderSignedIn({
     hash: `#/workflows/${WF}/builder`,
     routes: {
-      [`GET /workflows/${WF}`]: () => json(200, workflow),
+      [`GET /workflows/${WF}`]: () => json(200, { ...workflow, definition }),
       'GET /catalog': () => json(200, CATALOG),
       'POST /workflows/validate': validate,
       ...extra,
@@ -105,6 +110,52 @@ function card(canvas: HTMLElement, id: string): HTMLElement {
 }
 
 const issues = () => screen.getByRole('region', { name: 'Issues' });
+
+// The cost ledger on, with the breakdown read answered by `breakdown`; the clock is pinned to NOW.
+const NOW = Date.parse('2026-12-09T12:00:00.000Z');
+const BREAKDOWN = `/stats/ai-spend/breakdown?${new URLSearchParams({
+  from: new Date(NOW - 30 * 86_400_000).toISOString(),
+  workflowId: WF,
+}).toString()}`;
+const PRICED =
+  "About $0.002 at most, each call at this workflow's average booked call over the last 30 days.";
+const NO_LEDGER = "Unknown: the cost ledger couldn't be read.";
+const ZERO_TOKENS = { prompt_tokens: 0, completion_tokens: 0, unpriced_calls: 0, cache_hits: 0 };
+const SPEND = {
+  from: '2026-11-09T00:00:00.000Z',
+  to: '2026-12-09T00:00:00.000Z',
+  total: { calls: 4, cost_micros: '4000', ...ZERO_TOKENS },
+  models: [],
+  nodes: [{ workflow_id: WF, node_id: 'classify', calls: 4, cost_micros: '4000', ...ZERO_TOKENS }],
+  days: [],
+};
+function ledgerOn(breakdown: Responder): Record<string, Responder> {
+  return {
+    'GET /ops/flags': () =>
+      json(200, {
+        profile: 'production',
+        flags: [
+          {
+            name: 'RELAY_COST_LEDGER',
+            value: true,
+            source: 'env',
+            graded: 'forced_off',
+            description: 'ledger',
+          },
+        ],
+      }),
+    [`GET ${BREAKDOWN}`]: breakdown,
+  };
+}
+const publishDialog = () => screen.findByRole('alertdialog', { name: 'Publish workflow' });
+async function cancelPublish(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(within(await publishDialog()).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('alertdialog', { name: 'Publish workflow' })).toBeNull();
+  });
+}
+const breakdownsIn = (calls: Recorded[]) =>
+  calls.filter((c) => c.path.startsWith('/stats/ai-spend/breakdown'));
 
 async function deleteStep(user: ReturnType<typeof userEvent.setup>, canvas: HTMLElement) {
   card(canvas, 'notify_support').focus();
@@ -356,6 +407,105 @@ describe('builder checks and publish', () => {
       again.mockRestore();
     }
     expect(breakdowns()).toHaveLength(2);
+  });
+
+  it("REQ-373: an opening while offline waits for its own read, not the last opening's price", async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    try {
+      const { user, calls } = await openBuilder(
+        () => json(200, CLEAN),
+        ledgerOn(() => json(200, SPEND)),
+      );
+      const publish = await screen.findByRole('button', { name: 'Publish…' });
+      await user.click(publish);
+      expect(await within(await publishDialog()).findByText(PRICED)).toBeVisible();
+      await cancelPublish(user);
+
+      // Offline, TanStack pauses the read instead of fetching it.
+      onlineManager.setOnline(false);
+      await user.click(publish);
+      const dialog = await publishDialog();
+      expect(within(dialog).getByText("Reading what this workflow's AI calls cost…")).toBeVisible();
+      expect(within(dialog).queryByText(PRICED)).toBeNull();
+      expect(breakdownsIn(calls)).toHaveLength(1);
+
+      onlineManager.setOnline(true);
+      expect(await within(dialog).findByText(PRICED)).toBeVisible();
+      expect(breakdownsIn(calls)).toHaveLength(2);
+    } finally {
+      onlineManager.setOnline(true);
+      clock.mockRestore();
+    }
+  });
+
+  it('REQ-373: closing the dialog cancels its read, so the next opening reads again', async () => {
+    let release: (() => void) | undefined;
+    let reads = 0;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    try {
+      const { user, calls } = await openBuilder(
+        () => json(200, CLEAN),
+        ledgerOn(() => {
+          reads += 1;
+          if (reads > 1) return apiError(503, 'unavailable', 'down');
+          return new Promise<Response>((resolve) => {
+            release = () => {
+              resolve(json(200, SPEND));
+            };
+          });
+        }),
+      );
+      const publish = await screen.findByRole('button', { name: 'Publish…' });
+      await user.click(publish);
+      await within(await publishDialog()).findByText("Reading what this workflow's AI calls cost…");
+      expect(breakdownsIn(calls)).toHaveLength(1);
+      expect(breakdownsIn(calls)[0]?.signal?.aborted).toBe(false);
+      await cancelPublish(user);
+      expect(breakdownsIn(calls)[0]?.signal?.aborted).toBe(true);
+
+      await user.click(publish);
+      const dialog = await publishDialog();
+      expect(await within(dialog).findByText(NO_LEDGER)).toBeVisible();
+      expect(breakdownsIn(calls)).toHaveLength(2);
+      // The first read answering late changes nothing on screen.
+      release?.();
+      await Promise.resolve();
+      expect(within(dialog).getByText(NO_LEDGER)).toBeVisible();
+      expect(within(dialog).queryByText(PRICED)).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('REQ-373: an AI step no path reaches makes no breakdown read', async () => {
+    const { user, calls } = await openBuilder(
+      () => json(200, CLEAN),
+      ledgerOn(() => json(200, SPEND)),
+      { ...workflow.definition, entry: 'route' },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Publish…' }));
+    const estimate = within(await publishDialog()).getByRole('region', {
+      name: 'The most one run can take',
+    });
+    expect(within(estimate).getByText('AI calls').nextElementSibling?.textContent).toBe('None.');
+    expect(within(estimate).getByText('AI cost').nextElementSibling?.textContent).toBe('None.');
+    expect(breakdownsIn(calls)).toHaveLength(0);
+  });
+
+  it('REQ-373: a workflow with no AI step makes zero breakdown reads', async () => {
+    const definition = workflow.definition;
+    const { user, calls } = await openBuilder(
+      () => json(200, CLEAN),
+      ledgerOn(() => json(200, SPEND)),
+      { ...definition, entry: 'route', nodes: definition.nodes.filter((n) => n.type !== 'ai') },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Publish…' }));
+    const estimate = within(await publishDialog()).getByRole('region', {
+      name: 'The most one run can take',
+    });
+    expect(within(estimate).getByText('AI cost').nextElementSibling?.textContent).toBe('None.');
+    expect(within(estimate).getByText('AI calls').nextElementSibling?.textContent).toBe('None.');
+    expect(breakdownsIn(calls)).toHaveLength(0);
   });
 
   it('REQ-323: the publish dialog refuses while errors stand and lists them', async () => {
