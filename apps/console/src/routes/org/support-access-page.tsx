@@ -8,7 +8,8 @@ import { Loading } from '../../components/loading.js';
 import { Time } from '../../components/time.js';
 import { useToast } from '../../components/toaster.js';
 import { useSupportAccess, type SupportAccessChange } from '../../hooks/use-support-access.js';
-import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from '../settings-controls.js';
+import { SETTINGS_INPUT, SETTINGS_LABEL } from '../settings-controls.js';
+import { Panel, PANEL_PAD } from '../../components/panel.js';
 
 export const SUPPORT_ACCESS_SINGLE =
   'Support access needs a Relay install that hosts many organizations.';
@@ -69,117 +70,120 @@ export function SupportAccessPage(): JSX.Element {
   };
 
   return (
-    <div className="grid gap-3">
-      <p className="m-0">
+    <div className="grid gap-5">
+      <p className="m-0 text-sm text-fg-muted">
         Let the platform operator read this organization&apos;s workflows, recent runs and run steps
         while they help you. They see names, states, times and error messages, never inputs,
         outputs, definitions, secrets or members, and can change nothing. Every read is recorded in
         the audit log.
       </p>
-      <form
-        noValidate
-        aria-label="Grant support access"
-        className={SETTINGS_CARD}
-        onSubmit={(e) => {
-          e.preventDefault();
-          setTried(true);
-          if (problem !== null) {
-            document.getElementById(hoursId)?.focus();
-            return;
-          }
-          const n = Number(hours.trim());
-          setConfirm({
-            copy: {
-              title: `Grant support access for ${hoursText(n)}?`,
-              description:
-                'The platform operator can read workflow and run metadata in every workspace of this organization until it ends or you revoke it.',
-              confirm: 'Grant access',
-            },
-            change: { kind: 'grant', hours: n },
-          });
-        }}
-      >
-        <label htmlFor={hoursId} className={SETTINGS_LABEL}>
-          Hours
-          <input
-            id={hoursId}
-            inputMode="numeric"
-            className={SETTINGS_INPUT}
-            value={hours}
-            aria-invalid={shown !== null}
-            aria-describedby={`${hoursId}-hint`}
-            onChange={(e) => {
-              setHours(e.currentTarget.value);
-            }}
-          />
-        </label>
-        <p
-          id={`${hoursId}-hint`}
-          className={`m-0 text-sm ${shown === null ? 'text-fg-muted' : 'text-danger-text'}`}
+      <Panel titleId="support-grant" title="Grant support access">
+        <form
+          noValidate
+          aria-label="Grant support access"
+          className="grid gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setTried(true);
+            if (problem !== null) {
+              document.getElementById(hoursId)?.focus();
+              return;
+            }
+            const n = Number(hours.trim());
+            setConfirm({
+              copy: {
+                title: `Grant support access for ${hoursText(n)}?`,
+                description:
+                  'The platform operator can read workflow and run metadata in every workspace of this organization until it ends or you revoke it.',
+                confirm: 'Grant access',
+              },
+              change: { kind: 'grant', hours: n },
+            });
+          }}
         >
-          {shown ?? 'From 1 hour to 168 hours (7 days). It ends by itself.'}
-        </p>
-        <div>
-          <Button type="submit" variant="primary" disabled={change.isPending}>
-            Grant support access
-          </Button>
-        </div>
-      </form>
+          <label htmlFor={hoursId} className={SETTINGS_LABEL}>
+            Hours
+            <input
+              id={hoursId}
+              inputMode="numeric"
+              className={SETTINGS_INPUT}
+              value={hours}
+              aria-invalid={shown !== null}
+              aria-describedby={`${hoursId}-hint`}
+              onChange={(e) => {
+                setHours(e.currentTarget.value);
+              }}
+            />
+          </label>
+          <p
+            id={`${hoursId}-hint`}
+            className={`m-0 text-sm ${shown === null ? 'text-fg-muted' : 'text-danger-text'}`}
+          >
+            {shown ?? 'From 1 hour to 168 hours (7 days). It ends by itself.'}
+          </p>
+          <div>
+            <Button type="submit" variant="primary" disabled={change.isPending}>
+              Grant support access
+            </Button>
+          </div>
+        </form>
+      </Panel>
       {change.error !== null && <ErrorBanner error={change.error} />}
-      <h2 ref={grantsHeading} tabIndex={-1} className="m-0 text-base">
-        Active grants
-      </h2>
-      {grants.data.grants.length === 0 ? (
-        <EmptyState title="No active grants">
-          <p>The platform operator can&apos;t read anything in this organization.</p>
-        </EmptyState>
-      ) : (
-        <div className="table-scroll" role="region" aria-label="Active grants" tabIndex={0}>
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr>
-                <th scope="col">Granted</th>
-                <th scope="col">Ends</th>
-                <th scope="col">Granted by</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {grants.data.grants.map((grant) => (
-                <tr key={grant.id} className="border-t border-border">
-                  <th scope="row" className="py-2 pr-3 font-normal">
-                    <Time value={grant.created_at} />
-                  </th>
-                  <td className="py-2 pr-3">
-                    <Time value={grant.expires_at} />
-                  </td>
-                  <td className="py-2 pr-3 font-mono text-sm">{grant.granted_by}</td>
-                  <td className="py-2">
-                    <Button
-                      variant="secondary"
-                      disabled={change.isPending}
-                      onClick={() => {
-                        setConfirm({
-                          copy: {
-                            title: 'Revoke support access?',
-                            description:
-                              'The platform operator’s next read is refused. Reads already made stay in the audit log.',
-                            confirm: 'Revoke access',
-                            destructive: true,
-                          },
-                          change: { kind: 'revoke', id: grant.id },
-                        });
-                      }}
-                    >
-                      Revoke<span className="sr-only"> the grant ending {grant.expires_at}</span>
-                    </Button>
-                  </td>
+      <Panel titleId="support-grants" title="Active grants" titleRef={grantsHeading} flush>
+        {grants.data.grants.length === 0 ? (
+          <div className={PANEL_PAD}>
+            <EmptyState title="No active grants">
+              <p>The platform operator can&apos;t read anything in this organization.</p>
+            </EmptyState>
+          </div>
+        ) : (
+          <div className="table-scroll" role="region" aria-label="Active grants table" tabIndex={0}>
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr>
+                  <th scope="col">Granted</th>
+                  <th scope="col">Ends</th>
+                  <th scope="col">Granted by</th>
+                  <th scope="col">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {grants.data.grants.map((grant) => (
+                  <tr key={grant.id} className="border-t border-border">
+                    <th scope="row" className="py-2 pr-3 font-normal">
+                      <Time value={grant.created_at} />
+                    </th>
+                    <td className="py-2 pr-3">
+                      <Time value={grant.expires_at} />
+                    </td>
+                    <td className="py-2 pr-3 font-mono text-sm">{grant.granted_by}</td>
+                    <td className="py-2">
+                      <Button
+                        variant="secondary"
+                        disabled={change.isPending}
+                        onClick={() => {
+                          setConfirm({
+                            copy: {
+                              title: 'Revoke support access?',
+                              description:
+                                'The platform operator’s next read is refused. Reads already made stay in the audit log.',
+                              confirm: 'Revoke access',
+                              destructive: true,
+                            },
+                            change: { kind: 'revoke', id: grant.id },
+                          });
+                        }}
+                      >
+                        Revoke<span className="sr-only"> the grant ending {grant.expires_at}</span>
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
       <ConfirmDialog
         copy={confirm?.copy ?? null}
         onCancel={() => {
