@@ -7,7 +7,7 @@ import type {
 } from '@relay/contract';
 import type { z } from 'zod';
 import type { AuditSource } from '../lib/audit-source.js';
-import { ORG_SUSPENDED, PAYMENT_OVERDUE } from '../services/recovery-plan.js';
+import { ORG_SUSPENDED, PAYMENT_OVERDUE } from '../lib/recovery-plan.js';
 import type { RecoveryService } from '../services/recovery-service.js';
 import { orgSuspendedFailure } from '../services/trigger-service.js';
 import { toErrorResult, type HttpResult } from './http-result.js';

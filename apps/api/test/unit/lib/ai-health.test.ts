@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDefinition } from '@relay/engine';
-import { aiHealthNodes, aiNodeShapes, nearestRank } from '../../../src/services/ai-health.js';
+import { aiHealthNodes, aiNodeShapes, nearestRank } from '../../../src/lib/ai-health.js';
 
 // REQ-376, D-1811: the pure half of the AI step health read.
 

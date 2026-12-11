@@ -11,7 +11,7 @@ import type {
   UnitOfWork,
 } from '@relay/db';
 import type { Logger } from '../observability/logger.js';
-import { renderAccountEmail } from './account-email-templates.js';
+import { renderAccountEmail } from '../lib/account-email-templates.js';
 import {
   ACCOUNT_TOKEN_TTL_SECONDS,
   accountTokens,

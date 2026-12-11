@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { driftingNodes, spreadingValues } from '../../../src/lib/ai-drift.js';
-import { aiHealthNodes } from '../../../src/services/ai-health.js';
+import { aiHealthNodes } from '../../../src/lib/ai-health.js';
 
 // REQ-376 part two, D-1812: the drift rule and the drift on the health read.
 

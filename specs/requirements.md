@@ -1691,6 +1691,7 @@ Decision D-1310. Follows the 2026-12-05 standards audit.
 - The console imports the contract's index by type only, and may import its browser entry points (`@relay/contract/<entry>`, Zod Mini or plain TypeScript) by value with no inline lint disable (D-1316). Any other contract subpath fails lint.
 - Routes, controllers and services take an `adapters/` file as a type only; `main.ts` and the wiring build adapters (D-1720). `LAYER_BASELINE` is empty and capped at zero, so every file meets every row (D-1720).
 - A file in `apps/api/src/services/` is a `-service.ts` use case or one of the listed service-layer helpers; a pure helper lives in `lib/`. `test/unit/tooling/services-naming.test.ts` holds the list, which only shrinks (D-2628).
+- `account-email-templates`, `recovery-plan`, `workspace-key` and `ai-health` live in `apps/api/src/lib/` with their unit tests in `apps/api/test/unit/lib/`; the services-naming list holds 14 helpers and `HELPERS_CAP` is 14 (D-2726).
 
 ### REQ-651 Comment rules checked on every lint run (v2 Should, G14)
 Decision D-1311. Follows the 2026-12-05 standards audit.

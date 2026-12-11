@@ -12,7 +12,7 @@ import type { GatewayAdmin } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, INTERNAL_ERROR_MESSAGE, ok, type Result } from './result.js';
-import { workspaceDataKey } from './workspace-key.js';
+import { workspaceDataKey } from '../lib/workspace-key.js';
 
 /** What a caller sees of a run key; the key itself never leaves this service. */
 export interface RunKeyView {
