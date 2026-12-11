@@ -550,6 +550,17 @@ describe('v3 accept invite (REQ-732)', () => {
     expect(takePendingInvite()).toBe(INVITE);
   });
 
+  it('REQ-732: only already_member reads as already a member; another conflict is said in words', async () => {
+    const user = userEvent.setup();
+    await open(`#/invite/${INVITE}`, {
+      [`GET ${path}`]: () => json(200, PREVIEW),
+      [`POST ${path}/accept`]: () => apiError(409, 'conflict', 'This invite was already used'),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Accept invite' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This invite was already used');
+    expect(screen.queryByText(/already in/i)).not.toBeInTheDocument();
+  });
+
   it('REQ-732: accepting before verifying says to verify first', async () => {
     const user = userEvent.setup();
     await open(`#/invite/${INVITE}`, {

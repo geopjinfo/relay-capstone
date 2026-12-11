@@ -37,8 +37,7 @@ export function acceptFailure(error: unknown): AcceptFailure {
   if (error instanceof ApiError) {
     if (error.status === 403 && error.code === 'email_unverified') return { kind: 'unverified' };
     if (error.status === 403) return { kind: 'sign_in' };
-    // TODO(REQ-732): match the already_member code once the console's contract carries it.
-    if (error.status === 409) return { kind: 'member' };
+    if (error.status === 409 && error.code === 'already_member') return { kind: 'member' };
   }
   return { kind: 'line', text: failureText(error) };
 }
