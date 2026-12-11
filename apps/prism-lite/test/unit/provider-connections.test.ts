@@ -409,6 +409,7 @@ describe('provider connections', () => {
       Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'upstream_network' }),
     ],
     ['unknown', new Error('something else')],
+    ['unknown', Object.assign(new Error('pool closed'), { code: 'pool_closed' })],
   ])('REQ-411: a probe that throws logs %s, never a silent false', async (reason, err) => {
     const exchange = vi.spyOn(clients, 'exchange').mockRejectedValue(err);
     const warn = vi.fn();

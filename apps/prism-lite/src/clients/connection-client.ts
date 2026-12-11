@@ -23,11 +23,13 @@ function unreachable(err: unknown): UpstreamResult {
   };
 }
 
-// exchange's codes (destination_blocked, upstream_timeout, upstream_network) say why without
-// the message, which can quote a host or address.
-function reasonOf(err: unknown): string {
+// exchange's codes say why without the message, which can quote a host or address. Any other
+// code is logged as unknown, so nothing a dependency invents reaches the log.
+const PROBE_REASONS = ['destination_blocked', 'upstream_timeout', 'upstream_network'] as const;
+type ProbeReason = (typeof PROBE_REASONS)[number] | 'unknown';
+function reasonOf(err: unknown): ProbeReason {
   const code = err instanceof Error && 'code' in err ? err.code : undefined;
-  return typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? code : 'unknown';
+  return PROBE_REASONS.find((r) => r === code) ?? 'unknown';
 }
 
 const modelEndpoint = (baseUrl: string, path: string) => `${baseUrl.replace(/\/$/, '')}/${path}`;
