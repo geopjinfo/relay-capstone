@@ -4,9 +4,9 @@ import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { useStepComments } from './use-step-comments.js';
+import { FIELD_TEXTAREA } from '../components/field.js';
 
 const SMALL = 'justify-self-start px-2! py-0.5! text-xs';
-const BOX = 'w-full rounded-control border border-border-strong bg-surface p-2 text-sm';
 
 function CommentBody(props: { comment: StepComment; now: number }): JSX.Element {
   const c = props.comment;
@@ -59,7 +59,7 @@ function Composer(props: {
         value={text}
         maxLength={4_000}
         aria-describedby={hint}
-        className={BOX}
+        className={FIELD_TEXTAREA}
         onChange={(e) => {
           setText(e.target.value);
         }}

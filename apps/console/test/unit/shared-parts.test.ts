@@ -86,3 +86,33 @@ describe('field classes (REQ-795)', () => {
     }
   });
 });
+
+const FRAME = /rounded-control border border-border(?:-strong)? bg-surface/g;
+/**
+ * Hand-written box class lists left on main (REQ-795). Lower it when a change moves boxes onto
+ * components/card.ts or Panel; it may never rise.
+ */
+const FRAME_CEILING = 68;
+
+// Settings and system screens another change is restyling; they move to CARD as they land.
+const CARD_WAIVED = new Set(['routes/runtime-settings-page.tsx', 'routes/system-health.tsx']);
+
+describe('card classes (REQ-795)', () => {
+  it('REQ-795: hand-written box class lists only go down', () => {
+    const count = files
+      .filter((f) => f.path !== 'components/card.ts' && f.path !== 'components/field.ts')
+      .reduce((n, f) => n + (f.text.match(FRAME) ?? []).length, 0);
+    expect(count, 'use CARD, MENU_POPUP, POPOVER or Panel').toBeLessThanOrEqual(FRAME_CEILING);
+  });
+
+  it('REQ-795: no file outside components/ keeps its own card or box constant', () => {
+    const local = files
+      .filter((f) => !f.path.startsWith('components/') && f.path !== 'routes/settings-controls.tsx')
+      .filter((f) => !CARD_WAIVED.has(f.path))
+      .filter((f) =>
+        /\bconst\s+[A-Z_]*(?:CARD|PANEL|BOX|FRAME|TILE)\s*=\s*['"`][^'"`]*\bborder\b/.test(f.text),
+      )
+      .map((f) => f.path);
+    expect(local).toEqual([]);
+  });
+});

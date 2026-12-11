@@ -8,6 +8,7 @@ import {
   subscribePreferences,
 } from '../app/settings.js';
 import { buttonClass } from './button.js';
+import { MENU_POPUP } from './card.js';
 import {
   Check,
   ICON,
@@ -103,7 +104,7 @@ export function UserMenu(props: {
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4} className="z-20">
-          <Menu.Popup className="w-64 max-w-[calc(100vw-2rem)] rounded-control border border-border-strong bg-surface p-1 text-sm shadow-popover">
+          <Menu.Popup className={`w-64 ${MENU_POPUP}`}>
             <div data-account-head="" className="flex items-center gap-2.5 px-2 py-2">
               <Avatar name={props.name} size="lg" />
               <span className="grid min-w-0">
