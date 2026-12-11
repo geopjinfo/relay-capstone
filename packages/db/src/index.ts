@@ -362,6 +362,7 @@ export {
   deleteExpiredSessionsForPolicy,
   type NewSession,
   type SessionMethod,
+  type SessionPolicyScope,
   type SessionRecord,
   type SessionRepository,
 } from './repositories/session-repository.js';

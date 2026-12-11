@@ -475,7 +475,11 @@ import { settingsRoutes } from './routes/settings-routes.js';
 import { setupRoutes } from './routes/setup-routes.js';
 import { createSetupService } from './services/setup-service.js';
 import { createSetupController } from './controllers/setup-controller.js';
-import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
+import {
+  createSettingsService,
+  startupSweepLimits,
+  type SettingsEnv,
+} from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
 import { billingRoutes } from './routes/billing-routes.js';
 import { operatorRoutes } from './routes/operator-routes.js';
@@ -1642,8 +1646,8 @@ export function wireApi(w: Wiring): WiredApi {
         audit: createAuditRepository(ex, currentScope()),
         auditRead: createAuditReadRepository(ex, currentScope()),
         sessions: {
-          deleteExpiredForPolicy: (orgId, idle, absolute) =>
-            deleteExpiredSessionsForPolicy(ex, orgId, idle, absolute),
+          deleteExpiredForPolicy: (scope, idle, absolute) =>
+            deleteExpiredSessionsForPolicy(ex, scope, idle, absolute),
         },
       }),
       hooks,
@@ -2319,11 +2323,26 @@ export function wireApi(w: Wiring): WiredApi {
                 w.validateSessionPolicy ??
                 // At boot there's no request: check tenant one; every workspace's own limits are
                 // validated when they are written (REQ-436).
-                (() =>
-                  runAsTenant(DEFAULT_TENANT, async () => {
+                (async () => {
+                  await runAsTenant(DEFAULT_TENANT, async () => {
                     const { idleSeconds, absoluteSeconds } = await lifetimesFor();
                     validateSessionLimits(idleSeconds, absoluteSeconds);
-                  })),
+                  });
+                  // An environment limit binds every workspace, so a session past it is ended
+                  // now and a later, looser limit can't revive it (REQ-436, D-2666).
+                  const sweep =
+                    production && w.settingsEnv !== undefined
+                      ? startupSweepLimits(w.settingsEnv)
+                      : null;
+                  if (sweep !== null) {
+                    await deleteExpiredSessionsForPolicy(
+                      w.db,
+                      { level: 'install' },
+                      sweep.idleSeconds,
+                      sweep.absoluteSeconds,
+                    );
+                  }
+                }),
               onClose: () => refusals.drain(),
               local: localOn,
               oidc:

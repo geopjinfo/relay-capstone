@@ -148,24 +148,35 @@ export function createSessionRepository(db: Kysely<Database>): SessionRepository
   };
 }
 
-/** Run in the settings transaction so a policy increase cannot restore an ended session. */
+/**
+ * Whose sessions a policy sweep may end (D-2666): members of one workspace, members of every
+ * workspace in an org, or everyone, for limits set in the api's environment.
+ */
+export type SessionPolicyScope =
+  | { readonly level: 'workspace'; readonly workspaceId: string }
+  | { readonly level: 'org'; readonly orgId: string }
+  | { readonly level: 'install' };
+
+/**
+ * Run in the settings transaction so a policy increase cannot restore an ended session, and at
+ * startup for environment limits. A user in several scopes loses a shared session to the
+ * strictest one (D-695, D-2666).
+ */
 export async function deleteExpiredSessionsForPolicy(
   db: Kysely<Database>,
-  orgId: string,
+  scope: SessionPolicyScope,
   idleSeconds: number,
   absoluteSeconds: number,
 ): Promise<void> {
-  await db
+  if (scope.level === 'org') {
+    // The api role sees one workspace's members; migration 0200's function reads the whole org.
+    await sql`SELECT relay_expire_org_sessions(${scope.orgId}, ${idleSeconds}, ${absoluteSeconds})`.execute(
+      db,
+    );
+    return;
+  }
+  let query = db
     .deleteFrom('sessions')
-    .where(
-      'user_id',
-      'in',
-      db
-        .selectFrom('workspace_memberships as membership')
-        .innerJoin('workspaces as workspace', 'workspace.id', 'membership.workspace_id')
-        .select('membership.user_id')
-        .where('workspace.org_id', '=', orgId),
-    )
     .where((eb) =>
       eb.or([
         eb(
@@ -179,6 +190,18 @@ export async function deleteExpiredSessionsForPolicy(
           sql<Date>`statement_timestamp() - make_interval(secs => ${absoluteSeconds})`,
         ),
       ]),
-    )
-    .execute();
+    );
+  if (scope.level === 'workspace') {
+    // Bound in SQL, not only by row policy; probes the membership primary key's workspace_id
+    // prefix, then sessions_user_idx per member, so the delete never scans sessions.
+    query = query.where(
+      'user_id',
+      'in',
+      db
+        .selectFrom('workspace_memberships')
+        .select('user_id')
+        .where('workspace_id', '=', scope.workspaceId),
+    );
+  }
+  await query.execute();
 }
