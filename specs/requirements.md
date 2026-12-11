@@ -5709,6 +5709,15 @@ Part two (D-2036) runs the same checks as `relay_worker`, the acceptance test fo
 - The worker has no exception: the claim runs as every workspace (`'*'`, REQ-714), which a scoped transaction never is. An exception, where a role needs one, must name a command the role holds on that table. `org_claim_marks`, which only the fair claim reads and stamps, must show a scoped worker none of A's rows and none of B's. Every other check holds for the worker as for the api, with a move-check floor of 2 tables, since the worker writes a workspace key on few.
 - The canary swaps the role's restrictive all-commands policy on a table it updates (`secrets` for the api, `steps` for the worker) for a read-only one, and the blind-write probe must catch it.
 
+### REQ-769 Org export and import (v3 Could, T6)
+Part one (D-2502) is the operator export and the bundle format. Import and the one-org restore drill (REQ-782 part two) come later.
+- `org-export --org <org id> --out <file>` runs on the owner's database login, refuses a role that can't see every workspace with exit 2, refuses an existing output file, writes `<file>.partial` with mode 0600 and puts it in place only after the trailer, and reports an unknown org with exit 1 and no file.
+- The bundle is UTF-8 JSON Lines: a header with format, version, last migration, org id, export time, per-table row counts and each workspace's last audit seal (`seq`, `hash`); one line per row as `{"t":"<table>","r":<to_jsonb(row)>}`; and a trailer with the row count and the SHA-256 of every line before it. `verifyOrgBundle` rejects a cut or edited bundle.
+- The export is one repeatable-read read-only snapshot: a row committed while it runs is not in it.
+- Tables come in foreign-key dependency order and a self-referencing table puts every parent row before its children, so a row always follows the rows it refers to.
+- It holds every row of the org and its workspaces and none of another org's. Users are the org's and its workspaces' members, with identity columns only: never a password hash, TOTP secret, session or provider identity. Wrapped workspace data keys are copied as stored, never unsealed.
+- Every table with a `workspace_id` or `org_id` is exported or named in `ORG_EXPORT_EXCLUDED` with a reason, and a catalog test fails on a table in neither list or in both.
+
 ### REQ-735 Org audit page (v3 Should, T6)
 The console's read of the org audit routes (REQ-767 part two, D-2220): Admin > Org audit.
 - An owner or admin reads `GET /org/audit-events` in the table the workspace audit page uses, newest first, with a Workspace column showing the workspace's name from `GET /me/orgs`, or its id when the name isn't known.

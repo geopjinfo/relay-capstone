@@ -1,0 +1,98 @@
+import { constants } from 'node:fs';
+import { link, open, unlink } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
+import {
+  createDb,
+  createPool,
+  createWorkspaceKeyRepository,
+  exportOrgBundle,
+  UnknownOrgExportError,
+} from '@relay/db';
+import { userToolDatabaseUrlFromProcess } from './config.js';
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    const fh = await open(path, constants.O_RDONLY);
+    await fh.close();
+    return true;
+  } catch (err) {
+    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return false;
+    throw err;
+  }
+}
+
+async function run(): Promise<number> {
+  const { values } = parseArgs({
+    options: { org: { type: 'string' }, out: { type: 'string' } },
+    strict: true,
+  });
+  const org = values.org;
+  const out = values.out;
+  if (org === undefined || out === undefined) {
+    process.stderr.write('org-export: usage: org-export --org <org id> --out <file>\n');
+    return 2;
+  }
+  if (await exists(out)) {
+    process.stderr.write('org-export: --out exists; refusing to overwrite\n');
+    return 2;
+  }
+  const partial = `${out}.partial`;
+  if (await exists(partial)) {
+    process.stderr.write('org-export: partial output exists; remove it before retrying\n');
+    return 2;
+  }
+  const pool = createPool(
+    {
+      connectionString: userToolDatabaseUrlFromProcess(),
+      max: 1,
+      applicationName: 'relay-org-export',
+      statementTimeoutMs: 60_000,
+      idleInTransactionTimeoutMs: 60_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+  const db = createDb(pool);
+  let file: Awaited<ReturnType<typeof open>> | null = null;
+  let created = false;
+  try {
+    if (!(await createWorkspaceKeyRepository(db).seesEveryWorkspace())) {
+      process.stderr.write(
+        "org-export: this DATABASE_URL's role can't see every workspace; run it with the owner's DATABASE_URL\n",
+      );
+      return 2;
+    }
+    file = await open(partial, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+    created = true;
+    await exportOrgBundle(pool, org, async (line) => {
+      await file?.writeFile(`${line}\n`, 'utf8');
+    });
+    await file.close();
+    file = null;
+    // link() fails on an existing name, so a file that appeared at --out mid-export survives.
+    await link(partial, out);
+    await unlink(partial);
+    created = false;
+    process.stdout.write(`Exported org ${org} to ${out}.\n`);
+    return 0;
+  } catch (err) {
+    if (file !== null) await file.close().catch(() => undefined);
+    if (created) await unlink(partial).catch(() => undefined);
+    if (err instanceof UnknownOrgExportError) {
+      process.stderr.write(`org-export: no org ${org}\n`);
+      return 1;
+    }
+    throw err;
+  } finally {
+    await db.destroy();
+  }
+}
+
+run().then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (err: unknown) => {
+    process.stderr.write(`org-export: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exitCode = 1;
+  },
+);
