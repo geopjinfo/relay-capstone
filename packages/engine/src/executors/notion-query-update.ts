@@ -232,7 +232,8 @@ export function notionQueryPagesExecutor(deps: { client: SideEffectClient }): No
         const pages: unknown[] = [];
         for (const item of results) {
           // A wiki can list data sources too; only pages, and never one in the trash.
-          if (!isJsonObject(item) || item['object'] !== 'page' || item['in_trash'] === true) continue;
+          if (!isJsonObject(item) || item['object'] !== 'page' || item['in_trash'] === true)
+            continue;
           const properties = item['properties'];
           if (typeof item['id'] !== 'string' || !isJsonObject(properties)) continue;
           if (!match.conditions.every((c) => propertyEquals(properties, c))) continue;

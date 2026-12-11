@@ -125,7 +125,8 @@ export function sheetsAppendRowExecutor(deps: { client: SideEffectClient }): Nod
           ctx.signal,
         );
         const body = response.body;
-        const updates = isJsonObject(body) && isJsonObject(body['updates']) ? body['updates'] : null;
+        const updates =
+          isJsonObject(body) && isJsonObject(body['updates']) ? body['updates'] : null;
         const updatedRange = updates?.['updatedRange'];
         if (updates === null || typeof updatedRange !== 'string' || updatedRange === '')
           return {
