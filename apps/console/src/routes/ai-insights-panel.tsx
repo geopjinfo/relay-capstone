@@ -9,6 +9,7 @@ import {
 } from '../app/ai-insights.js';
 import { formatMicros } from '../app/ai-request-filter.js';
 import { Button } from '../components/button.js';
+import { EmptyState } from '../components/empty-state.js';
 import { Kpi, KpiStrip } from '../components/kpi-strip.js';
 import { Loading } from '../components/loading.js';
 import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
@@ -28,7 +29,7 @@ function Unavailable(props: { what: string; retry: string; onRetry: () => void }
 
 function Suggestions(props: { suggestions: AiInsights['suggestions'] }): JSX.Element {
   if (props.suggestions.length === 0)
-    return <p className={`m-0 text-sm ${PANEL_PAD}`}>No suggestions for last week.</p>;
+    return <EmptyState compact title="No suggestions for last week." />;
   return (
     <ul className={`${PANEL_LIST} text-sm`} aria-label="Suggestions for last week">
       {props.suggestions.map((s, i) => {

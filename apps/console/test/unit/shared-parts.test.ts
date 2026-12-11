@@ -158,3 +158,46 @@ describe('file size (REQ-795)', () => {
     }
   });
 });
+
+// Any constant named for a tone (TONE, TONES, OUTCOME_TONE, TONE_CLASS ...).
+const TONE_MAP = /\bconst \w*TONES?\w*\s*[:=]/;
+
+// These colour things that are not labels: metric and result text, sparklines, callout rules,
+// status icon squares and the chaos result boxes.
+const TONE_WAIVED = new Set([
+  'components/audit-table.tsx',
+  'components/run-callouts.tsx',
+  'components/spark.tsx',
+  'routes/ai-usage-page.tsx',
+  'routes/overview-page.tsx',
+  'routes/try/chaos-panel.tsx',
+  'routes/workflow-tests-page.tsx',
+]);
+
+// Bare "No ... yet" paragraphs left to move to EmptyState compact with their screens' restyles.
+const EMPTY_LINE_CEILING = 46;
+
+describe('badges and meters (REQ-795)', () => {
+  it('REQ-795: native meters live only in components/meter.tsx', () => {
+    expect(copies(/<meter\b/, 'components/meter.tsx')).toEqual([]);
+  });
+
+  it('REQ-795: tone maps live only in components/badge.tsx', () => {
+    const local = copies(TONE_MAP, 'components/badge.tsx').filter((path) => !TONE_WAIVED.has(path));
+    expect(local).toEqual([]);
+  });
+
+  it('REQ-795: the tone waiver list only names files that still need it', () => {
+    for (const path of TONE_WAIVED) {
+      const file = files.find((f) => f.path === path);
+      expect(file?.text ?? '', path).toMatch(TONE_MAP);
+    }
+  });
+});
+
+describe('in-panel empties (REQ-795)', () => {
+  it('REQ-795: bare "No ..." paragraphs may only go down; new ones use EmptyState compact', () => {
+    const count = files.reduce((n, f) => n + (f.text.match(/<p\b[^>]*>\s*No /g) ?? []).length, 0);
+    expect(count, 'use <EmptyState compact title="...">').toBeLessThanOrEqual(EMPTY_LINE_CEILING);
+  });
+});

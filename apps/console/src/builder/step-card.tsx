@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, type JSX } from 'react';
 import { Handle, Position, useReactFlow, useStoreApi, type NodeProps } from '@xyflow/react';
+import { Badge } from '../components/badge.js';
 import { Button } from '../components/button.js';
 import { StatusChip } from '../components/status-chip.js';
 import { plainText } from '@relay/contract/narrate';
@@ -341,20 +342,24 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       {(data.issues !== undefined || badge !== undefined || drafted) && (
         <span className="flex min-w-0 gap-1">
           {data.issues !== undefined && (
-            <span
-              className={`justify-self-start rounded-full border px-1.5 text-xs ${data.issues.fix > 0 ? 'border-danger-solid text-danger-text' : 'border-warning-solid text-warning-text'}`}
+            <Badge
+              tone={data.issues.fix > 0 ? 'danger' : 'warn'}
+              corner="own"
+              className="justify-self-start rounded-full"
             >
               {countLabel(data.issues)}
-            </span>
+            </Badge>
           )}
           {badge !== undefined && <IdempotencyBadge badge={badge} />}
           {drafted && (
-            <span
-              className="justify-self-start rounded-full border border-primary px-1.5 text-xs text-fg"
+            <Badge
+              tone="none"
+              corner="own"
+              className="justify-self-start rounded-full border-primary text-fg"
               data-drafted="true"
             >
               AI drafted
-            </span>
+            </Badge>
           )}
         </span>
       )}

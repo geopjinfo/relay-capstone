@@ -11,13 +11,20 @@ export function EmptyState(props: {
   action?: ReactNode;
   /** A caption for the preview's empty drawing, shown over the title; pages, not table rows. */
   art?: string;
+  /** An in-panel line (D-2608): no box, grid or art, for a list inside a Panel. */
+  compact?: boolean;
 }): JSX.Element {
+  const compact = props.compact === true;
   return (
     <section
       aria-label={props.title}
-      className="my-4 rounded-control border border-border bg-surface dot-grid px-4 py-8 text-center"
+      className={
+        compact
+          ? 'px-3 py-4 text-center'
+          : 'my-4 rounded-control border border-border bg-surface dot-grid px-4 py-8 text-center'
+      }
     >
-      {props.art !== undefined && <EmptyArt caption={props.art} />}
+      {!compact && props.art !== undefined && <EmptyArt caption={props.art} />}
       <p className="label-caps text-fg-muted">{props.title}</p>
       {props.children !== undefined && (
         <div className="mx-auto max-w-prose text-fg-muted">{props.children}</div>

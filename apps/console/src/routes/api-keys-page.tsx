@@ -5,9 +5,10 @@ import { API_KEY_CREATION, confirmLeavingDuringKeyCreation } from '../app/settin
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { CopyButton } from '../components/copy-button.js';
+import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
-import { Panel, PANEL_PAD } from '../components/panel.js';
+import { Panel } from '../components/panel.js';
 import { Time } from '../components/time.js';
 import { useCredentialNavigationGuard } from '../hooks/use-credential-navigation-guard.js';
 import { useApiKeys } from '../hooks/use-api-keys.js';
@@ -210,7 +211,7 @@ export function ApiKeysPage(): JSX.Element {
         flush
       >
         {keys.data.length === 0 ? (
-          <p className={PANEL_PAD}>No API keys yet.</p>
+          <EmptyState compact title="No API keys yet." />
         ) : (
           <div className="table-scroll" role="region" aria-label="API keys table" tabIndex={0}>
             <table className="w-full border-collapse text-left">
