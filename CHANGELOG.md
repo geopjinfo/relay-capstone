@@ -19,6 +19,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Needs attention rows now say their next step and carry one action button: Review approvals, Acknowledge production failures or cancellations, and Open run elsewhere (REQ-248, D-2384).
 
 ### Added
+- Run page: the title shortens a long run id in the middle, and the step timeline gets time marks from the run's start, as in the app preview (REQ-245).
 - Runs list views row (All runs, Waiting on people, Failed, Slower than 1 min) and a Steps progress cell on production rows, as in the app preview (REQ-246, REQ-227).
 - Workflow page: the graph reads left to right, Yes above No, as the app preview's "How it runs" draws a workflow (REQ-249, D-2358).
 - Workflow page: a section strip, a Recent runs panel and a Trigger panel with the webhook URL and an example request, as the app preview's workflow overview lays them out (REQ-250, D-2357).

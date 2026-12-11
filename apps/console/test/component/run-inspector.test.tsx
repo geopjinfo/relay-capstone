@@ -128,6 +128,17 @@ const runCalls = (calls: Recorded[]) =>
 const timeline = () => screen.getByRole('table', { name: 'Step timeline' });
 
 describe('run detail v2', () => {
+  it('REQ-245: the title shows a long run id shortened in the middle and keeps it whole for screen readers', async () => {
+    const id = 'run_01hx7k2m9q4w8e6r3t5y';
+    renderSignedIn({
+      hash: `#/runs/${id}`,
+      routes: { [`GET /runs/${id}`]: () => json(200, { ...failed, run_id: id }) },
+    });
+    const heading = await screen.findByRole('heading', { level: 1, name: `Run ${id}` });
+    expect(heading).toHaveTextContent('run_01hx…6r3t5y');
+    expect(within(heading).getByTitle(id)).toBeInTheDocument();
+  });
+
   it('REQ-245: a token tab keeps v1’s run page, markup and calls', async () => {
     const { calls } = renderConsole({
       hash: '#/runs/run_1?step=3',

@@ -65,6 +65,40 @@ export function stepSpan(
   };
 }
 
+export interface Tick {
+  /** Percent of the shown window, 0 to 100. */
+  x: number;
+  label: string;
+}
+
+// Tick steps in seconds; the first that gives at most MAX_TICKS gaps wins.
+const TICK_STEPS = [0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+const MAX_TICKS = 6;
+
+/**
+ * Time marks for the timeline's head, as the app preview draws them (D-2361): round offsets
+ * from the run's start, in seconds, minutes or hours by the gap between them. `from` and `to`
+ * are ms from the run's start, so a zoomed window still counts from the start.
+ */
+export function timelineTicks(from: number, to: number): Tick[] {
+  const span = Math.max(to - from, 1) / 1000;
+  const step =
+    TICK_STEPS.find((s) => span / s <= MAX_TICKS) ?? Math.ceil(span / MAX_TICKS / 3600) * 3600;
+  const unit = step < 60 ? 1 : step < 3600 ? 60 : 3600;
+  const suffix = unit === 1 ? 's' : unit === 60 ? 'm' : 'h';
+  const ticks: Tick[] = [];
+  // Whole multiples of the step, so the labels stay round inside a zoomed window too.
+  for (let i = Math.ceil(from / 1000 / step); i * step <= to / 1000 + 1e-9; i++) {
+    const t = i * step;
+    const value = t / unit;
+    ticks.push({
+      x: ((t * 1000 - from) / Math.max(to - from, 1)) * 100,
+      label: `${step < 1 ? value.toFixed(1) : String(Math.round(value * 100) / 100)}${suffix}`,
+    });
+  }
+  return ticks;
+}
+
 /** The run's timeline bounds in epoch ms. */
 export function timelineBounds(
   steps: readonly Pick<Step, 'started_at' | 'finished_at'>[],
@@ -150,6 +184,7 @@ export function RunWaterfall(props: {
   const start = big ? bounds.start + (total * zoom.from) / 100 : bounds.start;
   const end = big ? bounds.start + (total * zoom.to) / 100 : bounds.end;
   const matching = big ? inWindow(all, start, end, props.now) : all;
+  const ticks = timelineTicks(start - bounds.start, end - bounds.start);
   const steps = matching.slice(0, WATERFALL_LIMIT);
   // The open step stays in view even when the zoom leaves it out.
   const open = all.find((s) => s.step_seq === props.selected);
@@ -169,8 +204,35 @@ export function RunWaterfall(props: {
             <th scope="col">Node</th>
             <th scope="col">Status</th>
             <th scope="col">Duration</th>
-            <th scope="col" className="w-1/2 max-md:hidden">
+            <th scope="col" className="w-1/2 align-bottom max-md:hidden">
               <span className="visually-hidden">Timeline</span>
+              {/* The marks repeat each row's duration in the timeline's terms, so AT skips them. */}
+              <svg
+                aria-hidden="true"
+                focusable="false"
+                className="block h-5 w-full overflow-visible"
+                data-timeline-ticks=""
+              >
+                {ticks.map((t, i) => (
+                  <g key={t.label}>
+                    <text
+                      x={`${t.x.toFixed(2)}%`}
+                      y="11"
+                      textAnchor={i === 0 && t.x < 2 ? 'start' : t.x > 98 ? 'end' : 'middle'}
+                      className="fill-fg-subtle font-mono text-[11px] font-normal normal-case tracking-normal"
+                    >
+                      {t.label}
+                    </text>
+                    <line
+                      x1={`${t.x.toFixed(2)}%`}
+                      x2={`${t.x.toFixed(2)}%`}
+                      y1="15"
+                      y2="20"
+                      className="stroke-border-strong"
+                    />
+                  </g>
+                ))}
+              </svg>
             </th>
           </tr>
         </thead>
