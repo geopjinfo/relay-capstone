@@ -1,3 +1,4 @@
+import { dollarsFromMicros } from './format.js';
 import { rangeStart, toTimeRange, type TimeRange } from './run-filter.js';
 import { parseStepSeq } from './run-step.js';
 
@@ -116,8 +117,6 @@ export function aiRequestParams(filter: AiRequestFilter, now: number): URLSearch
  * `$0.001234`, `"2500000"` is `$2.50`. At least two decimals, at most six.
  */
 export function formatMicros(micros: string): string {
-  const digits = micros.replace(/^0+(?=\d)/, '').padStart(7, '0');
-  const whole = digits.slice(0, -6);
-  const fraction = digits.slice(-6).replace(/0+$/, '').padEnd(2, '0');
-  return `$${whole}.${fraction}`;
+  const { whole, fraction } = dollarsFromMicros(micros);
+  return `$${whole}.${fraction.replace(/0+$/, '').padEnd(2, '0')}`;
 }

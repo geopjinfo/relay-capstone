@@ -1,4 +1,5 @@
 import type { AiSpend, AiSpendBreakdown } from '@relay/contract';
+import { dollarsFromMicros } from './format.js';
 import { TIME_RANGES, toTimeRange, type TimeRange } from './run-filter.js';
 
 /** A month-sized look by default; the api caps a window at 31 days (REQ-281). */
@@ -18,8 +19,8 @@ export function usageParams(range: TimeRange, now: number): URLSearchParams {
 
 /** Micro-dollar digits as exact dollars with six places; a float would lose cents on big totals. */
 export function microsToDollars(micros: string): string {
-  const digits = micros.replace(/^0+(?=\d)/, '').padStart(7, '0');
-  return `${digits.slice(0, -6)}.${digits.slice(-6)}`;
+  const { whole, fraction } = dollarsFromMicros(micros);
+  return `${whole}.${fraction}`;
 }
 
 /** Share of the total to one decimal, rounded down so the rows never claim more than 100%. */

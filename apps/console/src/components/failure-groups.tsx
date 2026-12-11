@@ -11,8 +11,7 @@ import { buttonClass } from './button.js';
 import { ErrorBanner } from './error-banner.js';
 import { RelativeTime } from './relative-time.js';
 import { Skeleton } from './skeleton.js';
-
-const plural = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
+import { plural } from '../app/format.js';
 
 /** The api lists at most this many workflows per group (REQ-238). */
 const WORKFLOW_CAP = 10;
