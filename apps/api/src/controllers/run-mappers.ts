@@ -99,14 +99,23 @@ function toStepError(raw: unknown): Step['error'] {
   };
 }
 
+/** Required on every mapper so each caller chooses; graded schemas reject REQ-581 fields. */
+interface ResponseProfile {
+  readonly production: boolean;
+}
+
 /** A trace step without its payloads (REQ-227). */
-function toStepSummary(s: StepView, approvalId: string | null): StepSummary {
+function toStepSummary(
+  s: StepView,
+  approvalId: string | null,
+  profile: ResponseProfile,
+): StepSummary {
   return {
-    ...(s.carriedFrom === undefined
-      ? {}
-      : {
+    ...(profile.production && s.carriedFrom !== undefined
+      ? {
           carried_from: { run_id: s.carriedFrom.runId, step_seq: s.carriedFrom.stepSeq },
-        }),
+        }
+      : {}),
     step_seq: s.stepSeq,
     node_id: s.nodeId,
     type: s.nodeType,
@@ -127,13 +136,13 @@ function toStepSummary(s: StepView, approvalId: string | null): StepSummary {
   };
 }
 
-export function toStep(s: StepView, approvalId: string | null): Step {
+export function toStep(s: StepView, approvalId: string | null, profile: ResponseProfile): Step {
   const stored = storedAttempts.parse(s.attempts ?? null) ?? [];
   const calls = stored.filter((a): a is CallAttempt => a.kind !== 'input_guard');
   // Each attempt records its own verdict; the step shows the latest one (REQ-499).
   const guard = stored.filter((a): a is GuardAttempt => a.kind === 'input_guard').at(-1);
   return {
-    ...toStepSummary(s, approvalId),
+    ...toStepSummary(s, approvalId, profile),
     // The worker stores it redacted already; redacting again keeps an old or hand-written row safe.
     input: redactHeadersIn(s.resolvedInput),
     output: s.output,
@@ -152,7 +161,7 @@ export function toStep(s: StepView, approvalId: string | null): Step {
   };
 }
 
-function runHeader(t: RunTrace): Omit<Run, 'steps'> {
+function runHeader(t: RunTrace, profile: ResponseProfile): Omit<Run, 'steps'> {
   const { run } = t;
   return {
     run_id: run.id,
@@ -181,8 +190,10 @@ function runHeader(t: RunTrace): Omit<Run, 'steps'> {
     // Only a re-run carries it (REQ-230), so every other run reads as it always has.
     ...(run.rerunOf == null ? {} : { rerun_of: run.rerunOf }),
     ...(run.failureOf == null ? {} : { failure_of: run.failureOf }),
-    ...(run.recoveryOf == null ? {} : { recovery_of: run.recoveryOf }),
-    ...(t.recoveryChildId === undefined ? {} : { recovery_child_id: t.recoveryChildId }),
+    ...(profile.production && run.recoveryOf != null ? { recovery_of: run.recoveryOf } : {}),
+    ...(profile.production && t.recoveryChildId !== undefined
+      ? { recovery_child_id: t.recoveryChildId }
+      : {}),
     ...(t.parentRun === undefined
       ? {}
       : { parent_run: { run_id: t.parentRun.runId, step_seq: t.parentRun.stepSeq } }),
@@ -210,18 +221,18 @@ function runHeader(t: RunTrace): Omit<Run, 'steps'> {
   };
 }
 
-export function toRun(t: RunTrace): Run {
+export function toRun(t: RunTrace, profile: ResponseProfile): Run {
   return {
-    ...runHeader(t),
-    steps: t.steps.map((s) => toStep(s, t.approvalBySeq.get(s.stepSeq) ?? null)),
+    ...runHeader(t, profile),
+    steps: t.steps.map((s) => toStep(s, t.approvalBySeq.get(s.stepSeq) ?? null, profile)),
   };
 }
 
 /** `?steps=summary`: the same run, its steps without input, output and attempts (REQ-227). */
-export function toRunOverview(t: RunTrace): RunOverview {
+export function toRunOverview(t: RunTrace, profile: ResponseProfile): RunOverview {
   return {
-    ...runHeader(t),
-    steps: t.steps.map((s) => toStepSummary(s, t.approvalBySeq.get(s.stepSeq) ?? null)),
+    ...runHeader(t, profile),
+    steps: t.steps.map((s) => toStepSummary(s, t.approvalBySeq.get(s.stepSeq) ?? null, profile)),
   };
 }
 

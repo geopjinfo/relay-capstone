@@ -238,6 +238,8 @@ describe('initial migration', () => {
       '0199_member_removal_undo',
       '0200_account_exports',
       '0201_org_make_team',
+      '0202_recovery_inherited_tokens',
+      '0203_recovery_inherited_tokens_backfill',
     ]);
   });
 

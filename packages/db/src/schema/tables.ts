@@ -55,6 +55,8 @@ export interface RunsTable {
   current_node_id: string | null;
   steps_executed: Defaulted<number>;
   ai_tokens_used: Defaulted<number>;
+  /** The budget balance a recovered run inherited; stats subtract it from the child's usage. */
+  recovery_inherited_ai_tokens: Defaulted<number>;
   error: ColumnType<unknown, string | null, string | null>;
   cancel_requested_at: Timestamp | null;
   /** REQ-234: why the limits sweeper cancelled it; null for a person's cancel. */
