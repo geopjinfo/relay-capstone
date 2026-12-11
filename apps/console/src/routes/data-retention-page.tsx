@@ -8,7 +8,8 @@ import {
   useRetention,
   useRetentionWrites,
 } from '../hooks/use-retention.js';
-import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
+import { SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
+import { Panel } from '../components/panel.js';
 
 type WriteAccess = () => Promise<boolean>;
 
@@ -151,77 +152,76 @@ function ErasureForm({
   }
 
   return (
-    <form
-      onSubmit={(event) => {
-        void submit(event);
-      }}
-      className={SETTINGS_CARD}
-      aria-labelledby={titleId}
-    >
-      <h2 id={titleId} className="m-0 text-base">
-        {run ? 'Erase by run ID' : 'Erase by subject'}
-      </h2>
-      <p className="m-0" id={detailsId}>
-        {run
-          ? 'Permanently delete one finished run, including its steps and approvals.'
-          : 'Permanently delete finished runs, their steps and approvals when stored data contains the subject. Matching ignores case. Use a specific identifier, such as an email address or customer ID, with at least three characters.'}
-      </p>
-      <fieldset disabled={pending} className="m-0 grid min-w-0 gap-2 border-0 p-0">
-        <label className={SETTINGS_LABEL}>
-          {run ? 'Run ID' : 'Subject'}
-          <input
-            required
-            autoComplete="off"
-            spellCheck={false}
-            className={SETTINGS_INPUT}
-            aria-describedby={detailsId}
-            value={target}
-            onChange={(event) => {
-              setTarget(event.target.value);
-              setConfirmation('');
-              setResult(undefined);
-              setError(undefined);
-            }}
-          />
-        </label>
-        <label className={SETTINGS_LABEL}>
-          Type ERASE to confirm
-          <input
-            required
-            autoComplete="off"
-            spellCheck={false}
-            className={SETTINGS_INPUT}
-            value={confirmation}
-            onChange={(event) => {
-              setConfirmation(event.target.value);
-            }}
-          />
-        </label>
-        <Button
-          type="submit"
-          variant="destructive"
-          className="justify-self-start"
-          disabled={!ready}
-        >
-          {run ? 'Erase run' : 'Erase matching runs'}
-        </Button>
-      </fieldset>
-      <div role="status" className="wrap-anywhere">
-        {pending && 'Erasing…'}
-        {result !== undefined && <p className="m-0">{result.message}</p>}
-        {batch?.more === true && <p className="m-0">Confirm again to erase the next batch.</p>}
-        {batch !== undefined && batch.held > 0 && (
-          <p className="m-0">Retry held runs after they’re released.</p>
-        )}
-        {batch !== undefined && batch.live > 0 && (
-          <p className="m-0">Retry live runs after they finish.</p>
-        )}
-        {batch !== undefined && !batch.more && batch.held === 0 && batch.live === 0 && (
-          <p className="m-0">No further batches indicated.</p>
-        )}
-      </div>
-      {error !== undefined && <ErrorBanner error={error} />}
-    </form>
+    <Panel titleId={titleId} title={run ? 'Erase by run ID' : 'Erase by subject'}>
+      <form
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+        className="grid gap-2"
+        aria-labelledby={titleId}
+      >
+        <p className="m-0" id={detailsId}>
+          {run
+            ? 'Permanently delete one finished run, including its steps and approvals.'
+            : 'Permanently delete finished runs, their steps and approvals when stored data contains the subject. Matching ignores case. Use a specific identifier, such as an email address or customer ID, with at least three characters.'}
+        </p>
+        <fieldset disabled={pending} className="m-0 grid min-w-0 gap-2 border-0 p-0">
+          <label className={SETTINGS_LABEL}>
+            {run ? 'Run ID' : 'Subject'}
+            <input
+              required
+              autoComplete="off"
+              spellCheck={false}
+              className={SETTINGS_INPUT}
+              aria-describedby={detailsId}
+              value={target}
+              onChange={(event) => {
+                setTarget(event.target.value);
+                setConfirmation('');
+                setResult(undefined);
+                setError(undefined);
+              }}
+            />
+          </label>
+          <label className={SETTINGS_LABEL}>
+            Type ERASE to confirm
+            <input
+              required
+              autoComplete="off"
+              spellCheck={false}
+              className={SETTINGS_INPUT}
+              value={confirmation}
+              onChange={(event) => {
+                setConfirmation(event.target.value);
+              }}
+            />
+          </label>
+          <Button
+            type="submit"
+            variant="destructive"
+            className="justify-self-start"
+            disabled={!ready}
+          >
+            {run ? 'Erase run' : 'Erase matching runs'}
+          </Button>
+        </fieldset>
+        <div role="status" className="wrap-anywhere">
+          {pending && 'Erasing…'}
+          {result !== undefined && <p className="m-0">{result.message}</p>}
+          {batch?.more === true && <p className="m-0">Confirm again to erase the next batch.</p>}
+          {batch !== undefined && batch.held > 0 && (
+            <p className="m-0">Retry held runs after they’re released.</p>
+          )}
+          {batch !== undefined && batch.live > 0 && (
+            <p className="m-0">Retry live runs after they finish.</p>
+          )}
+          {batch !== undefined && !batch.more && batch.held === 0 && batch.live === 0 && (
+            <p className="m-0">No further batches indicated.</p>
+          )}
+        </div>
+        {error !== undefined && <ErrorBanner error={error} />}
+      </form>
+    </Panel>
   );
 }
 
@@ -234,10 +234,7 @@ export function DataRetentionPage({
 
   return (
     <>
-      <section className={SETTINGS_CARD} aria-labelledby="retention-title">
-        <h2 id="retention-title" className="m-0 text-base">
-          Run retention
-        </h2>
+      <Panel titleId="retention-title" title="Run retention">
         <p className="m-0">
           The purge permanently deletes finished runs older than the retention setting, along with
           their steps and approvals.
@@ -257,7 +254,7 @@ export function DataRetentionPage({
             verifyWriteAccess={verifyWriteAccess}
           />
         )}
-      </section>
+      </Panel>
       <ErasureForm kind="run" verifyWriteAccess={verifyWriteAccess} />
       <ErasureForm kind="subject" verifyWriteAccess={verifyWriteAccess} />
     </>

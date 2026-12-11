@@ -8229,3 +8229,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the workspace audit log and the org audit put the loading, error, empty, table and Load more states in a flush `Panel` titled "Events", with "N loaded" in its bar; Load more sits on a hairline at the panel's foot. The workspace log moves Export CSV and Export JSONL from the search form to the `PageHeader` actions; the export-limit hint stays under the form. The facet bar and the dense table (REQ-257) are unchanged.
 - **Why:** George asked for every console screen to be ported to the app preview.
 - **Trade-off:** the preview draws the org audit as a day-grouped timeline with avatars. The table stays: it carries the target links, channel and outcome columns the audit's tests and exports rely on, and events have no display names to put beside an avatar.
+
+## D-2483 Workspace settings sections take the app preview's panels
+
+Limits, sign-in and security, features, system health, data retention, organization and projects now use Panel like the rest of the ported console. Each setting stays an article with its own heading (h3 inside the panel) so the per-setting labels and tests keep working; boot settings stay a separate read-only panel because they cannot be changed from the console. Features is one framed list rather than a panel per feature, since the page has dozens of rows and a bar per row would double its height.

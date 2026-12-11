@@ -22,6 +22,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Prompt capture safeguards (REQ-424, D-2470): the AI gateway masks emails, phone numbers and card numbers in captured prompt and answer text before storing it, for every call, and `PUT /ai/capture` now takes a retention of 1 to 30 days.
 - Integrations in the app preview's layout (REQ-476, D-2492): a counted header, a search, a denser card grid with marks and status chips, and imported APIs, knowledge bases and sign-in connections in titled panels.
 - Template gallery in the app preview's shape (REQ-342, D-2493): a Describe it instead button in the header, and even cards with a thumbnail band, text clamped to three lines and the actions on the last row.
+- Limits, sign-in, features, system health, data retention, organization and projects settings in the app preview's panels (REQ-434, REQ-433, REQ-441, REQ-451, REQ-437, D-2483).
 - Audit log and org audit in the app preview's frame (REQ-257, REQ-767, D-2487): events in one titled panel with the loaded count, exports in the page head.
 - Org billing, sign-in and access, and support access in the app preview's panels (REQ-771, REQ-729, REQ-781, D-2486).
 - Members, workspaces and usage in the app preview's panels (REQ-733, REQ-755, D-2481): both member rosters sit in titled panels with head counts and initials, invites get their own panels, org workspaces get New workspace in the panel bar, and org usage is a grid of metric tiles with share, amount, plan limit and meter.

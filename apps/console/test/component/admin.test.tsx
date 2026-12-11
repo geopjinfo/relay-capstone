@@ -664,6 +664,19 @@ it('REQ-434: Workspace overview shows the provisioned workspace identity without
   );
 });
 
+it('REQ-434: Limits sits in one panel of rows, with boot settings in their own panel', async () => {
+  renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: { [`GET ${runtimePath}`]: () => json(200, limits) },
+  });
+  const row = await screen.findByRole('article', { name: 'Hooks per client address' });
+  expect(row.closest('[data-panel]')).toHaveAccessibleName('Limits');
+  expect(
+    screen.getByRole('heading', { name: 'Hooks per client address', level: 3 }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Boot settings' })).toHaveAttribute('data-panel');
+});
+
 it('REQ-434: Limits shows effective values, provenance and read-only env and boot settings', async () => {
   renderSignedIn({
     hash: '#/settings/admin/limits',
