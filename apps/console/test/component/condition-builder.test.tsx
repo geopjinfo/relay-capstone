@@ -178,4 +178,18 @@ describe('condition builder', () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it('REQ-518: a branch name typed in one go is one undo step, and undo takes it off the canvas', async () => {
+    const { user, route, canvas } = await openBuilder();
+    const form = await route();
+    await user.type(within(form).getByRole('textbox', { name: 'Name for Yes' }), 'Refund');
+    await within(canvas).findByText('Refund');
+    await user.click(screen.getByRole('button', { name: /^Undo/ }));
+    await waitFor(() => {
+      expect(within(canvas).queryByText('Refund')).toBeNull();
+    });
+    expect(within(form).getByRole('textbox', { name: 'Name for Yes' })).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: /^Redo/ }));
+    expect(await within(canvas).findByText('Refund')).toBeInTheDocument();
+  });
 });

@@ -55,7 +55,7 @@ import { copySteps, parseClip, pasteSteps } from './clipboard.js';
 import { unshownAt } from './approval-context.js';
 import { type ApprovalData } from './approval-form.js';
 import { type ConditionData } from './condition-form.js';
-import { choicesFor, isNumericOp, numericProblem, type BranchNames } from './condition-model.js';
+import { choicesFor, isNumericOp, numericProblem } from './condition-model.js';
 import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
 import {
   connect,
@@ -75,7 +75,7 @@ import {
 } from './edits.js';
 import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
-import { withDefinition, type Draft } from './draft.js';
+import { withDefinition, withLayout, type Draft } from './draft.js';
 import { InsertContext } from './insert-edge.js';
 import { useStableHandler } from '../hooks/use-stable-handler.js';
 import { IdempotencyContext, IdempotencyNote } from './idempotency-badge.js';
@@ -231,10 +231,19 @@ export function BuilderEditor(props: {
         }
       : seedFromUi(props.layout.ui, layoutGraph(buildGraph(props.definition))),
   );
-  // Where cards and notes sit is undone with the steps, so a move is an edit like any other
-  // (REQ-518).
+  // Where cards and notes sit, names and groups are undone with the steps, so a move or a name
+  // is an edit like any other (REQ-518). Plain step names (REQ-313), branch names (REQ-320) and
+  // groups (REQ-326 part four) are kept in the layout sidecar in production.
   const [history, setHistory] = useState<History<Draft>>(() =>
-    startHistory({ definition: props.definition, pinned: seed.pinned, notes: seed.notes }),
+    startHistory({
+      definition: props.definition,
+      pinned: seed.pinned,
+      notes: seed.notes,
+      names: seed.names,
+      branchNames: seed.branchNames,
+      groups: seed.groups,
+      groupOf: seed.groupOf,
+    }),
   );
   // Undos (REQ-583) are kept apart from the edit history and saved into their own handler; the
   // definition carries the matching on_failure, so the checks, canvas and publish all see it.
@@ -246,7 +255,15 @@ export function BuilderEditor(props: {
   // The definition as the server holds it, for the publish dialog's diff (REQ-323) and
   // the undo handler check (REQ-583).
   const [saved, setSaved] = useState(props.definition);
-  const { definition: present, pinned, notes } = history.present;
+  const {
+    definition: present,
+    pinned,
+    notes,
+    names,
+    branchNames,
+    groups,
+    groupOf,
+  } = history.present;
   const catalog = useCatalog();
   const catalogNodes = catalog.data?.nodes;
   const requiresApproval = useMemo(
@@ -312,19 +329,9 @@ export function BuilderEditor(props: {
     () => Object.fromEntries((catalog.data?.nodes ?? []).map((n) => [n.type, n.ui?.name])),
     [catalog.data],
   );
-  // Plain step names, kept in the layout sidecar in production (REQ-313, REQ-326 part three).
-  const [names, setNames] = useState<Readonly<Record<string, string>>>(seed.names);
-  // A new step can get a freed id back (`delay` after `delay` was deleted): it starts unnamed.
-  // Branch names are kept the same way (`branch_labels`, REQ-320).
-  const [branchNames, setBranchNames] = useState<Readonly<Record<string, BranchNames>>>(
-    seed.branchNames,
-  );
   // Canvas notes are kept in the layout sidecar (REQ-326 part four); every id this page had, so
   // a note deleted here isn't taken back from another tab's save.
   const knownNotes = useRef(new Set(seed.knownNotes));
-  // Groups and each grouped step's group, kept like notes (REQ-326 part four).
-  const [groups, setGroups] = useState<readonly Group[]>(seed.groups);
-  const [groupOf, setGroupOf] = useState<Readonly<Record<string, string>>>(seed.groupOf);
   const knownGroups = useRef(new Set(seed.knownGroups));
   const liveIds = useMemo(() => new Set(definition.nodes.map((n) => n.id)), [definition]);
   const members = useMemo(() => membersOf(groupOf, liveIds), [groupOf, liveIds]);
@@ -334,12 +341,14 @@ export function BuilderEditor(props: {
     [groupOf, liveIds],
   );
   const foldGroup = (id: string, folded: boolean): void => {
-    setGroups((prev) =>
-      prev.map((g) => {
-        if (g.id !== id) return g;
-        // Unfolded is stored as no flag, as a group starts.
-        return folded ? { ...g, collapsed: true } : { id: g.id, label: g.label };
-      }),
+    setHistory((h) =>
+      withLayout(h, (d) => ({
+        groups: d.groups.map((g) => {
+          if (g.id !== id) return g;
+          // Unfolded is stored as no flag, as a group starts.
+          return folded ? { ...g, collapsed: true } : { id: g.id, label: g.label };
+        }),
+      })),
     );
     const group = groups.find((g) => g.id === id);
     const name = group === undefined ? 'the group' : groupName(group);
@@ -350,22 +359,12 @@ export function BuilderEditor(props: {
     const all = added === undefined ? groups : [...groups, added];
     const kept = withMembers(all, next);
     const emptied = all.filter((g) => !kept.includes(g)).map(groupName);
-    setGroupOf(next);
-    setGroups(kept);
+    setHistory((h) => withLayout(h, () => ({ groupOf: next, groups: kept })));
     if (emptied.length === 0) return '';
     return ` ${emptied.join(', ')} had no steps left and ${emptied.length === 1 ? 'is' : 'are'} gone.`;
   };
   // The canvas's "go to a card", so the Notes list can show a note.
   const showCard = useRef<((id: string) => void) | null>(null);
-  const forget = (ids: readonly string[]): void => {
-    const drop = <T,>(prev: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
-      ids.some((id) => Object.hasOwn(prev, id))
-        ? Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id)))
-        : prev;
-    setNames(drop);
-    setBranchNames(drop);
-    setGroupOf(drop);
-  };
   // Bumped when a field loses focus, which choosing another step always does, so a later edit
   // to the same field is its own undo step.
   const [typingRound, setTypingRound] = useState(0);
@@ -528,7 +527,6 @@ export function BuilderEditor(props: {
       setStatus(result.message);
       return;
     }
-    if (result.added !== undefined) forget(result.added);
     apply(result, result.said ?? fix.said, result.select);
     // The fix's button goes with its finding: focus moves to the step it touched, or back to
     // the list it was in, never to the page.
@@ -635,7 +633,13 @@ export function BuilderEditor(props: {
         : null,
       names: Object.hasOwn(branchNames, id) ? (branchNames[id] ?? {}) : {},
       onNames: (next) => {
-        setBranchNames((prev) => ({ ...prev, [id]: next }));
+        setHistory((h) =>
+          withLayout(
+            h,
+            (d) => ({ branchNames: { ...d.branchNames, [id]: next } }),
+            `branch\u0000${id}\u0000${String(typingRound)}`,
+          ),
+        );
       },
     };
   })();
@@ -720,7 +724,6 @@ export function BuilderEditor(props: {
       added.ok && added.id !== undefined && type === 'ai'
         ? { ...setRoute(added.definition, added.id, start), id: added.id }
         : added;
-    if (result.id !== undefined) forget([result.id]);
     apply(
       result,
       `Added ${result.ok ? (result.id ?? type) : type}.`,
@@ -764,7 +767,6 @@ export function BuilderEditor(props: {
       return;
     }
     const result = pasteSteps(definition, clip.nodes, target);
-    if (result.ok) forget(result.ids ?? []);
     apply(
       result,
       `Pasted ${String(clip.nodes.length)} ${clip.nodes.length === 1 ? 'step' : 'steps'}.`,
@@ -1165,7 +1167,14 @@ export function BuilderEditor(props: {
                   catalog={formCatalog}
                   name={Object.hasOwn(names, only.id) ? (names[only.id] ?? '') : ''}
                   onName={(name) => {
-                    setNames((prev) => ({ ...prev, [only.id]: name }));
+                    const id = only.id;
+                    setHistory((h) =>
+                      withLayout(
+                        h,
+                        (d) => ({ names: { ...d.names, [id]: name } }),
+                        `name\u0000${id}\u0000${String(typingRound)}`,
+                      ),
+                    );
                   }}
                   onLeave={endTyping}
                   issues={stepIssues(checks.issues, only.id)}
@@ -1353,7 +1362,13 @@ export function BuilderEditor(props: {
           groups={groups}
           members={members}
           onRename={(id, label) => {
-            setGroups((prev) => prev.map((g) => (g.id === id ? { ...g, label } : g)));
+            setHistory((h) =>
+              withLayout(
+                h,
+                (d) => ({ groups: d.groups.map((g) => (g.id === id ? { ...g, label } : g)) }),
+                `group\u0000${id}`,
+              ),
+            );
           }}
           onSelect={(steps) => {
             setSelected(new Set(steps));
@@ -1363,9 +1378,13 @@ export function BuilderEditor(props: {
           onUngroup={(id) => {
             const group = groups.find((g) => g.id === id);
             const label = group === undefined ? 'the group' : groupName(group);
-            setGroups((prev) => prev.filter((g) => g.id !== id));
-            setGroupOf((prev) =>
-              Object.fromEntries(Object.entries(prev).map(([s, g]) => [s, g === id ? '' : g])),
+            setHistory((h) =>
+              withLayout(h, (d) => ({
+                groups: d.groups.filter((g) => g.id !== id),
+                groupOf: Object.fromEntries(
+                  Object.entries(d.groupOf).map(([s, g]) => [s, g === id ? '' : g]),
+                ),
+              })),
             );
             setStatus(`Ungrouped ${label}. Its steps stay where they are.`);
           }}
@@ -1452,7 +1471,6 @@ export function BuilderEditor(props: {
         draft={definition}
         onRestore={(old, id) => {
           const result = restoreStep(definition, old, id);
-          if (result.ok) forget([id]);
           apply(result, result.said ?? `Restored ${id}.`, [id]);
           // The Restore button goes with its ghost; focus moves to the restored step's actions.
           if (result.ok) toHeading();
