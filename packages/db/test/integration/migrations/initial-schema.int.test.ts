@@ -247,6 +247,7 @@ describe('initial migration', () => {
       '0208_approval_votes_workspace_idx',
       '0209_demo_mock_ledger_role',
       '0210_api_key_tenant_fixed',
+      '0211_demo_mock_ledger_prune',
     ]);
   });
 

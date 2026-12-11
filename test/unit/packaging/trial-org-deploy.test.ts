@@ -28,7 +28,7 @@ const TRIAL_ENV = {
   RELAY_DEMO_ACCOUNT_EMAIL: 'demo@trial.example',
   RELAY_CHAOS_TOKEN: 'c'.repeat(40),
   RELAY_DEMO_GITHUB_TOKEN: 'h'.repeat(40),
-  RELAY_DEMO_LEDGER_DB_PASSWORD: 'l'.repeat(32),
+  RELAY_DEMO_LEDGER_DB_PASSWORD: '0f'.repeat(16),
 };
 const VPS_FILES = [
   'compose.yaml',
@@ -305,7 +305,7 @@ describe("REQ-719 part three: the demo org's model and GitHub steps on the share
   it("REQ-719: the mock GitHub's ledger connects as its own relay_demo_mock login, and compose refuses without its password", () => {
     const loaded = loadControllerConfig(strings(envOf('trial-chaos')));
     expect(loaded.RELAY_DEMO_LEDGER_DATABASE_URL).toBe(
-      `postgres://relay_demo_mock_login:${'l'.repeat(32)}@postgres:5432/relay`,
+      `postgres://relay_demo_mock_login:${'0f'.repeat(16)}@postgres:5432/relay`,
     );
     const out = config(multi, { ...TRIAL_ENV, RELAY_DEMO_LEDGER_DB_PASSWORD: '' });
     expect(out.status).not.toBe(0);

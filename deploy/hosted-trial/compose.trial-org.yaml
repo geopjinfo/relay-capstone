@@ -87,7 +87,7 @@ services:
       RELAY_DEMO_MODEL_PORT: "9212"
       RELAY_DEMO_GITHUB_PORT: "9213"
       RELAY_DEMO_GITHUB_TOKEN: ${RELAY_DEMO_GITHUB_TOKEN:?set RELAY_DEMO_GITHUB_TOKEN for the demo org}
-      RELAY_DEMO_LEDGER_DATABASE_URL: postgres://relay_demo_mock_login:${RELAY_DEMO_LEDGER_DB_PASSWORD:?set RELAY_DEMO_LEDGER_DB_PASSWORD for the demo org's ledger login}@postgres:5432/relay
+      RELAY_DEMO_LEDGER_DATABASE_URL: postgres://relay_demo_mock_login:${RELAY_DEMO_LEDGER_DB_PASSWORD:?set RELAY_DEMO_LEDGER_DB_PASSWORD (32+ hex characters) for the demo org's ledger login}@postgres:5432/relay
     depends_on:
       postgres: { condition: service_healthy }
     networks:
