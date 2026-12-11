@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Console boxes have one home (REQ-795, D-2603): `components/card.ts` gives cards, menu popups and popovers their frame, and a ceiling test stops new hand-written frames.
 - Console field classes have one home (REQ-795, D-2602): the builder's seven input copies, the filter labels and the simulator's code fields use `components/field.ts`.
 - Console dialogs share one frame (REQ-795, D-2601): the glossary and both command palettes now spring in with a fading scrim like every other dialog, and the glossary's list scrolls under a fixed title.
 - Console text helpers have one home (REQ-795, D-2600): `plural` and the micros-to-dollars split live in `app/format.ts`, and a source scan fails if another file defines its own.

@@ -2,6 +2,7 @@ import { Menu } from '@base-ui/react/menu';
 import { Link } from '@tanstack/react-router';
 import type { JSX } from 'react';
 import { buttonClass } from './button.js';
+import { MENU_POPUP } from './card.js';
 
 const ITEM =
   'block cursor-pointer rounded-control px-2 py-1 text-fg no-underline data-highlighted:bg-hover';
@@ -50,7 +51,7 @@ export function UserMenu(props: {
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4} className="z-20">
-          <Menu.Popup className="max-w-[calc(100vw-2rem)] rounded-control border border-border-strong bg-surface p-1 text-sm shadow-popover">
+          <Menu.Popup className={MENU_POPUP}>
             <Menu.LinkItem
               className={ITEM}
               render={<Link to="/settings/$page" params={{ page: 'account' }} />}

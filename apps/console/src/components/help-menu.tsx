@@ -11,6 +11,7 @@ import { buttonClass } from './button.js';
 import { ConceptText } from './concept-help.js';
 import { CircleQuestionMark, ICON } from './icons.js';
 import { DIALOG_BACKDROP, dialogPopup } from './dialog-frame.js';
+import { MENU_POPUP } from './card.js';
 
 const ITEM =
   'block cursor-pointer rounded-control px-2 py-1 text-fg no-underline data-highlighted:bg-hover';
@@ -34,7 +35,7 @@ export function HelpMenu(): JSX.Element {
         </Menu.Trigger>
         <Menu.Portal>
           <Menu.Positioner align="end" sideOffset={4} className="z-20">
-            <Menu.Popup className="max-w-[calc(100vw-2rem)] rounded-control border border-border-strong bg-surface p-1 text-sm shadow-popover">
+            <Menu.Popup className={MENU_POPUP}>
               <Menu.Item
                 className={ITEM}
                 onClick={() => {
