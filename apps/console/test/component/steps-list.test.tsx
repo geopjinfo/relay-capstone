@@ -2,7 +2,7 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
@@ -109,6 +109,58 @@ describe('Steps list editor (REQ-317)', () => {
     });
     expect(screen.getByRole('heading', { name: '2 steps selected' })).toBeInTheDocument();
     expect(row(pane, 'refund_gate')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('REQ-317: Shift-clicking a card adds it to a hidden branch selection', async () => {
+    const { pane, canvas, user } = await openBuilder();
+    await user.click(screen.getByRole('button', { name: 'Collapse Yes branch of route, 3 steps' }));
+    await waitFor(() => {
+      expect(card(canvas, 'refund_gate')).toBeNull();
+    });
+    await user.click(row(pane, 'refund_gate'));
+    const classify = card(canvas, 'classify');
+    if (!(classify instanceof HTMLElement)) throw new Error('no classify card');
+    await user.keyboard('{Shift>}');
+    await user.click(classify);
+    await user.keyboard('{/Shift}');
+    await waitFor(() => {
+      expect(row(pane, 'classify')).toHaveAttribute('aria-pressed', 'true');
+    });
+    expect(row(pane, 'refund_gate')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { name: '2 steps selected' })).toBeInTheDocument();
+  });
+
+  it('REQ-317: a plain click on a card replaces a hidden branch selection', async () => {
+    const { pane, canvas, user } = await openBuilder();
+    await user.click(screen.getByRole('button', { name: 'Collapse Yes branch of route, 3 steps' }));
+    await waitFor(() => {
+      expect(card(canvas, 'refund_gate')).toBeNull();
+    });
+    await user.click(row(pane, 'refund_gate'));
+    const classify = card(canvas, 'classify');
+    if (!(classify instanceof HTMLElement)) throw new Error('no classify card');
+    await user.click(classify);
+    await waitFor(() => {
+      expect(row(pane, 'classify')).toHaveAttribute('aria-pressed', 'true');
+    });
+    expect(row(pane, 'refund_gate')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('REQ-317: clicking the empty canvas clears a hidden-only branch selection', async () => {
+    const { pane, canvas, user } = await openBuilder();
+    await user.click(screen.getByRole('button', { name: 'Collapse Yes branch of route, 3 steps' }));
+    await waitFor(() => {
+      expect(card(canvas, 'refund_gate')).toBeNull();
+    });
+    await user.click(row(pane, 'refund_gate'));
+    expect(row(pane, 'refund_gate')).toHaveAttribute('aria-pressed', 'true');
+    const paneEl = canvas.querySelector('.react-flow__pane');
+    if (!(paneEl instanceof HTMLElement)) throw new Error('no canvas pane');
+    fireEvent.click(paneEl, { button: 0 });
+    await waitFor(() => {
+      expect(row(pane, 'refund_gate')).toHaveAttribute('aria-pressed', 'false');
+    });
+    expect(screen.getByRole('heading', { name: 'No step selected' })).toBeInTheDocument();
   });
 
   it('REQ-317: keys move between rows, Shift+Enter adds to the selection and Escape clears it', async () => {

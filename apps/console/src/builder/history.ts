@@ -8,10 +8,15 @@ export interface History<T> {
   readonly future: readonly T[];
   /** The field the last edit typed into; the next edit to it amends that edit (REQ-318). */
   readonly typing?: string;
+  readonly typingBase?: T;
 }
 
 export function startHistory<T>(present: T): History<T> {
   return { past: [], present, future: [] };
+}
+
+interface RecordOptions<T> {
+  readonly sameAsTypingBase?: (a: T, b: T) => boolean;
 }
 
 /**
@@ -19,17 +24,32 @@ export function startHistory<T>(present: T): History<T> {
  * typed into the same field as the one before replaces it, so undo takes back a whole value and
  * not one keystroke.
  */
-export function record<T>(history: History<T>, next: T, typing?: string): History<T> {
+export function record<T>(
+  history: History<T>,
+  next: T,
+  typing?: string,
+  options: RecordOptions<T> = {},
+): History<T> {
   if (Object.is(next, history.present)) return history;
   if (typing !== undefined && history.typing === typing) {
-    return { past: history.past, present: next, future: [], typing };
+    const base = history.typingBase;
+    if (base !== undefined && options.sameAsTypingBase?.(next, base) === true) {
+      return { past: history.past.slice(0, -1), present: base, future: [] };
+    }
+    return {
+      past: history.past,
+      present: next,
+      future: [],
+      typing,
+      ...(base === undefined ? {} : { typingBase: base }),
+    };
   }
   const past = [...history.past, history.present];
   return {
     past: past.slice(Math.max(0, past.length - HISTORY_DEPTH)),
     present: next,
     future: [],
-    ...(typing === undefined ? {} : { typing }),
+    ...(typing === undefined ? {} : { typing, typingBase: history.present }),
   };
 }
 
