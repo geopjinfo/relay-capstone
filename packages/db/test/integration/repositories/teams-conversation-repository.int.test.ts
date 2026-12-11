@@ -69,7 +69,7 @@ beforeEach(async () => {
 
 describe('teams conversation repository', () => {
   it('REQ-462: an install is recorded, and a repeat refreshes the service URL and name only', async () => {
-    expect(await asApi((c) => c.installed(install()))).toBe('new');
+    expect(await asApi((c) => c.installed(install()))).toEqual({ outcome: 'new' });
     const [first] = await asApi((c) => c.list());
     expect(first).toMatchObject({ ...install(), removedAt: null });
     expect(
@@ -78,7 +78,7 @@ describe('teams conversation repository', () => {
           install({ serviceUrl: 'https://smba.trafficmanager.net/amer/', name: 'Renamed' }),
         ),
       ),
-    ).toBe('repeat');
+    ).toEqual({ outcome: 'repeat', previousServiceUrl: install().serviceUrl });
     const [again] = await asApi((c) => c.list());
     expect(again).toMatchObject({
       serviceUrl: 'https://smba.trafficmanager.net/amer/',
@@ -91,7 +91,7 @@ describe('teams conversation repository', () => {
     await asApi((c) => c.installed(install()));
     expect(
       await asApi((c) => c.installed(install({ tenantId: OTHER_TENANT, name: 'Hijack' }))),
-    ).toBe('refused');
+    ).toEqual({ outcome: 'refused' });
     expect(await asApi((c) => c.list())).toEqual([
       expect.objectContaining({ tenantId: TENANT, name: 'Finance / General' }),
     ]);
@@ -114,8 +114,25 @@ describe('teams conversation repository', () => {
       ['Ana', true],
       ['Finance / General', false],
     ]);
-    expect(await asApi((c) => c.installed(install()))).toBe('new');
+    expect(await asApi((c) => c.installed(install()))).toEqual({ outcome: 'new' });
     expect((await asApi((c) => c.list())).every((r) => r.removedAt === null)).toBe(true);
+  });
+
+  it('REQ-462: a repeat install names the service URL it replaced, and the same one when unchanged', async () => {
+    const amer = 'https://smba.trafficmanager.net/amer/';
+    await asApi((c) => c.installed(install()));
+    expect(await asApi((c) => c.installed(install()))).toEqual({
+      outcome: 'repeat',
+      previousServiceUrl: install().serviceUrl,
+    });
+    expect(await asApi((c) => c.installed(install({ serviceUrl: amer })))).toEqual({
+      outcome: 'repeat',
+      previousServiceUrl: install().serviceUrl,
+    });
+    expect(await asApi((c) => c.installed(install()))).toEqual({
+      outcome: 'repeat',
+      previousServiceUrl: amer,
+    });
   });
 
   it('REQ-462: a conversation is found while the bot is installed in it, not after removal', async () => {

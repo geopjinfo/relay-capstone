@@ -13,6 +13,16 @@ export interface TeamsInstall {
   readonly name: string;
 }
 
+/**
+ * What recording an install did: `new` for a first install or one after a removal, `repeat` for
+ * a live one seen again, with the service URL it held before (null only when a concurrent install
+ * wrote the row after this one began), and `refused` when it is known under another tenant.
+ */
+export type TeamsInstallOutcome =
+  | { readonly outcome: 'new' }
+  | { readonly outcome: 'repeat'; readonly previousServiceUrl: string | null }
+  | { readonly outcome: 'refused' };
+
 export interface TeamsConversation extends TeamsInstall {
   readonly installedAt: Date;
   /** When the bot was removed from it; null while it is installed. */
@@ -26,11 +36,10 @@ export interface TeamsConversation extends TeamsInstall {
  */
 export interface TeamsConversationRepository {
   /**
-   * Records an install, or refreshes the service URL, type and name of one already known:
-   * `new` for a first install or one after a removal, `repeat` for a live one seen again, and
-   * `refused` when the conversation is known under another tenant, which changes nothing.
+   * Records an install, or refreshes the service URL, type and name of one already known; one
+   * known under another tenant changes nothing.
    */
-  installed(install: TeamsInstall): Promise<'new' | 'repeat' | 'refused'>;
+  installed(install: TeamsInstall): Promise<TeamsInstallOutcome>;
   /** Marks the conversation removed; false when it was never recorded or is already removed. */
   removed(tenantId: string, conversationId: string): Promise<boolean>;
   /** The conversation while the bot is installed in it; null when unknown or removed. */
@@ -73,10 +82,18 @@ export function createTeamsConversationRepository(
             .where('teams_conversations.tenant_id', '=', install.tenantId),
         )
         // installed_at is now() only for a fresh row or a re-install; a live repeat keeps its date.
-        .returning(sql<boolean>`teams_conversations.installed_at = now()`.as('fresh'))
+        .returning([
+          sql<boolean>`teams_conversations.installed_at = now()`.as('fresh'),
+          // A sub-select here reads the statement's snapshot, so it sees the row before the update.
+          sql<string | null>`(SELECT prior.service_url FROM teams_conversations AS prior
+            WHERE prior.workspace_id = ${ws}
+              AND prior.conversation_id = ${install.conversationId})`.as('previous_service_url'),
+        ])
         .executeTakeFirst();
-      if (res === undefined) return 'refused';
-      return res.fresh ? 'new' : 'repeat';
+      if (res === undefined) return { outcome: 'refused' };
+      return res.fresh
+        ? { outcome: 'new' }
+        : { outcome: 'repeat', previousServiceUrl: res.previous_service_url };
     },
 
     async removed(tenantId, conversationId) {

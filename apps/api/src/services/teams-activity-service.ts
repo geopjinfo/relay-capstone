@@ -37,8 +37,25 @@ export function createTeamsActivityService(deps: TeamsActivityDeps): TeamsActivi
         case 'installed': {
           const { recorded } = await uow.transaction(async (r) => {
             // Teams sends an install as two activities and retries; only a new install is audited.
-            const outcome = await r.teamsConversations.installed(event);
-            if (outcome !== 'new') return { ok: true, recorded: false };
+            const done = await r.teamsConversations.installed(event);
+            if (done.outcome === 'repeat') {
+              const before = done.previousServiceUrl;
+              // teams_bot endpoints are taken only at the stored URL, and get the bot's token there.
+              if (before === null || before === event.serviceUrl)
+                return { ok: true, recorded: false };
+              await recordAudit(r.audit, source, {
+                area: 'webhooks',
+                action: 'teams_bot_service_url_changed',
+                targetType: 'teams_conversation',
+                targetId: event.conversationId,
+                summary: {
+                  tenant_id: event.tenantId,
+                  service_url: { before, after: event.serviceUrl },
+                },
+              });
+              return { ok: true, recorded: true };
+            }
+            if (done.outcome !== 'new') return { ok: true, recorded: false };
             await recordAudit(r.audit, source, {
               area: 'webhooks',
               action: 'teams_bot_installed',

@@ -788,6 +788,7 @@ export {
   type TeamsConversationRepository,
   type TeamsConversationType,
   type TeamsInstall,
+  type TeamsInstallOutcome,
 } from './repositories/teams-conversation-repository.js';
 export {
   TOKEN_LEASE_SECONDS,
