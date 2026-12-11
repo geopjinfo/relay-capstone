@@ -525,9 +525,14 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           throw err;
         }
         reply = errorReply(err);
-        // A stream whose client left before the first byte isn't the provider's failure.
+        // A stream whose client left before the first byte isn't the provider's failure; a
+        // refusal before any provider call (rate limit, bad key) keeps its own code. An aborted
+        // attempt loop ends as deadline_exceeded, so that counts as the provider side too.
+        const providerSide = err.code.startsWith('upstream_') || err.code === 'deadline_exceeded';
         row.errorCode =
-          req.stream === true && req.signal?.aborted === true ? 'client_closed' : err.code;
+          req.stream === true && req.signal?.aborted === true && providerSide
+            ? 'client_closed'
+            : err.code;
       }
       // Every reply after an `auto` decision names it, a refusal included, so a caller can see why.
       if (routed.reason !== undefined) {

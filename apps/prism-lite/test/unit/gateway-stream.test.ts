@@ -355,6 +355,15 @@ describe('gateway: streaming (REQ-523)', () => {
     expect(log.rows[0]).toMatchObject({ errorCode: 'client_stalled' });
   });
 
+  it('REQ-523: a client that left does not turn a pre-stream refusal into client_closed', async () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    const { gateway, log } = setup([]);
+    const reply = await gateway.chat(request({ apiKey: 'sk-unknown', signal: ctl.signal }));
+    expect(reply.status).toBe(401);
+    expect(log.rows.every((r) => r.errorCode !== 'client_closed')).toBe(true);
+  });
+
   it('REQ-523: a gateway bug mid-stream sends an error event, settles and logs once, then surfaces', async () => {
     const bug = new TypeError('boom');
     const { gateway, meter, log } = setup(
