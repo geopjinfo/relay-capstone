@@ -11,7 +11,7 @@ import { Time } from '../components/time.js';
 import { useUndoToast } from '../components/undo-toast.js';
 import { VERBS } from '../copy/copy.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
-import { useTestCases } from '../hooks/use-test-cases.js';
+import { useTestCases, type TestRunBasis } from '../hooks/use-test-cases.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 import { expectLines, RESULT_LABEL, runSummary } from './test-case-summary.js';
 
@@ -22,8 +22,30 @@ const RESULT_TONE = {
   invalid: 'text-warning-text',
 } as const;
 
-function Result(props: { result: TestCaseResult | undefined }): JSX.Element {
+/** Why a result no longer matches what is saved, or null while it still does. */
+type Staleness = 'case' | 'workflow' | null;
+
+const STALE_TEXT = {
+  case: 'Edited since the last run',
+  workflow: 'The workflow changed since the last run',
+} as const;
+
+function staleness(
+  basis: TestRunBasis | undefined,
+  saved: TestCase,
+  workflowAt: string | undefined,
+): Staleness {
+  if (basis === undefined) return null;
+  // A run started before the workflow loaded has no time to compare; the case revision still counts.
+  if (basis.workflowAt !== undefined && basis.workflowAt !== workflowAt) return 'workflow';
+  return basis.revisions.get(saved.name) === saved.revision ? null : 'case';
+}
+
+function Result(props: { result: TestCaseResult | undefined; stale: Staleness }): JSX.Element {
   const { result } = props;
+  if (result !== undefined && props.stale !== null) {
+    return <p className="m-0 text-sm text-fg-muted">{STALE_TEXT[props.stale]}</p>;
+  }
   if (result === undefined) return <p className="m-0 text-sm text-fg-muted">Not run yet</p>;
   const Icon = RESULT_ICON[result.status];
   return (
@@ -58,6 +80,7 @@ function Result(props: { result: TestCaseResult | undefined }): JSX.Element {
 function CaseCard(props: {
   saved: TestCase;
   result: TestCaseResult | undefined;
+  stale: Staleness;
   deleting: boolean;
   /** Null hides Delete: the role can't delete. */
   onDelete: (() => void) | null;
@@ -100,7 +123,7 @@ function CaseCard(props: {
           </div>
         ))}
       </dl>
-      <Result result={props.result} />
+      <Result result={props.result} stale={props.stale} />
     </li>
   );
 }
@@ -121,6 +144,16 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
 
   const results = new Map((cases.run.data?.results ?? []).map((r) => [r.name, r]));
   const saved = cases.list.data ?? [];
+  const basis = cases.run.data === undefined ? undefined : cases.run.variables;
+  const workflowAt = workflow.data?.updated_at;
+  const stale = new Map(saved.map((c) => [c.name, staleness(basis, c, workflowAt)]));
+  // Only a result on screen can be stale, so a case added since the run doesn't count.
+  const shown = saved.filter((c) => results.has(c.name)).map((c) => stale.get(c.name));
+  const staleNote = shown.includes('workflow')
+    ? 'The workflow changed since this run. Run all tests again to check it.'
+    : shown.includes('case')
+      ? 'Some cases changed since this run. Run all tests again to check them.'
+      : null;
 
   const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
   // Kept on the case it belongs to, so it leaves with that case or the next run.
@@ -200,7 +233,10 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
               onClick={() => {
                 if (cases.run.isPending) return;
                 setRemoveError(null);
-                cases.run.mutate();
+                cases.run.mutate({
+                  workflowAt,
+                  revisions: new Map(saved.map((c) => [c.name, c.revision])),
+                });
               }}
             >
               {cases.run.isPending ? 'Running tests…' : 'Run all tests'}
@@ -209,7 +245,7 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
               {cases.run.isPending
                 ? `Running ${String(saved.length)} test ${saved.length === 1 ? 'case' : 'cases'}…`
                 : cases.run.data !== undefined
-                  ? runSummary(cases.run.data.results)
+                  ? [runSummary(cases.run.data.results), staleNote].filter(Boolean).join('. ')
                   : ''}
             </p>
           </div>
@@ -220,6 +256,7 @@ export function WorkflowTestsPage(props: { workflowId: string }): JSX.Element {
                 key={c.name}
                 saved={c}
                 result={results.get(c.name)}
+                stale={stale.get(c.name) ?? null}
                 deleting={deleting.has(c.name)}
                 onDelete={
                   canDelete

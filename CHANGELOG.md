@@ -72,6 +72,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Tests page (REQ-337, D-2908, #737): a case's result no longer stays on screen after the case or the workflow is saved elsewhere. Once the page reads the newer revision or `updated_at`, the card says it changed since the last run and the status asks for another run.
 - Three tests are reliable on Windows (backend audit follow-up 2026-12-11, Windows items; REQ-735, REQ-551, REQ-446, REQ-644, REQ-448, D-2734): the org audit page tests wait for the org's workspaces before picking one or reading workspace names, so a late `GET /me/orgs` no longer fails them; the REQ-551 owner-only check asserts the `0600` chmod on every OS and the file's mode as each OS shows it (`0600` on Linux, writable on NTFS); the REQ-446, REQ-644 and REQ-448 migration-replay tests get a 15 s timeout each, sized to replaying 200-odd migrations (up to 4.2 s measured on a Windows laptop).
 - Simulated code steps (#309, REQ-497, D-2687): a simulation seeds `clock: seeded` code steps from a fixed instant, so the same simulation gives the same output, and runs at most 25 code steps; later ones fail with `simulation_code_cap`.
 - Approval votes (#380, REQ-287, D-2686): migration 0208 indexes `approval_votes` by workspace, a vote on a gate deleted under it answers the closed-gate 409 instead of a 500, and a loop that comes back to a gate starts its votes from zero (now tested).

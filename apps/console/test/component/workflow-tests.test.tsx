@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { TestCase, TestCaseRunResponse } from '@relay/contract';
@@ -236,6 +236,56 @@ describe('workflow Tests page (REQ-337)', () => {
     await waitFor(() => {
       expect(within(card(REFUND.name)).queryByRole('alert')).toBeNull();
     });
+  });
+
+  it('REQ-337: a case edited elsewhere after a run drops its old result and says to run again', async () => {
+    let refund = REFUND;
+    openTests({
+      [`GET ${BASE}`]: () => json(200, { test_cases: [refund, PLAIN] }),
+      [`POST ${BASE}/run`]: () => json(200, RUN),
+    });
+    await pageHeading(`Tests: ${WF.name}`);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Run all tests' }));
+    expect(await within(card(REFUND.name)).findByText('Failed')).toBeInTheDocument();
+    refund = { ...REFUND, revision: REFUND.revision + 1, updated_at: '2026-12-08T11:00:00.000Z' };
+    act(() => {
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(
+      await within(card(REFUND.name)).findByText('Edited since the last run'),
+    ).toBeInTheDocument();
+    expect(within(card(REFUND.name)).queryByText('Failed')).toBeNull();
+    expect(within(card(REFUND.name)).queryByRole('list')).toBeNull();
+    expect(within(card(PLAIN.name)).getByText('Passed')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Some cases changed since this run. Run all tests again to check them.',
+    );
+  });
+
+  it('REQ-337: a workflow saved elsewhere after a run drops every old result', async () => {
+    let workflow = WF;
+    openTests({
+      [`GET /workflows/${WF.id}`]: () => json(200, workflow),
+      [`POST ${BASE}/run`]: () => json(200, RUN),
+    });
+    await pageHeading(`Tests: ${WF.name}`);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Run all tests' }));
+    expect(await within(card(PLAIN.name)).findByText('Passed')).toBeInTheDocument();
+    workflow = { ...WF, updated_at: '2026-12-08T12:00:00.000Z' };
+    act(() => {
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(
+      await within(card(PLAIN.name)).findByText('The workflow changed since the last run'),
+    ).toBeInTheDocument();
+    expect(within(card(REFUND.name)).getByText('The workflow changed since the last run'));
+    expect(screen.queryByText('Passed')).toBeNull();
+    expect(screen.queryByText('Failed')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The workflow changed since this run. Run all tests again to check it.',
+    );
   });
 
   it.each(['viewer', 'approver'] as const)(

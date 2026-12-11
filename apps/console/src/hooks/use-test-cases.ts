@@ -1,8 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type DefaultError, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TestCase, TestCaseRunResponse } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { deleteTestCase, listTestCases, putTestCase, runTestCases } from '../api/endpoints.js';
 import { queryKeys } from './query-keys.js';
+
+/** What a run was checked against: the workflow's `updated_at` and each case's revision then. */
+export interface TestRunBasis {
+  workflowAt: string | undefined;
+  revisions: ReadonlyMap<string, number>;
+}
 
 /**
  * A workflow's saved test cases and the calls the Tests page makes (REQ-337). `workflowId` is
@@ -18,8 +24,9 @@ export function useTestCases(workflowId: string | null) {
     enabled: workflowId !== null,
     queryFn: async ({ signal }) => (await listTestCases(client, id, signal)).test_cases,
   });
-  const run = useMutation({
-    mutationFn: (): Promise<TestCaseRunResponse> => runTestCases(client, id),
+  // The basis rides as the variables so the page can tell when a result has gone stale.
+  const run = useMutation<TestCaseRunResponse, DefaultError, TestRunBasis>({
+    mutationFn: () => runTestCases(client, id),
   });
   return {
     list,
