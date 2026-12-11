@@ -6,6 +6,7 @@ import { hrefFor } from '../app/router.js';
 import { buttonClass } from './button.js';
 import { GO_KEYS, type NavTarget } from '../app/shortcuts.js';
 import { toggleView, useView } from '../app/view.js';
+import { DIALOG_BACKDROP, dialogPopup } from './dialog-frame.js';
 
 /** One thing the palette can do: open a page, or run a console action. */
 export interface Command {
@@ -63,17 +64,6 @@ export function filterCommands(commands: readonly Command[], query: string): Com
     return words.every((w) => label.includes(w));
   });
 }
-
-// Open and close run at dialog speed, exits at three quarters; results never animate (REQ-347).
-const POPUP_MOTION =
-  'transition-[opacity,scale] duration-(--dur-base) ease-instrument ' +
-  'data-[starting-style]:scale-98 data-[starting-style]:opacity-0 ' +
-  'data-[ending-style]:opacity-0 data-[ending-style]:duration-[calc(var(--dur-base)*var(--dur-exit-factor))] ' +
-  'motion-cut:scale-100 motion-cut:data-[starting-style]:scale-100';
-
-const POPUP =
-  'fixed top-[15vh] left-1/2 grid max-h-[70vh] w-[36rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 gap-3 overflow-hidden rounded-dialog border border-border-strong bg-surface p-4 text-fg ' +
-  POPUP_MOTION;
 
 function Palette(props: {
   searchId: string;
@@ -255,7 +245,7 @@ export function ShortcutDialogs(props: {
       }}
     >
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 scrim" />
+        <Dialog.Backdrop className={DIALOG_BACKDROP} />
         <Dialog.Popup
           initialFocus={() => (open === 'palette' ? document.getElementById(searchId) : true)}
           finalFocus={() => {
@@ -265,7 +255,7 @@ export function ShortcutDialogs(props: {
             props.goTo(href);
             return false;
           }}
-          className={POPUP}
+          className={dialogPopup({ width: 'lg', at: 'top' })}
         >
           {open === 'palette' && (
             <Palette
