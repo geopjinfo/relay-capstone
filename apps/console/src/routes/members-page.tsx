@@ -6,7 +6,9 @@ import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { CopyButton } from '../components/copy-button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
+import { Panel } from '../components/panel.js';
 import { Time } from '../components/time.js';
+import { Avatar } from '../components/user-menu.js';
 import {
   useInviteMember,
   useMemberChange,
@@ -16,6 +18,9 @@ import {
 
 const ROLES: readonly WorkspaceRole[] = ['viewer', 'approver', 'editor', 'admin', 'owner'];
 const CONTROL = 'min-h-8 rounded-control border border-border-strong bg-surface px-2';
+// The preview's quiet role pill: hairline, subtle fill, small text.
+const CHIP =
+  'inline-block rounded-control border border-border bg-subtle px-1.5 text-xs text-fg-muted';
 
 function RoleField({
   label,
@@ -114,81 +119,99 @@ export function MembersPage(): JSX.Element {
   const pending = change.isPending || issue.isPending;
   const error = change.error ?? issue.error;
 
+  const people = members.length === 1 ? '1 person' : `${String(members.length)} people`;
+
   return (
     <>
-      <a href="#/settings/audit?area=members">Member audit log</a>
       {notice !== null && <p role="status">{notice}</p>}
       {error !== null && <ErrorBanner error={error} />}
-      <div className="table-scroll" role="region" aria-label="Workspace roster" tabIndex={0}>
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr>
-              <th scope="col">Email</th>
-              <th scope="col">Role</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((member) => {
-              const editable = member.role !== 'owner' || (owner && multipleOwners);
-              return (
-                <tr key={member.user_id} className="border-t border-border">
-                  <th scope="row" className="break-all py-2 pr-3 font-normal">
-                    {member.email}
-                  </th>
-                  <td className="py-2 pr-3">{member.role}</td>
-                  <td className="py-2">
-                    {editable && (
-                      <form
-                        key={member.role}
-                        onSubmit={(event) => {
-                          saveRole(event, member);
-                        }}
-                        className="flex flex-wrap gap-2"
-                      >
-                        <RoleField
-                          label={`Role for ${member.email}`}
-                          role={member.role}
-                          allowOwner={owner}
-                        />
-                        <Button type="submit" variant="secondary" disabled={pending}>
-                          Save role
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          disabled={pending}
-                          onClick={() => {
-                            setConfirm(member);
-                          }}
-                        >
-                          Remove
-                        </Button>
-                      </form>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <form
-        onSubmit={submitInvite}
-        className="grid justify-items-start gap-2 rounded-control border border-border bg-surface p-3"
+      <Panel
+        titleId="members-roster"
+        title="Members"
+        flush
+        actions={
+          <>
+            <span className="text-sm text-fg-subtle">{people}</span>
+            <a href="#/settings/audit?area=members" className="text-sm">
+              Member audit log
+            </a>
+          </>
+        }
       >
-        <h2 className="m-0">Invite a member</h2>
-        <label className="grid gap-1">
-          Invite email
-          <input name="email" type="email" required maxLength={254} className={CONTROL} />
-        </label>
-        <label className="grid gap-1">
-          Role
-          <RoleField label="Invite role" role="viewer" allowOwner={owner} />
-        </label>
-        <Button type="submit" disabled={pending || issued !== null}>
-          Create invitation
-        </Button>
-      </form>
+        <div className="table-scroll" role="region" aria-label="Workspace roster" tabIndex={0}>
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr>
+                <th scope="col">Person</th>
+                <th scope="col">Role</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((member) => {
+                const editable = member.role !== 'owner' || (owner && multipleOwners);
+                const you = member.user_id === current_user_id;
+                return (
+                  <tr key={member.user_id} className="border-t border-border">
+                    <th scope="row" className="py-2.5 pr-3 font-normal">
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <Avatar name={member.email} />
+                        <span className="min-w-0 break-all">{member.email}</span>
+                        {you && <span className={CHIP}>you</span>}
+                      </span>
+                    </th>
+                    <td className="py-2.5 pr-3 text-fg-muted">{member.role}</td>
+                    <td className="py-2.5">
+                      {editable && (
+                        <form
+                          key={member.role}
+                          onSubmit={(event) => {
+                            saveRole(event, member);
+                          }}
+                          className="flex flex-wrap items-center gap-2"
+                        >
+                          <RoleField
+                            label={`Role for ${member.email}`}
+                            role={member.role}
+                            allowOwner={owner}
+                          />
+                          <Button type="submit" variant="secondary" disabled={pending}>
+                            Save role
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            disabled={pending}
+                            onClick={() => {
+                              setConfirm(member);
+                            }}
+                          >
+                            Remove
+                          </Button>
+                        </form>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+      <Panel titleId="members-invite" title="Invite a member">
+        <form onSubmit={submitInvite} className="flex flex-wrap items-end gap-3">
+          <label className="grid min-w-0 flex-[1_1_16rem] gap-1 text-sm">
+            Invite email
+            <input name="email" type="email" required maxLength={254} className={CONTROL} />
+          </label>
+          <label className="grid gap-1 text-sm">
+            Role
+            <RoleField label="Invite role" role="viewer" allowOwner={owner} />
+          </label>
+          <Button type="submit" disabled={pending || issued !== null}>
+            Create invitation
+          </Button>
+        </form>
+      </Panel>
       {issued !== null && (
         <section
           aria-label="Invitation created"

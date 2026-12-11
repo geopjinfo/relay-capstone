@@ -165,6 +165,19 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
     expect(view.calls.some((c) => c.method === 'DELETE')).toBe(true);
   });
 
+  it('REQ-733: the roster and the invite form sit in titled panels', async () => {
+    open();
+    await pageHeading('Organization members');
+    const roster = await screen.findByRole('region', { name: 'Members and invites' });
+    const panel = roster.closest<HTMLElement>('[data-panel]');
+    expect(panel).toHaveAccessibleName('Members');
+    expect(
+      within(panel ?? document.createElement('div')).getByText(/\d+ (people|person)/),
+    ).toBeInTheDocument();
+    const invite = screen.getByRole('form', { name: 'Invite to the organization' });
+    expect(invite.closest('[data-panel]')).toHaveAccessibleName('Invite people');
+  });
+
   it('REQ-733: changes a role, and removing a member asks first', async () => {
     const user = userEvent.setup();
     const view = open({
