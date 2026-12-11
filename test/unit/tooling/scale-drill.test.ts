@@ -1,5 +1,15 @@
+import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { ledgerHash, scaleSchedule } from '../../../scripts/scale-drill-plan.mjs';
+import {
+  activeComposeFiles,
+  collectResponse,
+  composeFlags,
+  killExpectation,
+  ledgerHash,
+  remainingMs,
+  scaleSchedule,
+  withOverride,
+} from '../../../scripts/scale-drill-plan.mjs';
 
 const effect = (key: string, to: string) => ({
   action: 'email.send',
@@ -63,5 +73,120 @@ describe('scale-determinism drill', () => {
       expect(killRuns).toBeGreaterThanOrEqual(3);
       expect(24 - killRuns).toBeGreaterThanOrEqual(10);
     }
+  });
+});
+
+describe('scale-determinism drill kill expectation', () => {
+  const row = (run_id: string, state: string, lease_owner: string | null) => ({
+    run_id,
+    state,
+    lease_owner,
+  });
+
+  it('REQ-641: expects a reclaim for every run the killed worker still leased', () => {
+    const rows = [
+      row('run_a', 'leased', 'abc123:1'),
+      row('run_b', 'leased', 'other:1'),
+      row('run_c', 'ready', null),
+      row('run_d', 'leased', 'abc123:2'),
+    ];
+    expect(killExpectation(rows, 'abc123')).toEqual({
+      missedInjection: false,
+      reclaimed: ['run_a', 'run_d'],
+    });
+  });
+
+  it('REQ-641: reports a missed injection when the victim held no lease', () => {
+    const rows = [row('run_a', 'leased', 'abc1234:1'), row('run_b', 'ready', 'abc123:1')];
+    expect(killExpectation(rows, 'abc123')).toEqual({ missedInjection: true, reclaimed: [] });
+  });
+});
+
+describe('scale-determinism drill poll bound', () => {
+  it('REQ-641: bounds a poll by the time left, capped at the per-call limit', () => {
+    expect(remainingMs(10_000, 4_000, 180_000)).toBe(6_000);
+    expect(remainingMs(1_000_000, 4_000, 180_000)).toBe(180_000);
+  });
+
+  it('REQ-641: reports no time left at or past the deadline', () => {
+    expect(remainingMs(4_000, 4_000, 180_000)).toBe(0);
+    expect(remainingMs(4_000, 9_000, 180_000)).toBe(0);
+  });
+});
+
+describe('scale-determinism drill compose files', () => {
+  const none = () => false;
+
+  it('REQ-641: defaults to compose.yaml and adds the override only when present', () => {
+    expect(activeComposeFiles({}, none)).toEqual(['compose.yaml']);
+    expect(activeComposeFiles({}, (file: string) => file === 'compose.override.yaml')).toEqual([
+      'compose.yaml',
+      'compose.override.yaml',
+    ]);
+  });
+
+  it('REQ-641: honours COMPOSE_FILE and COMPOSE_PATH_SEPARATOR', () => {
+    expect(activeComposeFiles({ COMPOSE_FILE: 'a.yaml:b.yaml' }, none)).toEqual([
+      'a.yaml',
+      'b.yaml',
+    ]);
+    expect(
+      activeComposeFiles({ COMPOSE_FILE: 'a.yaml;b.yaml', COMPOSE_PATH_SEPARATOR: ';' }, none),
+    ).toEqual(['a.yaml', 'b.yaml']);
+  });
+
+  it('REQ-641: appends the drain override last and turns the list into -f flags', () => {
+    const files = withOverride(['compose.yaml', 'compose.override.yaml'], '/tmp/x/compose.yaml');
+    expect(files).toEqual(['compose.yaml', 'compose.override.yaml', '/tmp/x/compose.yaml']);
+    expect(composeFlags(files)).toEqual([
+      '-f',
+      'compose.yaml',
+      '-f',
+      'compose.override.yaml',
+      '-f',
+      '/tmp/x/compose.yaml',
+    ]);
+  });
+});
+
+const fakeResponse = (statusCode = 200) =>
+  Object.assign(new EventEmitter(), {
+    statusCode,
+    complete: true,
+    setEncoding: () => undefined,
+  });
+
+describe('scale-determinism drill responses', () => {
+  it('REQ-641: resolves the status and body once the response ends', async () => {
+    const res = fakeResponse(201);
+    const done = collectResponse(res);
+    res.emit('data', '{"a"');
+    res.emit('data', ':1}');
+    res.emit('end');
+    res.emit('close');
+    await expect(done).resolves.toEqual({ status: 201, text: '{"a":1}' });
+  });
+
+  it('REQ-641: rejects when the response errors mid-body', async () => {
+    const res = fakeResponse();
+    const done = collectResponse(res);
+    res.emit('data', '{');
+    res.emit('error', new Error('socket hang up'));
+    await expect(done).rejects.toThrow(/socket hang up/);
+  });
+
+  it('REQ-641: rejects when the response closes before end', async () => {
+    const res = fakeResponse();
+    const done = collectResponse(res);
+    res.emit('data', '{');
+    res.emit('close');
+    await expect(done).rejects.toThrow(/closed before/);
+  });
+
+  it('REQ-641: rejects an ended response that was not complete', async () => {
+    const res = Object.assign(fakeResponse(), { complete: false });
+    const done = collectResponse(res);
+    res.emit('end');
+    await expect(done).rejects.toThrow(/incomplete/);
   });
 });
