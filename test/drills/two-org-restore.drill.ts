@@ -104,6 +104,30 @@ ROLLBACK;`);
   return Object.fromEntries(SEEN.map((t, i) => [t, values[i] ?? Number.NaN]));
 }
 
+function roleDefaults(): Record<string, string> {
+  const out = psql(`SELECT r.rolname || '=' || coalesce(s.setting, '')
+FROM (VALUES ('relay_api'), ('relay_worker'), ('relay_purge')) AS r(rolname)
+LEFT JOIN pg_roles g ON g.rolname = r.rolname
+LEFT JOIN LATERAL (
+  SELECT replace(setting, 'idle_in_transaction_session_timeout=', '') AS setting
+  FROM pg_db_role_setting s, unnest(s.setconfig) AS setting
+  WHERE s.setrole = g.oid AND s.setdatabase = 0
+    AND setting LIKE 'idle_in_transaction_session_timeout=%'
+  ORDER BY setting
+  LIMIT 1
+) s ON true
+ORDER BY r.rolname;`);
+  return Object.fromEntries(
+    out
+      .split('\n')
+      .filter((line) => line.includes('='))
+      .map((line) => {
+        const [role, setting] = line.split('=');
+        return [role ?? '', setting ?? ''];
+      }),
+  );
+}
+
 let work = '';
 let before: Record<string, Record<string, string>> = {};
 let dumpBytes = 0;
@@ -148,6 +172,14 @@ describe('REQ-782: two-org backup and restore drill', () => {
     const path = process.env['RELAY_DRILL_OUT'];
     if (path !== undefined && path !== '')
       writeFileSync(path, JSON.stringify({ dumpBytes, restoreMs, counts: after }, null, 1));
+  });
+
+  it('REQ-218: the restored cluster keeps the 0037 role defaults', () => {
+    expect(roleDefaults()).toEqual({
+      relay_api: '30s',
+      relay_purge: '30s',
+      relay_worker: '30s',
+    });
   });
 
   it('REQ-782: row-level security still holds the api to one org after the restore', () => {
