@@ -8048,7 +8048,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** The menu opens with an initials, name, email and role header, then a Base UI radio group for the theme that calls savePreference and stays open, then Account and Appearance links, then Sign out last, split by hairlines and each with a lucide icon, as in the preview. The radio reads the theme from `<html>` because preference listeners fire before the choice is stored.
 - **Trade-offs:** Motion, contrast and the Simple/Developer view stay on Appearance; the preview's single motion toggle can't express the three motion choices. The preview's Organization and workspace links stay in the sidebar nav, which already lists them for every role.
 
-
 ## D-2600 Console shared parts get one home each, held by a source scan
 - **Date:** 2026-12-11
 - **Decision:** text helpers the console repeats (`plural`, splitting micros into dollars) live in `apps/console/src/app/format.ts`, and later shared UI parts (dialog frame, field classes, card, badge, meter) in `src/components/`. `apps/console/test/unit/shared-parts.test.ts` scans `src/` and fails when another file defines its own copy (REQ-795). Where the copies are spread across screens another change is restyling, the guard is a ratchet: the count may only fall.
@@ -8163,6 +8162,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** every read of a call's text is an audit event, so a read has to be one an admin asked for. That rules out effects (a development remount would read twice), refetches and prefetching. Keeping the text out of the shared cache means it can't outlive the row, reach a cache dump or survive a sign-out. Turning capture on is the risky direction, so only that direction gets a confirm. The panel and the Prompt column stand only on a capture answer read after the page mounted, for an owner or admin. A cached answer is not enough, and the cache is already keyed by workspace (REQ-718) and cleared on sign-out. While capture is off, the panel never offers a stored retention above 30 days, because turning on sends the retention and the api would refuse it.
 - **Trade-off:** reopening a row reads the text again and writes another audit row. The row expand appears whenever an admin can read the setting, even with capture off, because text from an earlier on period can still be stored. A row with nothing stored says so on click.
 
+## D-2496 The AI request log takes the app preview's frame
+- **Date:** 2026-12-11
+- **Decision:** the request log page gets the preview's eyebrow header and puts its filters and table in one flush "Calls" panel: the Fallback facet as a chip bar (FacetGroup `layout="bar"`), the search fields under it, and a full-width table that keeps each row on one line and scrolls sideways in a focusable region. The prompt capture panel above it is left as its own lane built it.
+- **Why:** the side column of filters squeezed a twelve-column table into about two thirds of the page, so every cell wrapped to two or three lines; the preview runs the table the panel's full width, one line a row.
+- **Trade-off:** the preview's split view with a detail pane is not built: a row's detail is the run step and trace it links to, and the stored text opens in place from the Prompt column. On a 1440 px screen the last columns need a sideways scroll.
+
 ## D-2505 REQ-719's scripted model and mock GitHub on the multi stack are deferred
 - **Date:** 2026-12-11
 - **Decision:** the last part of REQ-719, running the demo org's showcase model and GitHub steps on the shared multi-mode stack, is deferred. Traceability gets a `deferred` status for a requirement whose remaining part a decision sets aside, and `docs:check` requires such a row to cite that decision.
@@ -8174,7 +8179,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** The REQ-256 Chromium axe pass covers the signed-in console route inventory, token-tab views, imported API changes, the rendered settings/admin sections, and the HTTP retry run and builder step views. Template use, /describe, /ai/usage, /ai/requests, the signed-in sample run and org members are left out for now (issue #1226): they never reach their loaded state without flags or data this harness does not seed. The operator org pages stay outside this single-mode harness because they require multi-tenancy and RELAY_OPERATOR_USER_IDS.
 - **Why:** jsdom checks disable colour contrast, so every route that an admin can open in this harness needs real Chromium coverage for contrast, WCAG 2.2 AA, 320 px reflow and 400% browser zoom.
 - **Trade-off:** The suite is slower because it seeds an imported API and more routes. The six left-out screens and the operator pages still need seeding or a multi-tenant browser harness to prove their contrast.
-
 
 ## D-2622 One object guard, one canonical JSON and one internal-error message in the backend
 - **Date:** 2026-12-11

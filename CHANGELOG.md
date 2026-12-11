@@ -7,6 +7,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Changed
 - Scale drill (REQ-641, #1271, D-2716): Ctrl-C or SIGTERM now kills the HTTP, docker, psql or Python call in flight and goes straight to cleanup, which names the signal in its errors; a unit test signals the drill against a stub `docker`.
+- AI request log in the app preview's frame (REQ-419, D-2496): one Calls panel with the Fallback chip bar and search fields over a full-width table, one line a row.
 - Console shared parts (REQ-795, D-2606..D-2608): `Meter` wraps the native meter for quota and time-left bars, `Badge` holds the tone labels, and `EmptyState` gains a `compact` form for in-panel empties; guards keep `<meter>` and tone maps in one place.
 
 - Failed-run recovery (#428, REQ-582, D-2683): a send that may have landed is cleared only by a checked-first lookup (REQ-481); there is no acknowledgement path. Recorded as a decision, no behaviour change.
