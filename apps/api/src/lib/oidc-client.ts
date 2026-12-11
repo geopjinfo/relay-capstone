@@ -19,7 +19,10 @@ export interface OidcSettings {
   readonly timeoutMs: number;
   /** `amr`: the ID token must show MFA; `idp`: the operator says the provider enforces it. */
   readonly mfa: 'amr' | 'idp';
-  /** Operator override for max_age. Otherwise, use the effective absolute session lifetime. */
+  /**
+   * Operator override for the max_age sent at start; otherwise the effective absolute session
+   * lifetime. The callback's check never accepts more than the current lifetime either way.
+   */
   readonly maxAgeSeconds?: number;
   /** The provider preset the issuer came from (REQ-472). */
   readonly preset?: OidcPreset;
@@ -46,6 +49,8 @@ export interface OidcAccount {
   readonly hostedDomain: string | null;
   /** The configured groups claim's strings; empty when it is absent or not a list. */
   readonly groups: readonly string[];
+  /** When the provider last authenticated the person (OIDC `auth_time`, SAML AuthnInstant), ms. */
+  readonly authTimeMs: number;
 }
 
 // RFC 8176 method values by factor. `mfa` alone is the provider saying so.
@@ -81,6 +86,12 @@ export interface OidcProvider {
     flow: OidcFlow,
     absoluteSessionSeconds: number,
   ): Promise<OidcAccount>;
+  /**
+   * How old the provider's sign-in may be for this flow under a given session lifetime: the
+   * strictest of the flow's max_age, the operator's max-age override when set, and the current
+   * policy (REQ-436). Absent, the stricter of the flow's max_age and the lifetime applies.
+   */
+  freshnessSeconds?(flow: OidcFlow, absoluteSessionSeconds: number): number;
 }
 
 /** The provider's metadata or keys couldn't be fetched; a retry later may work. */
@@ -121,6 +132,13 @@ function providerUnreachable(err: unknown): boolean {
 }
 
 export function createOidcProvider(s: OidcSettings): OidcProvider {
+  // The override bounds the check but never loosens it past the current lifetime (REQ-436).
+  const freshnessSeconds = (flow: OidcFlow, absoluteSessionSeconds: number) =>
+    Math.min(
+      flow.maxAgeSeconds,
+      s.maxAgeSeconds ?? Number.POSITIVE_INFINITY,
+      absoluteSessionSeconds,
+    );
   // Discovered on first use, so the api starts while the provider is down; a failure is not
   // cached, so the next sign-in tries again.
   let configuration: Promise<oidc.Configuration> | null = null;
@@ -168,6 +186,8 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
       return { url, flow };
     },
 
+    freshnessSeconds,
+
     async finish(callbackQuery, flow, absoluteSessionSeconds) {
       const cfg = await config();
       // The configured callback plus the query the provider sent; the Host header is never
@@ -182,7 +202,7 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
           expectedNonce: authorizationNonce(s.clientSecret, flow),
           idTokenExpected: true,
           // Requires auth_time in the ID token, no older than max_age.
-          maxAge: Math.min(flow.maxAgeSeconds, s.maxAgeSeconds ?? absoluteSessionSeconds),
+          maxAge: freshnessSeconds(flow, absoluteSessionSeconds),
         });
         claims = tokens.claims();
       } catch (err) {
@@ -192,6 +212,8 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
         throw new OidcRejectedError('OIDC callback refused', { cause: err });
       }
       if (claims === undefined) throw new OidcRejectedError('no ID token');
+      // The maxAge check above already requires it; this keeps the type honest.
+      if (typeof claims.auth_time !== 'number') throw new OidcRejectedError('no auth_time');
       const email = typeof claims['email'] === 'string' ? claims['email'] : null;
       const name = typeof claims['name'] === 'string' ? claims['name'] : null;
       return {
@@ -203,6 +225,7 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
         mfa: amrProvesMfa(claims['amr']),
         hostedDomain: typeof claims['hd'] === 'string' ? claims['hd'].toLowerCase() : null,
         groups: stringsOf(s.groupsClaim === undefined ? undefined : claims[s.groupsClaim]),
+        authTimeMs: claims.auth_time * 1_000,
       };
     },
   };

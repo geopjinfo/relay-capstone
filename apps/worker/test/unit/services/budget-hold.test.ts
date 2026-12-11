@@ -11,21 +11,29 @@ const SETTINGS = { model: 'gpt-6-luna', maxTokens: 1_000, timeoutMs: 30_000 };
 describe('AI budget holds (REQ-417)', () => {
   it('REQ-417: holds both calls of an attempt, the repair resending the prompt and a full reply', () => {
     const input = { prompt: 'x'.repeat(2_999), output_schema: { type: 'object' } };
-    const req = attemptHold(input, SETTINGS, 20_000, { stepSeq: 3, attempt: 2 });
+    const req = attemptHold(input, SETTINGS, 20_000, { stepSeq: 3, attempt: 2, routed: false });
     // First call: (2999 + 17 + 1000) chars / 3 = 1339 tokens. Repair: 1339 + 1000 + the 20
     // errors at (17 + 200) chars each, 4340 / 3 = 1447.
     expect(req).toEqual({
       stepSeq: 3,
       attempt: 2,
       model: 'gpt-6-luna',
+      routed: false,
       promptTokens: 1_339 + 3_786,
       completionTokens: 2_000,
       ttlMs: 80_000,
     });
   });
 
+  it('REQ-416, REQ-417: a routed attempt asks to be priced as routed, with the same tokens', () => {
+    const input = { prompt: 'x'.repeat(2_999), output_schema: { type: 'object' } };
+    const own = attemptHold(input, SETTINGS, 20_000, { stepSeq: 3, attempt: 2, routed: false });
+    const routed = attemptHold(input, SETTINGS, 20_000, { stepSeq: 3, attempt: 2, routed: true });
+    expect(routed).toEqual({ ...own, routed: true });
+  });
+
   it('REQ-417: a larger schema holds more for the repair, whose errors can quote it', () => {
-    const at = { stepSeq: 1, attempt: 1 };
+    const at = { stepSeq: 1, attempt: 1, routed: false };
     const plain = attemptHold({ prompt: 'a', output_schema: {} }, SETTINGS, 1, at);
     const wide = attemptHold(
       { prompt: 'a', output_schema: { enum: ['x'.repeat(2_000)] } },
@@ -38,7 +46,7 @@ describe('AI budget holds (REQ-417)', () => {
   });
 
   it('REQ-417: a longer prompt or a larger reply limit holds more', () => {
-    const at = { stepSeq: 1, attempt: 1 };
+    const at = { stepSeq: 1, attempt: 1, routed: false };
     const small = attemptHold({ prompt: 'a' }, SETTINGS, 1, at);
     const long = attemptHold({ prompt: 'a'.repeat(9_000) }, SETTINGS, 1, at);
     const wide = attemptHold({ prompt: 'a' }, { ...SETTINGS, maxTokens: 4_000 }, 1, at);

@@ -16,6 +16,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(repo, path), 'utf8');
+const normalizeSql = (sql: string): string => sql.trim().replace(/\s+/g, ' ');
+
+function psqlSections(sql: string): string[] {
+  return sql.split(/\n-- psql call: [^\n]*\n/).filter((section) => section.trim().length > 0);
+}
+
+function migrationRoleCreationSql(): string {
+  const match = /-- Roles are cluster-wide[\s\S]*?(DO \$\$[\s\S]*?END\n\$\$;)/.exec(
+    read('packages/db/migrations/0005_db_roles.sql'),
+  );
+  expect(match?.[1]).toBeDefined();
+  return match?.[1] ?? '';
+}
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -29,7 +42,7 @@ function temp(prefix: string): string {
 
 /**
  * Runs a script with a stub `docker` on PATH that logs each call. `pg_dump` prints DUMP_TEXT,
- * and the stub records the provisioning SQL sent to psql before restoring.
+ * and the stub records the SQL sent to psql while restoring.
  */
 function run(script: string, args: string[], dumpText = 'PGDMP fake archive', recordFails = false) {
   const bin = temp('relay-db-stub-');
@@ -42,7 +55,7 @@ echo "docker $*" >> "${log}"
 case "$*" in
   *pg_dump*) printf '%s' "$DUMP_TEXT" ;;
   *"INSERT INTO backup_records"*) [[ -z "$RECORD_FAILS" ]] || exit 1 ;;
-  *psql*) cat > "${bin}/provision.sql" ;;
+  *psql*) printf '\n-- psql call: %s\n' "$*" >> "${bin}/provision.sql"; cat >> "${bin}/provision.sql" ;;
   *) cat > /dev/null ;;
 esac
 exit 0
@@ -137,13 +150,37 @@ describe('db:restore', () => {
       'docker compose up -d --wait postgres',
       'docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -q',
       'docker compose exec -T postgres pg_restore -U relay --no-owner --exit-on-error -d relay',
+      'docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -q',
       'docker compose up -d --wait',
     ]);
   });
   it('REQ-218: the restore creates the same group roles migration 0005 does', () => {
-    const roles = /ARRAY\['relay_api', 'relay_worker', 'relay_purge'\]/;
-    expect(read('scripts/db-restore.sh')).toMatch(roles);
-    expect(read('packages/db/migrations/0005_db_roles.sql')).toMatch(roles);
+    const r = run('scripts/db-restore.sh', [dump(), '--yes']);
+    expect(r.code).toBe(0);
+    const restore = r.calls.findIndex((call) => call.includes(' pg_restore '));
+    const firstPsql = r.calls.findIndex((call) => call.includes(' psql '));
+    expect(firstPsql).toBeGreaterThanOrEqual(0);
+    expect(restore).toBeGreaterThan(firstPsql);
+    expect(normalizeSql(psqlSections(r.provisioningSql)[0] ?? '')).toContain(
+      normalizeSql(migrationRoleCreationSql()),
+    );
+    expect(read('scripts/db-restore.sh')).toContain('relay_db_role_defaults_sql');
+    expect(read('scripts/db-role-defaults.sh')).toMatch(
+      /RELAY_DB_GROUP_ROLES=\(relay_api relay_worker relay_purge\)/,
+    );
+  });
+
+  it('REQ-205 REQ-218: reapplies the 0037 role defaults after restore', () => {
+    const r = run('scripts/db-restore.sh', [dump(), '--yes']);
+    expect(r.code).toBe(0);
+    const restore = r.calls.findIndex((call) => call.includes(' pg_restore '));
+    const reapply = r.calls.findIndex((call, index) => index > restore && call.includes(' psql '));
+    expect(reapply).toBeGreaterThan(restore);
+    expect(r.provisioningSql).toContain(
+      'ALTER ROLE %I SET idle_in_transaction_session_timeout = %L',
+    );
+    expect(r.provisioningSql).toContain('idle_in_transaction_session_timeout=30s');
+    expect(r.provisioningSql).toContain('missing idle_in_transaction_session_timeout defaults');
   });
 
   it('REQ-597: provisions the Prism role before restoring Prism grants from the dump', () => {

@@ -27,6 +27,7 @@ import {
   type InFlight,
 } from './auth-audit.js';
 import { openSession, type SessionLifetimes, type SignedIn } from './login-service.js';
+import { signInOlderThanPolicy, SIGN_IN_TOO_OLD } from './oidc-login-service.js';
 import { ssoSecretAad } from './org-sso-service.js';
 
 /**
@@ -247,14 +248,31 @@ export function createOrgSsoLoginService(deps: {
     if (found.protocol !== attempt.protocol) {
       return refuse('failed', `the org now signs in with ${found.protocol}`);
     }
-    const lifetimes = await deps.lifetimesFor();
+    const atExchange = await deps.lifetimesFor();
     let account: OidcAccount;
     try {
-      account = await found.provider.finish(attempt.callbackQuery, flow, lifetimes.absoluteSeconds);
+      account = await found.provider.finish(
+        attempt.callbackQuery,
+        flow,
+        atExchange.absoluteSeconds,
+      );
     } catch (err) {
       if (err instanceof OidcUnavailableError) return refuse('unavailable', describe(err));
       if (err instanceof OidcRejectedError) return refuse('failed', describe(err));
       throw err;
+    }
+    // As install-wide OIDC: read the policy again after the exchange, and check and issue with it.
+    const lifetimes = await deps.lifetimesFor();
+    if (
+      signInOlderThanPolicy(
+        found.provider,
+        flow,
+        lifetimes.absoluteSeconds,
+        account.authTimeMs,
+        now(),
+      )
+    ) {
+      return refuse('failed', SIGN_IN_TOO_OLD);
     }
     // Relay has no factor of its own for this sign-in, so the provider's is the only one. An
     // org whose IdP enforces MFA itself but sends no amr (Google) says so with mfa 'idp'. A SAML

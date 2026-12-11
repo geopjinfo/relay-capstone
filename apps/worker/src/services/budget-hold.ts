@@ -25,13 +25,14 @@ const tokens = (chars: number): number => Math.ceil(chars / CHARS_PER_TOKEN);
 /**
  * The most one ai step attempt can be billed for: the first call, then the repair call, which
  * resends the first call's messages with the model's reply (at most maxTokens) and the errors.
- * Priced later at the model's price in force, so a model with no price holds nothing.
+ * Priced later at the model's price in force, so a model with no price holds nothing; a routed
+ * attempt at the dearest model priced, since its route can send it to any (D-2673).
  */
 export function attemptHold(
   input: Readonly<Record<string, unknown>>,
   settings: AiBudgetHolds,
   leaseMs: number,
-  at: { readonly stepSeq: number; readonly attempt: number },
+  at: { readonly stepSeq: number; readonly attempt: number; readonly routed: boolean },
 ): HoldRequest {
   const prompt = typeof input['prompt'] === 'string' ? input['prompt'] : '';
   const schema = JSON.stringify(input['output_schema'] ?? null);
@@ -41,6 +42,7 @@ export function attemptHold(
     stepSeq: at.stepSeq,
     attempt: at.attempt,
     model: settings.model,
+    routed: at.routed,
     promptTokens: first + repair,
     completionTokens: 2 * settings.maxTokens,
     // Both calls at their timeout, plus a lease: by then the attempt has committed or its worker
