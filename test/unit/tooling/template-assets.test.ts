@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { REDACTED, TemplateManifest, flagOn, resolveProfile } from '@relay/contract';
+import {
+  REDACTED,
+  TEMPLATE_FLAGS,
+  TemplateManifest,
+  flagOn,
+  resolveProfile,
+} from '@relay/contract';
 import { loadCatalog } from '@relay/engine';
 import { check, resolveConfig } from 'prettier';
 import { describe, expect, it } from 'vitest';
@@ -351,6 +357,50 @@ describe('template assets', () => {
     );
     expect(new Set(ranks).size).toBe(ranks.length);
   });
+
+  it.each(TEMPLATE_FLAGS.filter((row) => row.option !== null))(
+    'REQ-507: requiring $flag simulates with publish option $option on',
+    ({ flag, option }) => {
+      expect(validationFor(TemplateManifest.parse({ ...manifest, requires: [flag] }))).toEqual({
+        [String(option)]: true,
+      });
+    },
+  );
+
+  it.each([[{ $secret: '1bad' }], [{ $secret: 'A', extra: 1 }]])(
+    'REQ-507: a malformed $secret reference %j in a body needs RELAY_SECRETS, and the simulation refuses it',
+    async (ref) => {
+      const definition = {
+        ...manifest.definition,
+        nodes: [
+          {
+            id: 'step',
+            type: 'http_request',
+            params: { method: 'POST', url: 'https://example.test/x', body: { token: ref } },
+            next: null,
+          },
+        ],
+      };
+      const unflagged = TemplateManifest.safeParse({ ...manifest, definition });
+      expect(unflagged.error?.issues.map((i) => i.message)).toEqual([
+        '$secret needs RELAY_SECRETS',
+      ]);
+      const flagged = TemplateManifest.parse({
+        ...manifest,
+        definition,
+        requires: ['RELAY_SECRETS'],
+      });
+      const raw: unknown = JSON.parse(
+        readFileSync(new URL('../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+      );
+      const result = await simulateRequest(
+        loadCatalog(raw),
+        { definition: flagged.definition },
+        simulationFor(flagged),
+      );
+      expect(result.ok ? null : result.refusal.code).toBe('invalid_secret_ref');
+    },
+  );
 });
 
 // REQ-469 part two: each vendor template takes the path its sample names, signed by its vendor.
