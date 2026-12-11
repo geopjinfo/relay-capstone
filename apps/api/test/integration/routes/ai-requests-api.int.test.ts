@@ -21,6 +21,7 @@ import {
   DEFAULT_SCOPE,
   DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
+import { createGatewayAdmin } from '../../../src/adapters/gateway-admin-client.js';
 import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-token.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -582,6 +583,31 @@ describe('AI capture and call content API (production, RELAY_AI_GATEWAY on)', ()
     });
     expect(res.statusCode, res.body).toBe(400);
     expect(gw.calls).toEqual([]);
+  });
+
+  it("REQ-424: the undo of a workspace's first change goes out as a bodiless DELETE naming the workspace and the row's time", async () => {
+    let contentType: string | undefined = 'unset';
+    gw.reply = (req, res) => {
+      contentType = req.headers['content-type'];
+      json(res, 200, { removed: true });
+    };
+    const client = createGatewayAdmin({
+      adminUrl: gw.url,
+      adminToken: ADMIN_TOKEN,
+      timeoutMs: 300,
+    });
+    const answer = await client.removeCapture('ws_b', '2026-12-05T10:30:00.000000Z');
+    expect(answer).toEqual({ kind: 'ok', body: { removed: true } });
+    expect(gw.calls).toEqual([
+      {
+        method: 'DELETE',
+        url: '/admin/capture?workspace_id=ws_b&updated_at=2026-12-05T10%3A30%3A00.000000Z',
+        authorization: `Bearer ${ADMIN_TOKEN}`,
+        body: '',
+      },
+    ]);
+    // A JSON content type with no body is a 400 from the gateway's parser.
+    expect(contentType).toBeUndefined();
   });
 
   it('REQ-424: a workspace that never changed capture reads as off with no change time', async () => {

@@ -140,7 +140,7 @@ export function createCaptureAdmin(pool: pg.Pool): CaptureAdmin {
         await client.query('BEGIN');
         const created = ((await client.query(CREATE, [workspaceId])).rowCount ?? 0) > 0;
         const locked: unknown = (await client.query(LOCK, [workspaceId])).rows[0];
-        // The row was just created or found, and nothing else deletes it inside this lock.
+        // An api undo can delete the row between the insert and this lock; the admin retries.
         if (locked === undefined) throw new Error(`capture row for ${workspaceId} vanished`);
         // A row this change created was the defaults a moment ago, never changed by anyone.
         const before = created ? { ...toView(locked), updatedAt: null } : toView(locked);
