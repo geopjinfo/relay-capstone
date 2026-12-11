@@ -42,6 +42,20 @@ services:
     labels:
       traefik.enable: "false"
 
+  trial-secrets:
+    image: ${RELAY_TRIAL_IMAGES:?source deploy.sh's deployed-images file}-api:${RELAY_TRIAL_TAG:?source deploy.sh's deployed-images file}
+    build: !reset null
+    labels:
+      traefik.enable: "false"
+
+  trial-chaos:
+    <<: *vps
+    image: ${RELAY_TRIAL_IMAGES:?source deploy.sh's deployed-images file}-chaos:${RELAY_TRIAL_TAG:?source deploy.sh's deployed-images file}
+    build: !reset null
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+
   api:
     <<: *vps
     image: ${RELAY_TRIAL_IMAGES:?source deploy.sh's deployed-images file}-api:${RELAY_TRIAL_TAG:?source deploy.sh's deployed-images file}
