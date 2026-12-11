@@ -1,5 +1,6 @@
-// D-910 shares the credential envelope, guarded transport and wire schemas with Relay.
-/* eslint-disable @typescript-eslint/no-restricted-imports -- ADR-0006 requires the shared credential envelope. */
+// The gateway's one seam to Relay's packages. D-910 shares the credential envelope, guarded
+// transport and wire schemas with Relay; D-2470 shares the redaction patterns.
+/* eslint-disable @typescript-eslint/no-restricted-imports -- ADR-0006 requires the shared credential envelope; D-2470 the shared redaction patterns. */
 export {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
@@ -39,4 +40,6 @@ export {
   RouteVersion,
 } from '@relay/clients';
 export type { SecretCipher } from '@relay/engine';
+// D-2470: captured text is masked with the worker's own redaction patterns.
+export { REDACTION_PATTERNS, scrubText } from '@relay/engine';
 /* eslint-enable @typescript-eslint/no-restricted-imports */
