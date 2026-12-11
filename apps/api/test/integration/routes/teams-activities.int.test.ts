@@ -172,6 +172,77 @@ describe('/integrations/teams/messages (production, RELAY_TEAMS_APPROVALS on)', 
     expect(await conversations()).toEqual([]);
   });
 
+  it('REQ-462: a forged token with a huge or unparsable body is refused before the body is parsed', async () => {
+    const forged = `Bearer ${await token({ aud: 'someone-else' })}`;
+    // Parsed first, this would be 413 (over the body limit) or 400 (not JSON), not 403.
+    const huge = await post(install({ padding: 'x'.repeat(2 * 1024 * 1024) }), forged);
+    expect(huge.statusCode).toBe(403);
+    expect(errorOf(huge.body).code).toBe('webhook_signature_invalid');
+    const junk = await h.app.inject({
+      method: 'POST',
+      url: URL_PATH,
+      headers: { 'content-type': 'application/json', authorization: forged },
+      payload: '{not json',
+    });
+    expect(junk.statusCode).toBe(403);
+    expect(errorOf(junk.body).code).toBe('webhook_signature_invalid');
+    // A good token with the same huge body still meets the body limit.
+    expect(
+      (await post(install({ padding: 'x'.repeat(2 * 1024 * 1024) }), `Bearer ${await token()}`))
+        .statusCode,
+    ).toBe(413);
+    expect(await conversations()).toEqual([]);
+  });
+
+  it('REQ-462: a service URL path the table would not hold is refused, not a 500', async () => {
+    // The table's CHECK takes a path of up to 256 characters, its leading slash included.
+    const longest = `https://smba.trafficmanager.net/${'a'.repeat(254)}/`;
+    const over = `https://smba.trafficmanager.net/${'a'.repeat(255)}/`;
+    const kept = await post(
+      install({ serviceUrl: longest }),
+      `Bearer ${await token({ serviceUrl: longest })}`,
+    );
+    expect(kept.statusCode, kept.body).toBe(200);
+    expect((await conversations()).map((c) => c.service_url)).toEqual([longest]);
+    await h.db.deleteFrom('teams_conversations').execute();
+    const refused = await post(
+      install({ serviceUrl: over }),
+      `Bearer ${await token({ serviceUrl: over })}`,
+    );
+    expect(refused.statusCode).toBe(403);
+    expect(errorOf(refused.body).code).toBe('forbidden');
+    expect(await conversations()).toEqual([]);
+  });
+
+  it('REQ-462: a live install seen again at another service URL is audited with both URLs', async () => {
+    const amer = 'https://smba.trafficmanager.net/amer/';
+    const changes = () =>
+      h.db
+        .selectFrom('audit_events')
+        .select(['action', 'target_id', 'summary'])
+        .where('target_type', '=', 'teams_conversation')
+        .where('action', '=', 'teams_bot_service_url_changed')
+        .orderBy('id')
+        .execute();
+    const before = (await changes()).length;
+    expect((await post(install(), `Bearer ${await token()}`)).statusCode).toBe(200);
+    // The same URL again is the usual second install activity: no change to record.
+    expect((await post(install(), `Bearer ${await token()}`)).statusCode).toBe(200);
+    expect(await changes()).toHaveLength(before);
+    const moved = await post(
+      install({ serviceUrl: amer }),
+      `Bearer ${await token({ serviceUrl: amer })}`,
+    );
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect((await conversations()).map((c) => c.service_url)).toEqual([amer]);
+    const rows = (await changes()).slice(before);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      target_id: '19:general@thread.tacv2',
+      summary: { tenant_id: TENANT, service_url: { before: SERVICE, after: amer } },
+    });
+  });
+
   it("REQ-462: an activity must repeat its token's serviceUrl and come from the bot's tenant", async () => {
     const moved = await post(
       install({ serviceUrl: 'https://smba.trafficmanager.net/amer/' }),
