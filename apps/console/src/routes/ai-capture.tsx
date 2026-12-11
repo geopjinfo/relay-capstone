@@ -3,6 +3,7 @@ import type { AiCapture } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import type { ConfirmCopy } from '../components/confirm-dialog.js';
 import { Button } from '../components/button.js';
+import { CARD } from '../components/card.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { useSetAiCapture, type ContentState } from '../hooks/use-ai-requests.js';
@@ -65,10 +66,7 @@ export function CapturePanel(props: {
   };
 
   return (
-    <section
-      aria-labelledby="ai-capture-title"
-      className="mb-4 grid gap-2 rounded-control border border-border bg-surface p-4"
-    >
+    <section aria-labelledby="ai-capture-title" className={`mb-4 grid gap-2 ${CARD}`}>
       <h2 id="ai-capture-title" className="m-0 text-base">
         Prompt capture
       </h2>
