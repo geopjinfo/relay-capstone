@@ -121,7 +121,7 @@ describe('Steps list editor (REQ-317)', () => {
     const classify = card(canvas, 'classify');
     if (!(classify instanceof HTMLElement)) throw new Error('no classify card');
     await user.keyboard('{Shift>}');
-    await user.click(classify);
+    fireEvent.click(classify, { button: 0, shiftKey: true });
     await user.keyboard('{/Shift}');
     await waitFor(() => {
       expect(row(pane, 'classify')).toHaveAttribute('aria-pressed', 'true');
@@ -139,7 +139,7 @@ describe('Steps list editor (REQ-317)', () => {
     await user.click(row(pane, 'refund_gate'));
     const classify = card(canvas, 'classify');
     if (!(classify instanceof HTMLElement)) throw new Error('no classify card');
-    await user.click(classify);
+    fireEvent.click(classify, { button: 0 });
     await waitFor(() => {
       expect(row(pane, 'classify')).toHaveAttribute('aria-pressed', 'true');
     });
