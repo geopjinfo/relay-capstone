@@ -11,9 +11,12 @@ import {
   migratePrism,
   MIGRATIONS_DIR,
   MissingPrebuildError,
+  REQUEST_SEARCH_INDEXES,
 } from '../../src/migrate.js';
 import { BYOK_ONLY } from '../../src/services/byok-targets.js';
 import { createKeyRepository } from '../../src/repositories/key-repository.js';
+import { whereOfRequestSearch } from '../../src/repositories/request-repository.js';
+import type { RequestSearch } from '../../src/domain/ports.js';
 
 let db: TestDatabase;
 beforeAll(async () => {
@@ -106,23 +109,24 @@ describe('prism migrate', () => {
       WHERE schemaname = 'prism' AND indexname LIKE ANY (ARRAY['requests\\_step\\_key%', 'requests\\_trace%'])
       ORDER BY indexname
     `);
-    expect(indexes.rows.map((r) => r.indexdef)).toEqual([
-      'CREATE INDEX requests_step_key_partial ON prism.requests USING btree (idempotency_key text_pattern_ops) WHERE (idempotency_key IS NOT NULL)',
-      'CREATE INDEX requests_trace_partial ON prism.requests USING btree (trace_id) WHERE (trace_id IS NOT NULL)',
-    ]);
+    expect(indexes.rows.map((r) => r.indexdef)).toEqual(
+      REQUEST_SEARCH_INDEXES.partial.map((index) => index.definition),
+    );
   });
 
-  it.each([
-    ['a step key', "idempotency_key = 'run_1:2'", 'requests_step_key_partial'],
-    ['a run prefix', "idempotency_key LIKE 'run\\_1:%'", 'requests_step_key_partial'],
-    ['a trace id', "trace_id = 'trace-1'", 'requests_trace_partial'],
-  ])('REQ-419: the partial index still serves a search by %s', async (_name, where, index) => {
+  it.each<readonly [string, RequestSearch, string]>([
+    ['a step key', { runId: 'run_1', stepSeq: 2, limit: 10 }, 'requests_step_key_partial'],
+    ['a run prefix', { runId: 'run_1', limit: 10 }, 'requests_step_key_partial'],
+    ['a trace id', { traceId: 'trace-1', limit: 10 }, 'requests_trace_partial'],
+  ])('REQ-419: the partial index still serves a search by %s', async (_name, search, index) => {
     const client = await db.pool.connect();
     try {
       // The test table is tiny; this makes the planner show which index can serve the filter.
       await client.query('SET enable_seqscan = off');
+      const { sql, args } = whereOfRequestSearch(search);
       const plan = await client.query<{ 'QUERY PLAN': string }>(
-        `EXPLAIN SELECT id FROM prism.requests WHERE ${where}`,
+        `EXPLAIN SELECT id FROM prism.requests ${sql}`,
+        args,
       );
       expect(plan.rows.map((r) => r['QUERY PLAN']).join('\n')).toContain(index);
     } finally {
@@ -770,15 +774,17 @@ describe('prism migrate 0027', () => {
     }
   }, 60_000);
 
-  it('REQ-419: refuses a prebuilt partial index with another definition and keeps the full ones', async () => {
+  it('REQ-419: refuses an invalid prebuilt partial index and keeps the full ones', async () => {
     const upgrade = await createTestDatabase();
     try {
       await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`${UNDO_0028}\n${UNDO_0027}`);
       await upgrade.pool.query(`
-${UNDO_0028}
-${UNDO_0027}
-        CREATE INDEX requests_trace_partial ON prism.requests (trace_id);
-      `);
+        CREATE INDEX requests_trace_partial ON prism.requests (trace_id)
+          WHERE trace_id IS NOT NULL`);
+      await upgrade.pool.query(`
+        UPDATE pg_index SET indisvalid = false
+        WHERE indexrelid = 'prism.requests_trace_partial'::regclass`);
       await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(
         /requests_trace_partial/,
       );
@@ -795,6 +801,16 @@ ${UNDO_0027}
 });
 
 describe('prism migrate pre-check under production', () => {
+  it('REQ-419: returns nothing when every migration was already applied', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      expect(await migratePrism({ databaseUrl: upgrade.url, profile: 'production' })).toEqual([]);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
   it('REQ-419: refuses to start 0008 on an existing request log without its prebuilt indexes', async () => {
     const upgrade = await createTestDatabase();
     try {
@@ -829,9 +845,46 @@ ${UNDO_0022}
       await upgrade.pool.query(
         'CREATE INDEX CONCURRENTLY requests_trace ON prism.requests (trace_id)',
       );
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY requests_step_key_partial ON prism.requests
+          (idempotency_key text_pattern_ops) WHERE idempotency_key IS NOT NULL`);
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY requests_trace_partial ON prism.requests (trace_id)
+          WHERE trace_id IS NOT NULL`);
       expect(await migratePrism({ databaseUrl: upgrade.url, profile: 'production' })).toEqual(
         MIGRATIONS.slice(7),
       );
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
+  it('REQ-419: refuses to start 0027 without prebuilt partial indexes, then accepts them', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`${UNDO_0028}\n${UNDO_0027}`);
+      const refused = migratePrism({ databaseUrl: upgrade.url, profile: 'production' });
+      await expect(refused).rejects.toThrow(MissingPrebuildError);
+      await expect(refused).rejects.toThrow(
+        /0027_partial_search_indexes.*requests_step_key_partial.*requests_trace_partial/,
+      );
+      const last = await upgrade.pool.query('SELECT max(name) AS name FROM prism.pgmigrations');
+      expect(last.rows).toEqual([{ name: '0026_capture_per_workspace' }]);
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY requests_step_key_partial ON prism.requests
+          (idempotency_key text_pattern_ops) WHERE idempotency_key IS NOT NULL`);
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY requests_trace_partial ON prism.requests (trace_id)
+          WHERE trace_id IS NOT NULL`);
+      expect(await migratePrism({ databaseUrl: upgrade.url, profile: 'production' })).toEqual(
+        MIGRATIONS.slice(26),
+      );
+      const indexes = await upgrade.pool.query<{ indexname: string }>(SEARCH_INDEXES);
+      expect(indexes.rows.map((r) => r.indexname)).toEqual([
+        'requests_step_key_partial',
+        'requests_trace_partial',
+      ]);
     } finally {
       await upgrade.drop();
     }

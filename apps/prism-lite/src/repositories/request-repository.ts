@@ -127,7 +127,7 @@ const isBadTime = (err: unknown): boolean =>
 // LIKE treats `_` and `%` as wildcards, and every run id has a `_`.
 const likePrefix = (s: string): string => `${s.replace(/[\\%_]/g, '\\$&')}:%`;
 
-function whereOf(q: RequestSearch): { sql: string; args: unknown[] } {
+export function whereOfRequestSearch(q: RequestSearch): { sql: string; args: unknown[] } {
   const args: unknown[] = [];
   const terms: string[] = [];
   const add = (term: (p: string) => string, value: unknown) => {
@@ -214,7 +214,7 @@ export function createRequestRepository(pool: pg.Pool): RequestLog & RequestFind
       ]);
     },
     async search(q) {
-      const { sql, args } = whereOf(q);
+      const { sql, args } = whereOfRequestSearch(q);
       args.push(q.limit);
       try {
         const res = await pool.query<Row>(

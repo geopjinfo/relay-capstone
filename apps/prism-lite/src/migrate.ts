@@ -47,15 +47,45 @@ export interface MigrateOptions {
   readonly log?: (message: string) => void;
 }
 
+/** Index definitions that production operators can prebuild concurrently (D-2678). */
+export const REQUEST_SEARCH_INDEXES = {
+  full: [
+    {
+      name: 'requests_step_key',
+      definition:
+        'CREATE INDEX requests_step_key ON prism.requests USING btree (idempotency_key text_pattern_ops)',
+    },
+    {
+      name: 'requests_trace',
+      definition: 'CREATE INDEX requests_trace ON prism.requests USING btree (trace_id)',
+    },
+  ],
+  partial: [
+    {
+      name: 'requests_step_key_partial',
+      definition:
+        'CREATE INDEX requests_step_key_partial ON prism.requests USING btree (idempotency_key text_pattern_ops) WHERE (idempotency_key IS NOT NULL)',
+    },
+    {
+      name: 'requests_trace_partial',
+      definition:
+        'CREATE INDEX requests_trace_partial ON prism.requests USING btree (trace_id) WHERE (trace_id IS NOT NULL)',
+    },
+  ],
+} as const;
+
 /**
  * Migrations that build an index on the live request log inside their transaction when it wasn't
- * prebuilt, holding a Share lock that stops every gateway write until the build ends. 0008 itself
- * can't change (it's applied), so production refuses before running it instead (D-2678).
+ * prebuilt, holding a Share lock that stops every gateway write until the build ends. Applied SQL
+ * files can't change, so production refuses before running them instead (D-2678).
  */
 const PREBUILT_UNDER_PRODUCTION: readonly {
   readonly migration: string;
-  readonly indexes: readonly string[];
-}[] = [{ migration: '0008_request_search', indexes: ['requests_step_key', 'requests_trace'] }];
+  readonly indexes: readonly { readonly name: string; readonly definition: string }[];
+}[] = [
+  { migration: '0008_request_search', indexes: REQUEST_SEARCH_INDEXES.full },
+  { migration: '0027_partial_search_indexes', indexes: REQUEST_SEARCH_INDEXES.partial },
+];
 
 export class MissingPrebuildError extends Error {
   constructor(
@@ -63,8 +93,8 @@ export class MissingPrebuildError extends Error {
     readonly missing: readonly string[],
   ) {
     super(
-      `${migration} would build ${missing.join(', ')} on prism.requests under a Share lock; ` +
-        'prebuild them concurrently first (RUNBOOK "Indexes on a large table")',
+      `${migration} would build or replace ${missing.join(', ')} on prism.requests under a Share lock; ` +
+        'prebuild valid indexes concurrently first (RUNBOOK "Indexes on a large table")',
     );
     this.name = 'MissingPrebuildError';
   }
@@ -82,11 +112,15 @@ async function checkPrebuilds(client: pg.Client): Promise<void> {
       const done = await client.query('SELECT 1 FROM prism.pgmigrations WHERE name = $1', [
         migration,
       ]);
-      if (done.rowCount !== 0) continue;
+      if (done.rows.length > 0) continue;
     }
     const missing = await client.query<{ name: string }>(
-      `SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass('prism.' || name) IS NULL`,
-      [indexes],
+      `SELECT expected.name
+       FROM unnest($1::text[], $2::text[]) AS expected(name, definition)
+       LEFT JOIN pg_index i ON i.indexrelid = to_regclass('prism.' || expected.name)
+       WHERE i.indisvalid IS DISTINCT FROM true
+          OR pg_get_indexdef(i.indexrelid) IS DISTINCT FROM expected.definition`,
+      [indexes.map((index) => index.name), indexes.map((index) => index.definition)],
     );
     if (missing.rows.length > 0)
       throw new MissingPrebuildError(
