@@ -5788,6 +5788,7 @@ Decision D-2070.
 - The limits object is one Zod schema in `@relay/engine` (`planLimitsSchema`): `runs_per_month`, `steps_per_month`, `ai_spend_micros_per_month`, `members`, `workspaces`, `workflows`, `storage_bytes`, `retention_days` (1 to 3650), `running_jobs`, `queued_jobs`. Each is a non-negative integer or null; null or missing means no limit, and 0 is a real limit. Unknown keys, negatives and fractions are refused.
 - Single mode's org (`org_default`) gets the `unlimited` plan, with every limit unset, from the migration.
 - The api reads only the plan of its transaction's org and can't change any plan; the worker can't read plans. A stored limits object that doesn't parse fails the read rather than counting as unlimited.
+- The worker's one exception (REQ-744): it gets each org's effective `running_jobs` cap, and nothing else of the plan, only through the definer function `relay_org_running_caps()` (migration 0193), which answers only under `relay.workspace_id = '*'`.
 
 ### REQ-753 Retention per org (v3 Must, T5)
 Decision D-2071.
