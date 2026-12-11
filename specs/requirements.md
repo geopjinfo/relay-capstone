@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-12-05 -->
+<!-- doc: vetted 2026-12-12 -->
 # Requirements
 
 Each requirement has an id, a source, and acceptance criteria. Tests name the id they cover (`it('REQ-012: …')`). `pnpm req:coverage` lists ids with no test.
@@ -4324,6 +4324,7 @@ Depends on REQ-223, REQ-224 and REQ-212. Decision D-1689 (redesigned per the wav
 - Under `graded`, routes, runs, hooks, triggers and the graded OpenAPI document are unchanged: no binding is read, and `/hooks` never answers 422 for one.
 - Console (part two, D-1831): in production with the flag on, the workflow page lists each tenant's bindings and saves one tenant's whole map, with one picker per secret name the definition references and only secrets with an active version offered; clearing every name removes the tenant, and a malformed tenant is refused before any call. The API keys form takes an optional tenant and each key shows its tenant. With the flag off or outside production neither control shows and no bindings read is made.
 - Console run page (D-1873): a run that carries `secret_binding` shows a Tenant fact with the tenant's name. The Developer view also lists each referenced secret name, with the bound secret it came from where that differs. A run without one shows no Tenant fact.
+- Review follow-ups (#799, D-2901 to D-2904): migration `0210_api_key_tenant_fixed.sql` adds a trigger that refuses, for every role the owner's included, any UPDATE that changes `api_keys.tenant`, so a key's tenant is fixed at insert in the database too; revokes and renames still work. A key for a different tenant previewing a tenant run's recovery gets 404, as confirming does, so the impact list stays unread. A tenant key's Idempotency-Key digest hashes a `relay:trigger-tenant:v1` separator before `{input, tenant}`, so an untenanted body of that shape never replays to a tenant key; untenanted digests are unchanged, and a claim stored before the separator still replays to a retry of the same tenant whose run it names. Any key may preview and recover an untenanted run, and the child stays untenanted.
 
 ### REQ-446 Scoped API keys for runtime settings (v2 Must, G9, size S)
 

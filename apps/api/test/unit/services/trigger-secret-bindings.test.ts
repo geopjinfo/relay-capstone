@@ -6,7 +6,7 @@ import {
   createTriggerService,
   type TriggerRepositories,
 } from '../../../src/services/trigger-service.js';
-import { requestDigest } from '../../../src/lib/canonical-json.js';
+import { requestDigest, triggerDigests } from '../../../src/lib/canonical-json.js';
 import { fakeAudit, TEST_SOURCE } from '../../support/audit-fakes.js';
 
 const log = pino({ level: 'silent' });
@@ -221,7 +221,7 @@ describe('per-tenant secret bindings at trigger', () => {
   });
 
   it('REQ-384: another tenant reusing an Idempotency-Key with the same body is refused, not handed the first tenant’s run', async () => {
-    const acmeDigest = requestDigest({ input: { order: 1 }, tenant: 'acme' });
+    const [acmeDigest] = triggerDigests({ order: 1 }, 'acme');
     const globexCall = setup({
       bindings: [acme, globex],
       tenants: { key_g: 'globex' },
@@ -237,6 +237,29 @@ describe('per-tenant secret bindings at trigger', () => {
     expect(
       await acmeRetry.service.manual('wf_pay', { order: 1 }, log, keyOf('key_a'), 'k1'),
     ).toEqual({ ok: true, value: { runId: 'run_first', replayed: true } });
+  });
+
+  it('REQ-384: an untenanted body shaped like a tenant request never replays to a tenant key', async () => {
+    // An untenanted caller sent {input, tenant} as its whole body under the same key.
+    const untenanted = requestDigest({ input: { order: 1 }, tenant: 'acme' });
+    const f = setup({ bindings: [acme], tenants: { key_a: 'acme' }, claimed: untenanted });
+    const res = await f.service.manual('wf_pay', { order: 1 }, log, keyOf('key_a'), 'k1');
+    expect(res).toMatchObject({ ok: false, error: { code: 'idempotency_key_reused' } });
+  });
+
+  it('REQ-384: a claim stored before the separator still replays to its own tenant’s retry', async () => {
+    const legacy = requestDigest({ input: { order: 1 }, tenant: 'acme' });
+    const acmeRun: RunState = { ...stub, secretBinding: { tenant: 'acme', aliases: {} } };
+    const own = setup({
+      bindings: [acme],
+      tenants: { key_a: 'acme' },
+      claimed: legacy,
+      original: acmeRun,
+    });
+    expect(await own.service.manual('wf_pay', { order: 1 }, log, keyOf('key_a'), 'k1')).toEqual({
+      ok: true,
+      value: { runId: 'run_first', replayed: true },
+    });
   });
 
   it('REQ-384: a sub-workflow child and a failure handler keep their source run’s tenant', async () => {

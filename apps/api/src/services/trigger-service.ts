@@ -32,7 +32,7 @@ import {
   SCHEDULER_SOURCE,
   type AuditSource,
 } from '../lib/audit-source.js';
-import { requestDigest } from '../lib/canonical-json.js';
+import { triggerDigests } from '../lib/canonical-json.js';
 import type { InputChecker } from '../lib/input-check.js';
 import { RATE_LIMITED, type RateVerdict } from '../lib/rate-limiter.js';
 import { secretEquals } from '../lib/secret-compare.js';
@@ -1012,7 +1012,7 @@ export function createTriggerService(deps: {
             repos.apiKeys !== undefined
               ? await repos.apiKeys.tenantOf(source.actorId)
               : null;
-          const digest = requestDigest(keyTenant === null ? input : { input, tenant: keyTenant });
+          const [digest, legacy] = triggerDigests(input, keyTenant);
           const claim = await repos.triggerKeys.claim({
             workflowId,
             key,
@@ -1021,7 +1021,15 @@ export function createTriggerService(deps: {
             windowSeconds: TRIGGER_KEY_WINDOW_SECONDS,
           });
           if (claim.kind === 'existing') {
-            if (!anyBody && !claim.requestSha256.equals(digest)) {
+            if (
+              !anyBody &&
+              !claim.requestSha256.equals(digest) &&
+              // A claim from before the separator (D-2902) replays only to its own tenant's run.
+              !(
+                legacy?.equals(claim.requestSha256) === true &&
+                (await tenantOfRun(repos, claim.runId)) === keyTenant
+              )
+            ) {
               return fail(
                 'idempotency_key_reused',
                 'Idempotency-Key was already used with a different request body',

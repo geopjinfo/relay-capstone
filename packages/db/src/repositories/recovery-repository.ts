@@ -88,8 +88,8 @@ export function createRecoveryRepository(
 
     async insertChild(opts) {
       const { source } = opts;
-      // Kept compact: pg_stat_activity shows a query's first 1024 bytes, and the lock-wait test
-      // finds this statement by its FOR SHARE OF wf.
+      // The lock-wait test finds this as the statement a workflow edit blocks, by its leading
+      // INSERT INTO runs, so keep that first.
       const result = await sql<{ id: string }>`
 INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input,
 current_node_id, steps_executed, ai_tokens_used, recovery_inherited_ai_tokens, trace_id,

@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-12-05 -->
+<!-- doc: vetted 2026-12-12 -->
 # Decisions
 
 Short entries, newest last. Larger choices get an ADR in `docs/adr/` and a one-line entry here. An entry is never edited after it's accepted. Supersede it with a new one.
@@ -8684,3 +8684,31 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** `usePublishCost` treats any `fetchStatus` other than `idle` as loading, and cancels the `publish-cost` query in the cleanup of the effect that runs while the dialog is open, so closing (or unmounting) aborts the read's signal. The dialog gates the read on `estimatePublish(definition).aiSteps > 0`, worked out only while open so a closed dialog adds nothing to each edit.
 - **Why:** cancelling is the only way the next opening gets its own read: with `staleTime: 0` TanStack still joins a fetch in flight. The estimate is the same walk the panel prices, so the read and the line agree on what counts as an AI step.
 - **Trade-off:** the open dialog walks the definition twice, once here without prices and once in the panel with them; the walk is linear, so it isn't shared.
+
+## D-2901 An API key's tenant is frozen by a trigger, not a column grant
+- **Date:** 2026-12-12
+- **Context:** REQ-384 review follow-up (#799). `relay_api` holds table-level UPDATE on `api_keys` (0005) for revokes and last-used writes, so a database-level UPDATE could move a key to another tenant, and its runs would then spend that tenant's secrets.
+- **Decision:** migration 0210 adds `relay_api_keys_tenant_fixed`, a `BEFORE UPDATE OF tenant` row trigger that raises `check_violation` when `NEW.tenant IS DISTINCT FROM OLD.tenant`, for every role. Writing the same value, as a whole-row update does, passes.
+- **Why:** a trigger holds the owner's SECURITY DEFINER functions and any future writer to the rule too, and leaves the api's grant matrix unchanged. Replacing the table grant with column grants would have to list every column the api writes today and would not bind the owner. It follows `runs_parent_fixed` (0097).
+- **Trade-off:** changing a tenant on purpose now needs a migration that drops the trigger. No product path ever changes one.
+
+## D-2902 A tenant key's Idempotency-Key digest gets a domain separator; old claims replay only to their own tenant
+- **Date:** 2026-12-12
+- **Context:** REQ-384 review follow-up (#799). A tenant key's digest was `sha256(canonicalJson({input, tenant}))`, which an untenanted caller sending `{input, tenant}` as its whole body under the same key would match, and so be handed (or hand) the other run.
+- **Decision:** a tenant key's digest is now `sha256("relay:trigger-tenant:v1\n" + canonicalJson({input, tenant}))` (`triggerDigests` in `lib/canonical-json`); untenanted digests are unchanged. Claims stored in the 24 h window before the change hold the unprefixed form, so on a mismatch a tenant key's retry also accepts the unprefixed digest, but only when the claimed run's `secret_binding.tenant` is the caller's tenant.
+- **Why:** no canonical JSON starts with `r`, so the two forms can't meet. Checking the claimed run's tenant keeps in-flight retries working across the deploy without reopening the collision: a run an untenanted caller started has no tenant, so its claim never replays to a tenant key.
+- **Trade-off:** the fallback costs one run read on a mismatching tenant retry. It can be removed one window (24 h) after every api runs this version; it is left in so a later deploy can't break a retry by accident.
+
+## D-2903 A tenant key may recover an untenanted run
+- **Date:** 2026-12-12
+- **Context:** REQ-384 review follow-up (#799) asked whether a tenant key may recover a run that has no tenant; today it may.
+- **Decision:** keep it, and pin it in the REQ-384 recovery test: the preview answers 200, the confirmation 202, and the child's `secret_binding` stays NULL.
+- **Why:** recovery continues the source run with the secrets it already pinned; it chooses no secret and reveals none, and the key can already read the run in its workspace. Giving the child the key's tenant would change which credential a half-finished run spends mid-way. It is not a leak, so the brief's default (keep today's behaviour) holds. A re-run differs because it is a new run, so it takes the caller's tenant.
+- **Trade-off:** a tenant key can cause one more spend of the shared secret on a run that already used it.
+
+## D-2904 The recovery preview reads the caller's tenant; the lock-wait test finds the insert by its blocker
+- **Date:** 2026-12-12
+- **Context:** REQ-384 review follow-up (#799). The preview skipped the tenant check, so another tenant's key could read a run's recovery impact list. The REQ-581 lock-wait test found the child insert by `FOR SHARE OF wf`, which sits near the end of a statement that pg_stat_activity cuts at 1024 bytes.
+- **Decision:** the preview operation carries the caller and reads its tenant before the transaction, as the confirmation does, so another tenant's key gets 404. The trial's preview passes no actor and checks nothing, as its visitor has no tenant. The test polls for a backend whose `pg_blocking_pids` include the editing session and whose query starts `INSERT INTO runs`.
+- **Why:** 404 matches the confirmation and the re-run, so a key learns nothing of another tenant's run. Matching the blocker and the statement's start doesn't depend on the statement's length, so `track_activity_query_size` stays at its default.
+- **Trade-off:** none.

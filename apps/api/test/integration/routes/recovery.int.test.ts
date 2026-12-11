@@ -612,19 +612,25 @@ describe('failed-run recovery', () => {
     const edit = await api.tdb.pool.connect();
     try {
       await edit.query('BEGIN');
+      const editPid = (await edit.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]
+        ?.pid;
       await edit.query(
         `UPDATE workflows SET status = 'draft', published_version = NULL WHERE id = $1`,
         [workflow],
       );
       const request = recover(source);
       try {
+        // Found as the child insert the edit blocks, by the statement's start, so its length
+        // against the 1024-byte pg_stat_activity cut doesn't matter (#799).
         await expect
           .poll(
             async () =>
               (
                 await api.tdb.pool.query(
-                  `SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
-           AND wait_event_type = 'Lock' AND query LIKE '%FOR SHARE OF wf%'`,
+                  `SELECT 1 FROM pg_stat_activity
+                    WHERE $1::int = ANY (pg_blocking_pids(pid))
+                      AND ltrim(query, E' \\n') LIKE 'INSERT INTO runs %'`,
+                  [editPid],
                 )
               ).rowCount,
             { timeout: 3_000 },
@@ -745,7 +751,7 @@ describe('failed-run recovery', () => {
     }
   });
 
-  it('REQ-384: a key for another tenant can’t recover a tenant’s run; the tenant’s own key can', async () => {
+  it('REQ-384: a key for another tenant can’t preview or recover a tenant’s run; its own key can, and so can any key for an untenanted run', async () => {
     const h = await startRecoveryApi({
       env: {
         ...environment,
@@ -778,20 +784,59 @@ describe('failed-run recovery', () => {
         });
         return { authorization: `Bearer ${minted.key}` };
       };
+      const globex = await headersFor('globex');
+      const acme = await headersFor('acme');
+      // The preview is refused as the confirmation is, so its impact list stays unread.
+      const otherPreview = await h.app.inject({
+        method: 'GET',
+        url: `/runs/${source}/recover`,
+        headers: globex,
+      });
+      expect(otherPreview.statusCode, otherPreview.body).toBe(404);
+      expect(otherPreview.json()).toMatchObject({ error: { code: 'not_found' } });
       const other = await h.app.inject({
         method: 'POST',
         url: `/runs/${source}/recover`,
-        headers: await headersFor('globex'),
+        headers: globex,
         payload: { confirm: true },
       });
       expect(other.statusCode, other.body).toBe(404);
+      const ownPreview = await h.app.inject({
+        method: 'GET',
+        url: `/runs/${source}/recover`,
+        headers: acme,
+      });
+      expect(ownPreview.statusCode, ownPreview.body).toBe(200);
+      expect(RecoveryPreview.parse(ownPreview.json())).toMatchObject({ outcome: 'eligible' });
       const own = await h.app.inject({
         method: 'POST',
         url: `/runs/${source}/recover`,
-        headers: await headersFor('acme'),
+        headers: acme,
         payload: { confirm: true },
       });
       expect(own.statusCode, own.body).toBe(202);
+
+      // An untenanted run stays recoverable by a tenant key (D-2903): the child keeps the
+      // source's shared secrets and gains no tenant, as the source had none.
+      const { source: shared } = await failedRecoverySource(h.tdb.pool);
+      const sharedPreview = await h.app.inject({
+        method: 'GET',
+        url: `/runs/${shared}/recover`,
+        headers: acme,
+      });
+      expect(sharedPreview.statusCode, sharedPreview.body).toBe(200);
+      const recovered = await h.app.inject({
+        method: 'POST',
+        url: `/runs/${shared}/recover`,
+        headers: acme,
+        payload: { confirm: true },
+      });
+      expect(recovered.statusCode, recovered.body).toBe(202);
+      const child = await h.tdb.pool.query<{ secret_binding: unknown }>(
+        'SELECT secret_binding FROM runs WHERE recovery_of = $1',
+        [shared],
+      );
+      expect(child.rows).toEqual([{ secret_binding: null }]);
     } finally {
       await h.close();
     }
