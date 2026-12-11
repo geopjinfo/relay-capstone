@@ -1,0 +1,300 @@
+import { createHash } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { exportOrgBundle } from '../../../src/repositories/org-export-repository.js';
+import {
+  importOrgBundle,
+  OrgImportError,
+  type OrgImportMode,
+} from '../../../src/repositories/org-import-repository.js';
+import { seedTwoTenants, type TwoTenants } from '../../../../../test/harness/two-tenant.js';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
+
+let source: TestDatabase;
+let target: TestDatabase;
+let tenants: TwoTenants;
+let lines: string[];
+
+const RowLine = z.object({ t: z.string(), r: z.record(z.string(), z.unknown()) });
+const Header = z.looseObject({
+  tables: z.array(z.object({ name: z.string(), rows: z.number() })),
+});
+
+async function bundleOf(db: TestDatabase, orgId: string): Promise<string[]> {
+  const out: string[] = [];
+  await exportOrgBundle(db.pool, orgId, (line) => {
+    out.push(line);
+    return Promise.resolve();
+  });
+  return out;
+}
+
+async function* feed(all: readonly string[]): AsyncGenerator<string> {
+  for (const line of all) {
+    await Promise.resolve();
+    yield line;
+  }
+}
+
+const load = (db: TestDatabase, all: readonly string[], mode: OrgImportMode = 'fresh') =>
+  importOrgBundle(db.pool, feed(all), { mode, actor: 'test-operator' });
+
+/** Re-signs an edited bundle, as someone who meant to change it would. */
+function resign(all: readonly string[]): string[] {
+  const body = all.slice(0, -1);
+  const hash = createHash('sha256');
+  for (const line of body) hash.update(`${line}\n`);
+  return [
+    ...body,
+    JSON.stringify({ end: true, rows: body.length - 1, sha256: hash.digest('hex') }),
+  ];
+}
+
+const EMBEDDING = `[${Array.from({ length: 1536 }, (_, i) => (i === 0 ? '0.5' : '0')).join(',')}]`;
+
+async function count(db: TestDatabase, sql: string, params: unknown[] = []): Promise<number> {
+  const res = await db.pool.query<{ n: number }>(`SELECT (${sql})::int AS n`, params);
+  return res.rows[0]?.n ?? -1;
+}
+
+/** Each table's rows of the org, keyed for comparison without the ids an install generates. */
+async function contentOf(db: TestDatabase, orgId: string): Promise<Map<string, string[]>> {
+  const all = await bundleOf(db, orgId);
+  const out = new Map<string, string[]>();
+  const generated = new Set(['id', 'seq', 'tx_id', 'document_id']);
+  for (const line of all.slice(1, -1)) {
+    const { t, r } = RowLine.parse(JSON.parse(line));
+    if (t === 'audit_events' || t === 'org_suspensions') continue;
+    const kept = Object.fromEntries(
+      Object.entries(r).filter(([k]) => !(generated.has(k) && typeof r[k] === 'number')),
+    );
+    const list = out.get(t) ?? [];
+    list.push(JSON.stringify(kept));
+    out.set(t, list);
+  }
+  for (const list of out.values()) list.sort();
+  return out;
+}
+
+beforeAll(async () => {
+  source = await createTestDatabase();
+  target = await createTestDatabase();
+  tenants = await seedTwoTenants(source.pool, { a: 'fresh' });
+  const ws = tenants.a.workspaceId;
+  // A document and its chunk: the document's id is generated, so the chunk must follow it.
+  await source.pool.query(
+    `INSERT INTO knowledge_bases (workspace_id, name, embedding_model) VALUES ($1, 'faq', 'mock')`,
+    [ws],
+  );
+  // Burn a few ids so the source's document id can't match the target's first one by luck.
+  for (let i = 0; i < 3; i++) {
+    await source.pool.query(
+      `INSERT INTO kb_documents (workspace_id, kb_name, title, bytes, chunk_count)
+       VALUES ($1, 'faq', 'gone', 1, 1)`,
+      [ws],
+    );
+  }
+  await source.pool.query(`DELETE FROM kb_documents WHERE title = 'gone'`);
+  const doc = await source.pool.query<{ id: string }>(
+    `INSERT INTO kb_documents (workspace_id, kb_name, title, bytes, chunk_count)
+     VALUES ($1, 'faq', 'Refunds', 10, 1) RETURNING id::text`,
+    [ws],
+  );
+  await source.pool.query(
+    `INSERT INTO kb_chunks (workspace_id, kb_name, document_id, seq, text, embedding)
+     VALUES ($1, 'faq', $2, 0, 'Refunds take five days.', $3::vector)`,
+    [ws, doc.rows[0]?.id, EMBEDDING],
+  );
+  // A leased job past 2^53 on its lease: the number must survive, and the lease must not.
+  await source.pool.query(
+    `INSERT INTO jobs (run_id, workspace_id, state, lease_owner, lease_expires_at, lease_version)
+     VALUES ($1, $2, 'leased', 'source-worker', now() + interval '1 minute', $3)
+     ON CONFLICT (run_id) DO UPDATE SET state = 'leased', lease_owner = 'source-worker',
+       lease_expires_at = now() + interval '1 minute', lease_version = EXCLUDED.lease_version`,
+    [tenants.a.runId, tenants.a.workspaceId, '9007199254740993'],
+  );
+  lines = await bundleOf(source, tenants.a.orgId);
+});
+
+afterAll(async () => {
+  await source.drop();
+  await target.drop();
+});
+
+describe('org import (REQ-769)', () => {
+  it('REQ-769: a fresh import brings every row of the org and lands it suspended', async () => {
+    const result = await load(target, lines);
+    expect(result).toMatchObject({ orgId: tenants.a.orgId, mode: 'fresh', usersReused: 0 });
+    expect(result.rows).toBe(lines.length - 2);
+
+    const job = await target.pool.query<{ state: string; owner: string | null; version: string }>(
+      `SELECT state, lease_owner AS owner, lease_version::text AS version FROM jobs WHERE run_id = $1`,
+      [tenants.a.runId],
+    );
+    expect(job.rows).toEqual([{ state: 'ready', owner: null, version: '9007199254740994' }]);
+
+    // The same rows come out of the target as went in, apart from ids the target generates and
+    // the lease the source's worker held.
+    const before = await contentOf(source, tenants.a.orgId);
+    const after = await contentOf(target, tenants.a.orgId);
+    before.delete('jobs');
+    after.delete('jobs');
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [table, rows] of before)
+      expect({ table, rows: after.get(table) }).toEqual({ table, rows });
+
+    expect(
+      await count(target, 'SELECT count(*) FROM org_suspensions WHERE org_id = $1', [
+        tenants.a.orgId,
+      ]),
+    ).toBe(1);
+    const chunk = await target.pool.query<{ ok: boolean }>(
+      `SELECT c.document_id = d.id AS ok FROM kb_chunks c
+         JOIN kb_documents d ON d.title = 'Refunds' AND d.workspace_id = c.workspace_id`,
+    );
+    expect(chunk.rows).toEqual([{ ok: true }]);
+    const imported = await target.pool.query<{ summary: Record<string, unknown> }>(
+      `SELECT summary FROM audit_events WHERE action = 'org_imported' AND target_id = $1`,
+      [tenants.a.orgId],
+    );
+    expect(imported.rows).toHaveLength(1);
+    expect(imported.rows[0]?.summary).toMatchObject({ mode: 'fresh' });
+    // Imported history carries this install's transaction id, so the next seal covers it.
+    const txs = await target.pool.query<{ fresh: boolean }>(
+      `SELECT bool_and(tx_id >= (SELECT min(tx_id) FROM audit_events WHERE action = 'org_imported'))
+              AS fresh FROM audit_events WHERE org_id = $1`,
+      [tenants.a.orgId],
+    );
+    expect(txs.rows[0]?.fresh).toBe(true);
+    // Nothing of tenant B travels.
+    expect(
+      await count(target, 'SELECT count(*) FROM organizations WHERE id = $1', [tenants.b.orgId]),
+    ).toBe(0);
+  });
+
+  it('REQ-769: a second fresh import of the same org is refused and writes nothing', async () => {
+    const runs = await count(target, 'SELECT count(*) FROM runs');
+    await expect(load(target, lines)).rejects.toThrow(/already on this install/);
+    expect(await count(target, 'SELECT count(*) FROM runs')).toBe(runs);
+  });
+
+  it('REQ-769: a cut, edited or other-migration bundle is refused before commit', async () => {
+    const other = await createTestDatabase();
+    try {
+      const cut = lines.slice(0, -3);
+      await expect(load(other, cut)).rejects.toThrow(OrgImportError);
+      const at = lines.findIndex((l, i) => i > 0 && l.startsWith('{"t":"workflows",'));
+      const edited = lines.map((l, i) => (i === at ? l.replace('"name": "', '"name": "x') : l));
+      expect(edited).not.toEqual(lines);
+      await expect(load(other, edited)).rejects.toThrow(/checksum/);
+      const header = Header.parse(JSON.parse(lines[0] ?? '{}'));
+      const older = resign([
+        JSON.stringify({ ...header, migration: '0001_initial' }),
+        ...lines.slice(1),
+      ]);
+      await expect(load(other, older)).rejects.toThrow(/migration 0001_initial/);
+      expect(
+        await count(other, 'SELECT count(*) FROM organizations WHERE id = $1', [tenants.a.orgId]),
+      ).toBe(0);
+    } finally {
+      await other.drop();
+    }
+  });
+
+  it('REQ-769: a row that points outside the bundle rolls the import back', async () => {
+    const other = await createTestDatabase();
+    try {
+      const broken = resign(
+        lines
+          .filter((l) => !l.startsWith('{"t":"workflows",'))
+          .map((l, i) => {
+            if (i !== 0) return l;
+            const h = Header.parse(JSON.parse(l));
+            return JSON.stringify({ ...h, tables: h.tables.filter((t) => t.name !== 'workflows') });
+          }),
+      );
+      await expect(load(other, broken)).rejects.toThrow(/points at a workflows row/);
+      expect(await count(other, 'SELECT count(*) FROM runs')).toBe(0);
+    } finally {
+      await other.drop();
+    }
+  });
+
+  it('REQ-769: replace refuses an org that is not suspended or still has leased work', async () => {
+    await expect(load(source, lines, 'replace')).rejects.toThrow(/suspend org/);
+    await expect(load(target, lines, 'replace')).resolves.toBeDefined();
+    const other = await createTestDatabase();
+    try {
+      await expect(load(other, lines, 'replace')).rejects.toThrow(/not on this install/);
+    } finally {
+      await other.drop();
+    }
+  });
+});
+
+describe('org restore with replace (REQ-769, REQ-782)', () => {
+  it('REQ-769: replace puts the org back as exported and leaves other orgs alone', async () => {
+    const db = await createTestDatabase();
+    try {
+      const seeded = await seedTwoTenants(db.pool, { a: 'fresh' });
+      const saved = await bundleOf(db, seeded.a.orgId);
+      const before = await contentOf(db, seeded.a.orgId);
+      const otherBefore = await contentOf(db, seeded.b.orgId);
+      const auditBefore = await count(db, 'SELECT count(*) FROM audit_events WHERE org_id = $1', [
+        seeded.a.orgId,
+      ]);
+
+      // The damage a restore is for: a workflow and its runs gone, a setting changed.
+      await db.pool.query(
+        `INSERT INTO org_suspensions (org_id, reason, suspended_by)
+                           VALUES ($1, 'restore', 'test')`,
+        [seeded.a.orgId],
+      );
+      await db.pool.query('DELETE FROM approvals WHERE workspace_id = $1', [seeded.a.workspaceId]);
+      await db.pool.query('DELETE FROM jobs WHERE workspace_id = $1', [seeded.a.workspaceId]);
+      await db.pool.query('DELETE FROM steps WHERE workspace_id = $1', [seeded.a.workspaceId]);
+      await db.pool.query('DELETE FROM run_events WHERE workspace_id = $1', [seeded.a.workspaceId]);
+      await db.pool.query('DELETE FROM runs WHERE workspace_id = $1', [seeded.a.workspaceId]);
+      await db.pool.query(`UPDATE organizations SET name = 'Broken' WHERE id = $1`, [
+        seeded.a.orgId,
+      ]);
+
+      const result = await load(db, saved, 'replace');
+      expect(result).toMatchObject({ mode: 'replace', orgId: seeded.a.orgId });
+      expect(await contentOf(db, seeded.a.orgId)).toEqual(before);
+      expect(await contentOf(db, seeded.b.orgId)).toEqual(otherBefore);
+      // The install's own audit trail stays, plus one row saying what happened.
+      expect(
+        await count(db, 'SELECT count(*) FROM audit_events WHERE org_id = $1', [seeded.a.orgId]),
+      ).toBe(auditBefore + 1);
+      expect(
+        await count(db, 'SELECT count(*) FROM org_suspensions WHERE org_id = $1', [seeded.a.orgId]),
+      ).toBe(1);
+    } finally {
+      await db.drop();
+    }
+  });
+
+  it('REQ-769: replace refuses while a job of the org is leased', async () => {
+    const db = await createTestDatabase();
+    try {
+      const seeded = await seedTwoTenants(db.pool, { a: 'fresh' });
+      const saved = await bundleOf(db, seeded.a.orgId);
+      await db.pool.query(
+        `INSERT INTO org_suspensions (org_id, reason, suspended_by)
+                           VALUES ($1, 'restore', 'test')`,
+        [seeded.a.orgId],
+      );
+      await db.pool.query(
+        `INSERT INTO jobs (run_id, workspace_id, state, lease_owner, lease_expires_at)
+         VALUES ($1, $2, 'leased', 'w1', now() + interval '1 minute')
+         ON CONFLICT (run_id) DO UPDATE SET state = 'leased', lease_owner = 'w1',
+           lease_expires_at = now() + interval '1 minute'`,
+        [seeded.a.runId, seeded.a.workspaceId],
+      );
+      await expect(load(db, saved, 'replace')).rejects.toThrow(/still leased/);
+    } finally {
+      await db.drop();
+    }
+  });
+});
