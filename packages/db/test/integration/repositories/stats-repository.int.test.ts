@@ -106,6 +106,17 @@ describe('stats repository', () => {
     expect(daily.total).toBe(6);
   });
 
+  it('REQ-581: excludes inherited recovery tokens from usage totals after source purge', async () => {
+    const child = await run('2026-11-13T10:00:00Z', 'succeeded', { ms: 1, tokens: 25 });
+    await db.pool.query(
+      `UPDATE runs SET recovery_of = $2, recovery_inherited_ai_tokens = $3 WHERE id = $1`,
+      [child, 'purged_source', 20],
+    );
+
+    const { s } = await stats('2026-11-13T00:00:00Z', '2026-11-14T00:00:00Z');
+    expect(s.aiTokensUsed).toBe(5);
+  });
+
   it('REQ-226: an empty window is zeros with null percentiles, not an error', async () => {
     const { s } = await stats('2020-01-01T00:00:00Z', '2020-01-02T00:00:00Z');
     expect(s).toMatchObject({ total: 0, durationP50Ms: null, durationP95Ms: null, series: [] });

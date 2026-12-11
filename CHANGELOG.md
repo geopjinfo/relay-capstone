@@ -15,6 +15,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- `relay deploy` on a profile without versions names each credential header the file set in clear when it restores the served definition after a failed publish, not only the trigger secret (REQ-502, #257).
+- Recovered runs keep inherited AI tokens for budget enforcement without double-counting them in `/stats`, and graded trace reads omit recovery-only fields (REQ-581, REQ-226, D-2668, #279).
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed

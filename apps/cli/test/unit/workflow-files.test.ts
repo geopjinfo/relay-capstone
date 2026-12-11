@@ -529,6 +529,46 @@ describe('relay CLI workflow files', () => {
     ]);
   });
 
+  it('REQ-502: a restore without versions names each credential header the file changed (#257)', async () => {
+    let publishes = 0;
+    const api = unpublishing(
+      {
+        'POST /workflows/validate': notFound,
+        'POST /workflows/wf_cli/publish': () =>
+          ++publishes === 1
+            ? json({ error: { code: 'unknown_node_type', message: 'bad' } }, 422)()
+            : json(workflow('published'))(),
+      },
+      true,
+    );
+    const local = {
+      ...served,
+      name: 'X',
+      nodes: [
+        {
+          id: 'call',
+          type: 'http_request',
+          params: {
+            method: 'POST',
+            url: 'https://api.example.com/x',
+            headers: {
+              Authorization: 'Bearer new-token',
+              'X-Trace': 'kept',
+              'X-Api-Key': '[Redacted]',
+            },
+          },
+          next: null,
+        },
+      ],
+    };
+    const res = await run(['deploy', file(local)], api.fetch);
+    expect(res.err).toEqual([
+      '422 unknown_node_type: bad',
+      'restored wf_cli, which served before',
+      "  node call's Authorization header is the one in the file, not the one that served before",
+    ]);
+  });
+
   it('REQ-502: deploy says the workflow no longer serves when the restore fails too', async () => {
     const api = unpublishing({
       'POST /workflows/wf_cli/publish': refusedPublish,
