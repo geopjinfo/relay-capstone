@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
   createGuardedFetch,
@@ -17,6 +17,7 @@ import { failoverBuckets } from '@relay/adapters-redis';
 import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { UpstreamError } from '@relay/engine';
 import { createTotpVault } from './lib/totp-vault.js';
+import { newToken } from './lib/tokens.js';
 import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
@@ -3434,7 +3435,7 @@ export function wireApi(w: Wiring): WiredApi {
                   sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
                   sealer: w.totpSealer,
                   dns: w.orgSsoDns ?? createTxtResolver({ timeoutMs: 3_000 }),
-                  newChallenge: () => randomBytes(24).toString('base64url'),
+                  newChallenge: () => newToken(24),
                 }),
               }),
               eventsDep,

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { newWebhookSecret } from '@relay/clients';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -51,7 +51,7 @@ function toDemoGithub(
  */
 export function showcaseSeeds(
   templatesDir: URL,
-  secret: () => string = () => `whsec_${randomBytes(24).toString('base64url')}`,
+  secret: () => string = newWebhookSecret,
   githubUrl: string = DEMO_GITHUB_URL,
 ): { readonly workflows: readonly unknown[] } {
   const workflows = SHOWCASE_SEED_IDS.map((id) => {

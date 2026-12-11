@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { newWebhookSecret } from '@relay/clients';
 import { readFileSync } from 'node:fs';
 import {
   createDb,
@@ -43,7 +43,7 @@ const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
 /** The pack's seeds with a fresh webhook secret each: the pack's own are public (REQ-276). */
 export function packSeedsWithFreshSecrets(
   seeds: unknown,
-  secret: () => string = () => `whsec_${randomBytes(24).toString('base64url')}`,
+  secret: () => string = newWebhookSecret,
 ): { readonly workflows: readonly unknown[] } {
   const list = isRecord(seeds) && Array.isArray(seeds['workflows']) ? seeds['workflows'] : [];
   return {

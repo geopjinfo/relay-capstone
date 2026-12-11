@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { newToken } from '../lib/tokens.js';
 import type { AccountTokenPurpose, AccountTokenRepository, SpendOutcome } from '@relay/db';
 
 /**
@@ -65,7 +66,7 @@ export const accountTokens = {
       readonly ttlSeconds?: number;
     },
   ): Promise<MintedAccountToken> {
-    const token = `${PREFIX[input.purpose]}${randomBytes(32).toString('base64url')}`;
+    const token = newToken(32, PREFIX[input.purpose]);
     const digest = hashAccountToken(token, input.purpose);
     if (digest === null) throw new Error('minted an account token that does not parse');
     const issued = await tokens.issue({

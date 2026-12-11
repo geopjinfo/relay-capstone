@@ -211,7 +211,16 @@ const GATEWAY_SCHEMAS = [
 ];
 const LIB_CLIENTS = {
   group: ['@relay/clients'],
-  allowImportNames: ['KeyUnavailableError', 'totpAad', 'sign', 'signingKey', ...GATEWAY_SCHEMAS],
+  allowImportNames: [
+    'KeyUnavailableError',
+    'totpAad',
+    'sign',
+    'signingKey',
+    'newToken',
+    'newWebhookSecret',
+    'pkceChallenge',
+    ...GATEWAY_SCHEMAS,
+  ],
   allowTypeImports: true,
   message: 'lib may use only the pure crypto and schema exports of @relay/clients.',
 };
