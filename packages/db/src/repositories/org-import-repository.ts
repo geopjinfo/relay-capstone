@@ -118,6 +118,8 @@ interface TablePlan {
   readonly wholeTable: boolean;
   // Another table points at this one's generated id, so each old id is mapped to the new one.
   readonly remapParent: boolean;
+  // The last old identity loaded, as Postgres printed it: ids must rise through the stream.
+  lastId: bigint | null;
 }
 
 function planTable(
@@ -149,6 +151,7 @@ function planTable(
     remapped,
     wholeTable,
     remapParent: remapParents.has(table.name),
+    lastId: null,
   };
 }
 
@@ -187,6 +190,31 @@ async function loadRows(
   }
   const cols = plan.insert.map(q).join(', ');
   const users = plan.table.name === 'users' ? ' ON CONFLICT (id) DO NOTHING' : '';
+  if (plan.identity !== null && !plan.wholeTable) {
+    // New ids follow bundle order, so that order must be the old ids' order: a run's steps and
+    // events are read by id.
+    const id = q(plan.identity);
+    const order = await db.query<{ ok: boolean | null; first: string | null; last: string | null }>(
+      `SELECT bool_and(x.id > x.prev) AS ok,
+              (array_agg(x.id ORDER BY x.o))[1]::text AS first,
+              (array_agg(x.id ORDER BY x.o DESC))[1]::text AS last
+         FROM (SELECT r.${id} AS id, r.ordinality AS o,
+                      lag(r.${id}) OVER (ORDER BY r.ordinality) AS prev
+                 FROM jsonb_populate_recordset(NULL::${name}, $1::jsonb) WITH ORDINALITY r) x`,
+      [`[${rows.join(',')}]`],
+    );
+    const got = order.rows[0];
+    if (
+      got === undefined ||
+      got.ok === false ||
+      got.first === null ||
+      got.last === null ||
+      (plan.lastId !== null && BigInt(got.first) <= plan.lastId)
+    ) {
+      throw new OrgImportError(`bundle rows for ${plan.table.name} are not in id order`);
+    }
+    plan.lastId = BigInt(got.last);
+  }
   if (plan.identity !== null && plan.remapParent) {
     // A parent others point at by its generated id: one row at a time, so each old id maps
     // to the id this install gives it (a knowledge base's documents, a few per base).
@@ -408,6 +436,20 @@ export async function importOrgBundle(
          SELECT run_id, lease_version FROM jobs WHERE org_id = $1 AND $2 ORDER BY run_id FOR UPDATE`,
       [orgId, options.mode === 'replace'],
     );
+    if (options.mode === 'replace') {
+      // Then approvals, runs, and the suspension and org rows, so a decision can't deadlock
+      // with the delete and nobody lifts the suspension while the org is half loaded.
+      for (const table of ['approvals', 'runs']) {
+        await client.query(
+          `SELECT 1 FROM ${table} t
+            WHERE t.workspace_id IN (SELECT id FROM workspaces WHERE org_id = $1)
+            ORDER BY t.id FOR UPDATE`,
+          [orgId],
+        );
+      }
+      await client.query('SELECT 1 FROM org_suspensions WHERE org_id = $1 FOR UPDATE', [orgId]);
+      await client.query('SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE', [orgId]);
+    }
     const exists = await client.query<{ suspended: boolean; leased: number }>(
       `SELECT EXISTS (SELECT 1 FROM org_suspensions s WHERE s.org_id = o.id) AS suspended,
               (SELECT count(*)::int FROM jobs j WHERE j.org_id = o.id AND j.state = 'leased') AS leased
@@ -495,8 +537,8 @@ export async function importOrgBundle(
     const seen = new Map<string, number>();
     const flush = async (): Promise<void> => {
       if (plan !== null && pending.length > 0) {
-        // A replace keeps the install's own audit trail, so the bundle's copy of it is skipped.
-        if (!(options.mode === 'replace' && plan.table.name === 'audit_events')) {
+        // A replace keeps the install's own record (its audit trail), so the bundle's is skipped.
+        if (!(options.mode === 'replace' && ORG_IMPORT_REPLACE_KEEPS.includes(plan.table.name))) {
           await loadRows(client, plan, pending, orgId);
         }
       }

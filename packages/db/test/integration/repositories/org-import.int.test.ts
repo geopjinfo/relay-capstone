@@ -158,7 +158,17 @@ describe('org import (REQ-769)', () => {
       [tenants.a.orgId],
     );
     expect(imported.rows).toHaveLength(1);
-    expect(imported.rows[0]?.summary).toMatchObject({ mode: 'fresh' });
+    const header = z.looseObject({ exported_at: z.string() }).parse(JSON.parse(lines[0] ?? '{}'));
+    expect(imported.rows[0]?.summary).toMatchObject({
+      mode: 'fresh',
+      bundle_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      exported_at: header.exported_at,
+    });
+    expect(
+      await count(target, 'SELECT count(*) FROM org_claim_marks WHERE org_id = $1', [
+        tenants.a.orgId,
+      ]),
+    ).toBe(1);
     // Imported history carries this install's transaction id, so the next seal covers it.
     const txs = await target.pool.query<{ fresh: boolean }>(
       `SELECT bool_and(tx_id >= (SELECT min(tx_id) FROM audit_events WHERE action = 'org_imported'))
@@ -222,10 +232,12 @@ describe('org import (REQ-769)', () => {
 
   it('REQ-769: replace refuses an org that is not suspended or still has leased work', async () => {
     await expect(load(source, lines, 'replace')).rejects.toThrow(/suspend org/);
-    await expect(load(target, lines, 'replace')).resolves.toBeDefined();
     const other = await createTestDatabase();
     try {
       await expect(load(other, lines, 'replace')).rejects.toThrow(/not on this install/);
+      await load(other, lines);
+      // Lands suspended, so it can be replaced at once.
+      await expect(load(other, lines, 'replace')).resolves.toMatchObject({ mode: 'replace' });
     } finally {
       await other.drop();
     }
@@ -440,6 +452,84 @@ describe('org import refuses a bundle that reaches outside its org (REQ-769)', (
         [seeded.a.runId],
       );
       expect(job.rows).toEqual([{ version: '71', state: 'ready' }]);
+    } finally {
+      await db.drop();
+    }
+  });
+});
+
+describe('org import checks the stream itself (REQ-769)', () => {
+  it('REQ-769: a row count off, split rows or ids out of order are refused', async () => {
+    const other = await createTestDatabase();
+    try {
+      const header = Header.parse(JSON.parse(lines[0] ?? '{}'));
+      const off = resign([
+        JSON.stringify({
+          ...header,
+          tables: header.tables.map((t) => (t.name === 'runs' ? { ...t, rows: t.rows + 1 } : t)),
+        }),
+        ...lines.slice(1),
+      ]);
+      await expect(load(other, off)).rejects.toThrow(/row count off for runs/);
+      const firstOrg = lines.findIndex((l) => l.startsWith('{"t":"organizations",'));
+      const split = resign([...lines.slice(0, -1), lines[firstOrg] ?? '', lines.at(-1) ?? '']);
+      await expect(load(other, split)).rejects.toThrow(/not together/);
+      // A run's events are read by id: a later event must keep a higher id.
+      for (const seq of [2, 3]) {
+        await source.pool.query(
+          `INSERT INTO run_events (workspace_id, run_id, workflow_id, seq, to_status)
+           VALUES ($1, $2, $3, $4, 'running')`,
+          [tenants.a.workspaceId, tenants.a.runId, tenants.a.workflowId, seq],
+        );
+      }
+      const more = await bundleOf(source, tenants.a.orgId);
+      await source.pool.query('DELETE FROM run_events WHERE run_id = $1 AND seq IN (2, 3)', [
+        tenants.a.runId,
+      ]);
+      const reversed = withRows(more, 'run_events', (rows) => [...rows].reverse());
+      await expect(load(other, reversed)).rejects.toThrow(/run_events are not in id order/);
+      expect(
+        await count(other, 'SELECT count(*) FROM organizations WHERE id = $1', [tenants.a.orgId]),
+      ).toBe(0);
+    } finally {
+      await other.drop();
+    }
+  });
+
+  it('REQ-769: a user already here with the same email is kept as it is', async () => {
+    const db = await createTestDatabase();
+    try {
+      const first = lines.find((l) => l.startsWith('{"t":"users",')) ?? '';
+      const user = z
+        .object({ id: z.string(), email: z.string() })
+        .parse(RowLine.parse(JSON.parse(first)).r);
+      await db.pool.query(
+        `INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'Here already')`,
+        [user.id, user.email],
+      );
+      await db.pool.query(
+        `INSERT INTO user_credentials (user_id, password_hash, totp_secret)
+         VALUES ($1, '$argon2id$kept', decode(repeat('ab', 20), 'hex'))`,
+        [user.id],
+      );
+      const result = await load(db, lines);
+      expect(result.usersReused).toBe(1);
+      const kept = await db.pool.query<{ name: string; hash: string }>(
+        `SELECT u.display_name AS name, c.password_hash AS hash
+           FROM users u JOIN user_credentials c ON c.user_id = u.id WHERE u.id = $1`,
+        [user.id],
+      );
+      expect(kept.rows).toEqual([{ name: 'Here already', hash: '$argon2id$kept' }]);
+      // Users new to this install come with no way to sign in.
+      expect(
+        await count(
+          db,
+          `SELECT count(*) FROM user_credentials c
+            JOIN org_memberships m ON m.user_id = c.user_id AND m.org_id = $1
+           WHERE c.user_id <> $2`,
+          [tenants.a.orgId, user.id],
+        ),
+      ).toBe(0);
     } finally {
       await db.drop();
     }
