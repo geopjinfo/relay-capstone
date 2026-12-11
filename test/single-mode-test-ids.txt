@@ -715,7 +715,7 @@ apps/api/test/integration/routes/rate-limits.int.test.ts > rate limits turned of
 apps/api/test/integration/routes/recovery.int.test.ts > REQ-481: recovery of a checked-first send > REQ-481: prefix copy refuses a restart that is not a GET lookup and its check right before the failed send
 apps/api/test/integration/routes/recovery.int.test.ts > REQ-481: recovery of a checked-first send > REQ-481: previews a restart at the lookup and lists the send as checked first
 apps/api/test/integration/routes/recovery.int.test.ts > REQ-481: recovery of a checked-first send > REQ-481: the child carries the prefix before the lookup and re-asks the gate there
-apps/api/test/integration/routes/recovery.int.test.ts > failed-run recovery > REQ-384: a key for another tenant can’t recover a tenant’s run; the tenant’s own key can
+apps/api/test/integration/routes/recovery.int.test.ts > failed-run recovery > REQ-384: a key for another tenant can’t preview or recover a tenant’s run; its own key can, and so can any key for an untenanted run
 apps/api/test/integration/routes/recovery.int.test.ts > failed-run recovery > REQ-384: a tenant’s secret binding comes from the source, and the child needs secret_bindings
 apps/api/test/integration/routes/recovery.int.test.ts > failed-run recovery > REQ-416: route pins come from the source, so the child calls the route versions the source used
 apps/api/test/integration/routes/recovery.int.test.ts > failed-run recovery > REQ-460: connection pins come from the source, and the child needs connection_refs
