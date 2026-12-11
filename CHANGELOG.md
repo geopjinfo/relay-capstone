@@ -32,7 +32,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
-- REQ-586 adapter lint gaps (#251): engine and nested domain files now keep the infrastructure-adapter bans when flat-config layer blocks replace import rules, datasource files cannot reach the db barrel, and the Postgres wake contract checks the empty LISTEN payload.
+- REQ-586 boundary tests (#251) now pin that engine and nested domain files can't import infrastructure adapters and that datasource files can't import through the db barrel; the rules themselves were already in place.
 - The worker's log redaction list now matches the api's (REQ-021, D-2620): http node headers in a logged definition and a visitor's model key are redacted in worker logs too, and a test keeps the two lists equal.
 - One actor name and one session-workspace helper for api routes (REQ-790, D-2621): prompt, approval policy and retry policy versions now name the demo token `demo-token` like Git links, bindings and templates, and the seven copied `sessionWorkspace` and six `authorOf` helpers are one definition each, guarded by a test.
 - Session request limit in multi mode now covers the session-cookie routes outside the platform group (REQ-787, D-2625): org, org access, org SSO settings, account, access and provider linking routes count against the user's `session` bucket, so `/slugs/check` and the like are no longer unlimited for a signed-in user.

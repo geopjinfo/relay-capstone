@@ -8267,9 +8267,3 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the notice described the old single gateway switch, which no longer matches what the gateway does, and a privacy notice has to say what is stored, whose choice it is and who can read it.
 - **Trade-off:** a new privacy version for a wording change; sign-up records terms acceptance only, so nobody has to accept it again.
 
-## D-2677 Domain adapter bans are merged into replacing layer blocks
-- **Date:** 2026-12-11
-- **Decision:** the ESLint flat config applies the engine adapter ban across all of `packages/engine/src` and emits an intersection block for nested `domain/` files in layered apps that appends the same adapter patterns to the layer's own restrictions.
-- **Why:** flat config replaces a rule's options in later matching blocks instead of merging them, so a separate domain block can be erased by a later `services/`, `repositories/` or datasource layer block.
-- **Trade-off:** the config generator carries one extra pass over import blocks, but each layer keeps one complete `no-restricted-imports` option set and tooling tests cover the boundary.
-
