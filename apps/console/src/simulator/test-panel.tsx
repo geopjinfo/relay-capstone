@@ -168,26 +168,21 @@ export function TestPanel(props: {
   // good data, so writes (an unpin included) keep going. Until then they're page state.
   const storedPins = stored.query.data?.pins;
   const pinStore = storedPins === undefined ? null : storeId;
-  // Pin changes made before the store answered, to merge over what it holds and then write.
-  const [unsynced, setUnsynced] = useState<
-    Readonly<Record<string, Record<string, unknown> | null>>
-  >({});
-  // Saved pins replace the page's own whenever they're read: after a pin write, they agree.
-  const [seenPins, setSeenPins] = useState(storedPins);
-  // The backlog handed over for writing; the effect below writes it, and it is never cleared.
-  const [toWrite, setToWrite] = useState<typeof unsynced>({});
-  if (storedPins !== seenPins) {
-    setSeenPins(storedPins);
-    if (storedPins !== undefined) {
-      const merged: Record<string, Record<string, unknown>> = {};
-      for (const [node, data] of Object.entries({ ...storedPins, ...unsynced })) {
-        if (data !== null) merged[node] = data;
-      }
-      setSettings((s) => ({ ...s, pins: merged }));
-      setToWrite(unsynced);
-      setUnsynced({});
+  // The page's own pin changes laid over the saved ones (null is an unpin). An entry goes once a
+  // good read has the saved pins agreeing with it, so until then a failed write still shows.
+  const [edits, setEdits] = useState<Readonly<Record<string, Record<string, unknown> | null>>>({});
+  const pins = useMemo(() => {
+    const all: Record<string, Record<string, unknown>> = { ...storedPins };
+    for (const [node, data] of Object.entries(edits)) {
+      if (data === null) Reflect.deleteProperty(all, node);
+      else all[node] = data;
     }
-  }
+    return all;
+  }, [storedPins, edits]);
+  // Changes whose write hasn't succeeded: tried again after every good read.
+  const unsynced = useRef(new Map<string, Record<string, unknown> | null>());
+  // Changes written but not yet seen in a good read.
+  const written = useRef(new Map<string, Record<string, unknown> | null>());
   const [playing, setPlaying] = useState(false);
   // A pressed button that goes away (Clear, Pin, Unpin) hands focus to a heading that stays.
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -237,7 +232,7 @@ export function TestPanel(props: {
   /** True once a result is on screen; false when the run didn't start or failed. */
   const run = async (mode: TestMode): Promise<boolean> => {
     if (busy) return false;
-    const built = buildRequest(definition, settings, mode);
+    const built = buildRequest(definition, { ...settings, pins }, mode);
     const live = realModel && liveOffered && aiSteps(definition).length > 0;
     if (!built.ok) {
       setProblem({ message: built.message });
@@ -305,32 +300,43 @@ export function TestPanel(props: {
       if (life.current?.signal.aborted !== true) setProblem({ error });
     }
   };
-  const writePins = (
-    store: string,
-    changes: Readonly<Record<string, Record<string, unknown> | null>>,
-  ): void => {
-    void attempt(async () => {
-      for (const [node, data] of Object.entries(changes)) {
-        if (data === null) await calls.deletePin(store, node, life.current?.signal);
-        else await calls.putPin(store, node, data, life.current?.signal);
+  const writePin = async (store: string, node: string): Promise<void> => {
+    const data = unsynced.current.get(node);
+    if (data === undefined) return;
+    try {
+      if (data === null) await calls.deletePin(store, node, life.current?.signal);
+      else await calls.putPin(store, node, data, life.current?.signal);
+      if (unsynced.current.get(node) === data) {
+        unsynced.current.delete(node);
+        written.current.set(node, data);
       }
-      await stored.refresh();
-    });
+      if (await stored.refresh()) {
+        // Saved pins now include every write so far; drop the page's copies unless changed since.
+        const seen = new Map(written.current);
+        written.current.clear();
+        setEdits((e) => {
+          const rest = { ...e };
+          for (const [id, d] of seen) if (rest[id] === d) Reflect.deleteProperty(rest, id);
+          return rest;
+        });
+      }
+    } catch (error) {
+      if (life.current?.signal.aborted !== true) setProblem({ error });
+    }
   };
-  // Pins made before the store answered are written once it does.
+  // Whatever isn't saved is written after every good read, one pin at a time, so a failure
+  // neither holds back the others nor is forgotten.
+  const { dataUpdatedAt } = stored.query;
   useEffect(() => {
-    if (storeId === null || Object.keys(toWrite).length === 0) return;
-    writePins(storeId, toWrite);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new backlog writes
-  }, [toWrite]);
+    if (pinStore === null) return;
+    for (const node of unsynced.current.keys()) void writePin(pinStore, node);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new read retries
+  }, [dataUpdatedAt]);
   const setPin = (node: string, data: Record<string, unknown> | null): void => {
-    setSettings((s) => {
-      const pins = Object.fromEntries(Object.entries(s.pins).filter(([id]) => id !== node));
-      return { ...s, pins: data === null ? pins : { ...pins, [node]: data } };
-    });
+    setEdits((e) => ({ ...e, [node]: data }));
     if (storeId === null) return;
-    if (pinStore === null) setUnsynced((u) => ({ ...u, [node]: data }));
-    else writePins(pinStore, { [node]: data });
+    unsynced.current.set(node, data);
+    if (pinStore !== null) void writePin(pinStore, node);
   };
   const loadSample = (id: string): void => {
     if (storeId === null || id === '') return;
@@ -442,9 +448,7 @@ export function TestPanel(props: {
     if (result !== null) onResult({ ...result, shown: Math.min(result.shown + 1, total) });
   });
 
-  const pinned = Object.keys(settings.pins).filter((id) =>
-    definition.nodes.some((n) => n.id === id),
-  );
+  const pinned = Object.keys(pins).filter((id) => definition.nodes.some((n) => n.id === id));
   const ais = aiSteps(definition);
   const liveOn = realModel && liveOffered && ais.length > 0;
   const gates = approvalSteps(definition);
@@ -773,7 +777,7 @@ export function TestPanel(props: {
                 {describeEvent(e)}
                 {e.type === 'step' &&
                   pinnableOutput(e) !== null &&
-                  !Object.hasOwn(settings.pins, e.node_id) && (
+                  !Object.hasOwn(pins, e.node_id) && (
                     <Button
                       variant="ghost"
                       className={`${SMALL} ml-2`}

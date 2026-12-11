@@ -34,7 +34,8 @@ export interface StoredTestData {
  */
 export function useStoredTestData(workflowId: string | null): {
   query: UseQueryResult<StoredTestData>;
-  refresh: () => Promise<void>;
+  /** Reads again; true when that read succeeded, since a failed one keeps the last good data. */
+  refresh: () => Promise<boolean>;
 } {
   const { client } = useApi();
   const queryClient = useQueryClient();
@@ -63,7 +64,10 @@ export function useStoredTestData(workflowId: string | null): {
   });
   return {
     query,
-    refresh: () => queryClient.invalidateQueries({ queryKey: key }),
+    refresh: async () => {
+      await queryClient.invalidateQueries({ queryKey: key });
+      return queryClient.getQueryState(key)?.status === 'success';
+    },
   };
 }
 

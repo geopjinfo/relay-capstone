@@ -324,6 +324,8 @@ describe('builder test playback, pins and samples', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    // Once classify is saved, the store lists it, as the real one does.
+    let classifySaved = false;
     const { panel, sent, calls, user } = await openBuilder({
       routes: {
         [`GET /workflows/${WF}/samples`]: async () => {
@@ -336,10 +338,21 @@ describe('builder test playback, pins and samples', () => {
                 node_id: 'issue_refund',
                 name: 'issue_refund',
               }),
+              ...(classifySaved
+                ? [summary({ id: 'smp_cls', kind: 'pin', node_id: 'classify', name: 'classify' })]
+                : []),
             ],
           });
         },
-        [`PUT /workflows/${WF}/pins/classify`]: () => json(200, {}),
+        [`PUT /workflows/${WF}/pins/classify`]: () => {
+          classifySaved = true;
+          return json(200, {});
+        },
+        [`GET /workflows/${WF}/samples/smp_cls`]: () =>
+          json(200, {
+            ...summary({ id: 'smp_cls', kind: 'pin', node_id: 'classify' }),
+            data: CLASSIFIED,
+          }),
         [`GET /workflows/${WF}/samples/smp_refund`]: () =>
           json(200, {
             ...summary({ id: 'smp_refund', kind: 'pin', node_id: 'issue_refund' }),
@@ -353,6 +366,78 @@ describe('builder test playback, pins and samples', () => {
     await waitFor(() => {
       expect(calledWith(calls, 'PUT', `/workflows/${WF}/pins/classify`)).toHaveLength(1);
     });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]).toMatchObject({
+      pins: { classify: CLASSIFIED, issue_refund: { result: false } },
+    });
+  });
+
+  it('REQ-335: a failed backlog pin write stays on the page and the other pins still save', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let stored: unknown[] = [];
+    const sent: unknown[] = [];
+    const { panel, calls, user } = await openBuilder({
+      routes: {
+        // Both steps are pinnable; the shared path's second step is a condition, which is not.
+        'POST /sandbox/simulate': (call) => {
+          sent.push(JSON.parse(call.body ?? 'null'));
+          return ndjson([
+            stepEvent(1, 'classify', 'ai', CLASSIFIED),
+            stepEvent(2, 'issue_refund', 'action', { result: false }),
+            {
+              type: 'end',
+              status: 'succeeded',
+              node_id: 'issue_refund',
+              steps_executed: 2,
+              at_ms: 3,
+            },
+          ]);
+        },
+        [`GET /workflows/${WF}/samples`]: async () => {
+          await held;
+          return json(200, { samples: stored });
+        },
+        [`PUT /workflows/${WF}/pins/classify`]: () => json(500, {}),
+        [`PUT /workflows/${WF}/pins/issue_refund`]: () => {
+          stored = [
+            summary({
+              id: 'smp_refund',
+              kind: 'pin',
+              node_id: 'issue_refund',
+              name: 'issue_refund',
+            }),
+          ];
+          return json(200, {});
+        },
+        [`GET /workflows/${WF}/samples/smp_refund`]: () =>
+          json(200, {
+            ...summary({ id: 'smp_refund', kind: 'pin', node_id: 'issue_refund' }),
+            data: { result: false },
+          }),
+      },
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await user.click(await within(panel).findByRole('button', { name: "Pin classify's output" }));
+    await user.click(
+      await within(panel).findByRole('button', { name: "Pin issue_refund's output" }),
+    );
+    release();
+    await waitFor(() => {
+      expect(calledWith(calls, 'PUT', `/workflows/${WF}/pins/issue_refund`)).toHaveLength(1);
+    });
+    // The read that follows the good write must not take the failed pin off the page.
+    await waitFor(() => {
+      expect(calledWith(calls, 'GET', `/workflows/${WF}/samples/smp_refund`)).toHaveLength(1);
+    });
+    const pins = await within(panel).findByRole('region', { name: 'Pinned outputs' });
+    expect(within(pins).getByRole('button', { name: 'Unpin classify' })).toBeInTheDocument();
+    expect(within(pins).getByRole('button', { name: 'Unpin issue_refund' })).toBeInTheDocument();
     await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
     await waitFor(() => {
       expect(sent).toHaveLength(2);
