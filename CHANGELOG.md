@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Console type scale gains `text-2xs` (11/16, the brand caption) and a ceiling on arbitrary font sizes; console source files over 700 lines are listed as debt and new ones fail a test (REQ-795, D-2604).
 - Console boxes have one home (REQ-795, D-2603): `components/card.ts` gives cards, menu popups and popovers their frame, and a ceiling test stops new hand-written frames.
 - Console field classes have one home (REQ-795, D-2602): the builder's seven input copies, the filter labels and the simulator's code fields use `components/field.ts`.
 - Console dialogs share one frame (REQ-795, D-2601): the glossary and both command palettes now spring in with a fading scrim like every other dialog, and the glossary's list scrolls under a fixed title.

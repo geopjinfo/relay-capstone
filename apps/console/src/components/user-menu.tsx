@@ -28,7 +28,7 @@ export function Avatar(props: { name: string }): JSX.Element {
     <span
       data-avatar=""
       aria-hidden="true"
-      className="grid size-6 shrink-0 place-items-center rounded-control bg-accent font-mono text-[11px] font-semibold text-on-primary"
+      className="grid size-6 shrink-0 place-items-center rounded-control bg-accent font-mono text-2xs font-semibold text-on-primary"
     >
       {initials(props.name)}
     </span>
