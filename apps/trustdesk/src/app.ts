@@ -42,7 +42,7 @@ const fail = (code: ShellErrorCode | 'invalid_request', message: string) => ({
   error: { code, message },
 });
 
-// Fastify's own messages can quote the body or the schema, so a client gets one fixed per status.
+// Fastify's parser and body errors can quote the request, so those get one message per status.
 const SHELL_MESSAGES: Readonly<Partial<Record<number, string>>> = {
   400: 'the request is malformed or invalid',
   413: 'the request body is too large',
@@ -65,9 +65,7 @@ export function buildApp(deps: AppDeps) {
     if (status === 500) req.log.error({ err }, 'request failed');
     const code =
       status === 413 ? 'request_too_large' : status === 500 ? 'internal' : 'invalid_request';
-    const message =
-      status === 500 ? 'internal error' : (SHELL_MESSAGES[status] ?? 'the request was refused');
-    return reply.code(status).send(fail(code, message));
+    return reply.code(status).send(fail(code, clientMessage(err, status)));
   });
   app.setNotFoundHandler((_req, reply) => reply.code(404).send(fail('not_found', 'no such route')));
   void app.register(swagger, {
@@ -108,4 +106,17 @@ export function buildApp(deps: AppDeps) {
     done();
   });
   return app;
+}
+
+/**
+ * Validation errors name schema paths, not values, and app errors carry their own message, so
+ * only Fastify's other errors (`FST_*`: bad JSON, body too large, wrong content type) are replaced.
+ */
+function clientMessage(err: FastifyError, status: number): string {
+  if (status === 500) return 'internal error';
+  // App errors can reach here without a code, whatever FastifyError's type says.
+  const code: unknown = err.code;
+  const fastifyOwn = typeof code === 'string' && code.startsWith('FST_');
+  if (err.validation !== undefined || !fastifyOwn) return err.message;
+  return SHELL_MESSAGES[status] ?? 'the request was refused';
 }

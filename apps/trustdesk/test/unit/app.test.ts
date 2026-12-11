@@ -133,6 +133,26 @@ describe('trustdesk http shell', () => {
       413,
       { error: { code: 'request_too_large', message: 'the request body is too large' } },
     ]);
+    const wrongType = await open.inject({
+      method: 'POST',
+      url: '/guard/check',
+      headers: { 'content-type': 'application/xml' },
+      payload: '<text>sk-live-secret</text>',
+    });
+    expect([wrongType.statusCode, wrongType.json()]).toEqual([
+      415,
+      { error: { code: 'invalid_request', message: 'the content type is not supported' } },
+    ]);
+    // A schema failure names the field, not its value, so its message is kept.
+    const invalid = await open.inject({
+      method: 'POST',
+      url: '/guard/check',
+      payload: { text: 7 },
+    });
+    expect(invalid.statusCode).toBe(400);
+    const { message } = invalid.json<{ error: { message: string } }>().error;
+    expect(message).not.toBe('the request is malformed or invalid');
+    expect(message).toContain('text');
   });
 
   it('REQ-540: serves its OpenAPI document, and the committed openapi.json matches it', async () => {
