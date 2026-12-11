@@ -193,6 +193,11 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
     async (role) => {
       open({}, withFirstOrg(MY_ORGS, { personal: true, role }));
       await pageHeading('Organization members');
+      expect(
+        await screen.findByText(
+          'Only the owner can make this personal organization a team and invite people.',
+        ),
+      ).toBeInTheDocument();
       expect(screen.queryByRole('form', { name: 'Make this a team' })).not.toBeInTheDocument();
     },
   );

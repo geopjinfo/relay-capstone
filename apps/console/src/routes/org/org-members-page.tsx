@@ -563,7 +563,9 @@ export function OrgMembersPage(): JSX.Element {
       )}
       {org?.personal === true ? (
         <p className="m-0 text-sm text-fg-muted">
-          Make this personal organization a team before inviting people.
+          {isOwner
+            ? 'Make this personal organization a team before inviting people.'
+            : 'Only the owner can make this personal organization a team and invite people.'}
         </p>
       ) : (
         <InviteForm workspaces={workspaces} busy={change.isPending} onInvite={run} />

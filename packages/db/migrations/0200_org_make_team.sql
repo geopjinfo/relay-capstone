@@ -158,16 +158,18 @@ BEGIN
                                          ORDER BY e->>'workspace_id')
                           FROM jsonb_array_elements(p_workspaces) e), '[]'::jsonb),
               p_user, p_expires_at);
-      SELECT id INTO v_audit_workspace FROM workspaces
-       WHERE org_id = p_org_id AND archived_at IS NULL ORDER BY created_at, id LIMIT 1;
-      IF v_was_personal IS TRUE AND v_audit_workspace IS NOT NULL THEN
-        INSERT INTO audit_events (
-          workspace_id, actor_type, actor_id, channel, area, action, target_type, target_id,
-          outcome, summary
-        ) VALUES (
-          v_audit_workspace, 'user', p_user, 'console', 'members', 'org_made_team', 'organization',
-          p_org_id, 'success', jsonb_build_object('personal', false)
-        );
+      IF v_was_personal IS TRUE THEN
+        SELECT id INTO v_audit_workspace FROM workspaces
+         WHERE org_id = p_org_id AND archived_at IS NULL ORDER BY created_at, id LIMIT 1;
+        IF v_audit_workspace IS NOT NULL THEN
+          INSERT INTO audit_events (
+            workspace_id, actor_type, actor_id, channel, area, action, target_type, target_id,
+            outcome, summary
+          ) VALUES (
+            v_audit_workspace, 'user', p_user, 'console', 'members', 'org_made_team',
+            'organization', p_org_id, 'success', jsonb_build_object('personal', false)
+          );
+        END IF;
       END IF;
       RETURN 'done';
     END

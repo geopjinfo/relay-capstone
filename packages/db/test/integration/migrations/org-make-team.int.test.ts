@@ -8,17 +8,26 @@ beforeAll(async () => {
   await db.pool.query(`
     INSERT INTO users (id, email, display_name) VALUES
       ('usr_team_owner', 'team-owner@example.com', 'Owner'),
-      ('usr_team_admin', 'team-admin@example.com', 'Admin');
+      ('usr_team_admin', 'team-admin@example.com', 'Admin'),
+      ('usr_admin_inviter', 'admin-inviter@example.com', 'Admin inviter');
     INSERT INTO organizations (id, name, slug, personal) VALUES
       ('org_make_team', 'Personal', 'make-team', true),
-      ('org_invite_team', 'Invite Personal', 'invite-team', true);
+      ('org_invite_team', 'Invite Personal', 'invite-team', true),
+      ('org_admin_invite', 'Admin Invite', 'admin-invite', true);
     INSERT INTO workspaces (id, org_id, name, slug) VALUES
       ('ws_make_team', 'org_make_team', 'Default', 'default'),
       ('ws_invite_team', 'org_invite_team', 'Default', 'default');
+    -- The oldest workspace is archived, so the audit row goes to the oldest live one.
+    INSERT INTO workspaces (id, org_id, name, slug, created_at, archived_at) VALUES
+      ('ws_admin_old', 'org_admin_invite', 'Old', 'old', now() - interval '3 days', now()),
+      ('ws_admin_live', 'org_admin_invite', 'Live', 'live', now() - interval '2 days', NULL),
+      ('ws_admin_new', 'org_admin_invite', 'New', 'new', now() - interval '1 day', NULL);
     INSERT INTO org_memberships (user_id, org_id, role) VALUES
       ('usr_team_owner', 'org_make_team', 'owner'),
       ('usr_team_admin', 'org_make_team', 'admin'),
-      ('usr_team_owner', 'org_invite_team', 'owner');
+      ('usr_team_owner', 'org_invite_team', 'owner'),
+      ('usr_team_owner', 'org_admin_invite', 'owner'),
+      ('usr_admin_inviter', 'org_admin_invite', 'admin');
   `);
 });
 
@@ -111,4 +120,36 @@ it('REQ-734: relay_create_org_invite clears personal and audits in the same tran
     action: 'org_made_team',
     summary: { personal: false },
   });
+});
+
+it('REQ-734: an admin invite clears personal too, audited in the oldest live workspace', async () => {
+  const made = await db.pool.query(
+    `SELECT relay_create_org_invite(
+       'usr_admin_inviter', 'org_admin_invite', 'inv_AdminTeam', 'joiner@example.com', 'member',
+       '[]'::jsonb, now() + interval '7 days'
+     ) AS result`,
+  );
+  expect(made.rows[0]).toEqual({ result: 'done' });
+  const org = await db.pool.query(
+    `SELECT personal FROM organizations WHERE id = 'org_admin_invite'`,
+  );
+  expect(org.rows[0]).toEqual({ personal: false });
+  const audit = await db.pool.query(
+    `SELECT workspace_id, actor_id FROM audit_events
+      WHERE target_id = 'org_admin_invite' AND action = 'org_made_team'`,
+  );
+  expect(audit.rows).toEqual([{ workspace_id: 'ws_admin_live', actor_id: 'usr_admin_inviter' }]);
+
+  // A second invite finds a team org and writes nothing more.
+  await db.pool.query(
+    `SELECT relay_create_org_invite(
+       'usr_admin_inviter', 'org_admin_invite', 'inv_AdminTeam2', 'second@example.com', 'member',
+       '[]'::jsonb, now() + interval '7 days'
+     )`,
+  );
+  const again = await db.pool.query(
+    `SELECT count(*)::int AS n FROM audit_events
+      WHERE target_id = 'org_admin_invite' AND action = 'org_made_team'`,
+  );
+  expect(again.rows[0]).toEqual({ n: 1 });
 });
