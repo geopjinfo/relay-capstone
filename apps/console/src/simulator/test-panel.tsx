@@ -40,6 +40,11 @@ export interface SimulationResult {
   readonly definition: WorkflowDefinition;
   /** How many events the canvas shows: playback steps through them. */
   readonly shown: number;
+  /**
+   * The request behind it, so a test case saves exactly what ran; null when a case can't repeat
+   * it. Kept with the result, not the panel, so the save form outlasts a remount.
+   */
+  readonly request: SimulateRequest | null;
 }
 
 /** "category: refund_request, complaint or question", from the step's output schema enums. */
@@ -202,11 +207,6 @@ export function TestPanel(props: {
   const [personal, setPersonal] = useState(true);
   const sampleId = useId();
   const nameId = useId();
-  // The request behind the result on screen, so a test case saves exactly what ran.
-  const [ran, setRan] = useState<{
-    events: readonly SimulationEvent[];
-    body: SimulateRequest;
-  } | null>(null);
   const [caseName, setCaseName] = useState('');
   const [savingCase, setSavingCase] = useState(false);
   const [savedCase, setSavedCase] = useState<string | null>(null);
@@ -252,9 +252,9 @@ export function TestPanel(props: {
       setLiveResult(live);
       // A one-step run replays the last result, and a live run's answers came from the model,
       // not the body's AI settings, so neither is a run a test case can repeat.
-      setRan(mode.kind === 'step' || live ? null : { events, body: built.body });
+      const request = mode.kind === 'step' || live ? null : built.body;
       setSavedCase(null);
-      onResult({ events, definition, shown: events.length });
+      onResult({ events, definition, shown: events.length, request });
       return true;
     } catch (error) {
       if (!controller.signal.aborted) setProblem({ error });
@@ -395,7 +395,8 @@ export function TestPanel(props: {
   };
 
   const saveCase = (): void => {
-    if (storeId === null || ran === null || savingCase) return;
+    const ran = result?.request;
+    if (storeId === null || result === null || ran == null || savingCase) return;
     const name = caseName;
     setSavedCase(null);
     if (!TEST_CASE_NAME.test(name)) {
@@ -406,9 +407,9 @@ export function TestPanel(props: {
     }
     const nodes = catalog.data?.nodes;
     const file = caseFromRun(
-      ran.body,
-      ran.events,
-      nodes === undefined ? null : sendingNodes(ran.body.definition, nodes),
+      ran,
+      result.events,
+      nodes === undefined ? null : sendingNodes(ran.definition, nodes),
     );
     setSavingCase(true);
     void attempt(async () => {
@@ -443,8 +444,7 @@ export function TestPanel(props: {
   // The api runs a saved case against the stored definition, so a case made from an unpublished
   // draft would fail there. Same test as publish's, so publishing always clears it.
   const { saved } = props;
-  const saveable =
-    storeId !== null && result !== null && !stale && ran !== null && ran.events === result.events;
+  const saveable = storeId !== null && result !== null && !stale && result.request !== null;
   // Diffed only once there is a result to save: a 200-step diff on every key press is what made
   // typing in a large workflow slow (D-1902).
   const draftIsStored = useMemo(
