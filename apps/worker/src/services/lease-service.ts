@@ -1,11 +1,12 @@
-import type {
-  ClaimFilter,
-  ClaimOutcome,
-  JobRepository,
-  RunRepository,
-  StepRepository,
-  UnitOfWork,
-  WaitpointRepository,
+import {
+  isDatabaseFailure,
+  type ClaimFilter,
+  type ClaimOutcome,
+  type JobRepository,
+  type RunRepository,
+  type StepRepository,
+  type UnitOfWork,
+  type WaitpointRepository,
 } from '@relay/db';
 import {
   DomainError,
@@ -264,11 +265,12 @@ export function createLeaseService(
       }
       const err = renewal.reason;
       const lost = err instanceof LeaseLostError;
+      if (!lost && !isDatabaseFailure(err)) throw err;
       if (!lost) live.push(lease);
       deps.log.warn(
         { run_id: lease.runId, lease_version: lease.leaseVersion, err },
         lost
-          ? 'lease lapsed while the batch ended capped runs; another worker holds it'
+          ? 'lease lost while the batch ended capped runs (reclaimed or released)'
           : 'renewing a batch lease after ending capped runs failed; its heartbeat retries',
       );
     }

@@ -1,7 +1,7 @@
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClaimContended, ClaimOutcome, JobRepository, UnitOfWork } from '@relay/db';
-import { LeaseLostError } from '@relay/engine';
+import { DatabaseFailureError, LeaseLostError } from '@relay/engine';
 import { createLeaseService, type LeaseRepositories } from '../../../src/services/lease-service.js';
 import { ALL_WORKSPACES, workerScope } from '../../../src/tenancy/worker-scope.js';
 
@@ -196,7 +196,7 @@ describe('lease service workspace scope', () => {
       lease.runId === 'run_lost'
         ? Promise.reject(new LeaseLostError(lease.runId, lease.leaseVersion))
         : lease.runId === 'run_blip'
-          ? Promise.reject(new Error('connection reset'))
+          ? Promise.reject(new DatabaseFailureError('connection reset'))
           : Promise.resolve(),
     );
     const repos: LeaseRepositories = {
@@ -225,6 +225,31 @@ describe('lease service workspace scope', () => {
     const leases = createLeaseService(uow, keyed, { log: silent });
     expect((await leases.claimMany(4)).map((l) => l.runId)).toEqual(['run_blip', 'run_ok']);
     expect(heartbeat.mock.calls.map(([l]) => l.runId)).toEqual(['run_lost', 'run_blip', 'run_ok']);
+  });
+
+  it('REQ-645: after ending capped runs a non-database renewal error rejects the batch', async () => {
+    const renewalError = new Error('bad workspace scope');
+    const unused = (): Promise<never> => Promise.reject(new Error('not used by a claim'));
+    const repos: LeaseRepositories = {
+      jobs: {
+        claimKeyed: unused,
+        claimNext: unused,
+        claimFair: unused,
+        claimBatch: () =>
+          Promise.resolve([{ ...claimed('run_capped'), reclaimCount: 6 }, claimed('run_bug')]),
+        heartbeat: () => Promise.reject(renewalError),
+        release: unused,
+        fence: () => Promise.resolve(),
+        finish: () => Promise.resolve(),
+        releaseAfterError: unused,
+      },
+      runs: { advance: () => Promise.resolve(), load: unused },
+      steps: { closeOpen: () => Promise.resolve(0), findOpen: unused },
+      waitpoints: { closeOpen: () => Promise.resolve(0) },
+    };
+    const uow: UnitOfWork<LeaseRepositories> = { transaction: (fn) => fn(repos) };
+    const leases = createLeaseService(uow, keyed, { log: silent });
+    await expect(leases.claimMany(2)).rejects.toBe(renewalError);
   });
 
   it('REQ-645: a batch with no capped run hands its leases out without renewing them', async () => {
