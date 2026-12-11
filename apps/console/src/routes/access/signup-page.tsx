@@ -128,13 +128,16 @@ export function SignupPage(props: {
   };
 
   return (
-    <AccessLayout title="Create your Relay account">
+    <AccessLayout title="Create your Relay account" signupArt>
       {props.inviteToken !== null && (
         <p>You&apos;re joining from an invite, so no new organization is made for you.</p>
       )}
       <FailureLine text={props.providerFailure ?? null} />
       {providerSignup && (
-        <ul className="grid gap-2" aria-label="Sign up with a provider">
+        <ul
+          className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2"
+          aria-label="Sign up with a provider"
+        >
           {options.providers.map((provider) => (
             <li key={provider}>
               <ProviderLink

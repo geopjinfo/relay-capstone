@@ -292,6 +292,15 @@ describe('REQ-438: AI providers and budgets in Admin', () => {
     const cap = within(screen.getByRole('article', { name: 'Cap on each run' }));
     expect(cap.getByText('$0.25')).toBeInTheDocument();
     expect(cap.queryByText('Spent this month')).not.toBeInTheDocument();
+    // D-2489: one Budgets panel with a usage link, and a meter where spend is known.
+    expect(within(budgetList).getByRole('link', { name: 'See usage' })).toHaveAttribute(
+      'href',
+      '#/ai/usage',
+    );
+    expect(workspace.getByRole('meter', { name: 'Workspace monthly budget spent' })).toHaveValue(
+      12345678,
+    );
+    expect(cap.queryByRole('meter')).toBeNull();
 
     const form = within(screen.getByRole('form', { name: 'Set a budget' }));
     await user.selectOptions(form.getByLabelText('Applies to'), 'One workflow, per month');

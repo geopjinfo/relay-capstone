@@ -31,6 +31,15 @@ const routes: Record<string, Responder> = {
   'GET /settings/retention': () => settings(90),
 };
 
+it('REQ-441: retention and both erasures are titled panels', async () => {
+  renderSignedIn({ hash: '#/settings/admin/data', routes });
+  expect(await screen.findByRole('region', { name: 'Run retention' })).toHaveAttribute(
+    'data-panel',
+  );
+  expect(screen.getByRole('region', { name: 'Erase by run ID' })).toHaveAttribute('data-panel');
+  expect(screen.getByRole('region', { name: 'Erase by subject' })).toHaveAttribute('data-panel');
+});
+
 it('REQ-441: Data navigation shows the current setting and saves days or keeps runs indefinitely', async () => {
   const user = userEvent.setup();
   const { calls } = renderSignedIn({

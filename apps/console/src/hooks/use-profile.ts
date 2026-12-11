@@ -213,6 +213,12 @@ export function useAiUsageNav(signedIn: boolean): boolean {
   return signedIn && costLedgerEnabled(boot);
 }
 
+/** Whether the AI request log (REQ-419) opens here: a signed-in session with the gateway on. */
+export function useAiRequestLogNav(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return signedIn && aiGatewayEnabled(boot);
+}
+
 /**
  * Whether spend flags apply here, for a caller that must not read "not known yet" as "off"
  * (REQ-598): the overview's all-clear waits for the flags, and a failed flags read is no

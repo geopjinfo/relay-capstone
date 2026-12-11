@@ -13,7 +13,7 @@ import {
   useBillingRedirect,
 } from '../../hooks/use-billing.js';
 import { IntervalPicker, IntervalSwitch } from './billing-interval.js';
-import { SETTINGS_CARD } from '../settings-controls.js';
+import { Panel } from '../../components/panel.js';
 
 // Matches the api's dunning grace (REQ-773): after it the org is read-only until paid.
 const GRACE_DAYS = 7;
@@ -88,7 +88,7 @@ export function BillingPage(): JSX.Element {
   );
 
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-5">
       {outcome !== null && (
         <p role="status" className="m-0">
           {outcome === 'done' && state.status === 'active'
@@ -96,10 +96,11 @@ export function BillingPage(): JSX.Element {
             : RETURNED[outcome]}
         </p>
       )}
-      <section aria-labelledby="billing-plan" className={SETTINGS_CARD}>
-        <h2 id="billing-plan" className="m-0 text-base">
-          {state.status === 'active' || state.status === 'past_due' ? 'Team plan' : 'Free plan'}
-        </h2>
+      <Panel
+        titleId="billing-plan"
+        title={state.status === 'active' || state.status === 'past_due' ? 'Team plan' : 'Free plan'}
+        actions={<span className="label-caps text-fg-subtle">Current plan</span>}
+      >
         {state.status === 'none' && (
           <p className="m-0">
             Team raises the limits on runs, members and AI spend. Payment happens on Stripe, so card
@@ -178,7 +179,7 @@ export function BillingPage(): JSX.Element {
         ) : (
           redirect.error !== null && <ErrorBanner error={redirect.error} />
         )}
-      </section>
+      </Panel>
       <p className="m-0 text-sm text-fg-muted">
         This period’s use against the plan is in{' '}
         <Link to="/settings/admin/$page" params={{ page: 'usage' }}>

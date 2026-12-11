@@ -47,13 +47,34 @@ describe('v3 account settings (REQ-726)', () => {
   it('REQ-726: shows the email, sign-in methods and a two-step requirement', async () => {
     open();
     await pageHeading('Account');
-    expect(await screen.findByText(/ops@example.com/)).toBeInTheDocument();
+    expect(await screen.findByText('Account · ops@example.com')).toBeInTheDocument();
+    expect(screen.getByText(/^ops@example.com/, { selector: 'span' })).toBeInTheDocument();
     expect(screen.getByText('(verified)')).toBeInTheDocument();
     expect(screen.getByText('GitHub: ops@users.example.com')).toBeInTheDocument();
     expect(
       screen.getByText(/an organization you share with others, asks for it/),
     ).toBeInTheDocument();
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-726: frames account settings in preview panels', async () => {
+    open();
+    await pageHeading('Account');
+    expect(await screen.findByText('Account · ops@example.com')).toBeInTheDocument();
+    expect(screen.getByText('Applies everywhere you sign in.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Profile' })).toHaveAttribute('data-panel', '');
+    expect(screen.getByRole('region', { name: 'Password and two-step sign-in' })).toHaveAttribute(
+      'data-panel',
+      '',
+    );
+    expect(screen.getByRole('region', { name: 'Sign-in methods' })).toHaveAttribute(
+      'data-panel',
+      '',
+    );
+    expect(screen.getByRole('region', { name: 'Delete account' })).toHaveAttribute(
+      'data-panel',
+      '',
+    );
   });
 
   it('REQ-726: the user menu opens Account', async () => {

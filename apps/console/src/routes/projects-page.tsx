@@ -4,6 +4,7 @@ import { childrenOf, parentChoices } from '../app/project-tree.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { Panel, PANEL_LIST, PANEL_ROW } from '../components/panel.js';
 import { Loading } from '../components/loading.js';
 import { useProjects, useProjectWrites } from '../hooks/use-projects.js';
 import { ProjectAccess } from './project-access.js';
@@ -64,10 +65,10 @@ function ProjectBranch(props: {
   return (
     <ul
       aria-label={label}
-      className={`m-0 grid list-none gap-2 p-0 ${parent === null ? '' : 'mt-2 ms-6'}`}
+      className={`m-0 list-none p-0 ${parent === null ? PANEL_LIST : 'mt-2 ms-6 grid gap-2 border-l border-border ps-3'}`}
     >
       {projects.map((project) => (
-        <li key={project.id} className="rounded-control border border-border bg-surface p-2">
+        <li key={project.id} className={parent === null ? PANEL_ROW : ''}>
           {render(project)}
           <ProjectBranch parent={project.id} tree={tree} render={render} />
         </li>
@@ -147,7 +148,7 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
   function renderProject(project: Project): JSX.Element {
     if (!writable)
       return (
-        <span>
+        <span className="font-medium">
           {project.name}
           {project.is_default && <span className="text-fg-muted"> (default)</span>}
         </span>
@@ -203,7 +204,7 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
 
   return (
     <>
-      <p className="m-0 text-fg-muted">
+      <p className="m-0 text-sm text-fg-muted">
         Projects hold workflows like folders and nest up to five levels deep.
       </p>
       {notice !== null && (
@@ -212,25 +213,34 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
         </p>
       )}
       {error !== null && <ErrorBanner error={error} />}
-      <ProjectBranch label="Projects" parent={null} tree={tree} render={renderProject} />
+      <Panel
+        titleId="projects-tree"
+        title="All projects"
+        flush
+        actions={
+          <span className="text-sm text-fg-subtle">
+            {all.length === 1 ? '1 project' : `${String(all.length)} projects`}
+          </span>
+        }
+      >
+        <ProjectBranch label="Projects" parent={null} tree={tree} render={renderProject} />
+      </Panel>
       {writable && (
-        <form
-          onSubmit={submitCreate}
-          className="grid justify-items-start gap-2 rounded-control border border-border bg-surface p-3"
-        >
-          <h2 className="m-0">New project</h2>
-          <label className="grid gap-1">
-            Project name
-            <input name="name" required maxLength={120} className={CONTROL} />
-          </label>
-          <label className="grid gap-1">
-            Inside
-            <ParentField projects={all} moving={null} value={ROOT} />
-          </label>
-          <Button type="submit" disabled={pending}>
-            Create project
-          </Button>
-        </form>
+        <Panel titleId="projects-new" title="New project">
+          <form onSubmit={submitCreate} className="flex flex-wrap items-end gap-3">
+            <label className="grid min-w-0 flex-[1_1_14rem] gap-1 text-sm">
+              Project name
+              <input name="name" required maxLength={120} className={CONTROL} />
+            </label>
+            <label className="grid gap-1 text-sm">
+              Inside
+              <ParentField projects={all} moving={null} value={ROOT} />
+            </label>
+            <Button type="submit" disabled={pending}>
+              Create project
+            </Button>
+          </form>
+        </Panel>
       )}
       <ConfirmDialog
         copy={

@@ -6,6 +6,7 @@ import { EmptyState } from '../../components/empty-state.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { PageHeader } from '../../components/page-header.js';
+import { Panel } from '../../components/panel.js';
 import { Time } from '../../components/time.js';
 import { useOperatorOrg } from '../../hooks/use-operator.js';
 import { formatUsage } from '../org/usage-page.js';
@@ -15,6 +16,37 @@ import { SupportSection, type OpenRun } from './support-reads.js';
 import { operatorRefusal, SuspendControl } from './suspend-control.js';
 
 const NOT_FOUND = 'No such organization, or you aren’t a platform operator.';
+
+function Facts(props: { org: OperatorOrg }): JSX.Element {
+  const { org } = props;
+  return (
+    <Panel titleId="operator-facts-title" title="Organization facts">
+      <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+        <dt className="text-fg-subtle">Plan</dt>
+        <dd className="m-0 font-mono">{org.plan_key ?? 'none'}</dd>
+        <dt className="text-fg-subtle">Created</dt>
+        <dd className="m-0">
+          <Time value={org.created_at} />
+        </dd>
+        <dt className="text-fg-subtle">State</dt>
+        <dd className="m-0">
+          {org.suspended ? (
+            <span className="text-danger-text" role="status">
+              Suspended since <Time value={org.suspended_at} />
+              {org.suspended_reason !== null && <>: {org.suspended_reason}</>}
+            </span>
+          ) : (
+            <span role="status">Active.</span>
+          )}
+        </dd>
+        <dt className="text-fg-subtle">Workspaces</dt>
+        <dd className="m-0 font-mono">{org.workspaces.toLocaleString('en-US')}</dd>
+        <dt className="text-fg-subtle">Members</dt>
+        <dd className="m-0 font-mono">{org.members.toLocaleString('en-US')}</dd>
+      </dl>
+    </Panel>
+  );
+}
 
 function Usage(props: { org: OperatorOrg }): JSX.Element {
   const { org } = props;
@@ -26,11 +58,11 @@ function Usage(props: { org: OperatorOrg }): JSX.Element {
     ['Members', org.members.toLocaleString('en-US')],
   ];
   return (
-    <section aria-labelledby="operator-usage-title" className="grid gap-2">
-      <h2 id="operator-usage-title" className="m-0 text-base">
-        Usage this month
-      </h2>
-      <p className="m-0 text-sm text-fg-muted">Counted from {org.usage.since} (UTC).</p>
+    <Panel
+      titleId="operator-usage-title"
+      title="Usage this month"
+      actions={<span className="text-sm text-fg-muted">Counted from {org.usage.since} (UTC).</span>}
+    >
       <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2">
         {rows.map(([label, value]) => (
           <div key={label} className="rounded-control border border-border bg-surface p-3">
@@ -39,7 +71,7 @@ function Usage(props: { org: OperatorOrg }): JSX.Element {
           </div>
         ))}
       </dl>
-    </section>
+    </Panel>
   );
 }
 
@@ -60,7 +92,11 @@ export function OperatorOrgPage(props: { orgId: string; run: OpenRun | null }): 
   if (org.isError)
     return (
       <section aria-labelledby="operator-org-title" className="grid gap-3">
-        <PageHeader titleId="operator-org-title" title={props.orgId} eyebrow="Operator" />
+        <PageHeader
+          titleId="operator-org-title"
+          title={props.orgId}
+          eyebrow={`Operator · ${props.orgId}`}
+        />
         {operatorRefusal(org.error, NOT_FOUND) ?? (
           <ErrorBanner error={org.error} onRetry={() => void org.refetch()} />
         )}
@@ -81,21 +117,7 @@ export function OperatorOrgPage(props: { orgId: string; run: OpenRun | null }): 
           </>
         }
       />
-      <div className="grid gap-1">
-        <p className="m-0">
-          Plan <strong>{data.plan_key ?? 'none'}</strong>, created <Time value={data.created_at} />.
-        </p>
-        {data.suspended ? (
-          <p className="m-0 text-danger-text" role="status">
-            Suspended since <Time value={data.suspended_at} />
-            {data.suspended_reason !== null && <>: {data.suspended_reason}</>}
-          </p>
-        ) : (
-          <p className="m-0" role="status">
-            Active.
-          </p>
-        )}
-      </div>
+      <Facts org={data} />
       <Usage org={data} />
       <LimitsSection org={data} />
       <ActiveGrantPanel grant={data.active_grant} />
@@ -103,18 +125,10 @@ export function OperatorOrgPage(props: { orgId: string; run: OpenRun | null }): 
       {reading ? (
         <SupportSection orgId={data.id} run={props.run} />
       ) : (
-        <section aria-labelledby="operator-support-title" className="grid gap-2">
-          <h2 id="operator-support-title" className="m-0 text-base">
-            Support access
-          </h2>
-          <EmptyState title="Not read yet">
-            <p>
-              With the org&apos;s support access you can read its workflows, recent runs and run
-              steps: metadata only, never inputs, outputs or definitions. Each read is recorded in
-              the audit log of every workspace it reads.
-            </p>
-          </EmptyState>
-          <div>
+        <Panel
+          titleId="operator-support-title"
+          title="Support access"
+          actions={
             <Button
               variant="secondary"
               onClick={() => {
@@ -123,8 +137,16 @@ export function OperatorOrgPage(props: { orgId: string; run: OpenRun | null }): 
             >
               Read under support access
             </Button>
-          </div>
-        </section>
+          }
+        >
+          <EmptyState title="Not read yet">
+            <p>
+              With the org&apos;s support access you can read its workflows, recent runs and run
+              steps: metadata only, never inputs, outputs or definitions. Each read is recorded in
+              the audit log of every workspace it reads.
+            </p>
+          </EmptyState>
+        </Panel>
       )}
     </section>
   );

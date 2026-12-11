@@ -2,13 +2,18 @@ import type { EmailTokenError } from '@relay/contract';
 import { MIN_PASSWORD_LENGTH } from '@relay/contract/tenancy-rules';
 import { useEffect, useId, useRef, type JSX, type ReactNode, type Ref } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
+import { AuthFrame, AuthTitle } from './auth-frame.js';
 
 /**
- * The signed-out pages share the sign-in page's narrow column and one heading. When a step
- * swaps the page (sent, confirmed, joined), focus moves to the new heading so a screen reader
- * reads where the user now is instead of staying on a button that is gone.
+ * The signed-out pages share one frame and one heading. When a step swaps the page (sent,
+ * confirmed, joined), focus moves to the new heading so a screen reader reads where the user
+ * now is instead of staying on a button that is gone.
  */
-export function AccessLayout(props: { title: string; children: ReactNode }): JSX.Element {
+export function AccessLayout(props: {
+  title: string;
+  children: ReactNode;
+  signupArt?: boolean;
+}): JSX.Element {
   const heading = useRef<HTMLHeadingElement>(null);
   const shown = useRef<string | null>(null);
   useEffect(() => {
@@ -16,12 +21,10 @@ export function AccessLayout(props: { title: string; children: ReactNode }): JSX
     shown.current = props.title;
   }, [props.title]);
   return (
-    <main className="mx-auto grid max-w-[28rem] gap-4 px-4 py-8">
-      <h1 ref={heading} tabIndex={-1} className="outline-none">
-        {props.title}
-      </h1>
+    <AuthFrame shell="access" signupArt={props.signupArt === true}>
+      <AuthTitle headingRef={heading}>{props.title}</AuthTitle>
       {props.children}
-    </main>
+    </AuthFrame>
   );
 }
 
@@ -49,7 +52,7 @@ export function StepStrip(props: { step: 1 | 2 | 3 }): JSX.Element {
         <li
           key={name}
           aria-current={index + 1 === props.step ? 'step' : undefined}
-          className={`block h-[3px] rounded-full ${index < props.step ? 'bg-accent' : 'bg-border'}`}
+          className={`block h-[3px] rounded-control ${index < props.step ? 'bg-accent' : 'bg-border'}`}
         >
           <span className="sr-only">
             Step {index + 1} of 3: {name}
@@ -95,6 +98,7 @@ export function Field({
       <input
         ref={ref}
         id={id}
+        className="w-full"
         type={props.type ?? 'text'}
         autoComplete={props.autoComplete}
         required

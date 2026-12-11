@@ -9,6 +9,7 @@ import { ApiError } from '../../api/api-fetch.js';
 import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
+import { Panel } from '../../components/panel.js';
 import { Time } from '../../components/time.js';
 import {
   currentSpace,
@@ -65,10 +66,7 @@ function DomainSteps(props: { status: readonly AccessDomainStatus[] }): JSX.Elem
   const open = props.status.filter((d) => d.state === 'pending' || d.state === 'unclaimed');
   if (open.length === 0) return null;
   return (
-    <section className={SETTINGS_CARD} aria-labelledby="access-domain-steps">
-      <h2 id="access-domain-steps" className="m-0 text-base">
-        Domains not proved yet
-      </h2>
+    <Panel titleId="access-domain-steps" title="Domains not proved yet">
       <p className="m-0 text-sm text-fg-muted">
         People on these domains can&apos;t join until the organization proves it owns them.
       </p>
@@ -93,7 +91,7 @@ function DomainSteps(props: { status: readonly AccessDomainStatus[] }): JSX.Elem
           ),
         )}
       </ul>
-    </section>
+    </Panel>
   );
 }
 
@@ -166,7 +164,7 @@ function PolicyForm(props: {
       )}
       <fieldset className={SETTINGS_CARD} disabled={locked}>
         <legend className="label-caps">Who may join</legend>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2">
           {modes.map((m) => (
             <label
               key={m.mode}
@@ -280,8 +278,7 @@ function PolicyForm(props: {
 function Sso(props: { sso: AccessPolicy['sso'] }): JSX.Element {
   const { sso } = props;
   return (
-    <section className={SETTINGS_CARD} aria-label="Single sign-on">
-      <h2 className="m-0 text-base">Single sign-on</h2>
+    <Panel titleId="access-sso" title="Single sign-on">
       {sso.provider === 'none' ? (
         <p className="m-0">No SSO provider is set.</p>
       ) : (
@@ -293,7 +290,7 @@ function Sso(props: { sso: AccessPolicy['sso'] }): JSX.Element {
             : 'Members can also sign in with a password.'}
         </p>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -312,7 +309,7 @@ function PolicyView(props: {
   if (policy.data === null)
     return <p>Choosing who may join needs a newer Relay api. Until then, people join by invite.</p>;
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-5">
       <PolicyForm policy={policy.data} writable={props.writable} orgSlug={props.orgSlug} />
       <DomainSteps status={policy.data.domain_status} />
       <Sso sso={policy.data.sso} />

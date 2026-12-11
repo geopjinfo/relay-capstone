@@ -167,14 +167,23 @@ function RunRow(props: {
         </span>
       </td>
       <td role="cell" data-label="Run" className={`${CELL} md:whitespace-nowrap`}>
-        <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
+        {simple ? (
+          // The Simple view (REQ-359) keeps ids out of sight; the link's name still carries it.
+          <a href={hrefFor({ name: 'run', runId: run.run_id })}>
+            Open run<span className="visually-hidden"> {run.run_id}</span>
+          </a>
+        ) : (
+          <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
+        )}
       </td>
       <td role="cell" data-label="Workflow" className={CELL}>
         <span className="grid">
           <span className="font-medium">{run.workflow_name}</span>
-          <span className="font-mono text-xs text-fg-muted md:whitespace-nowrap">
-            {run.workflow_id}
-          </span>
+          {!simple && (
+            <span className="font-mono text-xs text-fg-muted md:whitespace-nowrap">
+              {run.workflow_id}
+            </span>
+          )}
         </span>
       </td>
       {/* The time may wrap under its date, so the Steps column fits beside the facets at 1440. */}

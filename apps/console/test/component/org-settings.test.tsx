@@ -97,6 +97,18 @@ describe('v3 usage and limits (REQ-755)', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  it('REQ-755: each metric is a tile with its amount, its share of the limit and the plan', async () => {
+    open('usage', {
+      'GET /me/orgs': () => json(200, MY_ORGS),
+      'GET /orgs/acme/usage': () => json(200, USAGE),
+    });
+    await pageHeading('Usage and limits');
+    const runs = within(await screen.findByRole('region', { name: 'Runs' }));
+    expect(runs.getByText('85%')).toBeInTheDocument();
+    expect(runs.getByText(`of 10,000 on ${USAGE.plan}`)).toBeInTheDocument();
+    expect(screen.getByText('Billing period')).toBeInTheDocument();
+  });
+
   it('REQ-755: each limited line says what happens at 100%', async () => {
     const usage: OrgUsage = {
       ...USAGE,

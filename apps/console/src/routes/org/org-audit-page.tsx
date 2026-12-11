@@ -8,6 +8,7 @@ import { AuditTable } from '../../components/audit-table.js';
 import { Button, buttonClass } from '../../components/button.js';
 import { EmptyState } from '../../components/empty-state.js';
 import { ErrorBanner } from '../../components/error-banner.js';
+import { Panel, PANEL_PAD } from '../../components/panel.js';
 import { Loading } from '../../components/loading.js';
 import { orgAuditExportHref, useOrgAuditHistory } from '../../hooks/use-audit.js';
 import { currentSpace, useActiveWorkspace, useMyOrgs } from '../../hooks/use-org-settings.js';
@@ -78,7 +79,7 @@ export function OrgAuditPage(): JSX.Element {
   if (refusal !== null && !filtered) return <p>{refusal}</p>;
 
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 gap-5">
       <AuditFacets filter={filter} onChange={set} />
       <form
         role="search"
@@ -172,34 +173,58 @@ export function OrgAuditPage(): JSX.Element {
           </p>
         )}
       </form>
-      {history.isPending && <Loading />}
       {refusal !== null && <p>{refusal}</p>}
-      {history.error !== null && refusal === null && <ErrorBanner error={history.error} />}
-      {history.isSuccess && history.events.length === 0 && (
-        <EmptyState title="No org events match these filters">
-          {filtered
-            ? 'No audit event in the org matches these filters.'
-            : 'Sign-ins, changes and exports in any workspace will be recorded here.'}
-        </EmptyState>
-      )}
-      {history.events.length > 0 && (
-        <AuditTable
-          events={history.events}
-          caption="Org audit events, newest first"
-          workspaceLabel={(event) => names.get(event.workspace_id) ?? event.workspace_id}
-        />
-      )}
-      {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
-      {history.hasMore && (
-        <Button
-          variant="secondary"
-          className="justify-self-start"
-          onClick={history.loadMore}
-          disabled={history.loadingMore}
-        >
-          {history.loadingMore ? 'Loading more...' : 'Load more'}
-        </Button>
-      )}
+      <Panel
+        titleId="org-audit-events"
+        title="Events"
+        flush
+        actions={
+          history.events.length > 0 && (
+            <span className="text-sm text-fg-subtle">
+              {history.events.length.toLocaleString('en-US')} loaded
+            </span>
+          )
+        }
+      >
+        {history.isPending && (
+          <div className={PANEL_PAD}>
+            <Loading />
+          </div>
+        )}
+        {history.error !== null && refusal === null && (
+          <div className={PANEL_PAD}>
+            <ErrorBanner error={history.error} />
+          </div>
+        )}
+        {history.isSuccess && history.events.length === 0 && (
+          <div className={PANEL_PAD}>
+            <EmptyState title="No org events match these filters">
+              {filtered
+                ? 'No audit event in the org matches these filters.'
+                : 'Sign-ins, changes and exports in any workspace will be recorded here.'}
+            </EmptyState>
+          </div>
+        )}
+        {history.events.length > 0 && (
+          <AuditTable
+            events={history.events}
+            caption="Org audit events, newest first"
+            workspaceLabel={(event) => names.get(event.workspace_id) ?? event.workspace_id}
+          />
+        )}
+        {history.loadMoreError !== null && (
+          <div className={PANEL_PAD}>
+            <ErrorBanner error={history.loadMoreError} />
+          </div>
+        )}
+        {history.hasMore && (
+          <div className={`border-t border-border ${PANEL_PAD}`}>
+            <Button variant="secondary" onClick={history.loadMore} disabled={history.loadingMore}>
+              {history.loadingMore ? 'Loading more...' : 'Load more'}
+            </Button>
+          </div>
+        )}
+      </Panel>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import type { OperatorActiveGrant, SupportGrantState } from '@relay/contract';
 import type { JSX } from 'react';
 import { EmptyState } from '../../components/empty-state.js';
 import { ErrorBanner } from '../../components/error-banner.js';
+import { Panel } from '../../components/panel.js';
 import { Time } from '../../components/time.js';
 import { useGrantHistory } from '../../hooks/use-operator.js';
 
@@ -33,27 +34,24 @@ export function SupportActiveBadge(): JSX.Element {
 export function ActiveGrantPanel(props: { grant: OperatorActiveGrant | null }): JSX.Element {
   const { grant } = props;
   return (
-    <section aria-labelledby="operator-grant-title" className="grid gap-2">
-      <h2 id="operator-grant-title" className="m-0 text-base">
-        Active support grant
-      </h2>
+    <Panel titleId="operator-grant-title" title="Active support grant">
       {grant === null ? (
         <p className="m-0">No active grant.</p>
       ) : (
-        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-          <dt className="text-fg-muted">Granted by</dt>
+        <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+          <dt className="text-fg-subtle">Granted by</dt>
           <dd className="m-0 font-mono">{grant.granted_by}</dd>
-          <dt className="text-fg-muted">Since</dt>
+          <dt className="text-fg-subtle">Since</dt>
           <dd className="m-0">
             <Time value={grant.created_at} />
           </dd>
-          <dt className="text-fg-muted">Until</dt>
+          <dt className="text-fg-subtle">Until</dt>
           <dd className="m-0">
             <Time value={grant.expires_at} />
           </dd>
         </dl>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -110,15 +108,10 @@ export function GrantHistorySection(props: { orgId: string }): JSX.Element {
       </div>
     );
   return (
-    <section
-      aria-labelledby="operator-history-title"
-      aria-busy={history.isPending}
-      className="grid gap-2"
-    >
-      <h2 id="operator-history-title" className="m-0 text-base">
-        Grant history
-      </h2>
-      {body}
-    </section>
+    <div aria-busy={history.isPending}>
+      <Panel titleId="operator-history-title" title="Grant history">
+        {body}
+      </Panel>
+    </div>
   );
 }

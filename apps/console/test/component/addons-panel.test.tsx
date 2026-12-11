@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { DemoAddons } from '@relay/contract';
@@ -102,6 +102,23 @@ describe('AI add-ons panel (REQ-653)', () => {
     await user.click(screen.getByRole('button', { name: 'Forget key' }));
     expect(window.sessionStorage.getItem('relay.addons.provider_key')).toBeNull();
     expect(screen.getByLabelText('Your model key')).toBeInTheDocument();
+  });
+
+  it('REQ-653: the key, the compiler and the chat each sit in a titled panel, prompts in bordered fields', async () => {
+    const user = userEvent.setup();
+    renderPanel({});
+    const keyPanel = await screen.findByRole('region', {
+      name: 'Try the AI add-ons with your own key',
+    });
+    expect(within(keyPanel).getByLabelText('Your model key')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Your model key'), KEY);
+    await user.click(screen.getByRole('button', { name: 'Use this key' }));
+    const compile = screen.getByRole('region', { name: 'Describe a workflow' });
+    const chat = screen.getByRole('region', { name: 'Ask through the gateway' });
+    for (const panel of [compile, chat]) {
+      expect(within(panel).getByRole('heading', { level: 2 })).toBeInTheDocument();
+      expect(within(panel).getByRole('textbox')).toHaveClass('rounded-control', 'border');
+    }
   });
 
   it('REQ-653: compiles a draft on the picked model and says it was not saved', async () => {

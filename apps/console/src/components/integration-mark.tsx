@@ -11,6 +11,7 @@ export interface MarkFiles {
 const SIZES = {
   sm: 'size-4 text-[9px]',
   md: 'size-6 text-[11px]',
+  lg: 'size-8 text-xs',
 } as const;
 
 /**

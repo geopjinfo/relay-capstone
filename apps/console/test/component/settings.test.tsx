@@ -137,6 +137,25 @@ it('REQ-252, REQ-084: API keys can be created, copied once by keyboard, audited 
   expect(await screen.findByText('Revoked')).toBeInTheDocument();
 });
 
+it('REQ-437: API keys uses preview panels and a table list', async () => {
+  renderSignedIn({
+    hash: '#/settings/api-keys',
+    routes: { 'GET /api-keys': () => json(200, { api_keys: [KEY] }) },
+  });
+  const list = await screen.findByRole('region', { name: 'API keys table' });
+  expect(within(list).getByRole('columnheader', { name: 'Name' })).toBeInTheDocument();
+  expect(within(list).getByRole('columnheader', { name: 'Scopes' })).toBeInTheDocument();
+  expect(within(list).getByText('runs:read')).toHaveClass('font-mono');
+  const create = screen.getByRole('button', { name: 'Create API key' });
+  const createPanel = create.closest<HTMLElement>('[data-panel]');
+  expect(createPanel).not.toBeNull();
+  expect(
+    within(createPanel ?? document.createElement('div')).getByRole('heading', {
+      name: 'Create an API key',
+    }),
+  ).toBeInTheDocument();
+});
+
 it('REQ-252: leaving while key creation is pending requires confirmation and discards a late key', async () => {
   const user = userEvent.setup();
   let release: () => void = () => undefined;
@@ -258,6 +277,17 @@ it('REQ-252: a token tab makes no settings API calls', async () => {
   const { calls } = renderConsole({ hash: '#/settings/api-keys' });
   expect(await screen.findByText('Settings need a signed-in session.')).toBeInTheDocument();
   expect(calls).toHaveLength(0);
+});
+
+it('REQ-252: Appearance lists its choices as rows of one panel under a page head', async () => {
+  renderSignedIn({ hash: '#/settings/appearance' });
+  const theme = await screen.findByLabelText('Theme');
+  const panel = theme.closest('[data-panel]');
+  if (!(panel instanceof HTMLElement)) throw new Error('no panel');
+  expect(within(panel).getByRole('heading', { name: 'On this device' })).toBeInTheDocument();
+  for (const name of ['Contrast', 'Motion', 'View'])
+    expect(within(panel).getByLabelText(name).closest('li')).not.toBeNull();
+  expect(screen.getByText('Settings · You')).toHaveAttribute('data-eyebrow');
 });
 
 it('REQ-252, REQ-084: Appearance applies and restores theme, motion and view with accessible controls', async () => {

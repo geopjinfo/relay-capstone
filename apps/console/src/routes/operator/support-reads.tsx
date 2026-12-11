@@ -5,6 +5,7 @@ import { Button } from '../../components/button.js';
 import { EmptyState } from '../../components/empty-state.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
+import { Panel } from '../../components/panel.js';
 import { StatusChip } from '../../components/status-chip.js';
 import { Time } from '../../components/time.js';
 import { useSupportReads, useSupportRun } from '../../hooks/use-operator.js';
@@ -44,7 +45,7 @@ function Workflows(props: { list: SupportWorkflowList }): JSX.Element {
       </EmptyState>
     );
   return (
-    <div className="table-scroll" role="region" aria-label="Workflows" tabIndex={0}>
+    <div className="table-scroll" role="region" aria-label="Workflows table" tabIndex={0}>
       <table className="w-full border-collapse text-left">
         <thead>
           <tr>
@@ -86,7 +87,7 @@ function Runs(props: { orgId: string; list: SupportRunList }): JSX.Element {
       </EmptyState>
     );
   return (
-    <div className="table-scroll" role="region" aria-label="Recent runs" tabIndex={0}>
+    <div className="table-scroll" role="region" aria-label="Recent runs table" tabIndex={0}>
       <table className="w-full border-collapse text-left">
         <thead>
           <tr>
@@ -135,10 +136,14 @@ function Runs(props: { orgId: string; list: SupportRunList }): JSX.Element {
 function Steps(props: { detail: SupportRunDetail }): JSX.Element {
   const { run, steps } = props.detail;
   return (
-    <section aria-labelledby="operator-run-title" className="grid gap-2">
-      <h3 id="operator-run-title" className="m-0 text-base">
-        Steps of run <span className="font-mono">{run.id}</span>
-      </h3>
+    <Panel
+      titleId="operator-run-title"
+      title={
+        <>
+          Steps of run <span className="font-mono">{run.id}</span>
+        </>
+      }
+    >
       <p className="m-0 text-sm">
         {run.workflow_name}, <StatusChip status={run.status} labelled />, started{' '}
         <Time value={run.started_at} />, finished <Time value={run.finished_at} />.
@@ -192,7 +197,7 @@ function Steps(props: { detail: SupportRunDetail }): JSX.Element {
           </table>
         </div>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -238,26 +243,28 @@ export function SupportSection(props: { orgId: string; run: OpenRun | null }): J
           Support access until <Time value={runs.data.expires_at} />. Metadata only; each read is
           recorded in the org&apos;s audit log.
         </p>
-        <h3 className="m-0 text-base">Workflows</h3>
-        <Workflows list={workflows.data} />
-        <h3 className="m-0 text-base">Recent runs</h3>
-        <Runs orgId={props.orgId} list={runs.data} />
+        <Panel titleId="operator-support-workflows-title" title="Workflows">
+          <Workflows list={workflows.data} />
+        </Panel>
+        <Panel titleId="operator-support-runs-title" title="Recent runs">
+          <Runs orgId={props.orgId} list={runs.data} />
+        </Panel>
         {props.run !== null && <OpenRunSteps orgId={props.orgId} open={props.run} />}
       </>
     );
   return (
-    <section aria-labelledby="operator-support-title" className="grid gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="operator-support-title" className="m-0 text-base">
-          Support access
-        </h2>
-        {!workflows.isPending && !runs.isPending && (
+    <Panel
+      titleId="operator-support-title"
+      title="Support access"
+      actions={
+        !workflows.isPending && !runs.isPending ? (
           <Button variant="secondary" disabled={fetching} onClick={readAgain}>
             Read again
           </Button>
-        )}
-      </div>
+        ) : undefined
+      }
+    >
       {body}
-    </section>
+    </Panel>
   );
 }
