@@ -7,6 +7,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Added
 - Tests for per-org model routing (REQ-719 part three, #1274): a routed org's later model step chosen while another org's lease is open, no hold or booking past a spent plan cap and budget (also on `AI_PROVIDER=direct`), `ai_routes` precedence, every agent turn, the eval runner's `install` answer, the `ai_org_routes` start line, `org_trial`'s `mock-github:9213` exception against the same container's other ports, and no audit row from a refused `secret-put --workspace`.
+- AI step health plan test (REQ-376, D-2910, #769): an EXPLAIN test on the health window read fails when a quiet workflow stops reading through `runs_workflow_created_idx`, or a busy one walked through `runs_created_id_idx` stops at anything other than cap + 1 runs in index order.
 - The AI gateway in the Helm chart, off by default (REQ-410, REQ-597, D-2720, #272): `gateway.enabled` adds the `relay-prism-lite` Deployment and Service (image pinned by digest as `image.gateway`, `RELAY_PROFILE` from the chart's `profile`) and a migrate hook Job running `node dist/migrate-main.js` after Relay's. Both take existing Secrets (`secrets.gateway`, `secrets.gatewayMigrate`); the connection guard counts the gateway login's 10 connections; with `networkPolicy.enabled` only the release's workers (and `networkPolicy.gatewayFrom`) reach port 8090.
 
 ### Changed
