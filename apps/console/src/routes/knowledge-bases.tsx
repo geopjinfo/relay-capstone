@@ -3,6 +3,7 @@ import { hrefFor } from '../app/router.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
+import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { useCreateKnowledgeBase, useKnowledgeBases } from '../hooks/use-knowledge-bases.js';
 import { refusal, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
@@ -28,26 +29,29 @@ export function isKnowledgeBaseName(name: string): boolean {
 export function KnowledgeBases(props: { canEdit: boolean }): JSX.Element {
   const list = useKnowledgeBases();
   return (
-    <section aria-labelledby="knowledge-bases-title" className="grid gap-3">
-      <h2 id="knowledge-bases-title" className="m-0 text-lg">
-        Knowledge bases
-      </h2>
-      <p className="m-0">
-        Text a retrieve step searches by meaning. A step names its base by the name shown here.
-      </p>
-      {props.canEdit ? <NewKnowledgeBase /> : null}
+    <Panel titleId="knowledge-bases-title" title="Knowledge bases" flush>
+      <div className={`grid gap-3 border-b border-border ${PANEL_PAD}`}>
+        <p className="m-0 text-sm">
+          Text a retrieve step searches by meaning. A step names its base by the name shown here.
+        </p>
+        {props.canEdit ? <NewKnowledgeBase /> : null}
+      </div>
       {list.isPending ? (
-        <Loading />
+        <div className={PANEL_PAD}>
+          <Loading />
+        </div>
       ) : list.isError ? (
-        <ErrorBanner error={list.error} onRetry={() => void list.refetch()} />
+        <div className={PANEL_PAD}>
+          <ErrorBanner error={list.error} onRetry={() => void list.refetch()} />
+        </div>
       ) : list.data.knowledge_bases.length === 0 ? (
-        <p className="m-0 text-fg-muted">No knowledge base yet.</p>
+        <p className={`m-0 text-fg-muted ${PANEL_PAD}`}>No knowledge base yet.</p>
       ) : (
-        <ul className="m-0 grid list-none gap-2 p-0" role="list">
+        <ul className={PANEL_LIST} role="list">
           {list.data.knowledge_bases.map((base) => (
             <li
               key={base.name}
-              className="flex flex-wrap items-baseline justify-between gap-2 rounded-control border border-border bg-surface p-3"
+              className={`flex flex-wrap items-baseline justify-between gap-2 ${PANEL_ROW}`}
             >
               <div className="grid gap-1">
                 <span className="font-mono wrap-anywhere">{base.name}</span>
@@ -63,7 +67,7 @@ export function KnowledgeBases(props: { canEdit: boolean }): JSX.Element {
           ))}
         </ul>
       )}
-    </section>
+    </Panel>
   );
 }
 

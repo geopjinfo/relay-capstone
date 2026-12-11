@@ -8014,3 +8014,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the run page's h1 shows the id through `middleTruncate` (the list's IdCell rule), with the whole id visually hidden beside it and in the title attribute, so the accessible name stays "Run <id>". The waterfall's Timeline column header draws an SVG axis: `timelineTicks(from, to)` picks the first step from 0.2 s up to 2 h that gives at most six gaps (whole hours past that), labels the marks in s, m or h by the step, and places them as percentages of the window; the first mark anchors left and one at the end anchors right so neither is clipped.
 - **Why:** the port re-score named these two as the run page's gaps: a 26-character id pushed the status chip onto its own line, and the bars had no scale, so 4 s and 4 min looked the same.
 - **Trade-off:** sighted users read the full id in the tooltip or the Details list, not the title. The marks sit in the header row only, with no grid lines through the rows, to keep the table light.
+
+## D-2492 Integrations in the app preview's layout
+- **Date:** 2026-12-11
+- **Context:** the integrations page drew two-column cards with outlined state tags and plain sections below; the app preview shows a counted header, a search field and a dense card grid with marks and status chips.
+- **Decision:** `PageHeader` with an eyebrow of ready and other counts; a client-side search (`matchesIntegration`, name or summary, case ignored) over the static list; cards in an auto-fill grid with `IntegrationMark` at a new `lg` size, the state as a `status-badge` chip and the Admin link as a secondary button. Imported APIs, knowledge bases and sign-in connections move into `Panel`s with `PANEL_LIST` rows. The Connected and Catalog groups stay (D-2382).
+- **Trade-off:** the preview's per-card "Runs once on retry" line needs the idempotency support per vendor, which the static catalog doesn't hold; it stays on the step picker (REQ-480). The search filters only the catalog cards, not the imported APIs or bases below.
+
