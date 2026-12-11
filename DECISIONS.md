@@ -8205,3 +8205,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the gallery header gets the preview's "Describe it instead" button, and each card becomes a thumbnail band over a body whose text is clamped to three lines, with the actions pinned to the last row. The tests-pass badge, the filters and the category groups stay.
 - **Why:** full stories and descriptions made cards up to twice as tall as their neighbours, so a row of four ragged and the gallery ran to many screens; the preview keeps cards short and even.
 - **Trade-off:** the preview's category chips and use counts are not drawn: template manifests carry no business category and the api counts no uses. The clamped text is still read in full by screen readers and shown whole in the preview drawer.
+
+## D-2480 Settings take the app preview's frame
+- **Date:** 2026-12-11
+- **Decision:** Admin renders a `PageHeader` over both columns: the eyebrow says where the section applies ("Settings · Northwind / Production" with many orgs, "Organization · Northwind" on the eight org-wide pages, "Settings · <nav group>" in a single-org install) and the h1 keeps its id, ref and focus on switch. The nav loses its box: group labels in subtle mono caps, muted 13 px links, the current one on `bg-subtle` with a 2 px accent left border. The content column drops `max-w-3xl` and gaps its blocks at 20 px; the workspace overview is a titled panel with a key-value list.
+- **Why:** George asked for every console screen to be ported to the App Preview; settings still read as the boxed v2 layout.
+- **Trade-off:** the Find a setting field stays at the top of the nav, not in the page head as in the preview, because the nav owns the filter, its live count and the tests that read it from the nav landmark. The org eyebrow reads `GET /me/orgs` through the switcher's cached query, so it adds no call; until that read lands it shows the nav group.

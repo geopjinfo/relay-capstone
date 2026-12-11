@@ -9,6 +9,9 @@ import { ErrorBanner, needsAccountTotp } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { useAdminFeaturesAccess, useAdminSettings } from '../hooks/use-admin-settings.js';
 import { aiGatewayEnabled, multiTenancyEnabled, orgSsoEnabled } from '../hooks/use-profile.js';
+import { currentSpace, useActiveWorkspace, useMyOrgs } from '../hooks/use-org-settings.js';
+import { PageHeader } from '../components/page-header.js';
+import { Panel } from '../components/panel.js';
 import { AiSettingsPage } from './ai-settings-page.js';
 import { ApiKeysPage } from './api-keys-page.js';
 import { DataRetentionPage } from './data-retention-page.js';
@@ -92,8 +95,10 @@ function billingEnabled(boot: FlagsResponse): boolean {
   return boot.flags.some(({ name, value }) => name === flag && value);
 }
 
+// The preview's settings nav (D-2480): quiet muted links, the current one on a subtle fill with
+// an accent edge drawn by a border, since inset shadows are reserved for focus (REQ-303).
 const NAV_LINK =
-  'block min-h-8 rounded-control border-l-2 border-transparent px-2 py-1 text-fg no-underline hover:bg-hover aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:font-semibold';
+  'flex min-h-8 items-center rounded-control border-l-2 border-transparent px-2 py-1 text-sm text-fg-muted no-underline hover:bg-subtle hover:text-fg aria-[current=page]:border-accent aria-[current=page]:bg-subtle aria-[current=page]:font-medium aria-[current=page]:text-fg';
 
 type AdminNavItem = { page: AdminPageId; label: string };
 type AdminNavGroup = { label: string; items: readonly AdminNavItem[] };
@@ -181,15 +186,16 @@ function AdminNav({
   return (
     <nav
       aria-label="Admin"
-      className="grid content-start grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3 rounded-control border border-border bg-surface p-3 lg:grid-cols-1"
+      className="grid content-start grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-x-3 gap-y-4 lg:grid-cols-1 lg:gap-y-3"
     >
       <div className="col-span-full grid gap-1">
-        <label htmlFor={searchId} className="label-caps text-fg-muted">
+        <label htmlFor={searchId} className="sr-only">
           Find a setting
         </label>
         <input
           id={searchId}
           type="search"
+          placeholder="Find a setting"
           className="min-h-8 min-w-0 rounded-control border border-border-strong bg-surface px-2 text-sm"
           value={filter}
           onFocus={() => {
@@ -216,8 +222,8 @@ function AdminNav({
       ) : (
         filteredGroups.map(({ label, items }) => (
           <div key={label} className="min-w-0">
-            <h2 className="m-0 px-2 label-caps">{label}</h2>
-            <ul className="m-0 list-none p-0" role="list">
+            <h2 className="m-0 px-2 pb-1 label-caps text-fg-subtle">{label}</h2>
+            <ul className="m-0 grid list-none gap-px p-0" role="list">
               {items.map(({ page, label: itemLabel }) => (
                 <li key={page}>
                   {page === 'admin' ? (
@@ -245,6 +251,43 @@ function AdminNav({
         ))
       )}
     </nav>
+  );
+}
+
+const ORG_PAGES: ReadonlySet<AdminPageId> = new Set([
+  'org-members',
+  'workspaces',
+  'usage',
+  'billing',
+  'access',
+  'sso',
+  'support-access',
+  'org-audit',
+]);
+
+function groupOf(page: AdminPageId): string {
+  return GROUPS.find(({ pages }) => pages.includes(page))?.label ?? 'Workspace';
+}
+
+// The eyebrow says where a setting applies (D-2480): the org and workspace when there are many,
+// the nav group otherwise. Org-wide pages name only the org, since no workspace scopes them.
+function SettingsEyebrow({ page, multi }: { page: AdminPageId; multi: boolean }): JSX.Element {
+  if (!multi) return <>Settings · {groupOf(page)}</>;
+  return <SpaceEyebrow page={page} />;
+}
+
+function SpaceEyebrow({ page }: { page: AdminPageId }): JSX.Element {
+  // The shell's switcher already reads this, so it comes from the cache, not a new call.
+  const orgs = useMyOrgs();
+  const active = useActiveWorkspace();
+  const here = orgs.data ? currentSpace(orgs.data, active) : null;
+  if (here === null) return <>Settings · {groupOf(page)}</>;
+  if (ORG_PAGES.has(page)) return <>Organization · {here.org.name}</>;
+  return (
+    <>
+      Settings · {here.org.name}
+      {here.workspace === null ? '' : ` / ${here.workspace.name}`}
+    </>
   );
 }
 
@@ -356,26 +399,27 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
     switch (page) {
       case 'admin':
         return (
-          <>
-            <p>
-              {writable
-                ? 'You can manage this workspace.'
-                : 'Your workspace access is read-only here.'}
-            </p>
+          <Panel
+            titleId="admin-workspace"
+            title="This workspace"
+            actions={
+              <span className="text-sm text-fg-muted">
+                {writable
+                  ? 'You can manage this workspace.'
+                  : 'Your workspace access is read-only here.'}
+              </span>
+            }
+          >
             {/* The API serves DEFAULT_SCOPE, seeded by migration 0003. */}
-            <dl className="m-0 grid gap-2 rounded-control border border-border bg-surface p-3">
-              <div>
-                <dt className="text-fg-muted">Workspace name</dt>
-                <dd className="m-0">
-                  <WorkspaceSetupLink />
-                </dd>
-              </div>
-              <div>
-                <dt className="text-fg-muted">Workspace ID</dt>
-                <dd className="m-0 font-mono">ws_default</dd>
-              </div>
+            <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+              <dt className="text-fg-subtle">Workspace name</dt>
+              <dd className="m-0">
+                <WorkspaceSetupLink />
+              </dd>
+              <dt className="text-fg-subtle">Workspace ID</dt>
+              <dd className="m-0 font-mono">ws_default</dd>
             </dl>
-          </>
+          </Panel>
         );
       case 'projects':
         if (graded) return <p>Projects are available in production.</p>;
@@ -512,47 +556,55 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
   }
 
   return (
-    <div className="grid min-w-0 gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start">
-      <AdminNav
-        writable={writable}
-        production={verified?.boot.profile === 'production'}
-        projects={
-          verified !== undefined && bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS')
-        }
-        ai={verified !== undefined && aiGatewayEnabled(verified.boot)}
-        billing={verified !== undefined && billingEnabled(verified.boot)}
-        multi={multiTenancyEnabled(verified?.boot)}
-        orgSso={orgSsoEnabled(verified?.boot)}
-      />
-      <section aria-labelledby="admin-title" className="min-w-0 max-w-3xl">
-        <div key={page} className="section-fade grid gap-3">
-          <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">
-            {SETTINGS_PAGES[page]}
-          </h1>
-          {graded && <p>Admin is read-only in the graded profile.</p>}
-          {settings.isError &&
-            ((features || needsAccountTotp(settings.error)) &&
-            settings.error instanceof ApiError ? (
-              <ErrorBanner error={settings.error} onRetry={() => void settings.refetch()} />
-            ) : (
-              <div role="alert">
-                <p>
-                  {settings.error instanceof ApiError
-                    ? 'Could not verify Admin settings.'
-                    : settings.error.message}
-                </p>
-                <Button
-                  variant="secondary"
-                  disabled={settings.isFetching}
-                  onClick={() => void settings.refetch()}
-                >
-                  Retry
-                </Button>
-              </div>
-            ))}
-          {content()}
-        </div>
-      </section>
+    <div className="min-w-0">
+      {/* The title fades with the section it names; the nav stays put. */}
+      <div key={page} className="section-fade">
+        <PageHeader
+          titleId="admin-title"
+          headingRef={heading}
+          title={SETTINGS_PAGES[page]}
+          eyebrow={<SettingsEyebrow page={page} multi={multiTenancyEnabled(verified?.boot)} />}
+        />
+      </div>
+      <div className="grid min-w-0 gap-6 lg:grid-cols-[13.75rem_minmax(0,1fr)] lg:items-start lg:gap-7">
+        <AdminNav
+          writable={writable}
+          production={verified?.boot.profile === 'production'}
+          projects={
+            verified !== undefined && bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS')
+          }
+          ai={verified !== undefined && aiGatewayEnabled(verified.boot)}
+          billing={verified !== undefined && billingEnabled(verified.boot)}
+          multi={multiTenancyEnabled(verified?.boot)}
+          orgSso={orgSsoEnabled(verified?.boot)}
+        />
+        <section aria-labelledby="admin-title" className="min-w-0">
+          <div key={page} className="section-fade grid gap-5">
+            {graded && <p className="m-0">Admin is read-only in the graded profile.</p>}
+            {settings.isError &&
+              ((features || needsAccountTotp(settings.error)) &&
+              settings.error instanceof ApiError ? (
+                <ErrorBanner error={settings.error} onRetry={() => void settings.refetch()} />
+              ) : (
+                <div role="alert">
+                  <p>
+                    {settings.error instanceof ApiError
+                      ? 'Could not verify Admin settings.'
+                      : settings.error.message}
+                  </p>
+                  <Button
+                    variant="secondary"
+                    disabled={settings.isFetching}
+                    onClick={() => void settings.refetch()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              ))}
+            {content()}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
