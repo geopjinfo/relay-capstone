@@ -1,9 +1,15 @@
 import { ErrorBody } from '@relay/contract';
+import { assertNever } from '@relay/engine';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import type { RouteRegistrar } from '../app.js';
 import { errorBody, toErrorResult } from '../controllers/http-result.js';
-import type { ConnectionRequest, GatewayAdmin } from '../adapters/gateway-admin-client.js';
+import type {
+  ConnectionAnswer,
+  ConnectionRequest,
+  ConnectionUnavailableReason,
+  GatewayAdmin,
+} from '../adapters/gateway-admin-client.js';
 import {
   ProviderConnection,
   ProviderConnectionEnabled,
@@ -18,6 +24,31 @@ import type { ProviderConnectionAudit } from '../lib/provider-connection-audit.j
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
+
+/** Every code the unusable-answer line logs: an unavailable reason, a bad ok shape, or another kind. */
+export type ConnectionLogReason =
+  | ConnectionUnavailableReason
+  | 'unexpected_shape'
+  | Exclude<ConnectionAnswer['kind'], 'ok' | 'unavailable'>;
+
+export function connectionLogReason(response: ConnectionAnswer): ConnectionLogReason {
+  switch (response.kind) {
+    case 'unavailable':
+      return response.reason;
+    // Only an ok answer can have a bad shape.
+    case 'ok':
+      return 'unexpected_shape';
+    case 'refused':
+    case 'not_found':
+    case 'connection_limit':
+    case 'rotation_in_progress':
+    case 'key_limit':
+      return response.kind;
+    default:
+      // A new answer kind fails to compile here instead of reaching the log untyped.
+      return assertNever(response);
+  }
+}
 
 const errors = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
 const lookupErrors = { ...errors, 404: ErrorBody };
@@ -85,13 +116,7 @@ export function providerConnectionRoutes(
         if (parsed.success) return reply.code(200).send(parsed.data);
       }
     }
-    // Only an ok answer can have a bad shape; any other kind that gets here is logged as itself.
-    const reason =
-      response.kind === 'unavailable'
-        ? response.reason
-        : response.kind === 'ok'
-          ? 'unexpected_shape'
-          : response.kind;
+    const reason = connectionLogReason(response);
     if (changes) {
       audit.outcomeUnknown(
         request.operation,

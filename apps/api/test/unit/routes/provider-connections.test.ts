@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import * as clients from '@relay/clients';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { z } from 'zod';
 import { pino } from 'pino';
 import { flagOn, resolveProfile } from '@relay/contract';
@@ -9,11 +9,16 @@ import { buildApi } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { can } from '../../../src/lib/permissions.js';
 import { createGatewayAdmin } from '../../../src/adapters/gateway-admin-client.js';
-import { providerConnectionRoutes } from '../../../src/routes/provider-connection-routes.js';
+import {
+  connectionLogReason,
+  providerConnectionRoutes,
+  type ConnectionLogReason,
+} from '../../../src/routes/provider-connection-routes.js';
 import { permissionFor } from '../../../src/routes/route-scopes.js';
 import type {
   ConnectionAnswer,
   ConnectionRequest,
+  ConnectionUnavailableReason,
 } from '../../../src/adapters/gateway-admin-client.js';
 import type { AccessResolver } from '../../../src/lib/permissions.js';
 import { hashSessionToken, type SessionVerifier } from '../../../src/lib/session-token.js';
@@ -388,5 +393,48 @@ describe('provider connection permission', () => {
     } finally {
       await app.close();
     }
+  });
+});
+
+describe('provider connection log reason', () => {
+  it('REQ-411: logs every unusable gateway answer as a reason code from a closed set (#1290)', () => {
+    // A reason added to the admin client fails this type check until it gets a line here.
+    const literal = [
+      'upstream_timeout',
+      'upstream_network',
+      'upstream_http',
+      'response_too_large',
+      'upstream_invalid_response',
+      'invalid_request',
+      'destination_blocked',
+      'insecure_admin_transport',
+      'unparsed_json',
+    ] as const;
+    expectTypeOf<ConnectionUnavailableReason>().toEqualTypeOf<
+      (typeof literal)[number] | `status_${number}`
+    >();
+    expectTypeOf<ConnectionLogReason>().toEqualTypeOf<
+      | ConnectionUnavailableReason
+      | 'unexpected_shape'
+      | 'refused'
+      | 'not_found'
+      | 'connection_limit'
+      | 'rotation_in_progress'
+      | 'key_limit'
+    >();
+    for (const reason of [...literal, 'status_503'] as const) {
+      expect(connectionLogReason({ kind: 'unavailable', reason })).toBe(reason);
+    }
+    expect(connectionLogReason({ kind: 'ok', body: { leaked: 'gateway detail' } })).toBe(
+      'unexpected_shape',
+    );
+    const kinds = [
+      'refused',
+      'not_found',
+      'connection_limit',
+      'rotation_in_progress',
+      'key_limit',
+    ] as const;
+    for (const kind of kinds) expect(connectionLogReason({ kind })).toBe(kind);
   });
 });
