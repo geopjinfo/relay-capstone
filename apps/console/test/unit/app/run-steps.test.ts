@@ -14,7 +14,8 @@ const base: RunSummary = {
   finished_at: '2026-12-10T10:00:01.000Z',
   duration_ms: 1000,
 };
-const row = (steps: unknown): RunSummary => ({ ...base, steps }) as RunSummary;
+// A production row: the graded type plus the field, as the api sends it.
+const row = (steps: unknown): RunSummary => Object.assign({ ...base }, { steps });
 
 describe('run row step counts (REQ-227)', () => {
   it('REQ-227: a production row’s counts read as they are', () => {
