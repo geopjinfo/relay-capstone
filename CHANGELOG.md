@@ -13,6 +13,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - The api's composition root starts splitting by area (REQ-790, D-2732, backend audit follow-up 2026-12-11): the Slack, Teams and email approval-channel wiring moves from `apps/api/src/wiring.ts` to `apps/api/src/wiring/approval-channels.ts`, with no behaviour change. `wiring.ts` drops from 4,285 to 4,018 lines, and its size ceiling drops to match.
 - AI request log in the app preview's frame (REQ-419, D-2496): one Calls panel with the Fallback chip bar and search fields over a full-width table, one line a row.
 - Four more pure helpers moved from `apps/api/src/services/` to `lib/` (`account-email-templates`, `recovery-plan`, `workspace-key`, `ai-health`) with their unit tests, and the services-naming cap drops from 18 to 14 (REQ-650, D-2726; backend audit follow-up list of 2026-12-11). No behaviour change.
+- `pnpm docs:check` fails, instead of only noting it, when a vetted doc changed since the base without a new vetted date (REQ-577, D-2730, backend audit follow-up of 2026-12-11).
 - Console shared parts (REQ-795, D-2606..D-2608): `Meter` wraps the native meter for quota and time-left bars, `Badge` holds the tone labels, and `EmptyState` gains a `compact` form for in-panel empties; guards keep `<meter>` and tone maps in one place.
 
 - Failed-run recovery (#428, REQ-582, D-2683): a send that may have landed is cleared only by a checked-first lookup (REQ-481); there is no acknowledgement path. Recorded as a decision, no behaviour change.

@@ -8644,3 +8644,9 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Context:** D-2628 left `account-email-templates`, `recovery-plan` and `workspace-key` in `apps/api/src/services/` until the open PRs editing them landed; they have. The backend audit follow-up list asked for them and any other pure helper the services-naming list still counts.
 - **Decision:** Those three and `ai-health` (it imports only `@relay/contract` and `@relay/db` types and `@relay/engine`, and only computes) moved to `lib/` with their unit tests, and `HELPERS_CAP` dropped from 18 to 14. `workspace-key` drives a repository port, but D-2628 named it and it imports only types, so lib's lint rows accept it. `audit`, `auth-audit` and `signup-guard` also import only types, but they write through a repository or a rate-limit port and call out to the captcha, so they stay as service-layer helpers with the rest.
 - **Trade-offs:** Moving `audit` too would touch 68 importers for a file that is a write, not a pure helper; the list keeps it visible instead.
+
+## D-2730 docs:check fails on a stale vetted date
+- **Date:** 2026-12-11
+- **Context:** D-2644 left the vetted check report-only until the open PRs that predate it had landed, and said to drop `vetted` from `SOFT` then. The backend audit follow-up of 2026-12-11 asks for that now; its prerequisite PRs are on main.
+- **Decision:** `summarize` in `scripts/docs-check.mjs` treats every check the same: any problem prints `FAIL` and exits non-zero. `SOFT` and the `note` status are removed rather than left as an empty set, since no other check is report-only. No doc fails against current main, so no vetted date is moved.
+- **Trade-offs:** a branch cut before a doc edit on main can now fail when compared with an old base, and a base that can't be diffed fails instead of being noted; both are fixed by using the current base, which is what ci-local passes.

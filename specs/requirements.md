@@ -743,7 +743,8 @@ Depends on REQ-208. Decision D-730.
 - Every relative link in the repo's Markdown (outside `pack/`) points at a file that exists, and an anchor into a Markdown file matches one of its headings as GitHub builds them.
 - Each README known limitation carries the v2 outcome and REQs from the plan's limitations table as `<!-- v2: <outcome>; REQ-... -->`. Once every REQ it names is done, the bullet must be revised for the production profile and the tag marked `; updated` (D-278).
 - `pnpm ci:local` runs it with its base; no Actions workflow changes.
-- A Markdown file with a vetted header that changed since the base carries a new vetted date; logs and generated pages (CHANGELOG, DECISIONS, EXPERIMENTS, the spec, traceability, proof) are exempt. Reported as a note, not a failure, until D-2644 turns it on.
+- A Markdown file with a vetted header that changed since the base carries a new vetted date; logs and generated pages (CHANGELOG, DECISIONS, EXPERIMENTS, the spec, traceability, proof) are exempt. A stale vetted date fails docs:check like any other problem (D-2730, turning on D-2644).
+- A base docs:check can't diff against, or a file it can't read at the base, fails the vetted check rather than passing it unchecked.
 
 ### REQ-578 Wiki rebuild script (v2 Should, G0)
 - `pnpm wiki:build --out <dir>` writes every wiki page from main: README sections as pages, RUNBOOK, DEMO and the verification report whole, and an Architecture page that ends with a map of every SAD section. Home and the sidebar are generated.
