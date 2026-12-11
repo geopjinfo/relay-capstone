@@ -148,3 +148,16 @@ export function withHttpRequestExtras(node: CatalogNode, on: boolean): CatalogNo
 export function httpFieldProblem(key: string, value: unknown): string | undefined {
   return httpParamProblems(Object.fromEntries([[key, value]]))[0]?.message;
 }
+
+/** The engine's extra rules on those params, as each field's inline check; the form model stays rule-free (REQ-318). */
+export function withHttpRequestChecks<F extends { readonly key: string }>(
+  node: CatalogNode,
+  fields: readonly F[],
+): (F & { readonly check?: (value: unknown) => string | undefined })[] {
+  if (node.type !== 'http_request') return [...fields];
+  return fields.map((f) =>
+    HTTP_EXTRA_FIELDS.some((k) => k === f.key)
+      ? { ...f, check: (value: unknown) => httpFieldProblem(f.key, value) }
+      : f,
+  );
+}

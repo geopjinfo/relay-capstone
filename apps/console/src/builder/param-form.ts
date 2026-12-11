@@ -1,5 +1,4 @@
 import type { CatalogFieldUi, CatalogNode } from '@relay/contract';
-import { HTTP_EXTRA_FIELDS, httpFieldProblem } from './http-request-params.js';
 
 /** How the panel draws a field. The overlay's `schema` widget waits for REQ-321 and draws as JSON. */
 export type FieldKind =
@@ -103,9 +102,6 @@ export function formFields(node: CatalogNode): FormField[] {
         ...(placeholder === undefined ? {} : { placeholder }),
         ...(min === undefined ? {} : { min }),
         ...(max === undefined ? {} : { max }),
-        ...(node.type === 'http_request' && HTTP_EXTRA_FIELDS.some((k) => k === key)
-          ? { check: (value: unknown) => httpFieldProblem(key, value) }
-          : {}),
       },
     ];
   });

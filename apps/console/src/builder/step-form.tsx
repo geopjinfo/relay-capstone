@@ -20,7 +20,7 @@ import {
   type AuthOperation,
   type OperationField,
 } from './call-operation.js';
-import { withHttpRequestExtras } from './http-request-params.js';
+import { withHttpRequestChecks, withHttpRequestExtras } from './http-request-params.js';
 import { OperationPicker, PIN_PARAMS } from './operation-picker.js';
 import { useConnectionCatalog } from './use-idempotency.js';
 import { usePinnedOperation } from './use-operations.js';
@@ -413,7 +413,7 @@ export function StepForm(props: {
     catalog.state === 'ready' && catalog.node !== undefined
       ? withHttpRequestExtras(catalog.node, connections.on)
       : undefined;
-  const fields = entry === undefined ? [] : formFields(entry);
+  const fields = entry === undefined ? [] : withHttpRequestChecks(entry, formFields(entry));
   const unlisted = entry === undefined ? [] : unlistedParams(entry, node.params);
   // Read defensively, like the rest of the catalog: an older api may not send the list.
   const listed: unknown = entry?.templatable;
