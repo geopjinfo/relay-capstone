@@ -178,6 +178,12 @@ export interface OperatorRepository {
 }
 
 const day = z.iso.date();
+// relay_operator_grant_page's message for a cursor that names no grant of the org (0207).
+const UNKNOWN_CURSOR = 'unknown support grant cursor';
+
+function errorMessage(err: unknown): string | undefined {
+  return err instanceof Error ? err.message : undefined;
+}
 
 export function createOperatorRepository(db: Kysely<Database>): OperatorRepository {
   return {
@@ -212,19 +218,21 @@ export function createOperatorRepository(db: Kysely<Database>): OperatorReposito
     async grantHistory(orgId, limit, after = null) {
       // The org read tells an unknown org (no row) from one without grants (one null row), and
       // runs first, so an unknown org is unknown whatever the cursor.
-      let res;
-      try {
-        res = await sql`
-          SELECT h.* FROM relay_operator_orgs(${orgId}, NULL, 1, current_date) o
-            LEFT JOIN LATERAL relay_operator_grant_page(o.org_id, ${after}::text, ${limit}::int) h
-              ON true
-           ORDER BY h.created_at DESC, h.grant_id DESC
-        `.execute(db);
-      } catch (err) {
-        // invalid_parameter_value: the function's own refusal of a cursor it can't place.
-        if (sqlState(err) === '22023') return 'unknown_cursor';
-        throw err;
-      }
+      const res = await sql`
+        SELECT h.* FROM relay_operator_orgs(${orgId}, NULL, 1, current_date) o
+          LEFT JOIN LATERAL relay_operator_grant_page(o.org_id, ${after}::text, ${limit}::int) h
+            ON true
+         ORDER BY h.created_at DESC, h.grant_id DESC
+      `
+        .execute(db)
+        .catch((err: unknown): 'unknown_cursor' => {
+          // Only the function's own refusal of a cursor it can't place, on a page that sent one:
+          // any other invalid_parameter_value is a real fault (#1246).
+          if (after !== null && sqlState(err) === '22023' && errorMessage(err) === UNKNOWN_CURSOR)
+            return 'unknown_cursor';
+          throw err;
+        });
+      if (res === 'unknown_cursor') return res;
       if (res.rows.length === 0) return null;
       return res.rows.map(toHistoryItem).filter((g) => g !== null);
     },

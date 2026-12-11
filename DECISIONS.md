@@ -8541,3 +8541,25 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** the event stream service writes one `: ping` heartbeat as soon as a stream starts its timers: after any replay or reset frame and the buffered events, before the interval heartbeats. A write that fails closes the stream, as the interval heartbeat does.
 - **Why:** it keeps #244's rule (trust the feed only once bytes arrive) without the 15 s of extra polling on every healthy connection. A buffering proxy holds this ping back too, so that case still polls, which is the point.
 - **Trade-off:** one extra small write per stream open. Tests that count a stream's writes now count the opening heartbeat as its own write.
+
+## D-2687 Simulated code steps read a fixed clock and are capped at 25 runs
+- **Date:** 2026-12-11
+- **Context:** REQ-497, #309. In a simulation a `clock: seeded` code step was seeded from `Date.now()` at the moment the simulation started, so two identical simulations gave different output. A looping workflow could also start a new guest thread per visit, about 35 inside the 5 s budget, bounded only by the sandbox's concurrency cap of 4.
+- **Decision:** a simulation seeds its code steps from 2000-01-01T00:00:00Z, and runs at most 25 code steps, the same number of sources publish compiles (`MAX_CODE_CHECKS`; a test keeps the two equal). Every code step past the cap fails with reason `simulation_code_cap`, so the simulation shows where it stopped.
+- **Why:** a simulation is a check of the workflow, so the same input should give the same answer; and the cap matches a limit the author already meets at publish.
+- **Trade-off:** a seeded step that prints the date shows 2000-01-01 in a simulation, not today. Real runs are unchanged: they still seed from the run's own start.
+
+## D-2686 Vote reads are indexed by workspace, and a vote on a deleted gate is a closed gate
+- **Date:** 2026-12-11
+- **Context:** REQ-287, #380. `approval_votes` is filtered by `workspace_id` (its RLS policy and the workspaces foreign key) but indexed only by `(approval_id, user_id)`, so a workspace-wide scan or a workspace delete read every vote. `castVote` could also hit a foreign-key violation when the approval row was deleted between the job lock and the insert (a workflow delete cascade), which surfaced as a 500.
+- **Decision:** migration 0208 adds `approval_votes_workspace_id_idx` on `(workspace_id)` with `lock_timeout` 5 s and refuses to finish if an index of that name exists but is invalid or a different shape, so a failed concurrent prebuild can't be skipped by `IF NOT EXISTS`. `castVote` returns `counted`, `repeat` or `gone`; `gone` is a 23503 on the approval's own foreign key only, and the api answers it with the same 409 `approval_already_decided` as a closed gate. Any other foreign-key violation, such as a missing workspace, still fails loudly. The vote path no longer falls back to `viewer` for a missing role: `deciderFor` always sets one with a user id, so a missing role is an invariant error.
+- **Why:** the index is the one the policy and the cascade need, and the gate that vanished is, to the voter, a gate that is no longer open.
+- **Trade-off:** after `gone` the transaction is aborted, so the service must return at once; it does. Large installs should prebuild the index concurrently first (RUNBOOK).
+- **SQL sign-off:** SQL/lock sign-off on George's behalf, cold review 2026-12-11 by two reviewers, no blockers. 0208 takes only a SHARE lock on `approval_votes` for the build, capped by the 5 s lock timeout, and touches no other table, so the jobs → approvals → runs order is unchanged. The migration keeps the plain session `SET lock_timeout` every Relay migration uses, since each one sets its own.
+
+## D-2685 A stream usage event can be an estimate, and the hold grace must outlast two idle windows
+- **Date:** 2026-12-11
+- **Context:** #334, REQ-523. D-1131 says the usage event gives the client "the real figure". It does not always: the event carries `estimated`, and when the provider sends no usage the gateway counts tokens from what streamed, capped at the hold. D-1131 is left as written.
+- **Decision:** the `prism.usage` event is the provider's figure when it sent one and an estimate otherwise, and `estimated` says which. Startup also refuses a config where `2 * PRISM_STREAM_IDLE_MS >= PRISM_HOLD_GRACE_MS`, naming both variables. The `PRISM_HOLD_GRACE_MS` default moves from 30 s to 45 s, because the old default sat exactly at twice the 15 s idle default.
+- **Why:** a stream whose client stalls can spend one idle window on the failing write and another on the error event that follows before it settles, so the hold has to outlive both or the sweeper can expire it first. Strictly more than twice leaves room for the settle itself.
+- **Trade-off:** a deployment that set a grace of 30 s or less with the default idle now fails at startup until it raises the grace or lowers the idle limit. Holds on unsettled streams are kept 15 s longer by default.

@@ -95,7 +95,8 @@ class EventReader {
   /** The next complete event block; once the body ended, whatever is left counts as one. */
   private take(): string | undefined {
     // Back up 3 characters: a blank line can straddle two reads.
-    const sep = /\r\n\r\n|\n\n|\r\r/g;
+    // `\n\r\n` is an LF line ending followed by a CRLF blank line, which some proxies emit.
+    const sep = /\r\n\r\n|\n\r\n|\n\n|\r\r/g;
     sep.lastIndex = Math.max(0, this.scanned - 3);
     const end = sep.exec(this.buf);
     if (end !== null) {

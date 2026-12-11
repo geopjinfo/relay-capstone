@@ -244,6 +244,7 @@ describe('initial migration', () => {
       '0205_workspace_settings_checks',
       '0206_validate_workspace_settings_checks',
       '0207_support_grant_page',
+      '0208_approval_votes_workspace_idx',
     ]);
   });
 
@@ -392,6 +393,47 @@ describe('initial migration', () => {
       );
       expect(await migrate({ databaseUrl: fresh.url })).toContain('0037_jobs_hygiene');
       expect(await oldIndex()).toBeNull();
+    } finally {
+      await fresh.drop();
+    }
+  });
+
+  it('REQ-287: approval_votes has a valid index on workspace_id', async () => {
+    const { rows } = await db.pool.query<{ definition: string; valid: boolean }>(
+      `SELECT pg_get_indexdef(i.indexrelid) AS definition, i.indisvalid AS valid
+         FROM pg_index i
+        WHERE i.indexrelid = to_regclass('approval_votes_workspace_id_idx')
+          AND i.indrelid = 'approval_votes'::regclass`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.valid).toBe(true);
+    expect(rows[0]?.definition).toMatch(/ON \S*approval_votes USING btree \(workspace_id\)$/);
+  });
+
+  it('REQ-287: the approval_votes workspace index migration refuses an invalid prebuilt index', async () => {
+    const fresh = await createTestDatabase({ empty: true });
+    try {
+      const all = (await readdir(new URL('../../../migrations/', import.meta.url))).sort();
+      const name = all.find((f) => f.endsWith('_approval_votes_workspace_idx.sql'));
+      expect(name).toBeDefined();
+      await migrate({ databaseUrl: fresh.url, count: all.indexOf(name ?? '') });
+      await fresh.pool.query(
+        'CREATE INDEX approval_votes_workspace_id_idx ON approval_votes (workspace_id)',
+      );
+      // Stands in for a failed CREATE INDEX CONCURRENTLY prebuild, which leaves it invalid.
+      await fresh.pool.query(
+        `UPDATE pg_index SET indisvalid = false
+          WHERE indexrelid = 'approval_votes_workspace_id_idx'::regclass`,
+      );
+      await expect(migrate({ databaseUrl: fresh.url })).rejects.toThrow(
+        /approval_votes_workspace_id_idx/,
+      );
+
+      await fresh.pool.query(
+        `UPDATE pg_index SET indisvalid = true
+          WHERE indexrelid = 'approval_votes_workspace_id_idx'::regclass`,
+      );
+      expect(await migrate({ databaseUrl: fresh.url })).toContain(name?.replace(/\.sql$/, ''));
     } finally {
       await fresh.drop();
     }
