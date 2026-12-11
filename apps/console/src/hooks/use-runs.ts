@@ -100,6 +100,7 @@ export function useRunHistory(
     params.createdFrom ?? null,
     params.idPrefix ?? null,
     params.retrying ?? false,
+    params.minDurationMs ?? null,
   ]);
   const live = useLive();
   const first = useQuery({
