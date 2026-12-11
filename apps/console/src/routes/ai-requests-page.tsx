@@ -23,6 +23,8 @@ import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FacetGroup } from '../components/facet-group.js';
 import { Loading } from '../components/loading.js';
+import { PageHeader } from '../components/page-header.js';
+import { PANEL_PAD, Panel } from '../components/panel.js';
 import { Time } from '../components/time.js';
 import { useAiCapture, useAiRequests, useCallContent } from '../hooks/use-ai-requests.js';
 import { useWorkspaceRole } from '../app/use-signed-in.js';
@@ -187,7 +189,7 @@ export function AiRequestTable(props: {
   canReadContent?: boolean;
 }): JSX.Element {
   return (
-    <table role="table" className="max-md:block">
+    <table role="table" className="w-full max-md:block md:whitespace-nowrap">
       <caption className="visually-hidden">AI gateway calls, newest first</caption>
       <thead role="rowgroup" className="max-md:sr-only">
         <tr role="row">
@@ -306,20 +308,33 @@ export function AiRequestLog(props: {
           }}
         />
       )}
-      <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
-        <aside aria-label="Filters" className="grid content-start gap-5">
-          <FacetGroup
-            legend="Fallback"
-            single
-            anyLabel="Any"
-            options={FALLBACK_OPTIONS}
-            selected={filter.fallback === null ? [] : [filter.fallback ? 'yes' : 'no']}
-            onChange={([value]) => {
-              set({ fallback: value === undefined ? null : value === 'yes' });
-            }}
-          />
-        </aside>
-        <div className="grid min-w-0 content-start gap-3">
+      <Panel
+        titleId="ai-requests-calls"
+        title="Calls"
+        flush
+        actions={
+          history.isSuccess ? (
+            <span className="font-mono text-xs text-fg-muted">
+              {history.hasMore ? `${String(history.requests.length)}+` : history.requests.length}{' '}
+              shown
+            </span>
+          ) : undefined
+        }
+      >
+        <div className={`grid gap-3 border-b border-border ${PANEL_PAD}`}>
+          <aside aria-label="Filters">
+            <FacetGroup
+              layout="bar"
+              legend="Fallback"
+              single
+              anyLabel="Any"
+              options={FALLBACK_OPTIONS}
+              selected={filter.fallback === null ? [] : [filter.fallback ? 'yes' : 'no']}
+              onChange={([value]) => {
+                set({ fallback: value === undefined ? null : value === 'yes' });
+              }}
+            />
+          </aside>
           <form
             role="search"
             aria-label="Find AI requests"
@@ -413,37 +428,51 @@ export function AiRequestLog(props: {
               </Button>
             </p>
           )}
-          {history.isPending && <Loading />}
-          {history.error !== null && <ErrorBanner error={history.error} />}
-          {history.isSuccess && history.requests.length === 0 && (
-            <EmptyState title={isAiRequestFiltered(filter) ? 'No matching calls' : 'No calls yet'}>
-              {isAiRequestFiltered(filter)
-                ? 'No gateway call matches these filters.'
-                : 'Calls from AI steps will be listed here once they go through the gateway.'}
-            </EmptyState>
-          )}
-          {history.requests.length > 0 && (
-            <div className="overflow-x-auto">
-              <AiRequestTable
-                requests={history.requests}
-                filter={filter}
-                canReadContent={captureRead && capture.isSuccess}
-              />
-            </div>
-          )}
-          {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
-          {history.hasMore && (
-            <Button
-              variant="secondary"
-              className="justify-self-start"
-              onClick={history.loadMore}
-              disabled={history.loadingMore}
-            >
+        </div>
+        {(history.isPending ||
+          history.error !== null ||
+          (history.isSuccess && history.requests.length === 0)) && (
+          <div className={PANEL_PAD}>
+            {history.isPending && <Loading />}
+            {history.error !== null && <ErrorBanner error={history.error} />}
+            {history.isSuccess && history.requests.length === 0 && (
+              <EmptyState
+                title={isAiRequestFiltered(filter) ? 'No matching calls' : 'No calls yet'}
+              >
+                {isAiRequestFiltered(filter)
+                  ? 'No gateway call matches these filters.'
+                  : 'Calls from AI steps will be listed here once they go through the gateway.'}
+              </EmptyState>
+            )}
+          </div>
+        )}
+        {history.requests.length > 0 && (
+          <div
+            className="table-scroll max-md:p-2"
+            role="region"
+            aria-label="AI gateway calls"
+            tabIndex={0}
+          >
+            <AiRequestTable
+              requests={history.requests}
+              filter={filter}
+              canReadContent={captureRead && capture.isSuccess}
+            />
+          </div>
+        )}
+        {history.loadMoreError !== null && (
+          <div className={PANEL_PAD}>
+            <ErrorBanner error={history.loadMoreError} />
+          </div>
+        )}
+        {history.hasMore && (
+          <div className={`border-t border-border ${PANEL_PAD}`}>
+            <Button variant="secondary" onClick={history.loadMore} disabled={history.loadingMore}>
               {history.loadingMore ? 'Loading more...' : 'Load more'}
             </Button>
-          )}
-        </div>
-      </div>
+          </div>
+        )}
+      </Panel>
     </>
   );
 }
@@ -462,9 +491,9 @@ export function AiRequestsPage(props: {
   // Keyed by the parsed filters, so an unknown value in the URL doesn't remount the list.
   const listKey = stringifySearch({ ...aiRequestFilterSearch(filter) });
   return (
-    <section aria-labelledby="ai-requests-title">
-      <h1 id="ai-requests-title">AI requests</h1>
-      <p className="m-0 mb-3 max-w-prose text-sm text-fg-muted">
+    <section aria-labelledby="ai-requests-title" className="grid min-w-0 content-start gap-4">
+      <PageHeader titleId="ai-requests-title" title="AI requests" eyebrow="AI · Gateway calls" />
+      <p className="m-0 -mt-4 max-w-prose text-sm text-fg-muted">
         Each call an AI step made through the AI gateway: route, model, status, tokens, cost and
         timing. This log holds no prompt or answer text unless an owner or admin turns on prompt
         capture. The messages a step sent and got back are on its attempts in the run, kept as long

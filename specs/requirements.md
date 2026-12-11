@@ -4702,6 +4702,7 @@ Part five, the console page (D-1187):
 - A 403 says the sign-in can't read the log; any other failure shows the api's error.
 
 The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
+- The app preview frame (D-2496): an eyebrow "AI · Gateway calls" over the h1, then the log in one "Calls" panel whose bar counts the rows shown ("N+" while more can load). The Fallback facet is a chip bar above the search fields, and the table fills the panel, one line a row, in a focusable scroll region named "AI gateway calls"; on a phone the rows stay cards.
 
 ### REQ-417 Budgets and limits (v2 Must, G8, size M)
 
