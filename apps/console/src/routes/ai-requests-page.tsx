@@ -450,7 +450,7 @@ export function AiRequestLog(props: {
           <div
             className="table-scroll max-md:p-2"
             role="region"
-            aria-label="AI gateway calls"
+            aria-label="Calls table"
             tabIndex={0}
           >
             <AiRequestTable
