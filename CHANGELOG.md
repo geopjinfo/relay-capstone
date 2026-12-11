@@ -12,7 +12,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Console dialogs share one frame (REQ-795, D-2601): the glossary and both command palettes now spring in with a fading scrim like every other dialog, and the glossary's list scrolls under a fixed title.
 - Console text helpers have one home (REQ-795, D-2600): `plural` and the micros-to-dollars split live in `app/format.ts`, and a source scan fails if another file defines its own.
 - The playbook, coding standards, PR template and contributing guide describe how changes land now (D-2640..D-2642): merge gates land green batches, SQL and lock changes are signed off by a separate reviewer, deps and CI changes are decided with a D-entry, the browser suite and test layout are as built, PR size leaves out generated files, and commits carry no sign-off line.
+- Backend source files are capped at 800 lines (REQ-790, D-2623): the 14 files already over it are baselined with a ceiling that can only go down, and `CODING_STANDARDS.md` says so.
 - Tenancy docs match `main` (REQ-786): README, SAD and RUNBOOK no longer list sign-up, org routes, the platform operator, support access, plan limits or the fair claim as unmerged, and the traceability rows for REQ-730, REQ-733, REQ-736, REQ-780 and REQ-781 read done.
+- Prompt capture safeguards (REQ-424, D-2470): the AI gateway masks emails, phone numbers and card numbers in captured prompt and answer text before storing it, for every call, and `PUT /ai/capture` now takes a retention of 1 to 30 days.
 - Token prompt in the app preview's frame (REQ-038, D-2380): the logo over one panel on the dot grid, and a pasted token is checked at once, so the prompt says the api accepts it, or that it was refused under the field (with a short glow or shake, none under reduced motion), before Continue.
 - The Integrations page now groups ready integrations first under Connected with a count, followed by the remaining Catalog items (REQ-476, D-2382).
 - Setup wizard Back (REQ-431, D-2389): `PUT /workspace/setup` takes `back` to return one step with the saved name kept, and the wizard shows a Back button after the first step; the step slides in from the left.
@@ -21,6 +23,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- The worker's log redaction list now matches the api's (REQ-021, D-2620): http node headers in a logged definition and a visitor's model key are redacted in worker logs too, and a test keeps the two lists equal.
+- One actor name and one session-workspace helper for api routes (REQ-790, D-2621): prompt, approval policy and retry policy versions now name the demo token `demo-token` like Git links, bindings and templates, and the seven copied `sessionWorkspace` and six `authorOf` helpers are one definition each, guarded by a test.
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed
@@ -31,6 +35,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - The console names the tab's workspace in the address as `in=<org>/<workspace>` in multi mode, so a copied link opens in that workspace, and a link to another workspace asks before switching (REQ-731 part three, D-2500).
 - The account menu shows who is signed in, lets you pick System, Light or Dark in place, and gives Account, Appearance and Sign out icons, like the app preview (REQ-241, D-2365).
 - Export my data (REQ-726, D-2407): `POST /account/export` builds a JSON file of the signed-in person's account, sign-ins, memberships, key metadata, sessions and approval decisions, kept 7 days and at most one an hour, and emails a notice in multi mode; `GET /account/exports` lists them and `GET /account/exports/{id}` downloads one. Migration 0200 adds `account_exports`.
+- Prompt capture in the console (REQ-424, D-2472): owners and admins can turn prompt capture on (after a confirm) or off on the AI request log and choose 7, 14 or 30 days. Each call row gets Show prompt, which reads that call's stored text on click and is audited by the api.
 - `GET /stats/workflows?hourly=true` adds each workflow's runs and failures per hour of the window, for the workflows list's 24 hour bars (REQ-250).
 - Approval SLA read names each gate's policy (REQ-489, D-2463): `GET /approvals/sla` adds `policy` with approvals needed and given, the named approvers by email, the assignee input path and the reminder interval, from the version the gate is pinned to.
 - Production run list rows say how far each run got (`steps.total`, `steps.succeeded`), and `GET /runs?minDurationMs=` lists only finished runs that took at least that long (REQ-227).

@@ -128,6 +128,7 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 ### REQ-021 Secret hygiene (M, EG)
 - Webhook secrets and model keys never appear in traces, logs, console views or error bodies.
 - A test logs each seed definition at debug, nested at least two levels deep (for example `{run: {definition}}`), and the output contains none of the seed secrets (SAD §11 redact paths).
+- The api and the worker redact the same log paths, http node headers and a visitor's model key included; a test fails when the two lists differ (D-2620).
 
 ## Visibility and verification
 
@@ -4932,6 +4933,18 @@ Part two, the rest of the list (D-1740): by now every change on the list writes 
 - Each row is written after the gateway answers. The gateway can't take a change back, so if the row can't be written the api answers 500 and logs `ai connection change unaudited` with the action and connection id. If the gateway's answer is lost (a timeout, a 5xx, a shape the api doesn't accept), the change may have landed with no row: the api answers 500 and logs `ai connection change outcome unknown`. A refused, unknown or forbidden change writes nothing.
 - A role table over the AI routes pins the permission half: viewers and up read usage (`/ai/requests`, `/stats/ai-spend`, `/ai/budgets`) and the route list an editor picks from in the builder; only admins and owners manage connections, keys, routes, the default route, the run key, budgets and capture, or read call content.
 
+Part three, capture safeguards (D-2470, D-2471):
+
+- Before the gateway stores captured text, it masks `{"$secret": ...}` references and also runs REQ-571's email, phone and card patterns over every message and the answer, whatever key sent the call. Calls that don't come from a Relay step never pass the worker's redaction, so the gateway can't rely on it. The same rules leave ids, dates and clock times alone.
+- `PUT /ai/capture` takes `retention_days` from 1 to 30 and answers 400 `invalid_request` above that. The gateway's own limit stays 90, and the default stays 7 days. A setting already above 30 is read as it is.
+- Capture stays one switch for the default workspace (D-910). A workspace connection's calls are never captured, and other workspaces get 404. Capture for each workspace would need its own gateway migration, so it is left as a follow-up.
+
+Part four, the console (D-2472):
+
+- On `#/ai/requests`, owners and admins see a Prompt capture panel that says whether capture is on and for how long text is kept. It reads `GET /ai/capture` and nothing else. Editors, viewers and token tabs see no panel and never call `/ai/capture` or the content route. An admin outside the default workspace (404) sees the plain log with no error.
+- Turning capture on asks for confirmation first. The dialog says what is kept, for how long, that emails, phone numbers and card numbers are masked, and that each read is audited. Backing out sends nothing. Retention is 7, 14 or 30 days. While capture is on, a stored value above that shows as itself. While it is off, that value is not offered and the turn-on sends 7. A choice abandoned by Cancel or refused by the api goes back to the stored value. The panel and Show prompt rely only on a capture answer read after the page opened, never on a cached one. While capture is off a retention change waits for the turn-on. While it is on, a change and Turn off each send one `PUT /ai/capture`. A refused change shows the api's error and leaves the shown setting as it was.
+- Where the panel shows, each row has a Show prompt button. The call's text is read on that click, once, and never before it or from a cache. It shows each message with its role, and the answer. Hide prompt drops the text from the page. A 404 says no prompt was stored for that call because capture was off or the text expired. Any other failure shows the api's error.
+
 ### REQ-427 Gateway test suite and drills (v2 Must, G8, size M)
 
 Evidence that the gateway keeps provider keys secret, holds its limits under load and keeps a step effectively once when a provider or the gateway dies. Everything runs in `pnpm ci:local` on the production profile, against stub providers on loopback, so no real provider key is needed. Dependencies REQ-411..REQ-419. Decisions D-1646 onward. Built in four parts; the REQ is done when all four have landed.
@@ -5506,6 +5519,12 @@ Decision D-2111. Closes the signed-in half of ASVS V2.4.1 in multi mode; queue a
 Follow-up (D-2327):
 - `GET /auth/session` is not counted. The console asks it once when a tab opens, and a 429 there would show the API-token prompt instead of the console, so a user over the limit would never see the 429 that names the limit and its `Retry-After`. Not counting it, the console opens signed in and the user meets the 429 on its first data call. Each call reads the session and the user's role and writes nothing.
 - With the limit in force (multi mode, `RELAY_RATE_LIMITS` on), `GET /settings/limits` adds `session` (`value` from `RELAY_RATE_SESSION`, `unit: requests`, `env: RELAY_RATE_SESSION`) and `org`: the request workspace's org bucket limit (`requests_per_window`: the operator's override, else the plan, else `RELAY_RATE_ORG`; REQ-756, REQ-780) and the limit each of its API keys gets (`api_key_requests_per_window`, picked as the limiter picks it). Both fields are optional in the contract. Single mode, and multi mode with rate limits off, answer as before. The graded OpenAPI document doesn't change; the production document and the SDK show the two optional fields.
+
+### REQ-790 Backend helpers stay single-sourced (v3 Should, audit)
+Decisions D-2621 onward. Follows the 2026-12-11 backend reuse audit (api, worker, engine, db, contract, clients).
+- Each helper the audit found copied has exactly one definition: `actorName` in `apps/api/src/lib/actor-name.ts` and `sessionWorkspace` in `apps/api/src/routes/session-workspace.ts`. `authorOf` is defined nowhere. `test/unit/tooling/backend-reuse.test.ts` fails when a listed helper is missing from its home, defined in a second file, or a removed one comes back.
+- Version and policy authors name the demo token `demo-token` everywhere; `demo-approver` appears in api source only where approval decisions are named (D-2621).
+- A backend source file in api, worker, engine, db, contract or clients is at most 800 lines. The 14 files over it on 2026-12-11 are baselined with a ceiling each; a test fails when a new file passes 800, a baselined file passes its ceiling, or a baselined file drops under 800 and is still listed (D-2623).
 
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.

@@ -8,7 +8,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { RetryPolicyController } from '../controllers/retry-policy-controller.js';
-import type { Actor } from '../lib/permissions.js';
+import { actorName } from '../lib/actor-name.js';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
@@ -22,12 +22,6 @@ const reads = {
   503: ErrorBody,
 };
 const writes = { ...reads, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody };
-
-/** Who wrote a policy version, named as approval policies name theirs (REQ-287). */
-function authorOf(actor: Actor | undefined): string {
-  if (actor === undefined || actor.kind === 'demo_token') return 'demo-approver';
-  return actor.kind === 'session' ? actor.userId : actor.keyId;
-}
 
 /** Node retry policies (REQ-584). Production profile with RELAY_RETRY_POLICIES only. */
 export function retryPolicyRoutes(controller: RetryPolicyController): RouteRegistrar {
@@ -65,7 +59,7 @@ export function retryPolicyRoutes(controller: RetryPolicyController): RouteRegis
             req.params.workflowId,
             req.params.nodeId,
             req.body,
-            authorOf(actorOf(req)),
+            actorName(actorOf(req)),
             auditSourceFor(req),
           ),
         ),

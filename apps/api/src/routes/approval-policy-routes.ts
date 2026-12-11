@@ -13,7 +13,7 @@ import {
 import type { RouteRegistrar } from '../app.js';
 import type { ApprovalPolicyController } from '../controllers/approval-policy-controller.js';
 import type { ApprovalPreviewController } from '../controllers/approval-preview-controller.js';
-import type { Actor } from '../lib/permissions.js';
+import { actorName } from '../lib/actor-name.js';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
@@ -27,12 +27,6 @@ const reads = {
   503: ErrorBody,
 };
 const writes = { ...reads, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody };
-
-/** Who wrote a policy version, named the way decisions name their decider (REQ-214). */
-function authorOf(actor: Actor | undefined): string {
-  if (actor === undefined || actor.kind === 'demo_token') return 'demo-approver';
-  return actor.kind === 'session' ? actor.userId : actor.keyId;
-}
 
 /**
  * Approval policies per gate and a gate's votes (REQ-287). Production profile with
@@ -73,7 +67,7 @@ export function approvalPolicyRoutes(controller: ApprovalPolicyController): Rout
             req.params.workflowId,
             req.params.nodeId,
             req.body,
-            authorOf(actorOf(req)),
+            actorName(actorOf(req)),
             auditSourceFor(req),
           ),
         ),

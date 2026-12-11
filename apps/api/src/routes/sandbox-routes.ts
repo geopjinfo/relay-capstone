@@ -1,16 +1,14 @@
 import { ErrorBody, SimulateRequest } from '@relay/contract';
-import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteRegistrar } from '../app.js';
-import { toErrorResult } from '../controllers/http-result.js';
 import {
   LIVE_MAX_CALLS,
   type SandboxController,
   type SandboxLiveController,
 } from '../controllers/sandbox-controller.js';
 import { auditSourceFor } from './audit-source.js';
-import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
+import { sessionWorkspace } from './session-workspace.js';
 
 /**
  * `POST /sandbox/simulate` (REQ-333, ADR-0004). In every profile: it stores nothing and sends
@@ -48,14 +46,6 @@ export function sandboxRoutes(controller: SandboxController): RouteRegistrar {
       },
     );
   };
-}
-
-/** The session's workspace, or the 403 already sent: a live call is billed to a signed-in member. */
-function sessionWorkspace(req: FastifyRequest, reply: FastifyReply): string | undefined {
-  const actor = actorOf(req);
-  if (actor?.kind === 'session') return actor.workspaceId;
-  void sendResult(reply, toErrorResult({ code: 'forbidden', message: 'A session is required' }));
-  return undefined;
 }
 
 /**
