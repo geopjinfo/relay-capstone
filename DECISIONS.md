@@ -8047,4 +8047,4 @@ Limits, sign-in and security, features, system health, data retention, organizat
 
 API keys, secrets, inbound webhooks, outbound webhooks and schedules list their items as flush table panels, with create forms in their own panels, one-time credentials in strong bordered blocks and the write-only and inbound notes as callouts. Expanded outbound delivery and edit details reuse their existing views inside the row, so labels and flows stay the same.
 
-Schedules list every published schedule in one table, as the preview does, instead of a workflow picker. That reads each scheduled workflow's schedule (one GET per row, at most the 50 workflows the catalog page returns), which is fine for a workspace's handful of schedules; a list endpoint for schedules would replace it if that grows.
+Schedules keep the workflow picker and show the picked schedule as a panel named by its workflow, with its state in the bar. The preview's one table of every schedule would read each workflow's schedule separately (no list endpoint), so it waits for one.

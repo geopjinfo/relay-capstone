@@ -139,7 +139,7 @@ it('REQ-437: Secrets uses a preview table and write-only callout', async () => {
   const list = await screen.findByRole('region', { name: 'Secrets table' });
   expect(within(list).getByRole('columnheader', { name: 'Value' })).toBeInTheDocument();
   expect(within(list).getByText('DEPLOY')).toHaveClass('font-mono');
-  expect(within(list).getByText('•••• write-only')).toHaveClass('font-mono');
+  expect(within(list).getByText('write-only', { selector: 'td' })).toHaveClass('font-mono');
   expect(screen.getByText(/Values can be replaced but never read back/)).toBeInTheDocument();
   const save = screen.getByRole('button', { name: 'Save secret version' });
   const createPanel = save.closest<HTMLElement>('[data-panel]');
@@ -348,7 +348,7 @@ it.each(['light', 'dark'])(
   },
 );
 
-it('REQ-437: Schedules uses a preview table with cron and state chips', async () => {
+it('REQ-252: a schedule sits in a panel named by its workflow, with its state in the bar', async () => {
   renderSignedIn({
     hash: '#/settings/schedules',
     routes: {
@@ -357,12 +357,12 @@ it('REQ-437: Schedules uses a preview table with cron and state chips', async ()
       'GET /workflows/nightly/schedule': () => json(200, SCHEDULE),
     },
   });
-  const list = await screen.findByRole('region', { name: 'Schedules table' });
-  expect(within(list).getByRole('columnheader', { name: 'Workflow' })).toBeInTheDocument();
-  expect(within(list).getByRole('columnheader', { name: 'When' })).toBeInTheDocument();
-  expect(await within(list).findByText(SCHEDULE.cron)).toHaveClass('font-mono');
-  expect(within(list).getByText('Active')).toBeInTheDocument();
-  expect(within(list).getByRole('button', { name: 'Pause schedule' })).toBeInTheDocument();
+  const link = await screen.findByRole('link', { name: PUBLISHED.name });
+  const panel = link.closest<HTMLElement>('[data-panel]');
+  expect(panel).toHaveAccessibleName(PUBLISHED.name);
+  expect(within(panel ?? document.createElement('div')).getByRole('status')).toHaveTextContent(
+    'Active',
+  );
 });
 
 it.each(['light', 'dark'])(
@@ -791,7 +791,10 @@ it('REQ-440: a channel shows its kind, keeps its kind on edit and sends a test m
   const queued = 'Test message queued. Check the deliveries in a few seconds.';
   const live = document.querySelector('[aria-live="polite"]');
   await user.click(within(channel).getByRole('button', { name: 'Send test' }));
-  expect(await screen.findByText(queued, { selector: 'td' })).toBeInTheDocument();
+  // The note is the row right under the endpoint that sent the test.
+  await waitFor(() => {
+    expect(channel.nextElementSibling).toHaveTextContent(queued);
+  });
   await waitFor(() => {
     expect(live?.textContent).toBe(queued);
   });
@@ -1295,7 +1298,7 @@ it('REQ-252: a catalog of webhook workflows shows no published schedules', async
     },
   });
   expect(await screen.findByText('No published schedules yet.')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /schedule/i })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Scheduled workflow')).not.toBeInTheDocument();
 });
 
 it('REQ-252: switching schedules shows missing details and preserves a schedule after a pause conflict', async () => {
@@ -1315,12 +1318,11 @@ it('REQ-252: switching schedules shows missing details and preserves a schedule 
       'POST /workflows/nightly/schedule/pause': () => pauseResponse.promise,
     },
   });
+  const selector = await screen.findByLabelText('Scheduled workflow');
+  await user.selectOptions(selector, 'weekly');
   expect(await screen.findByText(/^This schedule is unavailable/)).toBeInTheDocument();
-  const weeklyRow = screen.getByText('Weekly deploy').closest('tr');
-  if (weeklyRow === null) throw new Error('missing weekly row');
-  expect(
-    within(weeklyRow).queryByRole('button', { name: 'Pause schedule' }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Pause schedule' })).not.toBeInTheDocument();
+  await user.selectOptions(selector, 'nightly');
   const pause = await screen.findByRole('button', { name: 'Pause schedule' });
   expect(screen.getByText('Allow overlapping runs')).toBeInTheDocument();
   expect(screen.getByText('Skip missed runs')).toBeInTheDocument();
