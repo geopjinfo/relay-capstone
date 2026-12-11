@@ -10,6 +10,7 @@ import { PageHeader } from '../components/page-header.js';
 import { Panel } from '../components/panel.js';
 import { useAccount, useAccountChange, useDeleteAccount } from '../hooks/use-account.js';
 import { SignInCard, type LinkReturn } from './account-identities.js';
+import { ExportCard } from './account-export.js';
 import { TwoStepCard } from './account-two-step.js';
 import { SETTINGS_INPUT, SETTINGS_LABEL, SettingsReadState } from './settings-controls.js';
 
@@ -324,13 +325,21 @@ function DeleteCard({ account }: { account: Account }): JSX.Element {
 /**
  * `#/settings/account` (REQ-726): your profile, password, sign-in methods and deletion. A
  * provider link comes back here with `?linked=` or `?error=`, said once and then dropped from
- * the address so a reload doesn't repeat it (REQ-722).
+ * the address so a reload doesn't repeat it (REQ-722). The export email lands with `?export=`.
  */
-export function AccountPage(props: { returned?: LinkReturn }): JSX.Element {
+export function AccountPage(props: {
+  returned?: LinkReturn;
+  exportId?: string | undefined;
+}): JSX.Element {
   const account = useAccount();
   const navigate = useNavigate();
   const [returned] = useState<LinkReturn>(() => props.returned ?? {});
-  const came = props.returned?.linked !== undefined || props.returned?.error !== undefined;
+  // The export email's `?export=` is held like a link return, then dropped from the address.
+  const [askedExport] = useState(() => props.exportId ?? null);
+  const came =
+    props.returned?.linked !== undefined ||
+    props.returned?.error !== undefined ||
+    props.exportId !== undefined;
   useEffect(() => {
     if (came) void navigate({ to: '/settings/$page', params: { page: 'account' }, replace: true });
   }, [came, navigate]);
@@ -352,6 +361,7 @@ export function AccountPage(props: { returned?: LinkReturn }): JSX.Element {
             </Panel>
           </div>
           <SignInCard account={account.data} returned={returned} />
+          <ExportCard asked={askedExport} />
           <DeleteCard account={account.data} />
         </>
       ) : account.data === null ? (

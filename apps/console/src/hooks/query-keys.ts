@@ -173,6 +173,8 @@ export const queryKeys = {
   /** The switcher's orgs and workspaces (REQ-731): any membership change refreshes it. */
   myOrgs: () => ['me', 'orgs'] as const,
   account: () => ['account'] as const,
+  /** The person's own data exports (REQ-726). Not under `account`, so account edits don't reread it. */
+  accountExports: () => ['account-exports'] as const,
   /** Single mode's join policy (REQ-729). */
   accessPolicy: () => ['settings', 'access'] as const,
   /** Under one org, so leaving or switching orgs can drop all of them by prefix. */
