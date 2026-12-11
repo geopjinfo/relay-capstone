@@ -16,6 +16,16 @@ const BASE = {
   AI_API_KEY: 'mock-key',
 };
 
+// A multi-mode production worker with the mail sender multi mode needs (REQ-701).
+const MULTI = {
+  ...BASE,
+  RELAY_PROFILE: 'production',
+  RELAY_TENANCY: 'multi',
+  RELAY_EMAIL_TRANSPORT: 'smtp',
+  RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
+  RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
+};
+
 function errorFor(env: Record<string, string>): ConfigError {
   try {
     loadWorkerConfig(env);
@@ -954,6 +964,13 @@ describe('worker AI budgets config (REQ-417)', () => {
     ]);
   });
 
+  it('REQ-744: in multi mode the fair claim also holds each org to its plan running_jobs', () => {
+    expect(loadWorkerConfig({ ...MULTI, RELAY_FAIR_CLAIM: 'true' }).fairClaim).toEqual({
+      orgCap: null,
+      planCaps: true,
+    });
+  });
+
   it('REQ-266: the worker counts throttled starts only with both flags on, and never under graded', () => {
     const PROD = { ...BASE, RELAY_PROFILE: 'production' };
     expect(errorFor({ ...PROD, RELAY_THROTTLE_KEYS: 'true' }).variables).toEqual([
@@ -985,22 +1002,7 @@ describe('worker AI budgets config (REQ-417)', () => {
 });
 
 describe('multi-mode AI keys (REQ-754)', () => {
-  const MULTI = {
-    ...BASE,
-    RELAY_PROFILE: 'production',
-    RELAY_TENANCY: 'multi',
-    RELAY_EMAIL_TRANSPORT: 'smtp',
-    RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
-    RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
-  };
   const PRISM = { AI_PROVIDER: 'prism', RELAY_AI_GATEWAY: 'true' };
-
-  it('REQ-744: in multi mode the fair claim also holds each org to its plan running_jobs', () => {
-    expect(loadWorkerConfig({ ...MULTI, RELAY_FAIR_CLAIM: 'true' }).fairClaim).toEqual({
-      orgCap: null,
-      planCaps: true,
-    });
-  });
 
   it('REQ-754: a multi-mode worker with a real key needs the cost ledger, so operator-key spend is metered', () => {
     const err = errorFor({ ...MULTI, ...PRISM });
