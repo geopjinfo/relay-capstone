@@ -3299,7 +3299,7 @@ Depends on REQ-341 and REQ-342. Decision D-1425.
 
 ### REQ-507 Showcase templates first, part one (v2 Must, G7d, size S)
 
-Depends on REQ-340, REQ-341 and REQ-342. Decision D-1429. REQ-344's other templates build around these three.
+Depends on REQ-340, REQ-341 and REQ-342. Decisions D-1429, D-2724. REQ-344's other templates build around these three.
 
 - Three checked-in templates carry a `showcase` block (`rank` 1 to 3 and a one-paragraph `story`) in their manifest, and `GET /templates` returns it as `showcase` (null on other templates):
   1. `wf_refund_once`, **Refund with no double charge:** a webhook ticket, AI checks it against the refund policy, a person approves (a manager over the limit), the refund goes out through `order_action` under its idempotency key, and the customer gets an email. Out-of-policy requests get an email that says why.
@@ -3308,6 +3308,9 @@ Depends on REQ-340, REQ-341 and REQ-342. Decision D-1429. REQ-344's other templa
 - Every sample of each showcase reaches its declared end in the simulator and names the sends it tries, in order (as REQ-344 asks of the catalogue). A showcase that calls a vendor (an order action, or an http_request other than GET) has a sample where the vendor refuses and the run fails.
 - Each showcase's first sample sends nothing before an approval, and no step in it sends twice.
 - A manifest's `requires` must name the flags its definition needs to simulate or publish: `RELAY_AI_INPUT_GUARD` for a guards block, `RELAY_SECRETS` for a `$secret` reference. The template API then offers a showcase only where its flags are on (REQ-341), and each one instantiates as a draft there. Simulations now validate with the same flags publish uses, so a guarded workflow simulates with the guard on and is refused with `invalid_guards` with it off.
+- One table in the contract (`TEMPLATE_FLAGS`) lists each flag a template definition can need, what needs it, and the publish option it turns on (#555, D-2724). The manifest's `requires` check and the options a template's samples simulate with both read it, so a new flag-gated feature is one row, and a row naming an option publish lacks fails to compile.
+- Any object with a `$secret` key in a node's params needs `RELAY_SECRETS`, malformed or not and wherever it sits, so a malformed reference in a body is refused by the simulation with `invalid_secret_ref` rather than sent as written with the flag off (#555).
+- The refund showcase's simulated refund carries exactly its step's key, run id then step sequence, not just a key ending in the step (#555).
 - The gallery shows a "Showcases" group first, in rank order, each card with its story instead of the description, and search reads the story too; showcases leave their trigger category.
 - Each story passes the claims check (REQ-307).
 - End to end (G12, D-1884): every sample of each showcase also runs for real on the production profile, with a worker, the pack's mock world, the demo's scripted model and mock GitHub, and the GitHub token from the secrets store. Each run's end state, the gates it stopped at (stated per sample in the test) and the sends it tried must match, gates decided as the sample says. The mock world must have taken exactly the world sends the run recorded as done, each under its step's key and none replayed, the mock GitHub must have opened a revert only when the run says it did, and the duplication check must pass with no keyless sends.

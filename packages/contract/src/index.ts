@@ -633,7 +633,7 @@ export {
   ExampleRemoveResponse,
   ExampleWorkflow,
 } from './examples.js';
-export { TemplateManifest, flagsNeeded } from './template-manifest.js';
+export { TEMPLATE_FLAGS, TemplateManifest, flagsNeeded } from './template-manifest.js';
 export {
   SaveWorkspaceTemplateRequest,
   TemplateChange,
