@@ -3111,6 +3111,8 @@ Decision D-1623. Only in production with `RELAY_BUILDER_PRESENCE` on; otherwise 
 - In the builder the canvas is one Tab stop (a roving tabindex): the trigger card at first, then the last card focused while it is still drawn, else the step selected in the Steps list. The arrow keys move focus between cards in reading order (top to bottom, then left to right), Home and End to the first and last. On a selected card the arrow keys still move the card (REQ-315).
 - The "+" on each edge is out of the Tab order; a step's "Add a step on …" actions and the Steps list's "Add step after …" do the same from the keyboard. A condition card's fold buttons are in the Tab order only while the card holds the stop.
 - At 200 steps, key presses in a settings field and keyboard selection stay under 200 ms, and the Steps list is reachable within 40 Tab presses (REQ-332's size test).
+- A Steps row still redraws for every change it shows (D-1902, D-2749): a new selection moves `aria-pressed` to the new row, a new name shows on its row only, and a step that comes to repeat another's id shows the warning on its own row and loses it when renamed back. Each has a component test.
+- While the catalog loads, a step's output fields are reused across renders even though each render passes a new empty catalog, and a check whose definition equals one already checked (an undo) reads the cached answer by its JSON with no new request.
 - Not in part one: search, groups, notes and drawing only the visible cards (`onlyRenderVisibleElements`).
 
 ### REQ-331 Review comments on steps, api part (v2 Could, G7b, size M)

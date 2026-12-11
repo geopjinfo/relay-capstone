@@ -279,7 +279,11 @@ function outputFields(
   sample: unknown,
 ): DataField[] {
   const hit = fieldsCache.get(node);
-  if (hit !== undefined && hit.catalog === catalog && hit.sample === sample) return hit.fields;
+  // Until the catalog loads the editor passes a new `[]` each render; all empty lists are alike.
+  const sameCatalog =
+    hit !== undefined &&
+    (hit.catalog === catalog || (hit.catalog.length === 0 && catalog.length === 0));
+  if (sameCatalog && hit.sample === sample) return hit.fields;
   const path = `nodes.${node.id}.output`;
   const fields = withWhole(
     fieldsOf(outputSchemaOf(node, catalog), sample, path, '', 1, { left: MAX_FIELDS }),

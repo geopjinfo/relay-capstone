@@ -106,4 +106,25 @@ describe('Steps list on a large flow (REQ-326)', () => {
     expect(within(rowOf('s7')).getByText('Refund')).toBeDefined();
     expect(within(rowOf('s8')).queryByText('Refund')).toBeNull();
   });
+
+  it('REQ-326: a step that comes to repeat an id shows the warning on its own row, and loses it when renamed back', () => {
+    const def = chain();
+    const view = render(list(def, () => undefined));
+    const warnings = () =>
+      [...view.container.querySelectorAll('li')].filter((li) =>
+        li.textContent.includes('repeats an id another step has'),
+      );
+    expect(warnings()).toHaveLength(0);
+    const repeated = {
+      ...def,
+      nodes: def.nodes.map((n) => (n.id === 's200' ? { ...n, id: 's7' } : n)),
+    };
+    view.rerender(list(repeated, () => undefined));
+    expect(warnings().map((li) => li.querySelector('code')?.textContent)).toEqual(['s7']);
+    // The first s7 keeps its ordinary row; only the later copy is refused.
+    expect(view.container.querySelectorAll('[data-step-row]')).toHaveLength(LARGE - 1);
+    view.rerender(list(def, () => undefined));
+    expect(warnings()).toHaveLength(0);
+    expect(view.container.querySelectorAll('[data-step-row]')).toHaveLength(LARGE);
+  });
 });
