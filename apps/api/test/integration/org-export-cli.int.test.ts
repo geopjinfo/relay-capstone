@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,6 +67,9 @@ describe('org export CLI', () => {
     expect(ok.stdout).toContain(`Exported org ${tenants.a.orgId}`);
     const bundle = await readFile(out, 'utf8');
     expect(() => verifyOrgBundle(bundle)).not.toThrow();
+    // Member emails and sealed secrets: the owner reads it, nobody else.
+    expect((await stat(out)).mode & 0o777).toBe(0o600);
+    await expect(stat(`${out}.partial`)).rejects.toThrow();
 
     const refused = await orgExport(db.url, ['--org', tenants.a.orgId, '--out', out]);
     expect(refused.code).toBe(2);
@@ -85,6 +88,16 @@ describe('org export CLI', () => {
     const result = await orgExport(url.toString(), ['--org', tenants.a.orgId, '--out', out]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("owner's DATABASE_URL");
+    await expect(stat(out)).rejects.toThrow();
+  }, 30_000);
+
+  it('REQ-769: refuses to start over a partial file another run left', async () => {
+    const out = join(tempDir, 'crashed.jsonl');
+    await writeFile(`${out}.partial`, 'half a bundle\n');
+    const result = await orgExport(db.url, ['--org', tenants.a.orgId, '--out', out]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain('partial output exists');
+    expect(await readFile(`${out}.partial`, 'utf8')).toBe('half a bundle\n');
     await expect(stat(out)).rejects.toThrow();
   }, 30_000);
 

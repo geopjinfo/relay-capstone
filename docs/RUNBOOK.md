@@ -2370,7 +2370,9 @@ DATABASE_URL="$OWNER_DATABASE_URL" pnpm --filter @relay/api org:export -- --org 
 
 - The output path must not exist. The tool writes `<out>.partial` with mode 0600 and puts it in place only after the last line. If a run fails it removes its own partial; a partial left by a crash must be removed by hand before the next run.
 - Exit 1 with `no org <id>` means the id is wrong; no file is written. Exit 2 means the login is held by RLS (api or worker login) or the output exists.
-- The file holds the org's workflows, runs, steps, approvals, settings, secrets as sealed, wrapped workspace keys as stored and audit events, plus its members' ids, emails and names. It holds no passwords, TOTP secrets or sessions, and it can't open a secret without this install's KEK. Store it like a database dump.
+- The file holds the org's workflows, runs, steps, approvals, settings, secrets as sealed, wrapped workspace keys as stored, API keys as their SHA-256 and audit events, plus the ids, emails and names of its members and of anyone its runs or approvals still name. It holds no passwords, TOTP secrets or sessions, and it can't open a secret without this install's KEK. Store it like a database dump.
+- The export reads one snapshot, so a big org's run holds back vacuum until it finishes; run it off-peak.
+- `decide whether these tables travel` means a migration added a tenant table nobody has classified yet. Add it to `ORG_EXPORT_INCLUDED` or `ORG_EXPORT_EXCLUDED` (with a reason) in `packages/db` before exporting.
 - Live state that belongs to this install stays out: invites, link codes, rate counters, Stripe billing, suspensions, the fair-claim marks and audit seals. The header keeps each workspace's last seal hash. `ORG_EXPORT_EXCLUDED` in `packages/db` lists every such table with its reason.
 - Import is not built yet (REQ-769 part two); until then a one-org restore is not possible and the whole-database restore above is the only restore.
 

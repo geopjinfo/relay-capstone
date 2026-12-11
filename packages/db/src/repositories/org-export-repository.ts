@@ -43,6 +43,101 @@ export const ORG_EXPORT_EXCLUDED: readonly OrgExportExcludedTable[] = [
   { name: 'workspace_invites', reason: "one-time links that point at this install's address" },
 ];
 
+/**
+ * Tables with a `workspace_id` or `org_id` that travel, beside `organizations` and `users`. A new
+ * tenant table is in neither this list nor the exclusions until someone decides, and the export
+ * refuses to run while one is undecided, so nothing new leaves the install by default. Secrets,
+ * webhook secrets and SSO client secrets travel sealed; API keys travel as their SHA-256, so a
+ * moved org's keys keep working.
+ */
+export const ORG_EXPORT_INCLUDED: readonly string[] = [
+  'access_policies',
+  'ai_budget_holds',
+  'ai_budgets',
+  'ai_cost_ledger',
+  'ai_enum_daily',
+  'ai_enum_daily_days',
+  'ai_enum_drifts',
+  'ai_health_daily',
+  'ai_health_daily_days',
+  'ai_health_drift_days',
+  'ai_health_drifts',
+  'ai_insight_digests',
+  'ai_spend_anomalies',
+  'ai_spend_anomaly_days',
+  'ai_spend_daily',
+  'api_keys',
+  'approval_answers',
+  'approval_notices',
+  'approval_policies',
+  'approval_receipts',
+  'approval_votes',
+  'approvals',
+  'audit_events',
+  'bulk_action_runs',
+  'bulk_actions',
+  'connection_grants',
+  'connection_versions',
+  'connections',
+  'eval_results',
+  'eval_runs',
+  'eval_schedules',
+  'eval_suites',
+  'integration_defs',
+  'integration_marks',
+  'integration_operations',
+  'integration_versions',
+  'integrations',
+  'jobs',
+  'kb_chunks',
+  'kb_documents',
+  'knowledge_bases',
+  'org_domains',
+  'org_memberships',
+  'org_plans',
+  'org_settings',
+  'org_sso',
+  'project_grants',
+  'projects',
+  'prompts',
+  'retry_policies',
+  'run_events',
+  'run_recoveries',
+  'runs',
+  'schedules',
+  'secrets',
+  'security_acceptances',
+  'slack_user_links',
+  'slug_redirects',
+  'steps',
+  'teams_conversations',
+  'teams_user_links',
+  'trigger_idempotency_keys',
+  'waitpoints',
+  'webhook_deliveries',
+  'webhook_endpoints',
+  'workflow_builder_drafts',
+  'workflow_comments',
+  'workflow_examples',
+  'workflow_git_sources',
+  'workflow_grants',
+  'workflow_intake_holds',
+  'workflow_review_comments',
+  'workflow_reviews',
+  'workflow_samples',
+  'workflow_secret_bindings',
+  'workflow_test_cases',
+  'workflow_ui',
+  'workflow_versions',
+  'workflows',
+  'workspace_keys',
+  'workspace_memberships',
+  'workspace_retention',
+  'workspace_settings',
+  'workspace_templates',
+  'workspaces',
+];
+
 /** Account columns that travel; never a password, TOTP secret, session or provider identity. */
 export const ORG_EXPORT_USER_COLUMNS: readonly string[] = [
   'id',
@@ -187,18 +282,22 @@ async function foreignKeys(db: pg.ClientBase): Promise<ForeignKey[]> {
   }));
 }
 
-/** The tables an export writes, by name: the org, its people's accounts, and every tenant table. */
-export function orgExportTableNames(
+/** The tables an export writes, by name: the org, its people's accounts, and the included list. */
+export function orgExportTableNames(catalog: readonly { name: string }[]): string[] {
+  const travels = new Set(['organizations', 'users', ...ORG_EXPORT_INCLUDED]);
+  return catalog
+    .filter((t) => travels.has(t.name))
+    .map((t) => t.name)
+    .sort();
+}
+
+/** Tenant tables nobody has decided about yet: in neither the included nor the excluded list. */
+export function undecidedOrgExportTables(
   catalog: readonly { name: string; hasWorkspaceId: boolean; hasOrgId: boolean }[],
 ): string[] {
-  const excluded = new Set(ORG_EXPORT_EXCLUDED.map((e) => e.name));
+  const decided = new Set([...ORG_EXPORT_INCLUDED, ...ORG_EXPORT_EXCLUDED.map((e) => e.name)]);
   return catalog
-    .filter(
-      (t) =>
-        t.name === 'organizations' ||
-        t.name === 'users' ||
-        ((t.hasWorkspaceId || t.hasOrgId) && !excluded.has(t.name)),
-    )
+    .filter((t) => (t.hasWorkspaceId || t.hasOrgId) && !decided.has(t.name))
     .map((t) => t.name)
     .sort();
 }
@@ -237,14 +336,26 @@ function dependencyOrder(
   return out;
 }
 
-function filterOf(table: CatalogTable, alias: string): string {
+interface Scope {
+  // Every (table, column) of an exported table that refers to users(id).
+  readonly userRefs: readonly { table: CatalogTable; column: string }[];
+}
+
+function filterOf(table: CatalogTable, alias: string, scope: Scope): string {
   if (table.name === 'organizations') return `${alias}.id = (SELECT org FROM p)`;
   if (table.name === 'users') {
-    // Everyone holding a role in the org, a workspace-only member included (REQ-733).
-    return `${alias}.id IN (SELECT user_id FROM org_memberships WHERE org_id = (SELECT org FROM p)
-                           UNION SELECT user_id FROM workspace_memberships
-                                  WHERE workspace_id = ANY((SELECT ws FROM p)::text[]))`;
+    // Everyone an exported row names: members (a workspace-only one too, REQ-733), and people who
+    // left but still show as a run's trigger, an approval's decider or a key's creator.
+    const named = scope.userRefs.map(
+      (ref) =>
+        `SELECT r.${q(ref.column)} FROM ${q(ref.table.name)} r WHERE ${tenantFilter(ref.table, 'r')}`,
+    );
+    return named.length === 0 ? 'false' : `${alias}.id IN (${named.join(' UNION ')})`;
   }
+  return tenantFilter(table, alias);
+}
+
+function tenantFilter(table: CatalogTable, alias: string): string {
   const parts: string[] = [];
   if (table.hasOrgId) parts.push(`${alias}.org_id = (SELECT org FROM p)`);
   if (table.hasWorkspaceId) parts.push(`${alias}.workspace_id = ANY((SELECT ws FROM p)::text[])`);
@@ -260,14 +371,14 @@ function columnsOf(table: CatalogTable): readonly string[] {
  * comment threads) is ordered by depth from its roots, so a parent always comes first; a row whose
  * parent isn't in the export is a root.
  */
-function rowsSql(table: CatalogTable, selfKeys: readonly ForeignKey[]): string {
+function rowsSql(table: CatalogTable, selfKeys: readonly ForeignKey[], scope: Scope): string {
   const cols = columnsOf(table)
     .map((c) => `t.${q(c)}`)
     .join(', ');
   const order = (table.pk.length > 0 ? table.pk : table.columns).map((c) => `t.${q(c)}`);
-  const from = `${q(table.name)} t WHERE ${filterOf(table, 't')}`;
+  const from = `${q(table.name)} t WHERE ${filterOf(table, 't', scope)}`;
   if (selfKeys.length === 0) {
-    return `${PARAMS} SELECT to_jsonb(s) AS row
+    return `${PARAMS} SELECT to_jsonb(s)::text AS row
       FROM (SELECT ${cols} FROM ${from} ORDER BY ${order.join(', ')}) s`;
   }
   const [fk] = selfKeys;
@@ -290,13 +401,13 @@ function rowsSql(table: CatalogTable, selfKeys: readonly ForeignKey[]): string {
       SELECT ${carried.join(', ')}, 0 AS d FROM ${from}
          AND (${childNull} OR NOT EXISTS (
                SELECT 1 FROM ${q(table.name)} r
-                WHERE ${join('t', 'r')} AND ${other('t', 'r')} AND ${filterOf(table, 'r')}))
+                WHERE ${join('t', 'r')} AND ${other('t', 'r')} AND ${filterOf(table, 'r', scope)}))
       UNION ALL
       SELECT ${carried.join(', ')}, depth.d + 1
         FROM ${q(table.name)} t JOIN depth ON ${join('t', 'depth')}
-       WHERE ${filterOf(table, 't')} AND ${other('t', 'depth')}
+       WHERE ${filterOf(table, 't', scope)} AND ${other('t', 'depth')}
     )
-    SELECT to_jsonb(s) AS row FROM (
+    SELECT to_jsonb(s)::text AS row FROM (
       SELECT ${cols} FROM ${q(table.name)} t
         JOIN depth ON ${pk.map((c) => `depth.${c} = t.${c}`).join(' AND ')}
        ORDER BY depth.d, ${order.join(', ')}
@@ -327,18 +438,34 @@ export async function exportOrgBundle(
     );
     const workspaceIds = workspaces.rows.map((r) => r.id);
     const catalog = await catalogTables(client);
+    const undecided = undecidedOrgExportTables(catalog);
+    if (undecided.length > 0) {
+      throw new OrgExportError(
+        `decide whether these tables travel (ORG_EXPORT_INCLUDED or ORG_EXPORT_EXCLUDED): ${undecided.join(', ')}`,
+      );
+    }
     const exported = new Set(orgExportTableNames(catalog));
     const fks = await foreignKeys(client);
     const tables = dependencyOrder(
       catalog.filter((t) => exported.has(t.name)),
       fks,
     );
+    const byName = new Map(tables.map((t) => [t.name, t]));
+    const scope: Scope = {
+      userRefs: fks.flatMap((fk) => {
+        const table = byName.get(fk.child);
+        const [column] = fk.childColumns;
+        return fk.parent === 'users' && fk.child !== 'users' && table !== undefined && column
+          ? [{ table, column }]
+          : [];
+      }),
+    };
     const params = [orgId, workspaceIds];
 
     const summaries: OrgExportTableSummary[] = [];
     for (const table of tables) {
       const counted = await client.query<{ n: string }>(
-        `${PARAMS} SELECT count(*)::text AS n FROM ${q(table.name)} t WHERE ${filterOf(table, 't')}`,
+        `${PARAMS} SELECT count(*)::text AS n FROM ${q(table.name)} t WHERE ${filterOf(table, 't', scope)}`,
         params,
       );
       summaries.push({ name: table.name, rows: Number(counted.rows[0]?.n ?? 0) });
@@ -379,15 +506,17 @@ export async function exportOrgBundle(
     for (const [i, table] of tables.entries()) {
       const self = fks.filter((fk) => fk.child === table.name && fk.parent === table.name);
       await client.query(
-        `DECLARE org_export_rows NO SCROLL CURSOR FOR ${rowsSql(table, self)}`,
+        `DECLARE org_export_rows NO SCROLL CURSOR FOR ${rowsSql(table, self, scope)}`,
         params,
       );
       let written = 0;
       for (;;) {
-        const batch = await client.query<{ row: unknown }>(
+        const batch = await client.query<{ row: string }>(
           `FETCH ${String(FETCH_ROWS)} FROM org_export_rows`,
         );
-        for (const r of batch.rows) await emit(JSON.stringify({ t: table.name, r: r.row }));
+        // The row text goes out as Postgres wrote it: a parse and re-stringify would round
+        // bigints past 2^53 and long numerics.
+        for (const r of batch.rows) await emit(`{"t":${JSON.stringify(table.name)},"r":${r.row}}`);
         written += batch.rows.length;
         if (batch.rows.length < FETCH_ROWS) break;
       }

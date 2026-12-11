@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { link, open, unlink } from 'node:fs/promises';
+import { link, lstat, open, unlink } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import {
   createDb,
@@ -10,13 +10,16 @@ import {
 } from '@relay/db';
 import { userToolDatabaseUrlFromProcess } from './config.js';
 
+const codeOf = (err: unknown): unknown =>
+  err instanceof Error && 'code' in err ? err.code : undefined;
+
+// lstat, so a dangling link or an unreadable file still counts as there.
 async function exists(path: string): Promise<boolean> {
   try {
-    const fh = await open(path, constants.O_RDONLY);
-    await fh.close();
+    await lstat(path);
     return true;
   } catch (err) {
-    if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return false;
+    if (codeOf(err) === 'ENOENT') return false;
     throw err;
   }
 }
@@ -46,7 +49,10 @@ async function run(): Promise<number> {
       connectionString: userToolDatabaseUrlFromProcess(),
       max: 1,
       applicationName: 'relay-org-export',
-      statementTimeoutMs: 60_000,
+      // One FETCH from a big org's steps can sort millions of rows, so a statement gets an hour
+      // (and the client a little more); the idle guard still ends a session left hanging.
+      statementTimeoutMs: 3_600_000,
+      queryTimeoutMs: 3_610_000,
       idleInTransactionTimeoutMs: 60_000,
     },
     { onIdleClientError: () => undefined },
@@ -66,10 +72,20 @@ async function run(): Promise<number> {
     await exportOrgBundle(pool, org, async (line) => {
       await file?.writeFile(`${line}\n`, 'utf8');
     });
+    await file.sync();
     await file.close();
     file = null;
     // link() fails on an existing name, so a file that appeared at --out mid-export survives.
-    await link(partial, out);
+    try {
+      await link(partial, out);
+    } catch (err) {
+      if (codeOf(err) !== 'EEXIST') throw err;
+      process.stderr.write(
+        `org-export: --out appeared during the export; the bundle is in ${partial}\n`,
+      );
+      created = false;
+      return 2;
+    }
     await unlink(partial);
     created = false;
     process.stdout.write(`Exported org ${org} to ${out}.\n`);
