@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-29 -->
+<!-- doc: vetted 2026-12-11 -->
 # Relay engineering playbook
 
 How we work in this repo day to day: how a change goes from idea to `main`, what gets reviewed and by whom, how we test, and the rules that keep the engine durable. If a rule here isn't obvious, it has a one-line reason next to it. If you think a rule is wrong, propose a D-entry instead of quietly ignoring it.
@@ -14,10 +14,10 @@ This doc is about process. Facts, reasons and requirements live elsewhere, and t
 | [specs/requirements.md](../specs/requirements.md) | What must be true, with REQ ids and acceptance criteria | Every task starts here |
 | [docs/CODING_STANDARDS.md](CODING_STANDARDS.md) | How code is written: layers (routes, controllers, services, repositories, data sources), dependency rules, directory layout, errors, validation, tests per layer | The single place for code rules. Wins over the SAD on layering and code placement |
 | [docs/architecture/SAD.md](architecture/SAD.md) | How it's built: components, console, data flow, crash windows, open decisions | Matches the built code; the code and DECISIONS.md win where it lags |
-| [docs/architecture/addons.md](architecture/addons.md) | How the four add-ons plug in: corpus, NL compiler, Prism-lite, MCP server | Design only. Nothing starts before `v1.0-graded` |
+| [docs/architecture/addons.md](architecture/addons.md) | How the four add-ons plug in: corpus, NL compiler, Prism-lite, MCP server | Built after `v1.0-graded`, each behind a flag or profile that defaults off (D-011) |
 | [docs/traceability.md](traceability.md) | Which test proves which REQ | Regenerated from the test files that name each REQ id |
 | [docs/RUNBOOK.md](RUNBOOK.md) | What to check and do when something looks wrong | Symptoms, checks, actions |
-| [docs/DEMO.md](DEMO.md) and [docs/verification-report.md](verification-report.md) | The scripted demo, and where each verification result lands | Skeletons with TODOs until the `v1.0-graded` gate |
+| [docs/DEMO.md](DEMO.md) and [docs/verification-report.md](verification-report.md) | The scripted demo, and where each verification result lands | Filled at the `v1.0-graded` gate; the demo is re-recorded once on the final console |
 | [SAD.md section 18](architecture/SAD.md#18-risks-and-known-limitations) | The risk register: likelihood, impact, mitigation, trigger, status. Also what's deferred and what we deliberately don't build | This doc doesn't keep its own risk list. Add a risk there in the PR that finds it |
 | [pack/](../pack/) | The fixed contract and provided scripts | Never edited. It wins over every other doc |
 
@@ -54,7 +54,7 @@ Cut order if scope must shrink, first cut first: the MCP server (D-043), then Pr
 | `pnpm test`, `pnpm test:unit`, `pnpm test:int`, `pnpm test:e2e` | Vitest: every level, or one level across all workspaces (projects are named `<workspace>:<level>`) |
 | `pnpm test:graded` | Every test except the add-on ones; the exclude list is `ADDON_TESTS` in `vitest.config.ts` |
 | `bash scripts/hygiene-check.sh` (or `pnpm hygiene`) | Blocks tool files, build output and likely secrets in staged files |
-| `pnpm req:coverage` | Lists Must Have REQs that no test names (all of them, for now) |
+| `pnpm req:coverage` | Lists Must Have REQs that no test names. `pnpm ci:local` runs it with `--strict` |
 | `pnpm test:coverage` | The full suite with v8 coverage over all product `src`; fails under 91% lines, 90% statements, 92% functions or 88% branches (D-264). CI and `pnpm ci:local` run it in place of `pnpm test` |
 | `pnpm coverage:engine` | Engine unit tests with v8 coverage; fails under 96% lines, 95% statements, 98% functions or 92% branches on `packages/engine/src` (D-083, D-264). `pnpm ci:local` runs it |
 | `node scripts/graded-ids.mjs --write` | Adds the graded tests `vitest list --mode graded` collects to `test/graded-test-ids.txt` (REQ-204, D-273). Run it when a v2 test joins the graded suite; it never removes a line, and a unit test fails if a pinned id disappears |
@@ -80,11 +80,11 @@ flowchart LR
 
 | Step | Entry gate | Exit gate |
 |---|---|---|
-| Plan | Definition of Ready (below) | Written plan: goal, scope, files, tests that prove it, risks. Any new dependency, CI change, version bump or tag has George's OK |
+| Plan | Definition of Ready (below) | Written plan: goal, scope, files, tests that prove it, risks. A new dependency, CI change or version bump has its D-entry; a tag or history rewrite has George's OK |
 | Build | Plan agreed, branch cut from `main` | Each acceptance criterion has a test that failed first and now passes |
 | Test | Build done | Once scaffolding lands: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm req:coverage` green in one full run, plus drill results for engine/db/worker changes. Until then: the commands in section 1 |
 | Review | Test green, PR description filled from [the template](../.github/pull_request_template.md) | No open blockers or should-fixes, reviewer sign-off per section 3 |
-| Merge | Review done, `CHANGELOG.md` updated, hygiene check passes | George merges into `main` |
+| Merge | Review done, `CHANGELOG.md` updated, hygiene check passes | A merge gate lands it in a batch (below) |
 
 ### Definition of Ready
 A task can start when every box is ticked. If one can't be, the first task is to make it true.
@@ -98,8 +98,8 @@ A task can start when every box is ticked. If one can't be, the first task is to
 ### Plan
 1. Pick the REQ ids. If the acceptance criteria are missing or vague, fix `specs/requirements.md` first, in its own small PR if it's more than a line or two.
 2. Write the plan in the PR description (or a draft of it): goal, scope, files you expect to touch, the tests that prove it, risks.
-3. If it needs a new dependency, a CI change, a version bump or a tag, stop and ask George. These are hard to undo and affect everyone.
-4. Branch from `main`: `git switch -c feature/<topic>` or `fix/<topic>`. Use a short kebab-case topic, like `feature/lease-heartbeat`.
+3. If it needs a new dependency, a CI change or a version bump, decide it and log the D-entry in the same PR (George delegated these on 2026-12-07). A tag or a history rewrite still goes to George first. These are hard to undo and affect everyone.
+4. Branch from `main`: `git switch -c feature/<topic>`, `fix/<topic>`, or `docs/<topic>` for a docs-only change. Use a short kebab-case topic, like `feature/lease-heartbeat`. No tool or assistant names in branch names.
 
 ### Build
 1. Write the failing test first, named with the REQ id: `it('REQ-009: reuses the key on reclaim', ...)`. A test you never saw fail might not test anything.
@@ -124,8 +124,10 @@ bash scripts/hygiene-check.sh              # also runs as the pre-commit hook
 If you see a file you didn't mean to touch, unstage it with `git restore --staged <path>`.
 
 ### Merge and the repo
-- The repo is local-only for now. There's no remote to push to, so a "PR" is the branch plus a description filled from the PR template, and review runs on `git diff main...HEAD`. When a remote exists, the same flow moves to GitHub PRs.
-- George merges into `main`. Nobody else merges or tags. One person owning `main` keeps the graded history clean.
+- The repo is on GitHub. Every change is a pull request from its branch, opened as a draft, filled from the PR template.
+- Two merge gates land PRs in batches, with a merge commit `Merge branch '<branch>'` per PR. The **main gate** takes anything touching the api, worker, engine, db, migrations, approvals, idempotency, webhooks, secrets or the graded OpenAPI document, and runs `pnpm ci:local` on the batch, with the live drills when the batch touches engine, db, worker or a migration. The **fast-path gate** takes console, site, docs, tests, examples and CLI-only PRs and runs the checks those touch. A gate merges once the batch is green and the PR's review has no open blockers (George delegated merges on 2026-11-29 and 2026-12-05). Should-fixes and nits found later become follow-up issues instead of more rounds.
+- A PR handed to a gate is frozen: the gate resolves conflicts and picks the head. Push nothing more to it unless the gate sends it back.
+- Nobody force-pushes `main` or rewrites its history. Tags and history rewrites need George.
 
 ## 3. Review
 
@@ -133,14 +135,14 @@ Who reviews depends on what the change touches. Durability bugs don't show up in
 
 | Area | Review |
 |---|---|
-| `packages/engine`, `packages/db`, `apps/worker`, approvals, idempotency, webhooks, secrets | A separate reviewer reads the diff cold, plus George reads every SQL statement and every lock or lease change by hand |
-| `packages/clients`: mock world and AI provider clients | A separate reviewer, because these carry the `Idempotency-Key` header and every outbound timeout. George reads any change to how the key or the timeout is set |
+| `packages/engine`, `packages/db`, `apps/worker`, approvals, idempotency, webhooks, secrets | A separate reviewer reads the diff cold. Every SQL statement and every lock or lease change gets a line-by-line read by a reviewer who didn't build it, who signs it off on George's behalf in a D-entry (delegated 2026-12-03, as D-641 did) |
+| `packages/clients`: mock world and AI provider clients | A separate reviewer, because these carry the `Idempotency-Key` header and every outbound timeout. The cold reviewer checks any change to how the key or the timeout is set line by line |
 | `apps/api`, tests | Self-review against the checklist below. Over about 200 changed lines, add a separate reviewer |
 | `apps/console` | Self-review against the checklist below plus the frontend checklist. A separate reviewer when it's over about 200 changed lines, or touches token handling, the API client's auth or 401 path, or the approve, reject or cancel actions |
-| Add-ons: `examples/support-triage`, `test/adversarial`, NL compiler, Prism-lite | Self-review against the checklist. A separate reviewer when it touches `AiProvider`, Prism-lite budgets or the reservation SQL, or anything on the request path of the api or worker. George reads the Prism-lite reservation and settle SQL by hand |
+| Add-ons: `examples/support-triage`, `test/adversarial`, NL compiler, Prism-lite | Self-review against the checklist. A separate reviewer when it touches `AiProvider`, Prism-lite budgets or the reservation SQL, or anything on the request path of the api or worker. The Prism-lite reservation and settle SQL gets the same signed-off read as engine SQL |
 | Docs only | Self-review |
 
-The separate reviewer is someone other than the builder, or a second review pass done fresh, that reads only the diff (`git diff main...HEAD`), the REQ entries it claims to cover, and the checklist. "Fresh" means a separate pass started after the build is finished, from the diff alone, without the branch's notes or the plan open. They don't get the builder's reasoning or a walkthrough. If the diff doesn't make sense without one, that's a finding. George assigns the reviewer and is always the final reviewer.
+The separate reviewer is someone other than the builder, or a second review pass done fresh, that reads only the diff (`git diff main...HEAD`), the REQ entries it claims to cover, and the checklist. "Fresh" means a separate pass started after the build is finished, from the diff alone, without the branch's notes or the plan open. They don't get the builder's reasoning or a walkthrough. If the diff doesn't make sense without one, that's a finding. Hot-path diffs get two independent cold reviews. The PR body's Review section names who reviewed and the blocker count, so the gate can see it without opening another file.
 
 ### Reviewer checklist, in this order
 1. Correctness: does it meet each acceptance criterion? Trace one real input through it, for example a `pack/data/sample_payloads.jsonl` entry.
@@ -192,22 +194,24 @@ The layout and naming rules apply from the first test. Each package has `src/` b
 | Kind | Where | Runs with | Uses |
 |---|---|---|---|
 | Unit | `<pkg>/test/unit/...` mirroring `src/`, `*.test.ts` (`apps/api/test/unit/services/approval-service.test.ts`) | `pnpm test:unit` | Vitest, in-process fakes (AI provider fake, clock) |
-| Integration | `<pkg>/test/integration/...` mirroring `src/`, `*.int.test.ts` | `pnpm test:int` | Real Postgres 16 via Testcontainers |
-| Console component | `apps/console/test/component/...`, `*.test.tsx` | `pnpm test:unit` | Vitest, Testing Library, DOM env (not installed until the first component test) |
+| Integration | `<pkg>/test/integration/`, named by the feature or route it drives (`tenancy/org-invites.int.test.ts`), `*.int.test.ts` | `pnpm test:int` | Real Postgres 16 via Testcontainers |
+| Console component | `apps/console/test/component/`, one `*.test.tsx` per page or feature | `pnpm test:unit` | Vitest, Testing Library, jsdom, axe-core |
+| Browser | `test/browser/`, `*.browser.test.ts` | `pnpm test:browser` (after `pnpm build`) | Vitest browser mode on Playwright's Chromium, against the built console |
 | End to end | `test/e2e/` | `pnpm test:e2e` | The test harness below: api and worker in-process with an injected fake provider, mock world as a child process |
 | Adversarial | `test/adversarial/` | part of `pnpm test` (project `root:adversarial`) | Injection payloads (`pay_inject_001/002`), runaway loops, bad schemas |
 
 - Resources (D-298): one Postgres container serves the whole run, every project included, with one migrated template that each test file clones. Vitest uses half the cores (`RELAY_TEST_MAX_WORKERS` overrides it, as a count or a percentage). `pnpm ci:local` prunes stopped containers, dangling images, unused volumes, day-old build cache, build cache beyond 10 GB (`RELAY_CI_BUILD_CACHE_MAX`, D-293) and the pnpm store when it ends; `RELAY_CI_PRUNE=0` keeps them. Run one `ci:local` at a time per checkout, never beside the same checkout's e2e (port 9210), and check `df -h /` first: under 4 GB free, run `docker builder prune -af` and remove merged worktrees. Avoid `docker system prune -a`: it also drops the pinned base images, and pulling them again from Docker Hub can hit its rate limit (429). If they are gone, pull each pinned `image@sha256:…` from `mirror.gcr.io/library/…` and tag it with its plain name; the digest then resolves locally.
-- Cross-app tests live only in the root `test/e2e/` and `test/adversarial/`. Nothing under a package's `src/` is a test file.
-- Every test title starts with the REQ id it covers: `REQ-017: order_action without approval fails at runtime`. [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps for these, so an id typo means the REQ looks uncovered.
-- `pnpm req:coverage` lists Must Have REQs with no test. Run it before every PR. `--strict` makes it fail; turning that on in CI is a CI change waiting on George.
+- Cross-app tests live only in the root `test/e2e/` and `test/adversarial/`. One exception: a standalone service that starts its own process (Prism-lite, the MCP server) keeps its own e2e in `apps/<app>/test/e2e/`. Nothing under a package's `src/` is a test file.
+- Unit tests mirror `src/` (`src/services/approval-service.ts` -> `test/unit/services/approval-service.test.ts`). Integration and component tests drive a feature across files, so they're named by feature instead.
+- Every test title starts with the REQ id it covers: `REQ-017: order_action without approval fails at runtime`. A test that proves a decision rather than a requirement starts with its D-id, and tests inside a `describe` titled with the REQ id may drop it. [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps for these, so an id typo means the REQ looks uncovered.
+- `pnpm req:coverage` lists Must Have REQs with no test. Run it before every PR. `pnpm ci:local` runs it with `--strict`, which fails on any.
 - While iterating, run only the affected tests (a single Vitest file or package, with `pnpm vitest run <file>` or `--project <workspace>:<level>`). Run the full suite once before you open the PR.
 
 ### Offline rule
 **Graded tests use mocks only:** the in-process fake, `pack/scripts/mock_provider.py` and `pack/scripts/mock_world.py`. No graded test touches the network or a real model. Every graded behaviour must reproduce on a fresh clone with core `docker compose up` and `AI_PROVIDER=mock`, because that's how it gets checked.
 
 ### Durability harnesses
-Any change to `packages/engine`, `packages/db` or `apps/worker` also runs these and records the results in the PR description.
+The main gate runs these on every batch that touches `packages/engine`, `packages/db`, `apps/worker` or a migration (`pnpm gate:graded`), and the nightly drill job runs them on `main`. A PR that changes lease, claim, fence or checkpoint code also runs them itself and records the results in its description.
 
 #### Kill -9 drill (REQ-008, REQ-009, REQ-026)
 Procedure is in [EVALUATION_GUIDE.md §2](../pack/docs/EVALUATION_GUIDE.md).
@@ -268,9 +272,9 @@ The console is tested like the backend, with the same REQ-id naming: `REQ-016: d
 |---|---|---|
 | Unit | Pure helpers: `apiFetch` error parsing and 401 handling, the hash router, formatters | Vitest |
 | Component | Every page in its loading, empty, error and data states; approve, reject and cancel hit the right endpoint and handle 409; a seed secret never in the DOM; `pay_inject_001` text rendered inert | Vitest plus Testing Library and a DOM env, with a fake `fetch` injected into the client |
-| End to end | Against the compose stack, with the api serving the console build: trigger `wf_expense_approval` with $250, approve, see `succeeded`; reject one, see `cancelled`; cancel a delayed `wf_slow_fulfillment` run | Playwright is the candidate. Until it's decided, the same flow runs at the API level in `test/e2e` plus the demo checklist |
+| End to end | Every route of the built console in Chromium under its CSP with axe, plus the builder, settings and live-update flows. The trigger, approve, reject and cancel flow runs at API level in `test/e2e` | `pnpm test:browser` and `pnpm test:e2e`, in CI and `pnpm ci:local` |
 
-Testing Library, jsdom and axe-core are approved ([SAD.md section 15](architecture/SAD.md#15-technology-and-dependencies-full-scope), D-040). Playwright isn't requested; adding it goes through section 11.
+Testing Library, jsdom and axe-core are approved ([SAD.md section 15](architecture/SAD.md#15-technology-and-dependencies-full-scope), D-040), and so is Playwright's Chromium for the browser suite (REQ-203b, D-281).
 
 ### Add-on tests
 Add-on tests follow the offline rule like everything else. Details per add-on are in [addons.md](architecture/addons.md).
@@ -329,8 +333,8 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 - On resume, reuse the open step row (`dispatching`, `retry_wait`, `waiting`) with its `step_seq` and key. Allocate a new `step_seq` only when none is open. `UNIQUE (run_id, step_seq)` backs it. If the open row's node doesn't match the snapshot, fail the run with `snapshot_mismatch`.
 - Retries are persisted, not slept: a transient failure (timeout, connection error, 5xx, 408, 429) with attempts left writes the step `retry_wait` with `next_attempt_at`, sets the job `ready` with `run_at`, and releases the lease. Everything else is permanent and fails the step, including `ai_output_invalid` after the repair retry.
 - Persist the idempotency key before dispatch. Write the step row with `status='dispatching'` and the key `{run_id}:{step_seq}` (D-004), commit, then make the call. Reuse that key on retry and reclaim.
-- Gate rule: before a `requires_approval` node at step S, find the most recent approval gate this run passed before S. Allow the node only if that row is `approved`; otherwise the step fails with `approval_required` (D-006, [SAD.md 9d](architecture/SAD.md#9d-approval-pause-and-decision)). Each approval binds to `(run_id, node_id, gate step_seq)`. This is stricter than the catalog on purpose: an approval from loop iteration 1 doesn't cover the refund in iteration 3. Its D-entry is pending.
-- Who writes `approvals`: the worker inserts the `pending` row in the checkpoint that parks the run, only the decision API (approve and reject routes) sets `approved` or `rejected`, and the cancel route sets `pending` to `closed`. Nothing else writes the table, and nothing moves a row out of `approved` or `rejected`. This refines D-006 and needs its own D-entry with the approvals work.
+- Gate rule: before a `requires_approval` node at step S, find the most recent approval gate this run passed before S. Allow the node only if that row is `approved`; otherwise the step fails with `approval_required` (D-006, [SAD.md 9d](architecture/SAD.md#9d-approval-pause-and-decision)). Each approval binds to `(run_id, node_id, gate step_seq)`. This is stricter than the catalog on purpose: an approval from loop iteration 1 doesn't cover the refund in iteration 3 (D-021).
+- Who writes `approvals`: the worker inserts the `pending` row in the checkpoint that parks the run, only the decision API (approve and reject routes) sets `approved` or `rejected`, and the cancel route sets `pending` to `closed`. Nothing else writes the table, and nothing moves a row out of `approved` or `rejected` (D-020).
 - A `delay` persists `resume_at` once and never recomputes it, so a restart doesn't restart the clock (REQ-010). The job waits as `ready` with `run_at = resume_at` and no lease.
 - A cancel on a leased run only sets `cancel_requested_at`; every checkpoint reads it right after the fence and ends the run itself, closing any open step row ([SAD.md 9h](architecture/SAD.md#9h-cancel)).
 
@@ -388,7 +392,9 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 
 - Risky or optional features ship off by default behind an env flag, for example `NL_COMPILER_ENABLED` (D-011) and `AI_PROVIDER=prism`. The graded core must behave the same with every add-on off.
 - Add-ons stay outside the engine (D-001): `examples/`, `test/adversarial`, and separate services under `--profile addons`.
-- Before turning anything on by default, measure it and record it in [EXPERIMENTS.md](../EXPERIMENTS.md): question, setup, result with units, decision. Then add a D-entry if the default changes. "It felt faster" isn't a result.
+- Before a feature that changes behaviour or load goes on by default in any profile, measure it and record it in [EXPERIMENTS.md](../EXPERIMENTS.md): question, setup, result with units, decision. Then add a D-entry for the default. "It felt faster" isn't a result.
+- A security control (SSRF guard, security headers, rate limits, docs auth) may default on in the `production` profile on a D-entry alone, because leaving it off is the risk. Under `graded` every v2 flag stays off.
+- Every flag lives in one registry, `packages/contract/src/flags.ts`, with its default per profile.
 
 ## 10. Decisions
 
@@ -403,16 +409,17 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 
 ## 11. Dependencies, CI, versions and tags
 
-**Ask George first** before you:
+**Decide and log a D-entry** (George delegated these on 2026-12-07) before you:
 - add, remove or upgrade a dependency (versions are pinned on first install; see [PROJECT_PROFILE.md](../PROJECT_PROFILE.md)),
 - change CI,
-- bump a version or create a tag,
-- rewrite history (rebase of a shared branch, force push, amend of something already reviewed).
+- bump a version.
+
+**Ask George first** before you create a tag or rewrite history (rebase of a shared branch, force push, amend of something already reviewed).
 
 These change things for everyone and are hard to undo.
 
 ### CI gates
-Built ([SAD.md section 13, CI gates](architecture/SAD.md#13-configuration-and-deployment), D-220, D-223): build, migrate twice (in `pnpm test`), the OpenAPI snapshot, the bundle budget, job timeouts and concurrency, SHA-pinned actions, gitleaks, the pack-verification job by hand before a tag, `req:coverage --strict` in `pnpm ci:local`, and the nightly drill job `.github/workflows/nightly-drills.yml`, which runs `pnpm gate:graded` with its live drills (both REQ-205). Not built: `pnpm audit --prod` in CI. It's a CI change, so it gets its own PR with George's OK. Until a gate exists, run its check by hand before a tag.
+Built ([SAD.md section 13, CI gates](architecture/SAD.md#13-configuration-and-deployment), D-220, D-223): build, migrate twice (in `pnpm test`), the OpenAPI snapshot, the bundle budget, job timeouts and concurrency, SHA-pinned actions, gitleaks, the pack-verification job by hand before a tag, `req:coverage --strict` in `pnpm ci:local`, the nightly drill job `.github/workflows/nightly-drills.yml`, which runs `pnpm gate:graded` with its live drills (both REQ-205), and `pnpm audit:prod`. `ci.yml` runs on pull requests only; `main` is checked by the merge gate's `pnpm ci:local` run and the nightly drills.
 
 ### Releases
 - Releases come from git tags only. No "release" exists without a tag.
@@ -472,7 +479,7 @@ Only product files and reviewed docs go in the repo. A doc takes four stages:
 | 1. Draft | The project's shared folder (drafts or research), never the repo | It has a goal and sources |
 | 2. Review copy | The project's shared folder, as a review copy | Process notes stripped: nothing on how it was written, no shared-folder paths |
 | 3. Review | Same copy; the review notes stay in the shared folder | Per the section 3 table: self-review against the reviewer checklist, with item 10 (docs and hygiene) as the core. A separate cold reviewer when the doc changes engine, db, worker, approval, idempotency, webhook or secrets behaviour, or the change is over about 200 lines. No open blockers |
-| 4. Promote | A `feature/docs-<topic>` PR adds it at its path with a CHANGELOG line | Path on the allowlist, vetted header with the review date, hygiene check passes; George merges |
+| 4. Promote | A `docs/<topic>` PR adds it at its path with a CHANGELOG line | Path on the allowlist, vetted header with the review date, hygiene check passes; the fast-path gate merges it |
 
 Review notes never move into the repo. Only the doc's decisions and their reasons do.
 
@@ -515,7 +522,7 @@ The test items apply in full once the workspace scaffolding lands. Until then, t
 - [ ] `.gitignore` still generic: no personal or local tool entries (section 12)
 - [ ] Every secret in the diff is a placeholder (`change-me` or an empty value, as in `.env.example`) or a fixed fixture value from `pack/` (the seed webhook secrets), never a real one
 - [ ] No user file, tracked or untracked, deleted or moved to make a check pass
-- [ ] Under about 400 changed lines, one concern
+- [ ] Under about 400 changed lines, one concern. Count hand-written lines only: leave out generated files (`apps/api/openapi*.json`, `packages/sdk/src/generated/`, screenshots, `docs/proof.md` and its data), and count a stacked PR against the PR it sits on, not `main`
 
 ## 14. Local setup after a fresh clone
 
@@ -539,9 +546,7 @@ Goal: a clone that commits with the right identity and runs the same checks as C
 
 `.node-version` pins Node 26.14.0 (D-038, D-1707). Node 26 ships without Corepack, so run `npm install --global --ignore-scripts corepack@0.37.0 && corepack enable` once; pnpm then comes from `packageManager`.
 
-Designed, not built (each needs George's OK because it adds a file or changes setup):
-- `scripts/doctor.sh` would check Node 26, pnpm, Docker, Python 3.9+, and that ports 5432, 8080, 9001 and 9210 are free.
-- `pnpm run setup` also runs `git config core.hooksPath scripts/hooks`, so nobody forgets step 2.
+`pnpm relay doctor` checks a running deployment's health (REQ-375). Not built: a toolchain and port check for a fresh clone, and a one-step `pnpm run setup` that also runs `git config core.hooksPath scripts/hooks`, so nobody forgets step 2.
 
 Target: a fresh clone to a green smoke test in under 15 minutes on a laptop with Docker. It's timed once at v1.0 and the number goes in the README.
 

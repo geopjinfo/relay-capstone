@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-12-05 -->
+<!-- doc: vetted 2026-12-11 -->
 <p align="center">
   <img alt="Relay: durable AI workflows that survive kill -9" src="docs/assets/banner.svg" width="100%">
 </p>
@@ -519,7 +519,7 @@ On one shared 4 vCPU box, Relay sustained 50 runs a second with 3 workers × 4 s
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). `pack/` is third-party course material, copied unchanged, and isn't covered by it. Dependencies and their licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [CONTRIBUTING.md](CONTRIBUTING.md) covers sign-off (DCO). `relay --version` prints the licence too.
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). `pack/` is third-party course material, copied unchanged, and isn't covered by it. Dependencies and their licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [CONTRIBUTING.md](CONTRIBUTING.md) covers how to contribute. `relay --version` prints the licence too.
 
 <br>
 

@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-12-01 -->
+<!-- doc: vetted 2026-12-11 -->
 # Contributing to Relay
 
 Thanks for looking. Relay is a portfolio project, so issues and small pull requests are welcome, and larger changes are best raised as an issue first.
@@ -9,16 +9,7 @@ Relay is licensed under the Apache License, Version 2.0 (see `LICENSE` and `NOTI
 
 `pack/` is third-party course material that Relay does not license (see `NOTICE`). Don't change it; a pull request that edits `pack/` is refused by the hygiene check.
 
-## Sign your commits off (DCO)
-
-Every commit carries a `Signed-off-by` line, which certifies the [Developer Certificate of Origin 1.1](https://developercertificate.org/): that you wrote the change, or otherwise have the right to submit it under the project's licence, and that you understand the contribution and your sign-off are public and kept.
-
-```sh
-git commit -s -m "Add the thing"
-# appends: Signed-off-by: Your Name <you@example.com>
-```
-
-The name and address must be your real ones and match the commit's author. To sign off commits you already made on your branch, run `git rebase --signoff main`. There is no CLA.
+There is no CLA and no sign-off line: the licence's section 5, above, is the whole agreement.
 
 ## Licence headers
 

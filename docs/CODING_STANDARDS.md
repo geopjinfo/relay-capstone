@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-28 -->
+<!-- doc: vetted 2026-12-11 -->
 # Relay coding standards
 
 This is the one place for how code is written in Relay: which layer a file belongs to, what it may import, how errors, validation, I/O, config, logging and tests look in code. Process (review, drills, Definition of Done) is in [PLAYBOOK.md](PLAYBOOK.md). How the parts fit is in [SAD.md](architecture/SAD.md). Stack and commands are in [PROJECT_PROFILE.md](../PROJECT_PROFILE.md).
@@ -69,14 +69,21 @@ Outbound HTTP clients (mock world, AI providers) are data sources. Services reac
 
 ### 1.3 Directory trees
 
-Tests live in `test/` beside `src/` and mirror it. Unit, integration and component tests stay in separate folders so `pnpm test:unit` and `pnpm test:int` can select them by path.
+Tests live in `test/` beside `src/`. Unit tests mirror `src/`; integration and component tests are named by the feature they drive. Unit, integration and component tests stay in separate folders so `pnpm test:unit` and `pnpm test:int` can select them by path.
+
+The trees show the layout and the first files of each folder, not every file. Folders added since v1 are listed with one line each.
 
 ```text
 apps/api/
   src/
     main.ts                      composition root: config, read catalog JSON -> data sources -> UoW with repo factory -> services -> controllers -> buildApi -> listen
     app.ts                       buildApi(config, deps): Fastify instance, plugins, error handler, route registration
+    wiring.ts                    wireApi(config, deps): builds every service and controller main.ts hands to buildApi
     config.ts                    Zod env schema -> ApiConfig (only file that reads process.env)
+    <name>-create.ts, secret-*.ts  operator CLI entry points (user-create, key-create, secret-put, secrets-rewrap); each is its own composition root
+    *-worker-entry.ts            worker-thread entry points (sandbox, OpenAPI import); a composition root for that thread
+    adapters/                    concrete in-process or HTTP adapters the services reach through an interface (gateway clients, memory cache, rate-limit buckets)
+    tenancy/                     request tenant resolution and per-workspace loops for multi mode
     routes/                      workflow-routes.ts, hook-routes.ts, run-routes.ts, approval-routes.ts,
                                  compile-routes.ts (add-on), ops-routes.ts (/health, /docs), auth-prehandler.ts
     controllers/                 workflow-, trigger-, run-, approval-, compile-controller.ts, error-map.ts, http-result.ts
@@ -84,8 +91,8 @@ apps/api/
     observability/               logger.ts, metrics.ts, tracing.ts
     lib/                         secret-compare.ts, ids.ts (pure helpers, import no layer)
   test/
-    unit/{routes,controllers,services,lib}/...   *.test.ts (routes: inject() with faked services)
-    integration/routes/...                       *.int.test.ts (inject() against real Postgres)
+    unit/{routes,controllers,services,lib,...}/   *.test.ts mirroring src (routes: inject() with faked services)
+    integration/                                 *.int.test.ts by feature, optionally one folder per area (tenancy/)
 
 apps/worker/
   src/
@@ -95,9 +102,11 @@ apps/worker/
     runner/                      poll-loop.ts, heartbeat.ts, concurrency.ts, shutdown.ts
     services/                    lease-service.ts, step-service.ts, attempt-runner.ts (one attempt per claim, classifies the error, computes next_attempt_at with equal jitter, D-012)
     observability/               logger.ts, metrics.ts, metrics-server.ts, tracing.ts
+    setup/                       one-shot startup jobs: migrate-and-seed, trial org, demo showcase
+    tenancy/                     worker-scope.ts (which orgs this worker serves in multi mode)
   test/
     unit/{runner,services}/...
-    integration/                 two-workers.int.test.ts, lease-loss.int.test.ts
+    integration/                 by feature: two-workers.int.test.ts, lease-loss.int.test.ts, agent-step.int.test.ts
 
 packages/engine/
   src/
@@ -106,6 +115,7 @@ packages/engine/
     catalog/                     load-catalog.ts (parsed JSON in from main.ts, typed lookups out)
     definition/  validate/  state-machine/  templates/
     gate/  reclaim/  idempotency/  retry/  ai/     (the step cap and ceiling live in planner/)
+    queue/  schedule/  secrets/  retrieval/  plans/  features/  guard/  schema/   (v2 and v3 domain modules, same rules)
     executors/                   http-request.ts, condition.ts, delay.ts, notify.ts, ai.ts, approval.ts,
                                  order-action.ts, registry.ts
     planner/                     plan-next-step.ts (pick node, cap, gate, resolve input and key; returns a PlannedStep, no I/O)
@@ -147,6 +157,8 @@ apps/console/
     hooks/                       use-workflows.ts, use-runs.ts, use-run.ts, use-pending-approvals.ts,
                                  use-decide-approval.ts, use-cancel-run.ts, use-profile.ts
     api/                         api-fetch.ts, api-error.ts, token-store.ts, endpoints.ts
+    builder/  simulator/  graph/  charts/  narrator/   feature areas: each holds its own components and pure helpers, data still comes through hooks/
+    motion/  brand/  copy/  illustrations/  help/  getting-started/   shared motion, brand marks, UI text, illustrations, help content
     components/                  app-shell.tsx, button.tsx, error-boundary.tsx, status-chip.tsx, id-cell.tsx, copy-button.tsx,
                                  relative-time.tsx, duration.tsx, skeleton.tsx, empty-state.tsx, icons.ts,
                                  step-trace-table.tsx, step-detail.tsx, ai-attempts.tsx, approval-row.tsx,
@@ -154,8 +166,8 @@ apps/console/
     styles/                      tokens.css (brand C role tokens, light and dark), global.css (Tailwind
                                  entry, @theme, base element styles), fonts.css (Plex Mono faces)
   test/
-    unit/{api,app}/...
-    component/{routes,components,hooks}/...   *.test.tsx (hooks via renderHook with a fake fetch)
+    unit/{api,app,...}/...       mirrors src
+    component/                   one *.test.tsx per page or feature (hooks via renderHook with a fake fetch)
 
 apps/prism-lite/                 add-on, location pending (addons.md)
   src/                           main.ts, app.ts, config.ts, routes/, controllers/, services/, domain/ (cost, aliases),
@@ -179,7 +191,9 @@ test/                            harness/ (start-system.ts, crash-after-call-wor
 | Changes the schema | `packages/db/migrations/` as a new numbered `.sql` file |
 | Opens connections or wraps a transport | `packages/db/src/datasource/` or `packages/clients/src/` |
 | Reads env | `apps/<app>/src/config.ts`, nowhere else |
-| Wires concrete classes together | `apps/<app>/src/main.ts` |
+| Wires concrete classes together | `apps/<app>/src/main.ts` (the api splits this into `main.ts` and `wiring.ts`) |
+| Is an operator command or a worker-thread entry | `apps/<app>/src/<name>.ts` at the `src/` root; it is its own composition root and may import any layer |
+| Implements a service-side interface in process or over HTTP, without being a shared client | `apps/<app>/src/adapters/` (D-1720) |
 | Fetches data for a console page | `apps/console/src/hooks/` over `src/api/` |
 | Renders UI from props | `apps/console/src/components/` |
 | Is a test double for a port | `packages/engine/src/testing/`, or the test's own folder if only one test uses it |
@@ -457,14 +471,14 @@ Design in [SAD.md section 5](architecture/SAD.md#5-console-frontend); review che
 
 Kinds, commands and the offline rule are in [PLAYBOOK.md section 4](PLAYBOOK.md#4-testing). In code:
 
-- Placement mirrors `src`: `apps/api/src/services/approval-service.ts` is tested by `apps/api/test/unit/services/approval-service.test.ts`. Integration tests end `.int.test.ts` under `test/integration/`. Cross-app tests live in the root `test/e2e` and `test/adversarial`.
-- Titles start with the REQ id: `it('REQ-016: second approve returns 409', ...)`. [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps for them.
+- Unit test placement mirrors `src`: `apps/api/src/services/approval-service.ts` is tested by `apps/api/test/unit/services/approval-service.test.ts`. Older files that dropped a folder level stay where they are; new ones mirror. Integration tests end `.int.test.ts` under `test/integration/` and console component tests sit in `test/component/`, both named by the feature they drive. Cross-app tests live in the root `test/e2e` and `test/adversarial`; a standalone service that starts its own process keeps its e2e in `apps/<app>/test/e2e/`.
+- Titles start with the REQ id: `it('REQ-016: second approve returns 409', ...)`, or the D-id for a test that proves a decision. Inside a `describe` titled with the REQ id the `it` may drop it. [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps for them.
 
 | Layer under test | Real | Faked |
 |---|---|---|
 | Routes (unit, `test/unit/routes/`) | Fastify via `inject()`, Zod schemas, auth preHandler, controllers, error map | Services (objects implementing the service interface) |
 | Controllers (unit) | The controller, error map | Services |
-| Routes (integration, `test/integration/routes/`) | `buildApi` via `inject()`, services, repositories, Postgres via Testcontainers | `AiProvider` only |
+| Routes (integration, `test/integration/`) | `buildApi` via `inject()`, services, repositories, Postgres via Testcontainers | `AiProvider` only |
 | Services | Engine, the service itself | Repositories (in-memory implementations of the repository interfaces), unit of work, clients via ports, clock |
 | Engine | Everything | Ports only: `FakeAiProvider`, fake `SideEffectClient`, fake clock |
 | Repositories | Postgres 16 via Testcontainers, real migrations | Nothing |
@@ -481,7 +495,7 @@ Beyond the table (design in [SAD.md section 13, test strategy](architecture/SAD.
 - **Contract tests.** Responses of the fixed routes parse with the contract schemas; the committed `openapi.json` must match the generated one.
 - **Coverage** (D-083, D-264). `pnpm coverage:engine` holds `packages/engine/src` at 96% lines and 92% branches, and `pnpm test:coverage` holds all product `src` at 91% lines and 88% branches. CI and `pnpm ci:local` run both. Raise a floor when coverage goes up; never lower one to get a PR green.
 - **Property tests** (D-083). Engine invariants get a `fast-check` property in `test/unit/property/`: one `fc.assert` per property, titled with its REQ id, generator next to the test, and a failing seed recorded as a fixed case when one is found. Take the oracle from the spec (a D-entry, the contract), not from the code under test. Before trusting a new property, break the code it guards and see the property itself fail, not only the example tests.
-- **Accessibility** (if the axe package is approved). Each page's component test runs one axe check on its data state.
+- **Accessibility.** Each page's component test runs one axe check on its data state, and the browser suite runs axe on every route of the built console.
 
 ## 14. Comments, formatting, lint
 
