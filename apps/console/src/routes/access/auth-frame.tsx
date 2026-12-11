@@ -50,7 +50,7 @@ export function AuthTitle({
     <h1
       ref={headingRef}
       tabIndex={-1}
-      className="m-0 text-[28px] leading-[34px] font-semibold tracking-tight outline-none"
+      className="m-0 text-2xl font-semibold tracking-tight outline-none"
     >
       {children}
     </h1>

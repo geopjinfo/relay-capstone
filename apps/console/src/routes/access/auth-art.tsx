@@ -46,7 +46,7 @@ export function AuthArt(props: { signup?: boolean }): JSX.Element {
       className="relative hidden min-h-dvh overflow-hidden border-l border-border bg-bg dot-grid lg:block"
     >
       <div className="absolute inset-x-[clamp(2rem,6vw,5rem)] top-[13vh] grid gap-7">
-        <p className="m-0 font-mono text-[11px] leading-none font-medium tracking-[0.06em] text-fg-subtle">
+        <p className="m-0 font-mono text-2xs leading-none font-medium tracking-[0.06em] text-fg-subtle">
           LIVE TRACE · RUN C21F09AA · REFUND $340.00
         </p>
         <div className="grid gap-4">
@@ -57,15 +57,15 @@ export function AuthArt(props: { signup?: boolean }): JSX.Element {
             >
               <div className="grid min-w-0 grid-cols-[26px_minmax(0,1fr)] items-center gap-3">
                 <span
-                  className={`grid size-[26px] place-items-center rounded-control border font-mono text-[10px] ${tileClass(step.tone)}`}
+                  className={`grid size-[26px] place-items-center rounded-control border font-mono text-2xs ${tileClass(step.tone)}`}
                 >
                   {step.type.slice(0, 1)}
                 </span>
                 <span className="grid min-w-0 gap-1">
-                  <span className="font-mono text-[10px] leading-none font-medium tracking-[0.05em] text-fg-subtle">
+                  <span className="font-mono text-2xs leading-none font-medium tracking-[0.05em] text-fg-subtle">
                     STEP {index + 1} · {step.type}
                   </span>
-                  <span className="truncate text-[13px] leading-4 font-medium text-fg">
+                  <span className="truncate text-sm leading-4 font-medium text-fg">
                     {step.name}
                   </span>
                 </span>
