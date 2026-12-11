@@ -247,5 +247,35 @@ it('REQ-744: with plan caps and 200 due orgs on plans the fair claim stays withi
         r.limits,
       ]);
     }
+    // One statement: a workflow and its published version reference each other (0015).
+    await db.pool.query(
+      `WITH v AS (DELETE FROM workflow_versions WHERE workspace_id LIKE 'ws\\_c%')
+       DELETE FROM workflows WHERE workspace_id LIKE 'ws\\_c%'`,
+    );
+    // Each workspace got a default project from its insert trigger (0046).
+    await db.pool.query(`DELETE FROM projects WHERE workspace_id LIKE 'ws\\_c%'`);
+    await db.pool.query(`DELETE FROM workspaces WHERE id LIKE 'ws\\_c%'`);
+    await db.pool.query(`DELETE FROM organizations WHERE id LIKE 'org\\_c%'`);
   }
+});
+
+// A depth test added below must measure against the same orgs as the ones above it.
+it('REQ-744: the capped depth test leaves none of its orgs, workspaces or workflows behind', async () => {
+  const left = await db.pool.query<Record<string, number>>(
+    `SELECT (SELECT count(*) FROM organizations WHERE id LIKE 'org\\_c%')::int AS orgs,
+            (SELECT count(*) FROM org_claim_marks WHERE org_id LIKE 'org\\_c%')::int AS marks,
+            (SELECT count(*) FROM workspaces WHERE id LIKE 'ws\\_c%')::int AS workspaces,
+            (SELECT count(*) FROM projects WHERE workspace_id LIKE 'ws\\_c%')::int AS projects,
+            (SELECT count(*) FROM workflows WHERE workspace_id LIKE 'ws\\_c%')::int AS workflows,
+            (SELECT count(*) FROM workflow_versions
+              WHERE workspace_id LIKE 'ws\\_c%')::int AS versions`,
+  );
+  expect(left.rows[0]).toEqual({
+    orgs: 0,
+    marks: 0,
+    workspaces: 0,
+    projects: 0,
+    workflows: 0,
+    versions: 0,
+  });
 });

@@ -6276,6 +6276,8 @@ Decision D-2024. Depends on REQ-742's fair claim and REQ-750's plan limits.
 - In multi mode, the fair claim also skips an org once it holds its plan's `running_jobs` live leases, as if every job of the org carried one implicit concurrency key. An operator override of `running_jobs` (REQ-780) wins over the plan, and a null value means no cap. `RELAY_FAIR_ORG_CAP` still applies, and the lower of the two wins. A reclaim of an expired lease ignores both caps, as before.
 - Like `RELAY_FAIR_ORG_CAP`, the cap counts committed leases, so racing claimers can pass it by a few. It holds only with the fair claim on: the shipped claims, and the keyed claim, never read plans.
 - The worker gets the cap through `relay_org_running_caps()` (migration 0193), a definer function that answers only under `*`; it has no grant on `org_plans` (REQ-750). Single mode sends the claim statement unchanged and never calls it.
+- The capped depth test removes every org, workspace, project, workflow and workflow version it made, so a test after it measures against the same orgs as the ones before it; a test checks that none are left (D-2907, #1115).
+- The worker config test for the plan cap sits beside REQ-742's fair-claim config test, not in REQ-754's block (#1115).
 
 ### REQ-745 Fair-share metrics (v3 Should, T4)
 Decisions D-2230, D-2231. Depends on REQ-741's `jobs.org_id` and its ready org index; works whether or not REQ-742's fair claim is on.
