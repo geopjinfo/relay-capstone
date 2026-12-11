@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { newWebhookSecret } from '../lib/tokens.js';
 import type { WorkflowRecord } from '@relay/db';
 import { assertNever, UpstreamError, type AiResponse } from '@relay/engine';
 import type { CompileResult, DraftIdentity } from '@relay/nl-compiler';
@@ -53,7 +54,7 @@ export function newDraftIdentity(): DraftIdentity {
   return {
     id,
     name: `Compiled workflow ${id}`,
-    webhookSecret: `whsec_${randomBytes(24).toString('base64url')}`,
+    webhookSecret: newWebhookSecret(),
   };
 }
 

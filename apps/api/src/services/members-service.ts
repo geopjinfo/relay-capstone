@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { newToken } from '../lib/tokens.js';
 import type {
   InviteCreated,
   InviteWrite,
@@ -167,7 +168,7 @@ export function createMembersService({
           const planned = await planAdmits(repos, 'members', planLimits.log);
           if (!planned.ok) return planned;
         }
-        const token = `rly_inv_${randomBytes(32).toString('base64url')}`;
+        const token = newToken(32, 'rly_inv_');
         const previous = await members.inviteForEmail(email);
         if (previous?.active === true && previous.role === 'owner' && current.role !== 'owner')
           return fail('forbidden', 'Only owners can replace an active owner invitation');

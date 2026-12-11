@@ -103,6 +103,7 @@ export {
   type SsrfGuardOptions,
 } from './http/ssrf-guard.js';
 export { sign, signedHeaders, signingKey } from './webhooks/standard-webhooks.js';
+export { newToken, newWebhookSecret, pkceChallenge } from './secrets/tokens.js';
 export {
   APPROVAL_LINK_MAX_CHARS,
   APPROVAL_LINK_MAX_SECONDS,

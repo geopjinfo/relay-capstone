@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { newToken } from '../lib/tokens.js';
 import {
   REDACTED,
   TemplateWebhookSecret,
@@ -199,7 +199,7 @@ export function createTemplateService(deps: {
   /** Injected so tests can pin it; 32 random bytes otherwise. */
   readonly newSecret?: () => string;
 }): TemplateService {
-  const newSecret = deps.newSecret ?? (() => randomBytes(32).toString('base64url'));
+  const newSecret = deps.newSecret ?? (() => newToken());
   const usable = (m: TemplateManifest): boolean => (m.requires ?? []).every(deps.flagOn);
   // Drawn only when read: the list never sends thumbnails, so it shouldn't build up to 100 SVGs.
   const saved = (manifest: TemplateManifest): ServedTemplate => ({

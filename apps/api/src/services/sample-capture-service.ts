@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { newToken } from '../lib/tokens.js';
 import type { Repositories, SampleCaptureRow, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
 import { countingStorage, storageBusy, type StorageGate } from './plan-gate.js';
@@ -68,7 +69,7 @@ export function createSampleCaptureService(deps: {
           return fail<OpenedCapture>('not_found', `Workflow ${workflowId} not found`);
         }
         await repos.sampleCaptures.purgeExpired(workflowId, CAPTURE_KEEP_SECONDS);
-        const token = randomBytes(TOKEN_BYTES).toString('base64url');
+        const token = newToken(TOKEN_BYTES);
         const row = await repos.sampleCaptures.create(
           workflowId,
           {

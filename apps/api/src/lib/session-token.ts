@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newToken } from './tokens.js';
 import { RUN_EVENT_SESSION_HEADER, SESSION_COOKIE, type WorkspaceRole } from '@relay/contract';
 
 // Session tokens (REQ-211, D-288): 32 random bytes, base64url, so 43 characters. Only the
@@ -13,7 +14,7 @@ export interface MintedSession {
 }
 
 export function mintSessionToken(): MintedSession {
-  const token = randomBytes(TOKEN_BYTES).toString('base64url');
+  const token = newToken(TOKEN_BYTES);
   return { token, tokenSha256: hashSessionToken(token) };
 }
 

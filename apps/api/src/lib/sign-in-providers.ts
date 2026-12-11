@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { newToken, pkceChallenge } from './tokens.js';
 import type { SignInProvider } from '@relay/contract';
 import { z } from 'zod';
 import { cookieFrom } from './session-token.js';
@@ -50,14 +50,13 @@ export interface SignInProviderClient {
   finish(callbackQuery: string, flow: ProviderFlow): Promise<ProviderAccount>;
 }
 
-export const s256 = (verifier: string): string =>
-  createHash('sha256').update(verifier, 'ascii').digest('base64url');
+export const s256 = pkceChallenge;
 
 export const PROVIDER_FLOW_COOKIE = '__Host-relay_provider';
 /** As long as the SSO flow's: time to sign in at the provider, not long enough to go stale. */
 export const PROVIDER_FLOW_SECONDS = 600;
 
-const random43 = (): string => randomBytes(32).toString('base64url');
+const random43 = (): string => newToken();
 
 export function newFlow(
   provider: SignInProvider,
