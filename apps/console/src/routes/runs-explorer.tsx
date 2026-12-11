@@ -339,6 +339,7 @@ export function RunsExplorer(props: {
               onClick={() => {
                 onChange({
                   ...filter,
+                  // Views are exclusive: Failed after the slow view drops the slow flag.
                   status: [...preset.status],
                   slow: preset.slow,
                   // The duration filter has no index of its own, so it always gets a window.

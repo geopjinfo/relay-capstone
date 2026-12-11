@@ -89,6 +89,15 @@ describe('runs views and step progress (REQ-246, REQ-227)', () => {
       'aria-pressed',
       'true',
     );
+    // Views are exclusive: Failed after the slow view drops the slow flag and keeps the range.
+    await user.click(within(views()).getByRole('button', { name: 'Failed' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/runs?status=failed&range=24h');
+    });
+    await user.click(within(views()).getByRole('button', { name: 'Slower than 1 min' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/runs?range=24h&slow=1');
+    });
     // It is a filter like the others, so Clear filters drops it.
     await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
     await waitFor(() => {
@@ -114,12 +123,34 @@ describe('runs views and step progress (REQ-246, REQ-227)', () => {
     expect(within(doneRow).getByText('2 of 2 steps succeeded')).toBeInTheDocument();
   });
 
+  it('REQ-227: a hand-written slow link asks for the last 24 hours too', async () => {
+    const slow = '/runs?createdFrom=2026-12-07T14%3A01%3A00.000Z&minDurationMs=60000';
+    const { calls } = renderSignedIn({
+      hash: '#/runs?slow=1',
+      routes: { [`GET ${slow}`]: () => page([row(done, { total: 2, succeeded: 2 })]) },
+    });
+    await screen.findByRole('link', { name: 'run_done' });
+    expect(paths(calls).filter((p) => p.startsWith('/runs'))).toEqual([slow]);
+  });
+
+  it('REQ-227: a production row without counts leaves its Steps cell empty', async () => {
+    renderSignedIn({
+      hash: '#/runs',
+      routes: { 'GET /runs': () => page([{ ...summaryOf(done), retry: null }]) },
+    });
+    const link = await screen.findByRole('link', { name: 'run_done' });
+    const cell = link.closest('tr')?.querySelector('td[data-label="Steps"]');
+    expect(cell).not.toBeNull();
+    expect(cell?.textContent).toBe('');
+  });
+
   it('REQ-227: outside production there is no Steps column, no slow view and a link’s flag is not sent', async () => {
     const { calls } = renderSignedIn({
       hash: '#/runs?slow=1',
       routes: {
         'GET /ops/flags': () => json(200, { profile: 'graded', flags: [] }),
-        'GET /runs': () => page([summaryOf(done)]),
+        // The link's window still applies; only the duration filter is production's.
+        'GET /runs?createdFrom=2026-12-07T14%3A01%3A00.000Z': () => page([summaryOf(done)]),
       },
     });
     const table = await screen.findByRole('table');
