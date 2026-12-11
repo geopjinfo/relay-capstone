@@ -8509,3 +8509,11 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** REQ-782 part two is `pnpm drill:one-org-restore`, beside the two-org drill and on the same Postgres-only compose file under its own project and port. It runs the real `org:export` and `org:import --replace` as an operator would, on the owner's login, and compares per-org row counts and row hashes. Step rows are compared by content, since a restore gives them new ids.
 - **Why:** the property that matters is that a restore puts one org back and leaves its neighbours alone, so the drill writes to the other org after the export and damages the restored one in ways a careless restore would keep (a deleted run, a later workflow, a rename).
 - **Trade-off:** it runs by hand, like the other drills, since it needs Docker; the repository tests cover the same import paths on every CI run.
+
+## D-2687 Simulated code steps read a fixed clock and are capped at 25 runs
+- **Date:** 2026-12-11
+- **Context:** REQ-497, #309. In a simulation a `clock: seeded` code step was seeded from `Date.now()` at the moment the simulation started, so two identical simulations gave different output. A looping workflow could also start a new guest thread per visit, about 35 inside the 5 s budget, bounded only by the sandbox's concurrency cap of 4.
+- **Decision:** a simulation seeds its code steps from 2000-01-01T00:00:00Z, and runs at most 25 code steps, the same number of sources publish compiles (`MAX_CODE_CHECKS`; a test keeps the two equal). Every code step past the cap fails with reason `simulation_code_cap`, so the simulation shows where it stopped.
+- **Why:** a simulation is a check of the workflow, so the same input should give the same answer; and the cap matches a limit the author already meets at publish.
+- **Trade-off:** a seeded step that prints the date shows 2000-01-01 in a simulation, not today. Real runs are unchanged: they still seed from the run's own start.
+
