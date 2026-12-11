@@ -1690,7 +1690,10 @@ export function wireApi(w: Wiring): WiredApi {
                             uow: (workspaceId) =>
                               createUnitOfWork(
                                 w.db,
-                                (ex) => ({ audit: createAuditRepository(ex, { workspaceId }) }),
+                                (ex) => ({
+                                  audit: createAuditRepository(ex, { workspaceId }),
+                                  auditRead: createAuditReadRepository(ex, { workspaceId }),
+                                }),
                                 { ...hooks, workspaceId },
                               ),
                             logger: w.logger,
