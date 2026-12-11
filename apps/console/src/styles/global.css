@@ -815,7 +815,7 @@
   }
 }
 
-/* Larger counts first, 40 ms apart; ranks stop at 12 (ai-evals-page.tsx). */
+/* Larger counts first, 40 ms apart; ranks stop at 12 (ai-eval-run.tsx). */
 .cell-fade[data-fade-rank='1'] {
   animation-delay: 40ms;
 }

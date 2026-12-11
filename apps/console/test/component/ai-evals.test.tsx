@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
-import { delta, heatLevel, percent, runTarget } from '../../src/routes/ai-evals-page.js';
+import { delta, heatLevel } from '../../src/routes/ai-eval-run.js';
+import { percent, runTarget } from '../../src/routes/ai-evals-parts.js';
 
 // REQ-283 part three: #/ai/evals lists a workspace's eval suites, a suite's runs, and one run's
 // scores, starts and cancels runs, and reads an unfinished run again until it ends.
