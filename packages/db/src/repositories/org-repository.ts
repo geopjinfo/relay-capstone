@@ -98,6 +98,7 @@ export type UndoRemoval = 'done' | 'denied' | 'not_found' | 'already_member';
 export interface SpaceChange {
   readonly name?: string | undefined;
   readonly slug?: string | undefined;
+  readonly personal?: false | undefined;
 }
 
 /**
@@ -426,9 +427,8 @@ export function createOrgRepository(db: Kysely<Database>): OrgRepository {
       slugWrite(async () => {
         const res = await sql<{
           changed: boolean;
-        }>`SELECT relay_update_org(${userId}, ${orgId}, ${change.name ?? null}, ${change.slug ?? null}) AS changed`.execute(
-          db,
-        );
+        }>`SELECT relay_update_org(${userId}, ${orgId}, ${change.name ?? null},
+             ${change.slug ?? null}, ${change.personal ?? null}) AS changed`.execute(db);
         return res.rows[0]?.changed === true;
       }),
     updateWorkspace: (userId, orgId, workspaceSlug, change) =>
