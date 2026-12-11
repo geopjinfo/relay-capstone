@@ -15,6 +15,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Batch claims (`RELAY_CLAIM_BATCH` above 1, REQ-645, D-2669, #249) renew the batch's leases after ending runs past the reclaim cap, so a short `WORKER_LEASE_MS` or a slow connection no longer hands out a lease that has already lapsed and that another worker could reclaim.
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed

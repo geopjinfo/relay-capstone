@@ -1,6 +1,7 @@
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClaimContended, ClaimOutcome, JobRepository, UnitOfWork } from '@relay/db';
+import { LeaseLostError } from '@relay/engine';
 import { createLeaseService, type LeaseRepositories } from '../../../src/services/lease-service.js';
 import { ALL_WORKSPACES, workerScope } from '../../../src/tenancy/worker-scope.js';
 
@@ -165,7 +166,7 @@ describe('lease service workspace scope', () => {
         claimFair: unused,
         claimBatch: () =>
           scoped([capped('run_a', 'ws_a'), capped('run_b', 'ws_b'), claimed('run_live')]),
-        heartbeat: unused,
+        heartbeat: () => scoped(undefined),
         release: unused,
         fence: () => scoped(undefined),
         finish: () => scoped(undefined),
@@ -178,13 +179,76 @@ describe('lease service workspace scope', () => {
     const uow: UnitOfWork<LeaseRepositories> = { transaction: (fn) => fn(repos) };
     const leases = createLeaseService(uow, keyed, { log: silent });
     expect((await leases.claimMany(3)).map((l) => l.runId)).toEqual(['run_live']);
-    // The claim across workspaces; run_a's fence and end in ws_a; run_b's in ws_b until it failed.
+    // The claim across workspaces; run_a's fence and end in ws_a; run_b's in ws_b until it failed;
+    // then run_live's renewal in its own workspace.
     expect(scopes).toEqual([
       ALL_WORKSPACES,
       ...Array<string>(5).fill('ws_a'),
       ...Array<string>(3).fill('ws_b'),
+      'ws_default',
     ]);
     expect(advance).toHaveBeenCalledTimes(2);
+  });
+
+  it('REQ-645: after ending capped runs a batch renews its leases, drops one lost meanwhile and keeps one a database error left unrenewed', async () => {
+    const unused = (): Promise<never> => Promise.reject(new Error('not used by a claim'));
+    const heartbeat = vi.fn<JobRepository['heartbeat']>((lease) =>
+      lease.runId === 'run_lost'
+        ? Promise.reject(new LeaseLostError(lease.runId, lease.leaseVersion))
+        : lease.runId === 'run_blip'
+          ? Promise.reject(new Error('connection reset'))
+          : Promise.resolve(),
+    );
+    const repos: LeaseRepositories = {
+      jobs: {
+        claimKeyed: unused,
+        claimNext: unused,
+        claimFair: unused,
+        claimBatch: () =>
+          Promise.resolve([
+            { ...claimed('run_capped'), reclaimCount: 6 },
+            claimed('run_lost'),
+            claimed('run_blip'),
+            claimed('run_ok'),
+          ]),
+        heartbeat,
+        release: unused,
+        fence: () => Promise.resolve(),
+        finish: () => Promise.resolve(),
+        releaseAfterError: unused,
+      },
+      runs: { advance: () => Promise.resolve(), load: unused },
+      steps: { closeOpen: () => Promise.resolve(0), findOpen: unused },
+      waitpoints: { closeOpen: () => Promise.resolve(0) },
+    };
+    const uow: UnitOfWork<LeaseRepositories> = { transaction: (fn) => fn(repos) };
+    const leases = createLeaseService(uow, keyed, { log: silent });
+    expect((await leases.claimMany(4)).map((l) => l.runId)).toEqual(['run_blip', 'run_ok']);
+    expect(heartbeat.mock.calls.map(([l]) => l.runId)).toEqual(['run_lost', 'run_blip', 'run_ok']);
+  });
+
+  it('REQ-645: a batch with no capped run hands its leases out without renewing them', async () => {
+    const heartbeat = vi.fn<JobRepository['heartbeat']>(() => Promise.resolve());
+    const { uow } = fakeUow([]);
+    const leases = createLeaseService(
+      {
+        transaction: (fn) =>
+          uow.transaction((repos) =>
+            fn({
+              ...repos,
+              jobs: {
+                ...repos.jobs,
+                heartbeat,
+                claimBatch: () => Promise.resolve([claimed('a'), claimed('b')]),
+              },
+            }),
+          ),
+      },
+      keyed,
+      { log: silent },
+    );
+    expect((await leases.claimMany(2)).map((l) => l.runId)).toEqual(['a', 'b']);
+    expect(heartbeat).not.toHaveBeenCalled();
   });
 });
 

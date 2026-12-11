@@ -1,6 +1,14 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDb, createPool, createRepositories, createUnitOfWork } from '@relay/db';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  type Repositories,
+  type UnitOfWork,
+} from '@relay/db';
 import { insertQueuedRun, insertWorkflow, readJob } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
@@ -8,6 +16,7 @@ import { createLeaseService, type LeaseService } from '../../src/services/lease-
 let db: TestDatabase;
 let pool: { end(): Promise<void> };
 let leases: LeaseService;
+let uow: UnitOfWork<Repositories>;
 let wf: string;
 
 beforeAll(async () => {
@@ -23,7 +32,7 @@ beforeAll(async () => {
     { onIdleClientError: () => undefined },
   );
   pool = p;
-  const uow = createUnitOfWork(createDb(p), createRepositories);
+  uow = createUnitOfWork(createDb(p), createRepositories);
   leases = createLeaseService(
     uow,
     { owner: 'w1', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10 },
@@ -105,6 +114,31 @@ describe('reclaim cap', () => {
     for (const runId of [expired, released]) {
       expect((await readFailed(runId)).job.state).toBe('done');
     }
+  });
+
+  it('REQ-645: on a slow connection, every runnable lease in a batch with capped jobs is still live when handed out', async () => {
+    const capped = await runAtCap(null);
+    const allowed = await insertQueuedRun(db.pool, { workflowId: wf });
+    // Every transaction after the claim starts late, so ending the capped job outlasts the lease.
+    let calls = 0;
+    const slow: UnitOfWork<Repositories> = {
+      async transaction(fn) {
+        if (calls++ > 0) await sleep(1_200);
+        return uow.transaction(fn);
+      },
+    };
+    const service = createLeaseService(
+      slow,
+      { owner: 'w-slow', leaseMs: 1_000, heartbeatMs: 250, maxReclaims: 10 },
+      { log: pino({ level: 'silent' }) },
+    );
+    expect((await service.claimMany(2)).map((lease) => lease.runId)).toEqual([allowed]);
+    const { rows } = await db.pool.query<{ live: boolean }>(
+      `SELECT lease_expires_at > now() AS live FROM jobs WHERE run_id = $1 AND lease_owner = 'w-slow'`,
+      [allowed],
+    );
+    expect(rows).toEqual([{ live: true }]);
+    expect((await readFailed(capped)).job.state).toBe('done');
   });
 
   it('REQ-058: a claim that takes the run past MAX_RECLAIMS ends it failed and runs nothing', async () => {

@@ -109,7 +109,10 @@ export interface LeaseService {
    * ended in the claim transaction and never returned.
    */
   claim(): Promise<ClaimedLease | null>;
-  /** Claims up to limit runs; each one past the reclaim cap is ended in its own transaction. */
+  /**
+   * Claims up to limit runs; each one past the reclaim cap is ended in its own transaction, and
+   * then the batch's other leases are renewed before they are returned.
+   */
   claimMany(limit: number): Promise<ClaimedLease[]>;
   /** Throws LeaseLostError when another claim owns the run or the job was released. */
   heartbeat(lease: Lease): Promise<void>;
@@ -224,15 +227,44 @@ export function createLeaseService(
       ),
     }));
     const leases: ClaimedLease[] = [];
+    let endedAny = false;
     for (const claim of claims) {
       if (!reclaimCapExceeded(claim.reclaimCount, settings.maxReclaims)) {
         recordClaim(claim, false);
         leases.push(leaseOf(claim));
-      } else if (await endCappedAlone(claim)) {
-        recordClaim(claim, true);
+      } else {
+        endedAny = true;
+        if (await endCappedAlone(claim)) recordClaim(claim, true);
       }
     }
-    return claims.length > 0 && leases.length === 0 ? null : leases;
+    // The claim set every expiry from its own start; ending capped jobs since then used up lease time.
+    const live = endedAny ? await renewed(leases) : leases;
+    return claims.length > 0 && live.length === 0 ? null : live;
+  }
+
+  /**
+   * Renews each lease in its own transaction, in its run's workspace, before the batch is handed
+   * out (#249). A lease lost meanwhile is dropped; one that failed to renew on a database error
+   * is kept, as a failed heartbeat is, and its heartbeat tries again.
+   */
+  async function renewed(batch: readonly ClaimedLease[]): Promise<ClaimedLease[]> {
+    const live: ClaimedLease[] = [];
+    for (const lease of batch) {
+      try {
+        await inWorkspace(lease.workspaceId, () => heartbeat(lease));
+        live.push(lease);
+      } catch (err) {
+        const lost = err instanceof LeaseLostError;
+        if (!lost) live.push(lease);
+        deps.log.warn(
+          { run_id: lease.runId, lease_version: lease.leaseVersion, err },
+          lost
+            ? 'lease lapsed while the batch ended capped runs; another worker holds it'
+            : 'renewing a batch lease after ending capped runs failed; its heartbeat retries',
+        );
+      }
+    }
+    return live;
   }
 
   /** One claim transaction; the keyed claim re-polls a few times while contended. */
