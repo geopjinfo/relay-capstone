@@ -1,13 +1,20 @@
 // REQ-641: run on a dedicated, running core compose stack from the repository root.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { api, compose, docker, lit, sql } from './drill-helpers.mjs';
-import { killExpectation, ledgerHash, scaleSchedule } from './scale-drill-plan.mjs';
+import {
+  activeComposeFiles,
+  composeFlags,
+  killExpectation,
+  ledgerHash,
+  scaleSchedule,
+  withOverride,
+} from './scale-drill-plan.mjs';
 
 // The workspace already installs Zod for @relay/contract.
 const { z } = createRequire(new URL('../packages/contract/package.json', import.meta.url))('zod');
@@ -146,10 +153,9 @@ async function resetWorld() {
   await world('config', { latency_ms: LATENCY_MS });
 }
 
-function scale(count, overlay) {
-  const files = overlay ? ['-f', 'compose.yaml', '-f', overlay] : [];
+function scale(count, files) {
   compose(
-    ...files,
+    ...composeFlags(files),
     'up',
     '-d',
     '--no-build',
@@ -165,8 +171,11 @@ function inspect(ids) {
   return containers.parse(JSON.parse(docker('inspect', ...ids)));
 }
 
-function workers(count) {
-  const ids = compose('ps', '-q', 'worker').trim().split(/\s+/).filter(Boolean);
+function workers(count, files) {
+  const ids = compose(...composeFlags(files), 'ps', '-q', 'worker')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   if (ids.length !== count)
     throw new Error(`expected ${count} running workers, found ${ids.length}`);
   return inspect(ids).sort(
@@ -248,12 +257,13 @@ async function hashOf(ids) {
   return ledgerHash(entries, ids);
 }
 
-async function compareRuns(options, overlay) {
+async function compareRuns(options, files) {
   const { seed, runs, 'timeout-ms': timeoutMs } = options;
   const { killRuns, killIndex, drainIndex } = scaleSchedule(seed, runs);
   const { inputs, secret } = workload(seed, runs);
 
-  scale(1, overlay);
+  scale(1, files);
+  cancelled();
   await resetWorld();
   const baseline = await submit(inputs, secret);
   await waitSucceeded(baseline, timeoutMs);
@@ -261,11 +271,11 @@ async function compareRuns(options, overlay) {
 
   await resetWorld();
   const initial = await submit(inputs.slice(0, 3), secret);
-  await waitDispatching(initial, workers(1));
+  await waitDispatching(initial, workers(1, files));
   cancelled();
-  scale(3, overlay);
+  scale(3, files);
 
-  const victim = workers(3)[killIndex];
+  const victim = workers(3, files)[killIndex];
   const killCandidates = await submit(inputs.slice(initial.length, killRuns), secret);
   const crashWave = [...initial, ...killCandidates];
   await waitDispatching(killCandidates, [victim]);
@@ -277,7 +287,7 @@ async function compareRuns(options, overlay) {
       `missed injection: worker ${victim.Config.Hostname} held no lease when killed (not a reclaim regression)`,
     );
   const killed = new Set(atKill.reclaimed);
-  scale(10, overlay);
+  scale(10, files);
   const recovered = await waitSucceeded(crashWave, timeoutMs);
   for (const row of recovered) {
     const expectedReclaims = Number(killed.has(row.run_id));
@@ -289,13 +299,13 @@ async function compareRuns(options, overlay) {
 
   // The crash wave has settled, so any reclaim in this wave belongs to the drain experiment.
   const drainWave = await submit(inputs.slice(killRuns), secret);
-  const ten = workers(10);
+  const ten = workers(10, files);
   const held = await waitDispatching(drainWave, ten);
   // Compose stop targets the entire service. Stop one seeded replica with the same SIGTERM
   // and grace period first, then use Compose to drain the rest together.
   cancelled();
   docker('stop', '--time', '40', ten[drainIndex].Id);
-  compose('stop', 'worker');
+  compose(...composeFlags(files), 'stop', 'worker');
   if (inspect(ten.map(({ Id }) => Id)).some(({ State }) => State.Running || State.ExitCode !== 0))
     throw new Error('a drained worker did not exit cleanly');
 
@@ -310,7 +320,8 @@ async function compareRuns(options, overlay) {
 
   // Let the mock finish handling any HTTP requests whose callers were aborted by the drain.
   await pause(LATENCY_MS);
-  scale(1, overlay);
+  cancelled();
+  scale(1, files);
   const drained = await waitSucceeded(drainWave, timeoutMs);
   if (drained.some(({ reclaim_count }) => reclaim_count !== 0))
     throw new Error('a run in the drain wave was reclaimed');
@@ -327,6 +338,9 @@ async function run(options) {
   const config = worldConfig.parse(await world('config'));
   const temp = mkdtempSync(join(tmpdir(), 'relay-scale-drill-'));
   const overlay = join(temp, 'compose.yaml');
+  // Never edit compose.yaml: the override is appended to whatever file list is already active.
+  const active = activeComposeFiles(process.env, existsSync);
+  const files = withOverride(active, overlay);
   const errors = [];
   let summary;
   const handlers = ['SIGINT', 'SIGTERM'].map((name) => [
@@ -342,12 +356,12 @@ async function run(options) {
       overlay,
       `services:\n  worker:\n    environment:\n      WORKER_DRAIN_MS: "${DRAIN_MS}"\n`,
     );
-    summary = await compareRuns(options, overlay);
+    summary = await compareRuns(options, files);
   } catch (error) {
     errors.push(errorText(error));
   }
   for (const cleanup of [
-    () => scale(1),
+    () => scale(1, active),
     () => world('config', config),
     () => rmSync(temp, { recursive: true }),
   ]) {

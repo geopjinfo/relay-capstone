@@ -1,10 +1,13 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
 import {
+  activeComposeFiles,
   collectResponse,
+  composeFlags,
   killExpectation,
   ledgerHash,
   scaleSchedule,
+  withOverride,
 } from '../../../scripts/scale-drill-plan.mjs';
 
 const effect = (key: string, to: string) => ({
@@ -95,6 +98,41 @@ describe('scale-determinism drill kill expectation', () => {
   it('REQ-641: reports a missed injection when the victim held no lease', () => {
     const rows = [row('run_a', 'leased', 'abc1234:1'), row('run_b', 'ready', 'abc123:1')];
     expect(killExpectation(rows, 'abc123')).toEqual({ missedInjection: true, reclaimed: [] });
+  });
+});
+
+describe('scale-determinism drill compose files', () => {
+  const none = () => false;
+
+  it('REQ-641: defaults to compose.yaml and adds the override only when present', () => {
+    expect(activeComposeFiles({}, none)).toEqual(['compose.yaml']);
+    expect(activeComposeFiles({}, (file: string) => file === 'compose.override.yaml')).toEqual([
+      'compose.yaml',
+      'compose.override.yaml',
+    ]);
+  });
+
+  it('REQ-641: honours COMPOSE_FILE and COMPOSE_PATH_SEPARATOR', () => {
+    expect(activeComposeFiles({ COMPOSE_FILE: 'a.yaml:b.yaml' }, none)).toEqual([
+      'a.yaml',
+      'b.yaml',
+    ]);
+    expect(
+      activeComposeFiles({ COMPOSE_FILE: 'a.yaml;b.yaml', COMPOSE_PATH_SEPARATOR: ';' }, none),
+    ).toEqual(['a.yaml', 'b.yaml']);
+  });
+
+  it('REQ-641: appends the drain override last and turns the list into -f flags', () => {
+    const files = withOverride(['compose.yaml', 'compose.override.yaml'], '/tmp/x/compose.yaml');
+    expect(files).toEqual(['compose.yaml', 'compose.override.yaml', '/tmp/x/compose.yaml']);
+    expect(composeFlags(files)).toEqual([
+      '-f',
+      'compose.yaml',
+      '-f',
+      'compose.override.yaml',
+      '-f',
+      '/tmp/x/compose.yaml',
+    ]);
   });
 });
 

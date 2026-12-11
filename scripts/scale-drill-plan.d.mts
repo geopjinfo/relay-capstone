@@ -31,6 +31,15 @@ export declare function killExpectation(
   hostname: string,
 ): { missedInjection: boolean; reclaimed: string[] };
 
+export declare function activeComposeFiles(
+  env: Readonly<Record<string, string | undefined>>,
+  exists: (file: string) => boolean,
+): string[];
+
+export declare function withOverride(files: readonly string[], overlay: string): string[];
+
+export declare function composeFlags(files: readonly string[]): string[];
+
 export declare function scaleSchedule(
   seed: number,
   runs: number,

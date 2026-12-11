@@ -66,6 +66,21 @@ export function killExpectation(rows, hostname) {
   return { missedInjection: reclaimed.length === 0, reclaimed };
 }
 
+/** The files compose would use on its own; passing any -f turns off its automatic override file. */
+export function activeComposeFiles(env, exists) {
+  if (env.COMPOSE_FILE) {
+    const separator = env.COMPOSE_PATH_SEPARATOR || (process.platform === 'win32' ? ';' : ':');
+    return env.COMPOSE_FILE.split(separator).filter(Boolean);
+  }
+  return exists('compose.override.yaml')
+    ? ['compose.yaml', 'compose.override.yaml']
+    : ['compose.yaml'];
+}
+
+export const withOverride = (files, overlay) => [...files, overlay];
+
+export const composeFlags = (files) => files.flatMap((file) => ['-f', file]);
+
 export function scaleSchedule(seed, runs) {
   let state = seed;
   const pick = (size) => {
