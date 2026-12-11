@@ -53,7 +53,8 @@ function Columns(props: {
   const plotW = W - LEFT;
   const plotH = H - BOTTOM - 8;
   const slot = plotW / days.length;
-  const bar = Math.max(1, slot * 0.7);
+  // Capped, so a one- or two-day window draws columns, not slabs.
+  const bar = Math.max(1, Math.min(slot * 0.7, 48));
   const y = (v: number): number => 8 + plotH - (v / top) * plotH;
   const ticks: number[] = [];
   for (let v = 0; v <= top + 1e-9; v += step) ticks.push(v);

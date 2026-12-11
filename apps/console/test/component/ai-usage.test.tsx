@@ -452,6 +452,11 @@ describe('REQ-418: AI usage page', () => {
     );
     expect(within(bySteps).getByText('classify').closest('tr')).toHaveTextContent('$2.00');
     expect(calls.map((c) => c.path)).toContain(SPLIT_MONTH.slice(4));
+    // Every KPI tile, unpriced calls included, gets its day trend once the split is in.
+    for (const label of ['Spend', 'Model calls', 'Tokens in / out', 'Unpriced calls'])
+      expect(
+        screen.getByText(label, { selector: 'dt' }).parentElement?.querySelector('svg'),
+      ).not.toBeNull();
   });
 
   it('REQ-418: a failed split read shows its own error and retry and keeps the totals', async () => {
@@ -472,6 +477,9 @@ describe('REQ-418: AI usage page', () => {
     });
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Split failed');
+    // Shown once, in the day panel; the model and step panels wait for the retry.
+    expect(screen.getByRole('region', { name: 'Spend by day, UTC' })).toContainElement(alert);
+    expect(screen.queryByRole('table', { name: 'Spend by step, dearest first' })).toBeNull();
     expect(screen.getByText('Spend').closest('div')).toHaveTextContent('$3.00');
     expect(screen.getByRole('table', { name: 'Dearest runs' })).toBeInTheDocument();
     await user.click(within(alert).getByRole('button'));

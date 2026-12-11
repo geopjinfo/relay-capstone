@@ -77,6 +77,7 @@ describe('REQ-418: the usage headline', () => {
   const forecast = (
     total: Partial<AiSpendForecast['total']>,
     limit: string | null,
+    status: AiSpendForecast['budgets'][number]['status'] = 'within',
   ): AiSpendForecast => ({
     as_of: '2026-12-11T09:00:00.000Z',
     month_start: '2026-12-01',
@@ -100,7 +101,7 @@ describe('REQ-418: the usage headline', () => {
               workflow_id: '',
               limit_micros: limit,
               spent_micros: '0',
-              status: 'within',
+              status,
               hit_on: null,
             },
           ],
@@ -119,6 +120,15 @@ describe('REQ-418: the usage headline', () => {
     );
     expect(sentence(forecast({ month_to_date_micros: '800000000' }, '800000000'))).toBe(
       'AI spend has reached the budget: $800.00 so far against $800.00. [over]',
+    );
+  });
+
+  it('REQ-418: a budget the api marks hit reads as reached, and a projection never goes under the spend so far', () => {
+    expect(sentence(forecast({}, '900000000', 'hit'))).toBe(
+      'AI spend has reached the budget: $255.90 so far against $900.00. [over]',
+    );
+    expect(sentence(forecast({ projected_micros: '100000000' }, '900000000'))).toBe(
+      'AI spend is on track: $255.90 so far, about $256 by Dec 31, under the $900.00 budget. [ok]',
     );
   });
 
