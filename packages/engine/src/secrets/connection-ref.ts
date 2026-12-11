@@ -2,6 +2,7 @@ import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import type { SecretRef } from '../ports/secret-cipher.js';
 import { agentMcpConnections } from '../executors/agent-params.js';
 import { isFirstPartyNodeType } from '../executors/first-party.js';
+import { isJsonObject } from '../json-object.js';
 import { SECRET_NAME_PATTERN } from './secret-ref.js';
 
 /** The key a definition uses to point at a connection: `{"$connection": "CRM"}` (REQ-460). */
@@ -23,12 +24,8 @@ export interface ConnectionRefSite {
 
 export type ConnectionRefGroup = 'headers' | 'auth';
 
-function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 export function hasConnectionKey(value: unknown): value is Readonly<Record<string, unknown>> {
-  return isPlainObject(value) && Object.hasOwn(value, CONNECTION_REF_KEY);
+  return isJsonObject(value) && Object.hasOwn(value, CONNECTION_REF_KEY);
 }
 
 /** Exactly one own key, `$connection`, naming a connection by a valid name. */
@@ -48,7 +45,7 @@ export function connectionKeySites(
   if (hasConnectionKey(value)) return [{ path, value }];
   if (Array.isArray(value))
     return value.flatMap((v, i) => connectionKeySites(v, [...path, String(i)]));
-  if (isPlainObject(value))
+  if (isJsonObject(value))
     return Object.entries(value).flatMap(([k, v]) => connectionKeySites(v, [...path, k]));
   return [];
 }
@@ -114,7 +111,7 @@ export function materializeConnections(
   const out: Record<string, unknown> = { ...input };
   for (const group of new Set(sites.map((s) => s.group))) {
     const headers = input[group];
-    if (!isPlainObject(headers)) continue;
+    if (!isJsonObject(headers)) continue;
     const next: Record<string, unknown> = Object.fromEntries(Object.entries(headers));
     for (const { header, name } of sites.filter((s) => s.group === group)) {
       const value = values.get(header);

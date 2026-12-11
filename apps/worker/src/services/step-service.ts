@@ -48,6 +48,7 @@ import {
   type TemplateScope,
   type TokenUsage,
   type WaitpointOutcome,
+  isJsonObject,
   resumeCallWorkflow,
 } from '@relay/engine';
 import { withLogFields } from '../observability/log-context.js';
@@ -1450,16 +1451,12 @@ function holdInput(planned: PlannedStep): Readonly<Record<string, unknown>> {
   const prompt = planned.input['prompt'];
   const schema = planned.input['output_schema'];
   const { agent } = readAgentParams(planned.input);
-  if (turn === undefined || agent === null || typeof prompt !== 'string' || !isPlainObject(schema))
+  if (turn === undefined || agent === null || typeof prompt !== 'string' || !isJsonObject(schema))
     return planned.input;
   const text = agentMessages(prompt, agent.tools, schema, turn)
     .map((m) => m.content)
     .join('\n');
   return { prompt: text, output_schema: schema };
-}
-
-function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function scopeOf(p: Progress): TemplateScope {

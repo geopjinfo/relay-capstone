@@ -11,7 +11,7 @@ import type { AuditSource } from '../lib/audit-source.js';
 import type { GatewayAdmin } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
-import { fail, ok, type Result } from './result.js';
+import { fail, INTERNAL_ERROR_MESSAGE, ok, type Result } from './result.js';
 import { workspaceDataKey } from './workspace-key.js';
 
 /** What a caller sees of a run key; the key itself never leaves this service. */
@@ -34,8 +34,6 @@ export interface RunKeyRepositories {
   readonly audit: AuditRepository;
 }
 
-// The same words as any other internal error, so the reply doesn't say which service failed.
-const UNAVAILABLE = 'Internal error';
 const SECRETS_DOWN = 'the secrets key service is unavailable; try again later';
 
 /** Past the longest gateway call (AI_GATEWAY_TIMEOUT_MS is at most 60 s), with room. */
@@ -84,7 +82,7 @@ export function createAiRunKeyService(deps: {
   ): Promise<Result<RunKeyView>> {
     return deps.uow(workspaceId).transaction(async ({ runKeys, secrets, audit }) => {
       const generation = await runKeys.nextGeneration(owner);
-      if (generation === null) return fail('internal_error', UNAVAILABLE);
+      if (generation === null) return fail('internal_error', INTERNAL_ERROR_MESSAGE);
       const { key: dataKey, keyChange } = await workspaceDataKey(secrets, deps.cipher, workspaceId);
       let sealed: Buffer;
       try {
@@ -97,7 +95,7 @@ export function createAiRunKeyService(deps: {
         dataKey.fill(0);
       }
       const stored = await runKeys.store(owner, keyId, sealed, generation);
-      if (stored === null) return fail('internal_error', UNAVAILABLE);
+      if (stored === null) return fail('internal_error', INTERNAL_ERROR_MESSAGE);
       // The key id and generation only; the key never.
       await recordAudit(audit, source, {
         area: 'platform',
@@ -160,14 +158,14 @@ export function createAiRunKeyService(deps: {
         if (answer.reason === 'status_400') {
           // The gateway refused the request outright, so it minted nothing.
           log.error({ workspace_id: workspaceId }, 'ai run key mint refused');
-          return fail('internal_error', UNAVAILABLE);
+          return fail('internal_error', INTERNAL_ERROR_MESSAGE);
         }
         // A lost answer may hide a minted key, and then the stored one no longer works.
         log.error(
           { reason: answer.reason, workspace_id: workspaceId },
           'ai run key mint outcome unknown',
         );
-        return fail('internal_error', UNAVAILABLE);
+        return fail('internal_error', INTERNAL_ERROR_MESSAGE);
       }
 
       let stored: Result<RunKeyView>;
@@ -178,7 +176,7 @@ export function createAiRunKeyService(deps: {
         // hold, so retrying later is not enough; an admin has to mint again.
         log.error({ err, workspace_id: workspaceId }, 'ai run key minted unstored');
         await release(workspaceId, owner);
-        return fail('internal_error', UNAVAILABLE);
+        return fail('internal_error', INTERNAL_ERROR_MESSAGE);
       }
       if (!stored.ok) {
         // The lease ran out mid-call: the gateway holds this key, the store doesn't.

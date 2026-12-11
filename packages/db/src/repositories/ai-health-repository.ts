@@ -1,5 +1,5 @@
 import { sql, type Kysely } from 'kysely';
-import { DomainError } from '@relay/engine';
+import { DomainError, isJsonObject } from '@relay/engine';
 import type { Database } from '../schema/tables.js';
 import { RepositoryError } from '../errors.js';
 import { toSafeInt } from './lease-guard.js';
@@ -47,10 +47,6 @@ export const REPAIRED = sql<boolean>`EXISTS (
     CASE WHEN jsonb_typeof(s.attempts) = 'array' THEN s.attempts ELSE '[]'::jsonb END
   ) a
   WHERE a ->> 'kind' = 'ai_call' AND a ->> 'call' = '2')`;
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 
 export function createAiHealthRepository(
   db: Kysely<Database>,
@@ -129,7 +125,7 @@ export function createAiHealthRepository(
           errorCode: r.status === 'failed' ? r.error_code : null,
           repaired: r.repaired === true,
           tokens,
-          fields: isRecord(r.fields) ? r.fields : null,
+          fields: isJsonObject(r.fields) ? r.fields : null,
         });
       }
       return { since, runsRead: runs.size, capped, steps };
