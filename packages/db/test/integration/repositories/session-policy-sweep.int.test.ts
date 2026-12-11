@@ -2,7 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createDb, deleteExpiredSessionsForPolicy, type Database } from '@relay/db';
+import { DomainError } from '@relay/engine';
+import {
+  createDb,
+  deleteExpiredSessionsForPolicy,
+  type Database,
+  type SessionPolicyScope,
+} from '@relay/db';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 // The api sweeps through a relay_api login, whose row policies show one workspace (REQ-436, #373).
@@ -200,6 +206,33 @@ describe('session policy sweep bounds (REQ-436, #373, #376)', () => {
       } finally {
         await client.query('ROLLBACK');
         client.release();
+      }
+    }
+    expect(await remaining()).toEqual([...USERS].sort());
+  });
+
+  it('REQ-436: the sweep refuses a limit that is not a positive integer, in every scope', async () => {
+    const scopes: SessionPolicyScope[] = [
+      { level: 'workspace', workspaceId: 'ws_sp_a1' },
+      { level: 'org', orgId: 'org_sp_a' },
+      { level: 'install' },
+    ];
+    const bad = [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY];
+    for (const scope of scopes) {
+      for (const value of bad) {
+        const pairs: [number, number][] = [
+          [value, HOUR],
+          [MAX_IDLE, value],
+        ];
+        for (const [idle, absolute] of pairs) {
+          const sweep = inWorkspace(api, 'ws_sp_a1', (trx) =>
+            deleteExpiredSessionsForPolicy(trx, scope, idle, absolute),
+          );
+          await expect(sweep, `${scope.level} ${String(idle)}/${String(absolute)}`).rejects.toThrow(
+            DomainError,
+          );
+          await expect(sweep).rejects.toMatchObject({ code: 'invalid_argument' });
+        }
       }
     }
     expect(await remaining()).toEqual([...USERS].sort());

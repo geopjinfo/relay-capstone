@@ -1,3 +1,4 @@
+import { DomainError } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
 import type { Database, SessionMethodColumn } from '../schema/tables.js';
 import type { UserRecord } from './user-repository.js';
@@ -168,6 +169,15 @@ export async function deleteExpiredSessionsForPolicy(
   idleSeconds: number,
   absoluteSeconds: number,
 ): Promise<void> {
+  // A limit of zero or less would end every session in scope, as relay_expire_org_sessions says.
+  for (const [name, value] of [
+    ['idleSeconds', idleSeconds],
+    ['absoluteSeconds', absoluteSeconds],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 1) {
+      throw new DomainError('invalid_argument', `${name} must be a positive integer`);
+    }
+  }
   if (scope.level === 'org') {
     // The api role sees one workspace's members; migration 0203's function reads the whole org.
     await sql`SELECT relay_expire_org_sessions(${scope.orgId}, ${idleSeconds}, ${absoluteSeconds})`.execute(
