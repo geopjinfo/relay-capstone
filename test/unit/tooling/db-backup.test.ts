@@ -16,6 +16,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(repo, path), 'utf8');
+const normalizeSql = (sql: string): string => sql.trim().replace(/\s+/g, ' ');
+
+function psqlSections(sql: string): string[] {
+  return sql.split(/\n-- psql call: [^\n]*\n/).filter((section) => section.trim().length > 0);
+}
+
+function migrationRoleCreationSql(): string {
+  const match = /-- Roles are cluster-wide[\s\S]*?(DO \$\$[\s\S]*?END\n\$\$;)/.exec(
+    read('packages/db/migrations/0005_db_roles.sql'),
+  );
+  expect(match?.[1]).toBeDefined();
+  return match?.[1] ?? '';
+}
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -142,12 +155,19 @@ describe('db:restore', () => {
     ]);
   });
   it('REQ-218: the restore creates the same group roles migration 0005 does', () => {
-    const roles = /ARRAY\['relay_api', 'relay_worker', 'relay_purge'\]/;
+    const r = run('scripts/db-restore.sh', [dump(), '--yes']);
+    expect(r.code).toBe(0);
+    const restore = r.calls.findIndex((call) => call.includes(' pg_restore '));
+    const firstPsql = r.calls.findIndex((call) => call.includes(' psql '));
+    expect(firstPsql).toBeGreaterThanOrEqual(0);
+    expect(restore).toBeGreaterThan(firstPsql);
+    expect(normalizeSql(psqlSections(r.provisioningSql)[0] ?? '')).toContain(
+      normalizeSql(migrationRoleCreationSql()),
+    );
     expect(read('scripts/db-restore.sh')).toContain('relay_db_role_defaults_sql');
     expect(read('scripts/db-role-defaults.sh')).toMatch(
       /RELAY_DB_GROUP_ROLES=\(relay_api relay_worker relay_purge\)/,
     );
-    expect(read('packages/db/migrations/0005_db_roles.sql')).toMatch(roles);
   });
 
   it('REQ-205 REQ-218: reapplies the 0037 role defaults after restore', () => {

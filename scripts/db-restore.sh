@@ -37,13 +37,23 @@ docker compose up -d --wait postgres
 # (REQ-218, REQ-597): create the Relay groups and Prism gateway before restoring their ACLs.
 docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -q <<'SQL'
 DO $$
-DECLARE r text;
+DECLARE
+  r text;
 BEGIN
   FOREACH r IN ARRAY ARRAY['relay_api', 'relay_worker', 'relay_purge'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-      EXECUTE format('CREATE ROLE %I NOLOGIN', r);
+      BEGIN
+        EXECUTE format('CREATE ROLE %I NOLOGIN', r);
+      EXCEPTION WHEN duplicate_object OR unique_violation THEN
+        NULL; -- another database's migration created it first
+      END;
     END IF;
   END LOOP;
+END
+$$;
+
+DO $$
+BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'prism_gateway') THEN
     CREATE ROLE prism_gateway NOLOGIN CONNECTION LIMIT 10;
   END IF;
