@@ -1,14 +1,14 @@
-import {
-  isDatabaseFailure,
-  type ClaimFilter,
-  type ClaimOutcome,
-  type JobRepository,
-  type RunRepository,
-  type StepRepository,
-  type UnitOfWork,
-  type WaitpointRepository,
+import type {
+  ClaimFilter,
+  ClaimOutcome,
+  JobRepository,
+  RunRepository,
+  StepRepository,
+  UnitOfWork,
+  WaitpointRepository,
 } from '@relay/db';
 import {
+  DatabaseFailureError,
   DomainError,
   LeaseLostError,
   maxReclaimsError,
@@ -263,9 +263,9 @@ export function createLeaseService(
         live.push(renewal.value);
         continue;
       }
-      const err = renewal.reason;
+      const err: unknown = renewal.reason;
       const lost = err instanceof LeaseLostError;
-      if (!lost && !isDatabaseFailure(err)) throw err;
+      if (!lost && !(err instanceof DatabaseFailureError)) throw err;
       if (!lost) live.push(lease);
       deps.log.warn(
         { run_id: lease.runId, lease_version: lease.leaseVersion, err },
