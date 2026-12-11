@@ -1,3 +1,4 @@
+import { isJsonObject } from '@relay/engine';
 import { newWebhookSecret } from '@relay/clients';
 import { readFileSync } from 'node:fs';
 
@@ -6,9 +7,6 @@ import { readFileSync } from 'node:fs';
  * their templates define them. The demo's scripted model answers their ai steps from the same
  * templates' samples (D-1711), and the incident showcase's GitHub calls go to its mock (D-1713).
  */
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 export const SHOWCASE_SEED_IDS = [
   'wf_refund_once',
   'wf_triage_guarded',
@@ -32,7 +30,7 @@ function toDemoGithub(
   return {
     ...definition,
     nodes: nodes.map((node: unknown) => {
-      if (!isRecord(node) || node['type'] !== 'http_request' || !isRecord(node['params']))
+      if (!isJsonObject(node) || node['type'] !== 'http_request' || !isJsonObject(node['params']))
         return node;
       const url = node['params']['url'];
       if (typeof url !== 'string' || !url.startsWith(`${GITHUB_API}/`)) return node;
@@ -62,11 +60,11 @@ export function showcaseSeeds(
       // Name the showcase: a missing templates/ in the image fails migrate, and this is the line.
       throw new Error(`template ${id}: cannot read its manifest.json`, { cause });
     }
-    if (!isRecord(manifest) || !isRecord(manifest['definition']))
+    if (!isJsonObject(manifest) || !isJsonObject(manifest['definition']))
       throw new Error(`template ${id} has no definition`);
     const definition = toDemoGithub(manifest['definition'], githubUrl);
     const trigger = definition['trigger'];
-    return isRecord(trigger) && trigger['type'] === 'webhook'
+    return isJsonObject(trigger) && trigger['type'] === 'webhook'
       ? { ...definition, trigger: { ...trigger, secret: secret() } }
       : definition;
   });

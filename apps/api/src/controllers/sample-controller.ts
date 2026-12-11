@@ -46,13 +46,14 @@ function toSummary(r: SampleSummaryRow): SampleSummary {
   };
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+// Controllers may import engine types only, so the shared isJsonObject is out of reach here.
+const isStoredObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 // Stored through the contract's object check, so anything else is a hand edit; show it as empty.
 const toSample = (r: SampleRow): Sample => ({
   ...toSummary(r),
-  data: isObject(r.data) ? r.data : {},
+  data: isStoredObject(r.data) ? r.data : {},
 });
 
 const answer = <T, B>(

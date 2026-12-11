@@ -97,7 +97,8 @@ const CERTIFICATE_CODES: ReadonlySet<string> = new Set([
   'ERROR_IN_CERT_NOT_AFTER_FIELD',
 ]);
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+// Unlike isJsonObject this accepts arrays, as it did before; it only reads fields off an error.
+const isErrorLike = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null;
 
 /**
@@ -112,7 +113,7 @@ function bounded(v: string): string {
 
 /** The command and the server's reply line, for a step's error. */
 function replyText(err: unknown): string {
-  if (!isRecord(err)) return '';
+  if (!isErrorLike(err)) return '';
   const command = typeof err['command'] === 'string' ? err['command'] : '';
   const response = typeof err['response'] === 'string' ? err['response'] : '';
   const text = bounded([bounded(command), bounded(response)].filter((v) => v !== '').join(': '));
@@ -121,9 +122,9 @@ function replyText(err: unknown): string {
 
 /** An SMTP failure as the engine's error: 4xx and connection loss transient, 5xx permanent. */
 export function smtpFailure(err: unknown): UpstreamError {
-  const code = isRecord(err) && typeof err['code'] === 'string' ? err['code'] : undefined;
+  const code = isErrorLike(err) && typeof err['code'] === 'string' ? err['code'] : undefined;
   const reply =
-    isRecord(err) && typeof err['responseCode'] === 'number' ? err['responseCode'] : undefined;
+    isErrorLike(err) && typeof err['responseCode'] === 'number' ? err['responseCode'] : undefined;
   const message = bounded(err instanceof Error ? err.message : String(err));
   if (reply !== undefined) {
     // RFC 5321: 5yz is a permanent refusal, except 503 (bad command sequence), which a new
@@ -148,7 +149,7 @@ export function smtpFailure(err: unknown): UpstreamError {
     });
   }
   const original =
-    isRecord(err) && typeof err['originalCode'] === 'string' ? err['originalCode'] : undefined;
+    isErrorLike(err) && typeof err['originalCode'] === 'string' ? err['originalCode'] : undefined;
   if (original !== undefined && CERTIFICATE_CODES.has(original)) {
     // A bad certificate stays bad on the next attempt: expired, self-signed, wrong host.
     return new UpstreamError(

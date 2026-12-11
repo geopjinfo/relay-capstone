@@ -1,3 +1,4 @@
+import { isJsonObject } from '../json-object.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import {
   compileInputSchema,
@@ -38,9 +39,6 @@ export interface MatchInputProblem {
   readonly message: string;
 }
 
-const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /**
  * Checks `routing` the way publish reports it: the shape, unique route names, and each case's
  * schema under the same rules as `usage.input_schema` (REQ-620), so a check is bounded by the
@@ -51,7 +49,7 @@ function readRouting(raw: unknown): { problems: MatchInputProblem[]; routing: Ro
   const bad = (path: string, message: string): void => {
     problems.push({ code: 'invalid_param_type', path, message });
   };
-  if (!isObject(raw)) {
+  if (!isJsonObject(raw)) {
     bad('routing', 'routing must be an object with cases and an optional default');
     return { problems, routing: null };
   }
@@ -72,7 +70,7 @@ function readRouting(raw: unknown): { problems: MatchInputProblem[]; routing: Ro
   const validators: Validate[] = [];
   cases.forEach((c: unknown, i) => {
     const at = `routing.cases.${String(i)}`;
-    if (!isObject(c)) {
+    if (!isJsonObject(c)) {
       bad(at, 'a case is an object with route and schema');
       return;
     }
@@ -87,7 +85,7 @@ function readRouting(raw: unknown): { problems: MatchInputProblem[]; routing: Ro
     } else {
       seen.add(route);
     }
-    if (!isObject(schema)) {
+    if (!isJsonObject(schema)) {
       bad(`${at}.schema`, 'schema must be a JSON Schema object');
       return;
     }
@@ -215,11 +213,11 @@ export function createMatchInputExecutor(options: MatchInputExecutorOptions = {}
 
 /** A template renders an object as JSON text (D-055), so the value is parsed back. */
 function parseValue(raw: unknown): Readonly<Record<string, unknown>> | null {
-  if (isObject(raw)) return raw;
+  if (isJsonObject(raw)) return raw;
   if (typeof raw !== 'string') return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    return isObject(parsed) ? parsed : null;
+    return isJsonObject(parsed) ? parsed : null;
   } catch {
     return null;
   }

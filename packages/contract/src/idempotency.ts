@@ -1,6 +1,8 @@
 // The idempotency support badge (REQ-480, D-1264). Plain TypeScript with no schema library, so the
 // builder chunk can import it without pulling zod into the console.
 
+import { isJsonObject } from './json-object.js';
+
 export const IDEMPOTENCY_SUPPORT = ['honoured', 'not_honoured', 'unknown'] as const;
 export type IdempotencySupport = (typeof IDEMPOTENCY_SUPPORT)[number];
 
@@ -88,9 +90,6 @@ const RANK: Readonly<Record<IdempotencySupport, number>> = {
 
 const UNKNOWN: StepIdempotency = { support: 'unknown', source: 'default', by: null };
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** The vendor preset for a literal https URL; a template anywhere in it means no preset. */
 function presetFor(url: unknown): VendorPreset | undefined {
   if (typeof url !== 'string' || url.includes('{{')) return undefined;
@@ -105,10 +104,10 @@ function presetFor(url: unknown): VendorPreset | undefined {
 
 /** The connections a step's headers name, in header order. */
 export function connectionsIn(headers: unknown): string[] {
-  if (!isRecord(headers)) return [];
+  if (!isJsonObject(headers)) return [];
   const names: string[] = [];
   for (const value of Object.values(headers)) {
-    if (!isRecord(value)) continue;
+    if (!isJsonObject(value)) continue;
     const name = value['$connection'];
     if (typeof name === 'string') names.push(name);
   }
@@ -139,7 +138,7 @@ export function stepIdempotency(
     : undefined;
   if (firstParty !== undefined)
     return { support: firstParty.support, source: 'vendor', by: firstParty.vendor };
-  const params = isRecord(step.params) ? step.params : {};
+  const params = isJsonObject(step.params) ? step.params : {};
   const imported = step.type === 'call_operation';
   if (imported && READ_METHODS.includes(params['method'])) return null;
   // The spec's own Idempotency-Key never counts: the worker reserves that header (D-1514).

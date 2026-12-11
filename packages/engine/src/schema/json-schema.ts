@@ -1,3 +1,4 @@
+import { isJsonObject } from '../json-object.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import type { ErrorObject, ValidateFunction } from 'ajv';
 import addFormats, { type FormatName } from 'ajv-formats';
@@ -113,9 +114,6 @@ export const INPUT_SCHEMA_LIMITS = Object.freeze({
   enum: 100,
 });
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 const isScalar = (v: unknown): boolean =>
   v === null || typeof v === 'string' || typeof v === 'boolean' || Number.isFinite(v);
 
@@ -124,7 +122,7 @@ function grammarProblem(schema: unknown, path: string, depth: number): string | 
   if (depth > INPUT_SCHEMA_LIMITS.depth) {
     return `${path}: nested more than ${String(INPUT_SCHEMA_LIMITS.depth)} levels`;
   }
-  if (!isRecord(schema)) {
+  if (!isJsonObject(schema)) {
     return `${path}: a subschema must be an object`;
   }
   for (const [key, value] of Object.entries(schema)) {
@@ -168,7 +166,7 @@ function grammarProblem(schema: unknown, path: string, depth: number): string | 
         return `${at}: required lists at most ${String(INPUT_SCHEMA_LIMITS.properties)} names`;
       }
     } else if (key === 'properties') {
-      if (!isRecord(value)) {
+      if (!isJsonObject(value)) {
         return `${at}: properties must be an object`;
       }
       const entries = Object.entries(value);

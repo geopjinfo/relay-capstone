@@ -1,19 +1,17 @@
+import { isJsonObject } from '@relay/engine';
 import type { DiffChange } from '@relay/contract';
 import type { WorkflowDefinition } from '@relay/engine';
 import { canonicalJson } from './canonical-json.js';
 import { redactDefinition } from './redact.js';
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** The definition as plain JSON with nodes keyed by id, so their order is no change. */
 function keyed(def: unknown): Record<string, unknown> {
   const plain: unknown = JSON.parse(JSON.stringify(def));
-  if (!isRecord(plain)) return {};
+  if (!isJsonObject(plain)) return {};
   const nodes = Array.isArray(plain['nodes']) ? plain['nodes'] : [];
   const byId: Record<string, unknown> = {};
   for (const node of nodes) {
-    if (isRecord(node) && typeof node['id'] === 'string') byId[node['id']] = node;
+    if (isJsonObject(node) && typeof node['id'] === 'string') byId[node['id']] = node;
   }
   return { ...plain, nodes: byId };
 }
@@ -21,7 +19,7 @@ function keyed(def: unknown): Record<string, unknown> {
 function at(root: unknown, path: readonly string[]): unknown {
   let cur = root;
   for (const seg of path) {
-    if (!isRecord(cur)) return undefined;
+    if (!isJsonObject(cur)) return undefined;
     cur = cur[seg];
   }
   return cur;
@@ -50,7 +48,7 @@ export function diffDefinitions(from: WorkflowDefinition, to: WorkflowDefinition
       out.push({ path, kind: 'removed', before: value(0, path) });
       return;
     }
-    if (isRecord(a) && isRecord(b)) {
+    if (isJsonObject(a) && isJsonObject(b)) {
       const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort();
       for (const k of keys) walk(a[k], b[k], [...path, k]);
       return;

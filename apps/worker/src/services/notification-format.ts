@@ -1,3 +1,4 @@
+import { isJsonObject } from '@relay/engine';
 import {
   AI_DRIFT_EVENT_TYPE,
   AI_ENUM_DRIFT_EVENT_TYPE,
@@ -12,9 +13,7 @@ import type { ClaimedDelivery } from '@relay/db';
 
 type Kind = ClaimedDelivery['kind'];
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-const record = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
+const record = (v: unknown): Record<string, unknown> => (isJsonObject(v) ? v : {});
 
 /**
  * Ids and codes come from definitions and run data. Keeping only plain id characters means no

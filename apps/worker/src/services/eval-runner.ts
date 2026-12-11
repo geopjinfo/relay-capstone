@@ -16,6 +16,7 @@ import {
   type NodeSpec,
   type StepResult,
   type StepType,
+  isJsonObject,
 } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import type { AiKeyPolicy } from './ai-key-policy.js';
@@ -93,9 +94,6 @@ function isPgError(err: unknown): boolean {
   );
 }
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 type Score = Pick<NewEvalResult, 'outcome' | 'output' | 'mismatched' | 'errorCode'>;
 
 /**
@@ -106,7 +104,7 @@ export function scoreCase(
   expected: Readonly<Record<string, string | number | boolean | null>>,
   output: unknown,
 ): Score {
-  const fields = isRecord(output) ? output : null;
+  const fields = isJsonObject(output) ? output : null;
   const mismatched = Object.keys(expected).filter((key) => {
     const got = fields !== null && Object.hasOwn(fields, key) ? fields[key] : undefined;
     return got !== expected[key];

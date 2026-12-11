@@ -1,3 +1,4 @@
+import { isJsonObject } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
 import type { Database, WorkspaceRoleColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
@@ -165,10 +166,8 @@ interface PolicyRow {
 }
 
 // jsonb comes back parsed; the CHECK keeps it an object, so anything else is a broken row.
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 const asObject = (value: unknown, what: string): Readonly<Record<string, unknown>> => {
-  if (!isObject(value)) throw new Error(`${what} is not a JSON object`);
+  if (!isJsonObject(value)) throw new Error(`${what} is not a JSON object`);
   return value;
 };
 

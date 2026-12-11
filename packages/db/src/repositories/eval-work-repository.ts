@@ -1,3 +1,4 @@
+import { isJsonObject } from '@relay/engine';
 import { randomUUID } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import { setWorkspace, withWorkspace } from '../datasource/workspace-session.js';
@@ -130,8 +131,6 @@ export interface EvalWorkRepository {
   ): Promise<{ readonly fired: EvalFire[]; readonly failed: EvalFireError[] }>;
 }
 
-const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
 const isScalar = (v: unknown): v is string | number | boolean | null =>
   v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
 
@@ -140,16 +139,16 @@ function readCase(v: unknown): EvalCase {
   const id = v !== null && typeof v === 'object' && 'id' in v ? v.id : undefined;
   // case_id's CHECK, so a broken row fails the claim rather than every result insert.
   if (
-    !isObject(v) ||
+    !isJsonObject(v) ||
     typeof id !== 'string' ||
     id.length < 1 ||
     id.length > 64 ||
-    !isObject(v['input'])
+    !isJsonObject(v['input'])
   ) {
     throw new Error('eval case is not {id, input, expected}');
   }
   const expected = v['expected'];
-  if (!isObject(expected)) throw new Error('eval case expected is not an object');
+  if (!isJsonObject(expected)) throw new Error('eval case expected is not an object');
   const fields: Record<string, string | number | boolean | null> = {};
   for (const [k, value] of Object.entries(expected)) {
     if (!isScalar(value)) throw new Error('eval case expected holds a non-scalar');
@@ -339,7 +338,7 @@ export function createEvalWorkRepository(
         if (row === undefined) return null;
         let cases: EvalCase[];
         try {
-          if (!isObject(row.output_schema)) throw new Error('output_schema is not an object');
+          if (!isJsonObject(row.output_schema)) throw new Error('output_schema is not an object');
           if (!Array.isArray(row.cases)) throw new Error('cases is not an array');
           const raw: readonly unknown[] = row.cases;
           cases = raw.map(readCase);
@@ -358,7 +357,7 @@ export function createEvalWorkRepository(
           route: row.route,
           routeVersion: row.route_version,
           prompt: row.prompt,
-          outputSchema: isObject(row.output_schema) ? row.output_schema : {},
+          outputSchema: isJsonObject(row.output_schema) ? row.output_schema : {},
           cases,
           done: new Set(row.done),
         };

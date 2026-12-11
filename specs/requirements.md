@@ -5509,7 +5509,7 @@ Follow-up (D-2327):
 Decisions D-2621 onward. Follows the 2026-12-11 backend reuse audit (api, worker, engine, db, contract, clients).
 - Each helper the audit found copied has exactly one definition: `actorName` in `apps/api/src/lib/actor-name.ts` and `sessionWorkspace` in `apps/api/src/routes/session-workspace.ts`. `authorOf` is defined nowhere. `test/unit/tooling/backend-reuse.test.ts` fails when a listed helper is missing from its home, defined in a second file, or a removed one comes back.
 - Version and policy authors name the demo token `demo-token` everywhere; `demo-approver` appears in api source only where approval decisions are named (D-2621).
-- `isJsonObject` is defined once in the engine (`packages/engine/src/json-object.ts`), with one browser-safe twin in `packages/contract/src/json-object.ts` that the contract's files share; `canonicalJson` once in `apps/api/src/lib/canonical-json.ts`; `INTERNAL_ERROR_MESSAGE` once in `apps/api/src/services/result.ts`. The object-guard copies the audit didn't list are named in a baseline that only shrinks (D-2622).
+- `isJsonObject` is defined once in the engine (`packages/engine/src/json-object.ts`), with one browser-safe twin in `packages/contract/src/json-object.ts` that the contract's files share; `canonicalJson` once in `apps/api/src/lib/canonical-json.ts`; `INTERNAL_ERROR_MESSAGE` once in `apps/api/src/services/result.ts`. The object-guard copies the audit didn't list were swept too (D-2627).
 - Random tokens, webhook secrets and PKCE challenges in the api and worker come from one helper each; a test fails on an inline `randomBytes(...).toString('base64url')` elsewhere (D-2624).
 
 ## v3 console contracts (T2, T3, T5)
