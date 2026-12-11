@@ -355,6 +355,28 @@ describe('gateway: streaming (REQ-523)', () => {
     expect(log.rows[0]).toMatchObject({ errorCode: 'client_stalled' });
   });
 
+  it('REQ-523: a stalled socket still closes when the settle throws', async () => {
+    const { gateway, meter, log } = setup(
+      [{ events: [delta('one'), delta('two')], hang: true }],
+      fakeMeter('admitted', 'throw'),
+      { ...CONFIG, streamIdleMs: 50 },
+    );
+    const writes = await pipe(await gateway.chat(request()), { stallAfter: 1 });
+    expect(writes.closed).toBe(1);
+    expect(meter.settles.length).toBeGreaterThan(0);
+    expect(log.rows.length).toBeLessThanOrEqual(1);
+  });
+
+  it('REQ-523: an aborted stream keeps a rate_limited refusal as rate_limited', async () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    const { gateway, log } = setup([], fakeMeter('rate_limited'));
+    const reply = await gateway.chat(request({ signal: ctl.signal }));
+    expect(reply.status).toBe(429);
+    expect(log.rows).toHaveLength(1);
+    expect(log.rows[0]).toMatchObject({ errorCode: 'rate_limited' });
+  });
+
   it('REQ-523: a client that left does not turn a pre-stream refusal into client_closed', async () => {
     const ctl = new AbortController();
     ctl.abort();

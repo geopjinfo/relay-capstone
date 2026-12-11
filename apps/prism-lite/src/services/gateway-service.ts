@@ -1434,19 +1434,20 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     } finally {
       signal.removeEventListener('abort', onAbort);
       open.cancel();
-      await settle(row, row.id, charged, hold);
-      row.status = 200;
-      row.errorCode = errorCode;
-      // A client that left is the route's to mark; anything else broke the stream (REQ-425).
-      if (errorCode !== null && errorCode !== 'client_closed') tracer.streamFailed(errorCode);
-      row.promptTokens = usage?.prompt ?? null;
-      row.completionTokens = usage?.completion ?? null;
-      row.costMicros = charged;
-      row.latencyMs = Math.max(0, Math.round(deps.now() - started));
       try {
+        await settle(row, row.id, charged, hold);
+        row.status = 200;
+        row.errorCode = errorCode;
+        // A client that left is the route's to mark; anything else broke the stream (REQ-425).
+        if (errorCode !== null && errorCode !== 'client_closed') tracer.streamFailed(errorCode);
+        row.promptTokens = usage?.prompt ?? null;
+        row.completionTokens = usage?.completion ?? null;
+        row.costMicros = charged;
+        row.latencyMs = Math.max(0, Math.round(deps.now() - started));
         if (await writeRow(row)) await capture(row, req, text);
       } finally {
-        // Last and guarded, so a throwing close can't skip the settle or the log row.
+        // Last, so a throwing close can't skip the settle or the log row, and guarded; a settle or
+        // log write that throws still lets the stalled socket close.
         if (stalled) {
           try {
             sink.close();
