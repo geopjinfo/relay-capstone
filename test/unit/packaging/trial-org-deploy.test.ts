@@ -20,6 +20,14 @@ const MULTI_ENV = {
   RELAY_SSRF_DENY: '203.0.113.9',
 };
 const TRIAL_ORG = 'deploy/hosted-trial/compose.trial-org.yaml';
+// What the demo org's stack needs beyond multi mode: the shared login, and the scripted model's
+// and mock GitHub's tokens (REQ-719 part three).
+const TRIAL_ENV = {
+  ...MULTI_ENV,
+  RELAY_DEMO_ACCOUNT_EMAIL: 'demo@trial.example',
+  RELAY_CHAOS_TOKEN: 'c'.repeat(40),
+  RELAY_DEMO_GITHUB_TOKEN: 'h'.repeat(40),
+};
 const VPS_FILES = [
   'compose.yaml',
   'compose.demo.yaml',
@@ -63,7 +71,7 @@ function services(files: readonly string[], env: Record<string, string>, profile
 
 describe('REQ-719: the demo org on the shared multi-mode stack', () => {
   const multi = ['compose.yaml', 'compose.multi.yaml', TRIAL_ORG];
-  const svc = services(multi, { ...MULTI_ENV, RELAY_DEMO_ACCOUNT_EMAIL: 'demo@trial.example' });
+  const svc = services(multi, TRIAL_ENV);
   const envOf = (name: string) => record(record(svc[name])['environment']);
 
   it('REQ-719: a one-shot step makes the demo org as the owner after migrate, and the api waits for it', () => {
@@ -98,7 +106,7 @@ describe('REQ-719: the demo org on the shared multi-mode stack', () => {
   });
 
   it("REQ-719: the api trusts X-Forwarded-For only from the edge network's own fixed subnet", () => {
-    const out = config(multi, { ...MULTI_ENV, RELAY_DEMO_ACCOUNT_EMAIL: 'demo@trial.example' });
+    const out = config(multi, TRIAL_ENV);
     const edge = record(record(record(JSON.parse(out.stdout)).networks)['trial-edge']);
     expect(edge['name']).toBe('relay-trial-org');
     expect(edge['external']).toBeFalsy();
@@ -132,8 +140,7 @@ describe('REQ-719: the multi stack on the VPS publishes nothing and runs the GHC
     'deploy/hosted-trial/vps/compose.vps-org-stack.yaml',
   ];
   const env = {
-    ...MULTI_ENV,
-    RELAY_DEMO_ACCOUNT_EMAIL: 'demo@trial.example',
+    ...TRIAL_ENV,
     RELAY_TRIAL_IMAGES: 'ghcr.io/geopjinfo/relay-trial',
     RELAY_TRIAL_TAG: 'sha-0123abc',
   };
@@ -146,6 +153,8 @@ describe('REQ-719: the multi stack on the VPS publishes nothing and runs the GHC
     for (const [name, app] of [
       ['migrate', 'worker'],
       ['trial-org', 'worker'],
+      ['trial-secrets', 'api'],
+      ['trial-chaos', 'chaos'],
       ['api', 'api'],
       ['worker', 'worker'],
     ] as const) {
@@ -217,7 +226,7 @@ describe('REQ-719: deploy.sh switches between the account stack and the demo org
 
 describe("REQ-719 part two: the demo org reaches the stack's mock world, and no other org does", () => {
   const multi = ['compose.yaml', 'compose.multi.yaml', TRIAL_ORG];
-  const env = { ...MULTI_ENV, RELAY_DEMO_ACCOUNT_EMAIL: 'demo@trial.example' };
+  const env = TRIAL_ENV;
   const workerEnv = (files: readonly string[], extra: Record<string, string> = {}) =>
     record(record(services(files, { ...env, ...extra })['worker'])['environment']);
   const strings = (o: Record<string, unknown>): Record<string, string> =>
@@ -225,11 +234,14 @@ describe("REQ-719 part two: the demo org reaches the stack's mock world, and no 
 
   it('REQ-719: the worker names org_trial and the mock world, and the worker config accepts it', () => {
     const worker = workerEnv(multi);
-    expect(worker['RELAY_ORG_EGRESS_ALLOW']).toBe('org_trial=mock-world:9210');
+    expect(worker['RELAY_ORG_EGRESS_ALLOW']).toBe('org_trial=mock-world:9210,mock-github:9213');
     expect(worker['RELAY_SSRF_ALLOWLIST']).toBe('');
     const loaded = loadWorkerConfig(strings(worker));
     expect(loaded.tenancy).toBe('multi');
-    expect(loaded.orgEgress).toMatchObject({ orgId: 'org_trial', allow: ['mock-world:9210'] });
+    expect(loaded.orgEgress).toMatchObject({
+      orgId: 'org_trial',
+      allow: ['mock-github:9213', 'mock-world:9210'],
+    });
     // The database and model gateway stay out of reach by address too.
     expect(loaded.orgEgress?.services).toEqual(
       expect.arrayContaining(['postgres:5432', 'mock-llm:9001']),
@@ -247,5 +259,86 @@ describe("REQ-719 part two: the demo org reaches the stack's mock world, and no 
     expect(
       workerEnv(['compose.yaml', 'compose.multi.yaml'])['RELAY_ORG_EGRESS_ALLOW'],
     ).toBeUndefined();
+  });
+});
+
+describe("REQ-719 part three: the demo org's model and GitHub steps on the shared stack", () => {
+  const multi = ['compose.yaml', 'compose.multi.yaml', TRIAL_ORG];
+  const svc = services(multi, TRIAL_ENV);
+  const envOf = (name: string) => record(record(svc[name])['environment']);
+  const strings = (o: Record<string, unknown>): Record<string, string> =>
+    Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)]));
+
+  it("REQ-719: the worker routes org_trial's model steps to the scripted model, and no other org's", () => {
+    const worker = envOf('worker');
+    expect(worker['RELAY_ORG_AI_BASE_URL']).toBe('org_trial=http://trial-chaos:9212/v1');
+    const loaded = loadWorkerConfig(strings(worker));
+    expect(loaded.ai.orgRoutes).toEqual([
+      { orgId: 'org_trial', baseUrl: 'http://trial-chaos:9212/v1' },
+    ]);
+    // Every other org keeps the stack's own model, and no tenant step can call the scripted one.
+    expect(loaded.ai.baseUrl).toBe('http://mock-llm:9001/v1');
+    expect(loaded.ssrf.deny).toContain('trial-chaos');
+    expect(record(record(record(svc['worker'])['depends_on'])['trial-chaos'])['condition']).toBe(
+      'service_healthy',
+    );
+  });
+
+  it('REQ-719: one controller serves the scripted model and the mock GitHub, with no kill switch, email relay or order reset', () => {
+    const chaos = record(svc['trial-chaos']);
+    expect(chaos['image']).toBe('relay-chaos:local');
+    expect(chaos['ports'] ?? []).toEqual([]);
+    expect(envOf('trial-chaos')).toMatchObject({
+      RELAY_DEMO_MODEL_PORT: '9212',
+      RELAY_DEMO_GITHUB_PORT: '9213',
+      RELAY_DEMO_GITHUB_TOKEN: 'h'.repeat(40),
+      RELAY_DEMO_EMAIL_PORT: '0',
+      RELAY_DEMO_ORDER_RESET: 'false',
+    });
+    expect(envOf('trial-chaos')['CHAOS_GATE_TOKEN']).toBeUndefined();
+    const aliases = record(record(chaos['networks'])['default'])['aliases'];
+    expect(aliases).toEqual(['mock-github']);
+  });
+
+  it('REQ-719: the demo workspace gets the GITHUB_TOKEN the mock GitHub expects, after the org exists and before the api starts', () => {
+    const step = record(svc['trial-secrets']);
+    expect(step['command']).toEqual([
+      'node',
+      'dist/secret-put.js',
+      '--name',
+      'GITHUB_TOKEN',
+      '--workspace',
+      'ws_trial',
+      '--if-absent',
+    ]);
+    expect(step['restart']).toBe('no');
+    expect(envOf('trial-secrets')['RELAY_SECRET_VALUE']).toBe(`Bearer ${'h'.repeat(40)}`);
+    expect(envOf('trial-secrets')['RELAY_SECRETS_KEK']).toBe(MULTI_ENV.RELAY_SECRETS_KEK);
+    expect(record(record(step['depends_on'])['trial-org'])['condition']).toBe(
+      'service_completed_successfully',
+    );
+    expect(record(record(record(svc['api'])['depends_on'])['trial-secrets'])['condition']).toBe(
+      'service_completed_successfully',
+    );
+  });
+
+  it('REQ-719: compose refuses to start without the mock GitHub or controller token', () => {
+    for (const name of ['RELAY_DEMO_GITHUB_TOKEN', 'RELAY_CHAOS_TOKEN']) {
+      const out = config(multi, { ...TRIAL_ENV, [name]: '' });
+      expect(out.status, name).not.toBe(0);
+      expect(out.stderr, name).toContain(name);
+    }
+  });
+
+  it('REQ-719: the env file can route another org id, and a plain multi stack routes none', () => {
+    const routed = services(multi, {
+      ...TRIAL_ENV,
+      RELAY_ORG_AI_BASE_URL: 'org_demo=http://trial-chaos:9212/v1',
+    });
+    expect(record(record(routed['worker'])['environment'])['RELAY_ORG_AI_BASE_URL']).toBe(
+      'org_demo=http://trial-chaos:9212/v1',
+    );
+    const plain = services(['compose.yaml', 'compose.multi.yaml'], MULTI_ENV);
+    expect(record(record(plain['worker'])['environment'])['RELAY_ORG_AI_BASE_URL']).toBeUndefined();
   });
 });
