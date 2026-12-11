@@ -27,6 +27,8 @@ import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filt
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
 import { FeatureOff } from '../components/feature-off.js';
+import { buttonClass } from '../components/button.js';
+import { EmptyState } from '../components/empty-state.js';
 import { byokEnabled, useCachedBootFlags } from '../hooks/use-profile.js';
 import { markBuilderOpened } from '../getting-started/checklist.js';
 import { pageTransition } from '../motion/transitions.js';
@@ -116,13 +118,20 @@ export { parseSearch, stringifySearch } from './search.js';
 function NotFoundPage(): JSX.Element {
   const href = useRouterState({ select: (s) => s.location.href });
   return (
-    <section>
-      <h1>Page not found</h1>
-      <p>
-        Nothing lives at <code>#{href}</code>.{' '}
-        <a href={hrefFor({ name: 'workflows' })}>Go to workflows</a>.
+    <EmptyState
+      title="Nothing at this address"
+      art="404 · NOT FOUND"
+      action={
+        <a href={hrefFor({ name: 'workflows' })} className={buttonClass('secondary')}>
+          Go to workflows
+        </a>
+      }
+    >
+      <h1 className="mt-2 mb-1 text-fg">Page not found</h1>
+      <p className="m-0">
+        Nothing lives at <code>#{href}</code>.
       </p>
-    </section>
+    </EmptyState>
   );
 }
 

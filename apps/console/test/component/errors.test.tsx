@@ -106,6 +106,7 @@ describe('error boundary', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent("This page hit an error and couldn't be shown.");
     expect(within(alert).getByRole('button', { name: 'Reload the page' })).toBeInTheDocument();
+    expect(alert.querySelector('svg[data-empty-art]')).toHaveAttribute('aria-hidden', 'true');
     // The shell survives: navigation still works and the next page renders.
     await user.click(screen.getByRole('link', { name: 'Workflows' }));
     expect(await screen.findByText('No workflows yet.')).toBeInTheDocument();

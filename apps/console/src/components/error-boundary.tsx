@@ -1,5 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { reportConsoleError } from '../app/error-reporting.js';
+import { buttonClass } from './button.js';
+import { EmptyState } from './empty-state.js';
 
 interface State {
   failed: boolean;
@@ -31,10 +33,17 @@ export class PageErrorBoundary extends Component<
       });
     return (
       <div role="alert">
-        <p>This page hit an error and couldn't be shown.</p>
-        <button type="button" onClick={reload}>
-          Reload the page
-        </button>
+        <EmptyState
+          title="Page error"
+          art="THIS PAGE STOPPED"
+          action={
+            <button type="button" onClick={reload} className={buttonClass('secondary')}>
+              Reload the page
+            </button>
+          }
+        >
+          <p className="m-0">This page hit an error and couldn't be shown.</p>
+        </EmptyState>
       </div>
     );
   }
