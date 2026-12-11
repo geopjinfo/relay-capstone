@@ -13,6 +13,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { WorkflowReviewController } from '../controllers/workflow-review-controller.js';
+import { DEMO_TOKEN_AUTHOR } from '../lib/actor-name.js';
 import type { Actor } from '../lib/permissions.js';
 import type { Reviewer } from '../controllers/workflow-review-controller.js';
 import { auditSourceFor } from './audit-source.js';
@@ -32,7 +33,7 @@ const writes = { ...reads, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody };
 /** The reviewer named the way decisions name their decider (REQ-214); only a session is a person. */
 function reviewerOf(actor: Actor | undefined): Reviewer {
   if (actor === undefined || actor.kind === 'demo_token')
-    return { id: 'demo-token', person: false };
+    return { id: DEMO_TOKEN_AUTHOR, person: false };
   return actor.kind === 'session'
     ? { id: actor.userId, person: true }
     : { id: actor.keyId, person: false };

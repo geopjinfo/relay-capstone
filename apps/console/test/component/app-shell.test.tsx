@@ -241,6 +241,34 @@ describe('app shell', () => {
     expect(calls.filter((c) => c.path === '/ops/flags')).toHaveLength(2);
   });
 
+  it('REQ-241: the account menu shows who, picks the theme in place and ends with Sign out', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ 'GET /ops/flags': () => json(200, FLAGS) }, '#/workflows', {
+      ...SESSION,
+      workspace_role: 'owner',
+    });
+    await user.click(await screen.findByRole('button', { name: 'Ops' }));
+    const menu = await screen.findByRole('menu');
+    expect(menu.querySelector('[data-account-head]')).toHaveTextContent(
+      'Opsops@example.com · Owner',
+    );
+    const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((item) => item.textContent);
+    expect(items).toEqual(['System', 'Light', 'Dark', 'Account', 'Appearance', 'Sign out']);
+    const dark = within(menu).getByRole('menuitemradio', { name: 'Dark' });
+    expect(within(menu).getByRole('menuitemradio', { name: 'System' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await user.click(dark);
+    // The theme applies at once and the menu stays open to try another.
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    expect(window.localStorage.getItem('relay.appearance.theme')).toBe('dark');
+    expect(dark).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await user.click(within(menu).getByRole('menuitemradio', { name: 'System' }));
+    expect(document.documentElement.dataset['theme']).toBe('system');
+  });
+
   it('REQ-241: the token prompt names the tab after itself', async () => {
     renderConsole({ token: null });
     expect(await screen.findByLabelText('API token')).toBeInTheDocument();
