@@ -53,7 +53,7 @@ services:
     logging: *logging
 
   mock-world:
-    image: python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    image: python:3.12.16-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
     command: ["python3", "/pack/scripts/mock_world.py", "--port", "9210"]
     volumes: ["./pack:/pack:ro"]
     ports: ["127.0.0.1:9210:9210"]
@@ -71,7 +71,7 @@ services:
     logging: *logging
 
   mock-llm:
-    image: python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    image: python:3.12.16-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
     command: ["python3", "/pack/scripts/mock_provider.py", "--port", "9001", "--name", "alpha"]
     volumes: ["./pack:/pack:ro"]
     ports: ["127.0.0.1:9001:9001"]
