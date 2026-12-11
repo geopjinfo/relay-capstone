@@ -285,6 +285,7 @@ describe('initial migration', () => {
     await rejects(insertApiKey, ['key_empty', hash('key_empty'), []], 'api_keys_scopes_check');
   });
 
+  // Replays the 200-odd migrations into a fresh database: up to 4.1 s on a Windows laptop.
   it('REQ-446: a key created before 0039 survives replacement and validation of the scope constraint', async () => {
     const fresh = await createTestDatabase({ empty: true });
     try {
@@ -319,7 +320,7 @@ describe('initial migration', () => {
     } finally {
       await fresh.drop();
     }
-  });
+  }, 15_000);
 
   it('REQ-644: jobs reserves heap space and vacuums at a lower scale factor', async () => {
     const { rows } = await db.pool.query<{ reloptions: string[] }>(
@@ -354,6 +355,7 @@ describe('initial migration', () => {
     }
   });
 
+  // Replays 200-odd migrations into a fresh database and tries 0037 thrice: up to 3.3 s on Windows.
   it('REQ-644: 0037 refuses to drop the old index while the prebuilt one is invalid or a different shape', async () => {
     const fresh = await createTestDatabase({ empty: true });
     try {
@@ -396,7 +398,7 @@ describe('initial migration', () => {
     } finally {
       await fresh.drop();
     }
-  });
+  }, 15_000);
 
   it('REQ-287: approval_votes has a valid index on workspace_id', async () => {
     const { rows } = await db.pool.query<{ definition: string; valid: boolean }>(
