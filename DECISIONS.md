@@ -8054,3 +8054,9 @@ Schedules list every published schedule in one table, as the preview does, inste
 - **Decision:** Account and Operator pages render the preview `PageHeader`, KPI/fact strips and titled panels, with operator lists in flush panel tables and account sign-in rows in panel lists.
 - **Why:** George asked for every console screen to be ported to the app preview.
 - **Trade-off:** Account export and session data stay limited to what the current account API returns, so the page frames available flows without adding new calls.
+
+## D-2488 Appearance and the setup wizard take the app preview's frame
+
+Appearance gets a page head and one panel of rows. The preview draws each choice as a segmented button group; the console keeps its selects, because the choices are saved and announced per select (SavedMark), Shift+D and other tabs update them, and the keyboard tests and the browser theme test drive them as selects. The panel is titled "On this device" because the choices live in this browser's storage, not on the account as the preview says.
+
+The setup wizard becomes a centred card whose top row is the numbered step list, as in the preview. Each step still reads "Step N of 4: name" to screen readers; the number is visible and the rest of that phrase is visually hidden.
