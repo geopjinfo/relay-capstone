@@ -1,4 +1,5 @@
 import { sql, type Kysely } from 'kysely';
+import { isJsonObject } from '@relay/engine';
 import type { Database } from '../schema/tables.js';
 
 /** A live worker as System health shows it; a lease holder from before the guard has no version. */
@@ -50,13 +51,10 @@ interface SnapshotRow {
   migrations: string[];
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 function workersOf(raw: unknown): HealthWorker[] {
   if (!Array.isArray(raw)) throw new Error('relay_health_snapshot: workers is not an array');
   return raw.map((w: unknown) => {
-    if (!isRecord(w) || typeof w.owner !== 'string') {
+    if (!isJsonObject(w) || typeof w.owner !== 'string') {
       throw new Error('relay_health_snapshot: a worker row has no owner');
     }
     const features = Array.isArray(w.features)

@@ -36,38 +36,30 @@ const ALLOWED_ELSEWHERE: Readonly<Record<string, readonly string[]>> = {
     'apps/api/src/services/ai-request-service.ts',
   ],
 };
-// Same-body object guards the audit didn't list (D-2622). The list only shrinks: a file leaves
-// when its copy goes, and no file joins.
-const UNSWEPT_OBJECT_GUARDS: readonly string[] = [
-  'apps/api/src/docs.ts',
-  'apps/api/src/lib/definition-diff.ts',
-  'apps/api/src/lib/promotion-definition.ts',
-  'apps/api/src/lib/redact.ts',
-  'apps/api/src/lib/catalog-files.ts',
-  'apps/api/src/controllers/sample-controller.ts',
-  'apps/api/src/services/operator-service.ts',
-  'apps/worker/src/services/eval-runner.ts',
-  'apps/worker/src/services/notification-format.ts',
-  'apps/worker/src/setup/demo-showcase.ts',
-  'apps/worker/src/setup/trial-org.ts',
-  'packages/engine/src/executors/send-email-params.ts',
-  'packages/engine/src/executors/agent-params.ts',
-  'packages/engine/src/executors/agent.ts',
-  'packages/engine/src/executors/call-operation.ts',
-  'packages/engine/src/executors/match-input.ts',
-  'packages/engine/src/schema/json-schema.ts',
-  'packages/db/src/repositories/health-repository.ts',
-  'packages/db/src/repositories/approval-policy-repository.ts',
-  'packages/db/src/repositories/eval-suite-repository.ts',
-  'packages/db/src/repositories/eval-work-repository.ts',
-  'packages/contract/src/idempotency.ts',
-  'packages/clients/src/email/resend-transport.ts',
-  'packages/clients/src/email/smtp-transport.ts',
-  'packages/clients/src/mcp/mcp-client.ts',
-  'packages/clients/src/oauth/client-credentials.ts',
-  'packages/clients/src/oauth/github-sign-in.ts',
-];
-const GUARD_NAMES = ['isRecord', 'isPlainObject', 'isObject'];
+// The two files that may spell out the object guard; every other file imports it.
+const GUARD_HOMES = new Set([
+  'packages/engine/src/json-object.ts',
+  'packages/contract/src/json-object.ts',
+]);
+// Files that keep an object check of this exact shape, each with why.
+const BODY_ALLOWED: Readonly<Record<string, string>> = {
+  'apps/api/src/lib/approval-receipt.ts': 'part of a stricter plain-object (prototype) check',
+  'apps/api/src/lib/catalog-schema.ts': 'inline narrowing of a schema property, not a named guard',
+  'apps/api/src/services/integration-service.ts': 'isSchema also accepts booleans and narrows Json',
+  'apps/api/src/services/workspace-template-service.ts':
+    'inline narrowing of redacted params; one check adds a key-count test',
+  'packages/engine/src/executors/http-request-params.ts':
+    'inline narrowing of two params, not a named guard',
+  'packages/clients/src/ai/openai-compatible-provider.ts':
+    'isSchema narrows to JsonSchema, not a plain object',
+};
+// The guard body under any name, null check first or second: one identifier tested three times.
+const GUARD_BODY = new RegExp(
+  [
+    String.raw`typeof\s+(\w+)\s*===\s*'object'\s*&&\s*\1\s*!==\s*null\s*&&\s*!Array\.isArray\(\s*\1\s*\)`,
+    String.raw`(\w+)\s*!==\s*null\s*&&\s*typeof\s+\2\s*===\s*'object'\s*&&\s*!Array\.isArray\(\s*\2\s*\)`,
+  ].join('|'),
+);
 // Where `demo-approver` still belongs: it names who decided an approval, not who wrote a version.
 const DEMO_APPROVER_FILES = new Set([
   'apps/api/src/services/approval-service.ts',
@@ -106,10 +98,7 @@ describe('backend reuse', () => {
       }
     }
     for (const name of REMOVED) {
-      const allowed = [
-        ...(ALLOWED_ELSEWHERE[name] ?? []),
-        ...(GUARD_NAMES.includes(name) ? UNSWEPT_OBJECT_GUARDS : []),
-      ];
+      const allowed = ALLOWED_ELSEWHERE[name] ?? [];
       const files = definersOf(name).filter((file) => !allowed.includes(file));
       if (files.length > 0)
         problems.push(`${name} was replaced but is defined in ${files.join(', ')}`);
@@ -117,9 +106,15 @@ describe('backend reuse', () => {
     expect(problems).toEqual([]);
   });
 
-  it('REQ-790: the unswept object-guard list only shrinks', () => {
-    const stale = UNSWEPT_OBJECT_GUARDS.filter((file) =>
-      GUARD_NAMES.every((name) => !definersOf(name).includes(file)),
+  it('REQ-790: no file spells out the object guard body outside its two homes', () => {
+    const offenders = FILES.filter(
+      (file) =>
+        GUARD_BODY.test(file.text) && !GUARD_HOMES.has(file.rel) && !(file.rel in BODY_ALLOWED),
+    ).map((file) => file.rel);
+    expect(offenders).toEqual([]);
+    // An allowance whose file no longer has the shape is stale and comes off the list.
+    const stale = Object.keys(BODY_ALLOWED).filter(
+      (rel) => !FILES.some((file) => file.rel === rel && GUARD_BODY.test(file.text)),
     );
     expect(stale).toEqual([]);
   });

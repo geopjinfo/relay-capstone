@@ -1,4 +1,5 @@
 import { sql, type Kysely } from 'kysely';
+import { isJsonObject } from '@relay/engine';
 import type { Database } from '../schema/tables.js';
 import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 
@@ -72,17 +73,15 @@ interface FullRow extends SummaryRow {
 
 // jsonb comes back parsed; the api checked the shape on the way in, so anything else is a
 // broken row rather than a value to guess at.
-const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
 const isScalar = (v: unknown): v is string | number | boolean | null =>
   v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
 
 function readCase(v: unknown): EvalCase {
-  if (!isObject(v) || typeof v['id'] !== 'string' || !isObject(v['input'])) {
+  if (!isJsonObject(v) || typeof v['id'] !== 'string' || !isJsonObject(v['input'])) {
     throw new Error('eval case is not {id, input, expected}');
   }
   const expected = v['expected'];
-  if (!isObject(expected)) throw new Error('eval case expected is not an object');
+  if (!isJsonObject(expected)) throw new Error('eval case expected is not an object');
   const fields: Record<string, string | number | boolean | null> = {};
   for (const [k, value] of Object.entries(expected)) {
     if (!isScalar(value)) throw new Error('eval case expected holds a non-scalar');
@@ -101,7 +100,7 @@ const toSummary = (r: SummaryRow): EvalSuiteSummary => ({
 });
 
 function toSuite(r: FullRow): EvalSuite {
-  if (!isObject(r.output_schema)) throw new Error('eval suite output_schema is not an object');
+  if (!isJsonObject(r.output_schema)) throw new Error('eval suite output_schema is not an object');
   if (!Array.isArray(r.cases)) throw new Error('eval suite cases is not an array');
   const list: readonly unknown[] = r.cases;
   return {

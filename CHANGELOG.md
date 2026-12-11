@@ -7,6 +7,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Changed
 - Backend source files are capped at 800 lines (REQ-790, D-2623): the 14 files already over it are baselined with a ceiling that can only go down, and `CODING_STANDARDS.md` says so.
+- The remaining object-guard copies in the api, worker, engine, db, contract and clients use the shared `isJsonObject` (REQ-790, D-2627); no change in behaviour.
 - One object guard, one canonical JSON and one internal-error message in the backend (REQ-790, D-2622): `isJsonObject` from the engine replaces the per-file copies, the eval services use `canonicalJson`, and four ai key and route services share `INTERNAL_ERROR_MESSAGE`; no change in behaviour.
 - Random tokens, webhook secrets and PKCE challenges in the api and worker come from `newToken`, `newWebhookSecret` and `pkceChallenge` in `@relay/clients`, and a test fails on an inline mint (REQ-650, REQ-790, D-2624); no token changes its prefix, size or encoding.
 - Six pure helpers moved from `apps/api/src/services/` to `lib/` (`security-posture`, `workflow-risk`, `schedule-spec`, `concurrency-key`, `recovery-impact`, `undo-context`), as `CODING_STANDARDS.md` §1.4 places them, and a test keeps any other non-service file out of `services/` (REQ-650, D-2628). No behaviour change.

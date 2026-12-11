@@ -1,4 +1,4 @@
-import { UpstreamError } from '@relay/engine';
+import { UpstreamError, isJsonObject } from '@relay/engine';
 import type { Dispatcher } from 'undici';
 import { exchange } from '../http/exchange.js';
 
@@ -29,9 +29,6 @@ const TOKEN_ANSWER_MAX = 64 * 1024;
 const DEFAULT_EXPIRES_IN = 3_600;
 const MAX_EXPIRES_IN = 30 * 24 * 3_600;
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 // RFC 6749 appendix B: the client id and secret are form-encoded before the Basic header.
 const formEncode = (v: string): string =>
   encodeURIComponent(v)
@@ -40,7 +37,7 @@ const formEncode = (v: string): string =>
 
 /** The answer's `error` code only, printable and short: its description could echo anything. */
 function errorCodeOf(body: unknown): string {
-  const code = isRecord(body) ? body['error'] : undefined;
+  const code = isJsonObject(body) ? body['error'] : undefined;
   if (typeof code !== 'string') return '';
   return code
     .replace(/[^\x20-\x7e]/g, '')
@@ -50,7 +47,7 @@ function errorCodeOf(body: unknown): string {
 
 /** The OAuth2 `error` code a token endpoint answered with (`invalid_grant`, ...), or null. */
 export function oauthErrorOf(err: unknown): string | null {
-  if (!(err instanceof UpstreamError) || !isRecord(err.body)) return null;
+  if (!(err instanceof UpstreamError) || !isJsonObject(err.body)) return null;
   const code = err.body['oauth_error'];
   return typeof code === 'string' && code !== '' ? code : null;
 }
@@ -164,9 +161,9 @@ async function requestToken(
     );
   }
   const body = res.body;
-  const token = isRecord(body) ? body['access_token'] : undefined;
-  const type = isRecord(body) ? body['token_type'] : undefined;
-  const expires = isRecord(body) ? body['expires_in'] : undefined;
+  const token = isJsonObject(body) ? body['access_token'] : undefined;
+  const type = isJsonObject(body) ? body['token_type'] : undefined;
+  const expires = isJsonObject(body) ? body['expires_in'] : undefined;
   if (res.tooLarge || typeof token !== 'string' || token === '' || !headerSafe(token)) {
     throw new UpstreamError(
       'upstream_invalid_response',
@@ -203,7 +200,7 @@ async function requestToken(
       { status: 200 },
     );
   }
-  const refresh = isRecord(body) ? body['refresh_token'] : undefined;
+  const refresh = isJsonObject(body) ? body['refresh_token'] : undefined;
   if (refresh !== undefined && (typeof refresh !== 'string' || refresh === '')) {
     throw new UpstreamError(
       'upstream_invalid_response',

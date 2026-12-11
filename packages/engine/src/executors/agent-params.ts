@@ -1,3 +1,4 @@
+import { isJsonObject } from '../json-object.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
 import { SECRET_NAME_PATTERN } from '../secrets/secret-ref.js';
 
@@ -63,9 +64,6 @@ export interface AgentParamProblem {
   readonly message: string;
 }
 
-const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 function isMethod(value: unknown): value is Method {
   return METHODS.some((m) => m === value);
 }
@@ -94,7 +92,7 @@ function readTool(
     );
     return null;
   }
-  if (!isObject(raw)) {
+  if (!isJsonObject(raw)) {
     bad(at, 'a tool is an object with description, input_schema and request');
     return null;
   }
@@ -110,7 +108,7 @@ function readTool(
   )
     bad(`${at}.description`, `description is 1 to ${String(DESCRIPTION_MAX)} characters`);
   const schema = raw['input_schema'];
-  if (!isObject(schema) || schema['type'] !== 'object' || !isObject(schema['properties'])) {
+  if (!isJsonObject(schema) || schema['type'] !== 'object' || !isJsonObject(schema['properties'])) {
     bad(`${at}.input_schema`, 'input_schema is a JSON Schema with type "object" and properties');
   } else if (schema['additionalProperties'] !== false) {
     // Closed, so the model can't add a parameter the publisher never listed.
@@ -127,7 +125,7 @@ function readTool(
     if (raw['request'] !== undefined)
       bad(at, 'a tool is either an HTTP request or an MCP tool, not both');
     const mcp = readMcp(raw['mcp'], `${at}.mcp`, bad);
-    if (mcp === null || !isObject(schema)) return null;
+    if (mcp === null || !isJsonObject(schema)) return null;
     return {
       kind: 'mcp',
       name,
@@ -138,7 +136,7 @@ function readTool(
     };
   }
   const request = raw['request'];
-  if (!isObject(request)) {
+  if (!isJsonObject(request)) {
     bad(`${at}.request`, 'request is an object with method and url, or the tool names an mcp tool');
     return null;
   }
@@ -151,7 +149,7 @@ function readTool(
   const url = request['url'];
   if (typeof url !== 'string' || !absoluteHttpUrl(url)) {
     bad(`${at}.request.url`, 'url is a literal absolute http or https URL, with no templates');
-  } else if (method === 'GET' && isObject(schema) && isObject(schema['properties'])) {
+  } else if (method === 'GET' && isJsonObject(schema) && isJsonObject(schema['properties'])) {
     // An argument named like a fixed query key would repeat it, and many servers take the last.
     const fixed = new URL(url).searchParams;
     for (const name of Object.keys(schema['properties']))
@@ -164,7 +162,7 @@ function readTool(
   const headers: Record<string, string> = {};
   const rawHeaders = request['headers'];
   if (rawHeaders !== undefined) {
-    if (!isObject(rawHeaders)) bad(`${at}.request.headers`, 'headers is a name to text map');
+    if (!isJsonObject(rawHeaders)) bad(`${at}.request.headers`, 'headers is a name to text map');
     else
       for (const [header, value] of Object.entries(rawHeaders)) {
         // A secret or connection reference is never sent from a tool in this part (D-1473).
@@ -173,7 +171,7 @@ function readTool(
         else headers[header] = value;
       }
   }
-  if (!isMethod(method) || typeof url !== 'string' || !isObject(schema)) return null;
+  if (!isMethod(method) || typeof url !== 'string' || !isJsonObject(schema)) return null;
   return {
     kind: 'http',
     name,
@@ -197,7 +195,7 @@ function readMcp(
   at: string,
   bad: (path: string, message: string) => void,
 ): { readonly connection: string; readonly tool: string } | null {
-  if (!isObject(raw)) {
+  if (!isJsonObject(raw)) {
     bad(at, 'mcp is an object with connection and tool');
     return null;
   }
@@ -222,10 +220,10 @@ function readMcp(
 /** The mcp connections an agent node's tools name, sorted and once each (REQ-470). */
 export function agentMcpConnections(params: Readonly<Record<string, unknown>>): string[] {
   const tools = params['tools'];
-  if (!isObject(tools)) return [];
+  if (!isJsonObject(tools)) return [];
   const names = new Set<string>();
   for (const raw of Object.values(tools)) {
-    if (!isObject(raw) || !isObject(raw['mcp'])) continue;
+    if (!isJsonObject(raw) || !isJsonObject(raw['mcp'])) continue;
     const connection = raw['mcp']['connection'];
     if (typeof connection === 'string' && SECRET_NAME_PATTERN.test(connection))
       names.add(connection);
@@ -247,7 +245,7 @@ export function readAgentParams(params: Readonly<Record<string, unknown>>): {
   };
   const rawTools = params['tools'];
   const tools: AgentTool[] = [];
-  if (!isObject(rawTools)) {
+  if (!isJsonObject(rawTools)) {
     bad('tools', 'tools is a map of tool name to tool');
   } else {
     const names = Object.keys(rawTools);

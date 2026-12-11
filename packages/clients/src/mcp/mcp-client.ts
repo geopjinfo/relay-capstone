@@ -5,7 +5,7 @@ import {
   SdkErrorCode,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
-import { UpstreamError } from '@relay/engine';
+import { UpstreamError, isJsonObject } from '@relay/engine';
 import { fetch as undiciFetch, type Dispatcher } from 'undici';
 import { transportError } from '../http/exchange.js';
 
@@ -48,9 +48,6 @@ const MESSAGE_MAX = 200;
 // A listing past this many pages is refused rather than held in memory page after page.
 const LIST_MAX_PAGES = 10;
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** Printable and short: a server's error text is untrusted and could echo anything. */
 function printable(text: string): string {
   return text
@@ -70,7 +67,7 @@ interface Seen {
 function isRequestBody(body: string): boolean {
   try {
     const parsed: unknown = JSON.parse(body);
-    return isRecord(parsed) && 'id' in parsed && 'method' in parsed;
+    return isJsonObject(parsed) && 'id' in parsed && 'method' in parsed;
   } catch {
     return false;
   }
@@ -320,7 +317,7 @@ async function invoke(
     },
     request,
   );
-  if (!isRecord(result))
+  if (!isJsonObject(result))
     throw new UpstreamError(
       'upstream_invalid_response',
       'permanent',

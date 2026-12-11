@@ -9,6 +9,7 @@ import {
   PRODUCTION_ONLY_ERROR_CODES,
   SESSION_COOKIE,
 } from '@relay/contract';
+import { isJsonObject } from '@relay/engine';
 import type { RelayFastify } from './app.js';
 import {
   ERROR_DESCRIPTIONS,
@@ -42,9 +43,6 @@ const PRODUCTION_ONLY_DEFINITION_FIELDS = ['guards', 'redaction', 'ai_routes', '
 /** Trigger fields only production accepts (REQ-469); a trigger schema has both secret and cron. */
 const PRODUCTION_ONLY_TRIGGER_FIELDS = ['signature_scheme'] as const;
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /**
  * Drops production-only values from every error-code enum and production-only fields from every
  * workflow definition schema, so the graded document stays v1's.
@@ -54,13 +52,13 @@ function withoutProductionCodes(node: unknown): void {
     for (const item of node) withoutProductionCodes(item);
     return;
   }
-  if (!isRecord(node)) return;
+  if (!isJsonObject(node)) return;
   const props = node.properties;
   // A workflow definition is the schema with both entry and nodes.
-  if (isRecord(props) && 'entry' in props && 'nodes' in props) {
+  if (isJsonObject(props) && 'entry' in props && 'nodes' in props) {
     for (const field of PRODUCTION_ONLY_DEFINITION_FIELDS) Reflect.deleteProperty(props, field);
   }
-  if (isRecord(props) && 'secret' in props && 'cron' in props) {
+  if (isJsonObject(props) && 'secret' in props && 'cron' in props) {
     for (const field of PRODUCTION_ONLY_TRIGGER_FIELDS) Reflect.deleteProperty(props, field);
   }
   for (const [key, value] of Object.entries(node)) {

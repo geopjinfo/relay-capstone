@@ -9,12 +9,11 @@ import {
   teamsPendingCard,
 } from '@relay/contract';
 import type { ClaimedDelivery } from '@relay/db';
+import { isJsonObject } from '@relay/engine';
 
 type Kind = ClaimedDelivery['kind'];
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-const record = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
+const record = (v: unknown): Record<string, unknown> => (isJsonObject(v) ? v : {});
 
 /**
  * Ids and codes come from definitions and run data. Keeping only plain id characters means no
