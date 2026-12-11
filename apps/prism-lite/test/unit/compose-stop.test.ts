@@ -30,6 +30,8 @@ const { composeGateway } = await import('../../src/compose.js');
 const { loadPrismConfig } = await import('../../src/config.js');
 
 const pool = new pg.Pool({ connectionString: 'postgres://relay:relay@localhost:5432/relay' });
+// No database runs here; an idle client error must not crash the test process.
+pool.on('error', () => undefined);
 
 describe('prism-lite compose stop (D-2662)', () => {
   it('REQ-413 (D-2662): stop() aborts the signal the connection client calls providers with', async () => {
