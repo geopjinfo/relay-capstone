@@ -51,6 +51,17 @@ async function account(name: string, role: WorkspaceRole | null, verified = fals
   return { id, email, headers: { cookie, 'x-relay-csrf': '1' } };
 }
 
+/** The `user-access` tool's service, wired as the command wires it. */
+const operatorService = () =>
+  createAccessAdminService({
+    uow: createUnitOfWork(h.db, (ex) => ({
+      users: createUserRepository(ex),
+      access: createAccessRepository(ex, DEFAULT_SCOPE),
+      members: createMembersRepository(ex, DEFAULT_SCOPE),
+      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+    })),
+  });
+
 it('REQ-435: owner and admin sessions manage members with transactional audit diffs', async () => {
   const owner = await account('own', 'owner');
   const admin = await account('adm', 'admin');
@@ -134,6 +145,81 @@ it('REQ-435: concurrent owner changes leave an owner and a last-owner conflict',
   await expect(
     h.db.deleteFrom('workspace_memberships').where('user_id', '=', remaining.id).execute(),
   ).rejects.toMatchObject({ code: '23514' });
+});
+
+/** `keep` as the only owners: every other owner becomes an admin, so tests can run in any order. */
+async function onlyOwners(...keep: string[]) {
+  await h.db
+    .updateTable('workspace_memberships')
+    .set({ role: 'admin' })
+    .where('role', '=', 'owner')
+    .where('user_id', 'not in', keep)
+    .execute();
+}
+
+const disable = (id: string) =>
+  h.db.updateTable('users').set({ disabled_at: new Date() }).where('id', '=', id).execute();
+
+it('REQ-435: the last enabled owner cannot remove themselves while the other owner is disabled', async () => {
+  const owner = await account('enabled-remove', 'owner');
+  const other = await account('disabled-remove', 'owner');
+  await onlyOwners(owner.id, other.id);
+  await disable(other.id);
+  const removed = await h.app.inject({
+    method: 'DELETE',
+    url: `${members}/${owner.id}`,
+    headers: owner.headers,
+  });
+  expect(removed.statusCode).toBe(409);
+  expect(removed.json()).toMatchObject({ error: { code: 'revision_conflict' } });
+  // The disabled owner still goes: an enabled owner remains.
+  const disabledGone = await h.app.inject({
+    method: 'DELETE',
+    url: `${members}/${other.id}`,
+    headers: owner.headers,
+  });
+  expect(disabledGone.statusCode).toBe(204);
+});
+
+it('REQ-435: the last enabled owner cannot be demoted while the other owner is disabled', async () => {
+  const owner = await account('enabled-demote', 'owner');
+  const other = await account('disabled-demote', 'owner');
+  await onlyOwners(owner.id, other.id);
+  await disable(other.id);
+  const demoted = await h.app.inject({
+    method: 'PATCH',
+    url: `${members}/${owner.id}`,
+    headers: owner.headers,
+    payload: { role: 'admin' },
+  });
+  expect(demoted.statusCode).toBe(409);
+  expect(demoted.json()).toMatchObject({ error: { code: 'revision_conflict' } });
+  const disabledDemoted = await h.app.inject({
+    method: 'PATCH',
+    url: `${members}/${other.id}`,
+    headers: owner.headers,
+    payload: { role: 'admin' },
+  });
+  expect(disabledDemoted.statusCode).toBe(200);
+});
+
+it('REQ-435: user-access cannot remove or demote the last enabled owner while the other is disabled', async () => {
+  const owner = await account('enabled-operator', 'owner');
+  const other = await account('disabled-operator', 'owner');
+  await onlyOwners(owner.id, other.id);
+  await disable(other.id);
+  const operator = operatorService();
+  for (const res of [
+    await operator.remove(owner.email),
+    await operator.setRole(owner.email, 'admin'),
+  ]) {
+    expect(res).toMatchObject({ ok: false, error: { code: 'revision_conflict' } });
+  }
+  expect(await createAccessRepository(h.db, DEFAULT_SCOPE).accessOf(owner.id)).toMatchObject({
+    role: 'owner',
+  });
+  expect((await operator.setRole(other.email, 'admin')).ok).toBe(true);
+  expect((await operator.remove(other.email)).ok).toBe(true);
 });
 
 it('REQ-435: a verified nonmember redeems only the current token once and expired tokens fail', async () => {
@@ -241,14 +327,7 @@ it('REQ-435: operator removal revokes the pending invitation so it cannot be red
   });
   expect(issued.statusCode).toBe(201);
   const { token } = InviteCreated.parse(issued.json());
-  const operator = createAccessAdminService({
-    uow: createUnitOfWork(h.db, (ex) => ({
-      users: createUserRepository(ex),
-      access: createAccessRepository(ex, DEFAULT_SCOPE),
-      members: createMembersRepository(ex, DEFAULT_SCOPE),
-      audit: createAuditRepository(ex, DEFAULT_SCOPE),
-    })),
-  });
+  const operator = operatorService();
   expect((await operator.setRole(recipient.email, 'viewer')).ok).toBe(true);
   expect((await operator.remove(recipient.email)).ok).toBe(true);
   const redeemed = await h.app.inject({

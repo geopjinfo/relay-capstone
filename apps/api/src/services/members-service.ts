@@ -48,6 +48,9 @@ export function memberChangeDenied(
   return null;
 }
 
+/** The answer when a change would leave no enabled owner, here and in `user-access`. */
+export const LAST_OWNER = 'The last owner cannot be removed or demoted';
+
 const hashInvite = (token: string): Buffer => createHash('sha256').update(token).digest();
 const roleDiff = (before: WorkspaceRole | null, after: WorkspaceRole | null) => ({
   before: before === null ? null : { role: before },
@@ -128,12 +131,11 @@ export function createMembersService({
           const before = await members.member(userId);
           if (before === undefined) return fail('not_found', 'Workspace member not found');
           const ownerCount =
-            before.role === 'owner' && role !== 'owner' ? await members.ownerCount() : 0;
+            before.role === 'owner' && role !== 'owner' ? await members.ownerCount(userId) : 0;
           const denied = memberChangeDenied(current.role, before.role, role, ownerCount);
           if (denied === 'forbidden')
             return fail(denied, 'Only owners can change workspace ownership');
-          if (denied === 'revision_conflict')
-            return fail(denied, 'The last owner cannot be removed or demoted');
+          if (denied === 'revision_conflict') return fail(denied, LAST_OWNER);
           if (before.role === role) return ok(before);
           if (role === null) {
             const email = before.email.toLowerCase();
