@@ -37,6 +37,53 @@ export function ledgerHash(entries, runIds) {
   return createHash('sha256').update(JSON.stringify(sorted)).digest('hex');
 }
 
+/** Settles once per response: a socket error or a close before 'end' must not leave it pending. */
+export function collectResponse(res) {
+  return new Promise((resolve, reject) => {
+    let text = '';
+    let ended = false;
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => (text += chunk));
+    res.on('error', reject);
+    res.on('end', () => {
+      ended = true;
+      if (res.complete === false) reject(new Error('response ended incomplete'));
+      else resolve({ status: res.statusCode ?? 0, text });
+    });
+    res.on('close', () => {
+      if (!ended) reject(new Error('response closed before the body ended'));
+    });
+  });
+}
+
+/** Runs whose lease the stopped worker held when it died; none means the kill hit no lease. */
+export function killExpectation(rows, hostname) {
+  const reclaimed = rows
+    .filter(
+      ({ state, lease_owner }) => state === 'leased' && lease_owner?.startsWith(`${hostname}:`),
+    )
+    .map(({ run_id }) => run_id);
+  return { missedInjection: reclaimed.length === 0, reclaimed };
+}
+
+/** The files compose would use on its own; passing any -f turns off its automatic override file. */
+export function activeComposeFiles(env, exists) {
+  if (env.COMPOSE_FILE) {
+    const separator = env.COMPOSE_PATH_SEPARATOR || (process.platform === 'win32' ? ';' : ':');
+    return env.COMPOSE_FILE.split(separator).filter(Boolean);
+  }
+  return exists('compose.override.yaml')
+    ? ['compose.yaml', 'compose.override.yaml']
+    : ['compose.yaml'];
+}
+
+/** Time a subprocess may still take: 0 once the deadline has passed, never above the cap. */
+export const remainingMs = (deadline, now, capMs) => Math.max(0, Math.min(capMs, deadline - now));
+
+export const withOverride = (files, overlay) => [...files, overlay];
+
+export const composeFlags = (files) => files.flatMap((file) => ['-f', file]);
+
 export function scaleSchedule(seed, runs) {
   let state = seed;
   const pick = (size) => {

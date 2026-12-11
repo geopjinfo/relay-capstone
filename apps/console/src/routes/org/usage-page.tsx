@@ -3,6 +3,7 @@ import { usageLevel } from '@relay/contract/tenancy-rules';
 import { useEffect, useRef, type JSX } from 'react';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
+import { Meter } from '../../components/meter.js';
 import { Time } from '../../components/time.js';
 import {
   currentOrgSlug,
@@ -56,15 +57,13 @@ function UsageMeter(props: { name: string; used: number; limit: number }): JSX.E
     animate(node, { transform: ['scaleX(0)', 'scaleX(1)'] }, { speed: 'watch' });
   }, []);
   return (
-    <meter
+    <Meter
       ref={meter}
-      aria-label={`${props.name} used`}
-      className="h-2 w-full origin-left"
-      min={0}
+      label={`${props.name} used`}
+      size="md"
+      className="w-full origin-left"
       max={props.limit}
-      high={props.limit * 0.8}
-      optimum={0}
-      value={Math.min(props.used, props.limit)}
+      value={props.used}
     />
   );
 }

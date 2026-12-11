@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState, type JSX, type ReactNode }
 import type { RelayProfile } from '@relay/contract';
 import { animate } from '../motion/animate.js';
 import { openPalette } from '../app/shortcut-help.js';
+import { Badge } from './badge.js';
 import { ICON, Search, type LucideIcon } from './icons.js';
 import { TraceMark } from './trace-mark.js';
 import { ShellSlotContext } from './shell-slot.js';
@@ -22,18 +23,21 @@ export interface NavItem {
  * takes the danger colours, so a real deployment never looks like a test one (#662).
  */
 export function EnvironmentBadge(props: { profile: RelayProfile }): JSX.Element {
-  const tone =
-    props.profile === 'production'
-      ? 'border-danger-solid bg-danger-subtle text-danger-text'
-      : 'border-border-strong text-fg-muted';
+  const production = props.profile === 'production';
   return (
-    <span
-      className={`rounded-control border px-1.5 label-caps ${tone}`}
+    <Badge
+      size="none"
+      tone={production ? 'danger' : 'none'}
+      className={
+        production
+          ? 'bg-danger-subtle px-1.5 label-caps'
+          : 'border-border-strong px-1.5 text-fg-muted label-caps'
+      }
       data-profile={props.profile}
     >
       <span className="visually-hidden">Environment: </span>
       {props.profile}
-    </span>
+    </Badge>
   );
 }
 

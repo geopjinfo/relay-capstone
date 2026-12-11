@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import type { PendingApprovalSla } from '@relay/contract';
+import { Badge } from './badge.js';
 import { ICON, Users } from './icons.js';
 
 /** A gate due within this many minutes is called out, as the preview's "soon" chip does. */
@@ -35,23 +36,19 @@ export function dueTone(dueAt: string, now: number): DueTone {
   return left < SOON_MINUTES * 60_000 ? 'soon' : 'plain';
 }
 
-const TONE: Record<DueTone, string> = {
-  plain: 'bg-subtle text-fg-muted',
-  soon: 'bg-warning-subtle text-warning-text',
-  over: 'bg-danger-subtle text-danger-text',
-};
-
 /** The gate's first deadline as a chip, coloured as it nears and passes (REQ-489, D-2464). */
 export function DueChip(props: { dueAt: string; now: number }): JSX.Element {
   const tone = dueTone(props.dueAt, props.now);
   return (
-    <span
+    <Badge
+      look="soft"
+      tone={tone === 'over' ? 'danger' : tone === 'soon' ? 'warn' : 'neutral'}
       data-due={tone}
       title={`Due ${AT.format(new Date(props.dueAt))}`}
-      className={`rounded-control px-1.5 font-mono text-xs leading-5 whitespace-nowrap ${TONE[tone]}`}
+      className="font-mono leading-5 whitespace-nowrap"
     >
       {dueText(props.dueAt, props.now)}
-    </span>
+    </Badge>
   );
 }
 

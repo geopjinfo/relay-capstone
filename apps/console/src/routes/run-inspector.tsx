@@ -7,7 +7,8 @@ import { formatDuration } from '../components/time.js';
 import { FactStrip, FactTile } from '../components/fact-strip.js';
 import { PageHeader } from '../components/page-header.js';
 import { middleTruncate } from '../components/id-cell.js';
-import { Panel, PANEL_PAD } from '../components/panel.js';
+import { Panel } from '../components/panel.js';
+import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FieldsView } from '../components/fields-view.js';
 import { FieldsWithJson } from '../components/fields-with-json.js';
@@ -348,7 +349,7 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
           <RunStory lines={story} stepHref={stepHref} />
           <Panel titleId="run-timeline-title" title="Timeline" actions={timelineHint} flush>
             {run.data.steps.length === 0 ? (
-              <p className={`m-0 text-fg-muted ${PANEL_PAD}`}>No steps yet.</p>
+              <EmptyState compact title="No steps yet." />
             ) : (
               <RunWaterfall
                 steps={run.data.steps}

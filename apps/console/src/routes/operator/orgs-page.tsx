@@ -5,6 +5,7 @@ import { buttonClass } from '../../components/button.js';
 import { EmptyState } from '../../components/empty-state.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
+import { Meter } from '../../components/meter.js';
 import { PageHeader } from '../../components/page-header.js';
 import { Panel } from '../../components/panel.js';
 import { Time } from '../../components/time.js';
@@ -72,15 +73,7 @@ function RunMeter(props: { org: OperatorOrgListItem }): JSX.Element {
   return (
     <div className="grid min-w-36 gap-1">
       {limit !== null && (
-        <meter
-          className="h-1.5 w-full"
-          min={0}
-          max={limit}
-          high={Math.floor(limit * 0.8)}
-          optimum={0}
-          value={Math.min(runs, limit)}
-          aria-label="Runs vs limit"
-        />
+        <Meter label="Runs vs limit" className="w-full" max={limit} value={runs} />
       )}
       <span className="text-sm">
         <span className="font-mono">{formatUsage('runs', runs)}</span>{' '}
