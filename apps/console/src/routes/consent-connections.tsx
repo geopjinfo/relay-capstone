@@ -3,6 +3,7 @@ import { Button } from '../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../components/confirm-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
+import { Panel } from '../components/panel.js';
 import { useConsentConnections, type ConsentConnection } from '../hooks/use-consent-connections.js';
 
 /** Where the provider sent the person back to: `?connection=…&consent=…` (REQ-466 part three). */
@@ -86,10 +87,7 @@ export function ConsentConnections(props: { back: ConsentReturn }): JSX.Element 
     if (button !== undefined || !list.isFetching) setFocusRow(null);
   }, [focusRow, list.data, list.isFetching]);
   return (
-    <section aria-labelledby="consent-title" className="grid gap-2">
-      <h2 id="consent-title" className="m-0 text-base">
-        Sign-in connections
-      </h2>
+    <Panel titleId="consent-title" title="Sign-in connections">
       <p className="m-0 text-sm text-fg-muted">
         Connections that act as a person: an admin signs in to the provider, and steps that name the
         connection send with that sign-in.
@@ -172,6 +170,6 @@ export function ConsentConnections(props: { back: ConsentReturn }): JSX.Element 
           setAsking(null);
         }}
       />
-    </section>
+    </Panel>
   );
 }

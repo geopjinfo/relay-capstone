@@ -5,6 +5,7 @@ import { hrefFor } from '../app/router.js';
 import { useWorkspaceRole } from '../app/use-signed-in.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../components/confirm-dialog.js';
+import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
@@ -136,7 +137,7 @@ export function KnowledgeBasePage(props: { base: string; onRemoved: () => void }
           ) : documents.isError ? (
             <ErrorBanner error={documents.error} onRetry={() => void documents.refetch()} />
           ) : documents.data.documents.length === 0 ? (
-            <p className="m-0 text-fg-muted">No documents yet.</p>
+            <EmptyState compact title="No documents yet." />
           ) : (
             <ul className="m-0 grid list-none gap-2 p-0" role="list">
               {documents.data.documents.map((doc) => (

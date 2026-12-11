@@ -28,6 +28,7 @@ import {
 import { thumbnailUrl, useTemplate, useTemplates } from '../hooks/use-templates.js';
 import { hrefFor } from '../app/router.js';
 import { Narration } from '../narrator/narration.js';
+import { PageHeader } from '../components/page-header.js';
 import { TryIt } from './template-try-it.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
@@ -37,9 +38,21 @@ const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 export function TemplatesPage(): JSX.Element {
   const flags = useBootFlagsQuery();
   return (
-    <section aria-labelledby="templates-title" className="grid content-start gap-3">
-      <h1 id="templates-title">Templates</h1>
-      <p className="m-0 max-w-prose text-sm text-fg-muted">
+    <section aria-labelledby="templates-title" className="grid min-w-0 content-start gap-4">
+      <PageHeader
+        titleId="templates-title"
+        title="Templates"
+        eyebrow="Build · Tested on sample data"
+        actions={
+          <a
+            href={hrefFor({ name: 'describe' })}
+            className={buttonClass('secondary', 'no-underline')}
+          >
+            Describe it instead
+          </a>
+        }
+      />
+      <p className="m-0 -mt-2 max-w-prose text-sm text-fg-muted">
         Ready-made workflows. Preview what one does and try it on its sample data before you use it.
         Trying one runs nothing for real.
       </p>
@@ -247,7 +260,10 @@ function Category(props: {
           try.
         </p>
       )}
-      <ul role="list" className="m-0 grid list-none gap-3 p-0 md:grid-cols-2 xl:grid-cols-3">
+      <ul
+        role="list"
+        className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3 p-0"
+      >
         {props.templates.map((t) => (
           <Card
             key={t.id}
@@ -275,64 +291,73 @@ function Card(props: {
     <li>
       <article
         aria-labelledby={`${id}-name`}
-        className="card-lift grid h-full content-start gap-2 rounded-control border border-border bg-surface p-3"
+        className="card-lift grid h-full grid-rows-[auto_1fr] overflow-hidden rounded-control border border-border bg-surface"
       >
         {/* The SVG carries its own title; the card's heading names it, so the picture is decorative. */}
-        <img
-          src={thumbnailUrl(t.id)}
-          alt=""
-          width={336}
-          height={230}
-          loading="lazy"
-          className="h-auto w-full"
-        />
-        <h3 id={`${id}-name`} className="m-0 text-base">
-          {t.name}
-        </h3>
-        {t.showcase !== null ? (
-          <p className="m-0 text-sm">{t.showcase.story}</p>
-        ) : (
-          t.description !== null && <p className="m-0 text-sm">{t.description}</p>
-        )}
-        <p className="m-0 text-xs text-fg-muted">{`${steps} · starts ${t.trigger_type}`}</p>
-        {t.source === 'workspace' ? (
-          <p className="m-0 text-xs text-fg-muted">
-            Saved in this workspace, with its secrets stripped and its samples anonymised.
-          </p>
-        ) : (
-          t.samples.length > 0 && <TestsPass count={t.samples.length} />
-        )}
-        {props.needsAi && (
-          <p id={`${id}-ai`} className="m-0 text-sm text-warning-text">
-            Needs an AI provider. An admin adds a provider key and picks a default route in{' '}
-            <a href={hrefFor({ name: 'settings', page: 'ai' })}>Admin &gt; AI</a>.
-          </p>
-        )}
-        {reason !== null && (
-          <p id={`${id}-reason`} className="m-0 text-sm text-warning-text">
-            {reason}
-          </p>
-        )}
-        <Button
-          variant="secondary"
-          className={`${SMALL} justify-self-start`}
-          aria-disabled={reason !== null}
-          aria-describedby={reason === null ? undefined : `${id}-reason`}
-          onClick={() => {
-            if (reason === null) props.onPreview(t);
-          }}
-        >
-          Preview <span className="sr-only">{t.name}</span>
-        </Button>
-        {reason === null && (
-          <a
-            href={hrefFor({ name: 'template_use', templateId: t.id })}
-            aria-describedby={props.needsAi ? `${id}-ai` : undefined}
-            className={buttonClass('primary', `${SMALL} justify-self-start no-underline`)}
-          >
-            Use this template <span className="sr-only">{t.name}</span>
-          </a>
-        )}
+        <div className="dot-grid border-b border-border bg-subtle px-3 py-2">
+          <img
+            src={thumbnailUrl(t.id)}
+            alt=""
+            width={336}
+            height={230}
+            loading="lazy"
+            className="mx-auto h-auto max-h-36 w-full object-contain"
+          />
+        </div>
+        {/* A flex column, so mt-auto pushes the actions to the card's last row. */}
+        <div className="flex h-full flex-col gap-2 p-3.5">
+          <h3 id={`${id}-name`} className="m-0 text-sm font-semibold">
+            {t.name}
+          </h3>
+          {t.showcase !== null ? (
+            <p className="m-0 line-clamp-3 text-sm text-fg-muted">{t.showcase.story}</p>
+          ) : (
+            t.description !== null && (
+              <p className="m-0 line-clamp-3 text-sm text-fg-muted">{t.description}</p>
+            )
+          )}
+          <p className="m-0 font-mono text-xs text-fg-muted">{`${steps} · starts ${t.trigger_type}`}</p>
+          {t.source === 'workspace' ? (
+            <p className="m-0 text-xs text-fg-muted">
+              Saved in this workspace, with its secrets stripped and its samples anonymised.
+            </p>
+          ) : (
+            t.samples.length > 0 && <TestsPass count={t.samples.length} />
+          )}
+          {props.needsAi && (
+            <p id={`${id}-ai`} className="m-0 text-sm text-warning-text">
+              Needs an AI provider. An admin adds a provider key and picks a default route in{' '}
+              <a href={hrefFor({ name: 'settings', page: 'ai' })}>Admin &gt; AI</a>.
+            </p>
+          )}
+          {reason !== null && (
+            <p id={`${id}-reason`} className="m-0 text-sm text-warning-text">
+              {reason}
+            </p>
+          )}
+          <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+            <Button
+              variant="secondary"
+              className={SMALL}
+              aria-disabled={reason !== null}
+              aria-describedby={reason === null ? undefined : `${id}-reason`}
+              onClick={() => {
+                if (reason === null) props.onPreview(t);
+              }}
+            >
+              Preview <span className="sr-only">{t.name}</span>
+            </Button>
+            {reason === null && (
+              <a
+                href={hrefFor({ name: 'template_use', templateId: t.id })}
+                aria-describedby={props.needsAi ? `${id}-ai` : undefined}
+                className={buttonClass('primary', `${SMALL} no-underline`)}
+              >
+                Use this template <span className="sr-only">{t.name}</span>
+              </a>
+            )}
+          </div>
+        </div>
       </article>
     </li>
   );
@@ -345,7 +370,7 @@ function Card(props: {
 function TestsPass(props: { count: number }): JSX.Element {
   const samples = `${String(props.count)} ${props.count === 1 ? 'sample' : 'samples'}`;
   return (
-    <p className="m-0 justify-self-start rounded-control border border-border px-2 py-0.5 text-xs">
+    <p className="m-0 justify-self-start rounded-control bg-success-subtle px-2 py-0.5 text-xs text-success-text">
       {`Tests pass: ${samples} end as expected in the simulator`}
     </p>
   );

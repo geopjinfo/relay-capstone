@@ -11,6 +11,8 @@ export interface StripeClientConfig {
   /** https://api.stripe.com unless a test or a proxy says otherwise. */
   readonly baseUrl?: string;
   readonly timeoutMs: number;
+  /** Aborts every call this client makes (shutdown, an abandoned request); required so none is uncancellable. */
+  readonly signal: AbortSignal;
   readonly dispatcher?: Dispatcher;
 }
 
@@ -169,7 +171,7 @@ export function createStripeClient(config: StripeClientConfig): StripeClient {
       {
         timeoutMs: config.timeoutMs,
         maxResponseBytes: MAX_RESPONSE_BYTES,
-        signal: new AbortController().signal,
+        signal: config.signal,
         dispatcher: config.dispatcher,
       },
     );

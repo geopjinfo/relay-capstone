@@ -19,6 +19,7 @@ export function FeatureOff(props: {
   return (
     <EmptyState
       title={`${props.name}: off`}
+      art="TURNED OFF HERE"
       action={
         <a
           href={hrefFor({ name: 'settings', page: 'features' })}

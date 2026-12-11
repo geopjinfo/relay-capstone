@@ -243,6 +243,9 @@ function replayKey(
 
 // How long a read of the capture toggle is reused, so a call doesn't pay a query for it.
 export const CAPTURE_CHECK_MS = 5_000;
+const CAPTURE_CACHE_MAX = 1_000;
+/** The workspace an unscoped key's calls are logged under (REQ-596). */
+const DEFAULT_WORKSPACE = 'ws_default';
 
 /** The first choice's message text in an OpenAI-shaped body, or null. */
 function answerOf(body: unknown): string | null {
@@ -421,31 +424,41 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     return key;
   }
 
-  let captureOn: { readonly value: boolean; readonly at: number } | undefined;
+  const captureOn = new Map<string, { readonly value: boolean; readonly at: number }>();
   /** A failed read counts as off: capture stores content, so it must never start by accident. */
-  async function capturing(): Promise<boolean> {
+  async function capturing(workspaceId: string): Promise<boolean> {
     if (deps.capture === undefined) return false;
     const now = deps.now();
-    if (captureOn !== undefined && now - captureOn.at < CAPTURE_CHECK_MS) return captureOn.value;
+    const seen = captureOn.get(workspaceId);
+    if (seen !== undefined && now - seen.at < CAPTURE_CHECK_MS) return seen.value;
+    let value = false;
     try {
-      captureOn = { value: (await deps.capture.settings()).enabled, at: now };
+      value = (await deps.capture.settings(workspaceId)).enabled;
     } catch (err) {
-      deps.log.warn({ err }, 'capture settings read failed; not capturing');
-      captureOn = { value: false, at: now };
+      deps.log.warn(
+        { err, workspace_id: workspaceId },
+        'capture settings read failed; not capturing',
+      );
     }
-    return captureOn.value;
+    // Workspaces come from keys, so the map is bounded by them; a full map starts over rather
+    // than keep entries a sweep would have to walk.
+    if (captureOn.size >= CAPTURE_CACHE_MAX && !captureOn.has(workspaceId)) captureOn.clear();
+    captureOn.set(workspaceId, { value, at: now });
+    return value;
   }
 
   /** Only an authenticated caller's call, after its log row: like the row, a loss is logged. */
   async function capture(row: RequestRow, req: ChatRequest, answer: string | null): Promise<void> {
-    // Capture is one gateway-wide switch read back through the default workspace, so a
-    // workspace connection's prompts are never stored where another workspace could turn it on.
-    if (row.keyId === null || row.workspaceId !== null || !(await capturing())) return;
+    // An unscoped key's call belongs to the default workspace, as its log row does (REQ-596), and
+    // each workspace's own switch decides, so one workspace can't turn on another's capture.
+    if (row.keyId === null) return;
+    const workspaceId = row.workspaceId ?? DEFAULT_WORKSPACE;
     // A caller's own key pays for the call, so its prompts are its own business (REQ-653).
-    if (req.providerKey !== undefined) return;
+    if (req.providerKey !== undefined || !(await capturing(workspaceId))) return;
     try {
       await deps.capture?.write({
         requestId: row.id,
+        workspaceId,
         messages: req.messages.map((m) => ({
           role: m.role ?? 'user',
           content: captureText(m.content),
@@ -512,9 +525,14 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           throw err;
         }
         reply = errorReply(err);
-        // A stream whose client left before the first byte isn't the provider's failure.
+        // A stream whose client left before the first byte isn't the provider's failure; a
+        // refusal before any provider call (rate limit, bad key) keeps its own code. An aborted
+        // attempt loop ends as deadline_exceeded, so that counts as the provider side too.
+        const providerSide = err.code.startsWith('upstream_') || err.code === 'deadline_exceeded';
         row.errorCode =
-          req.stream === true && req.signal?.aborted === true ? 'client_closed' : err.code;
+          req.stream === true && req.signal?.aborted === true && providerSide
+            ? 'client_closed'
+            : err.code;
       }
       // Every reply after an `auto` decision names it, a refusal included, so a caller can see why.
       if (routed.reason !== undefined) {
@@ -558,7 +576,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       let retried = false;
       try {
         settled = await deps.meter.settle(reservationId, charged, fullCost);
-      } catch {
+      } catch (err) {
+        deps.log.warn({ err, reservation_id: reservationId }, 'settle failed; retrying once');
         retried = true;
         settled = await deps.meter.settle(reservationId, charged, fullCost);
       }
@@ -1244,6 +1263,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   ): Promise<ChatReply> {
     const streamer = deps.streamer;
     if (streamer === undefined) throw new PrismError('invalid_request', 'streaming is off');
+    // The chat route always passes its disconnect signal; only a direct service call omits it.
     const signal = req.signal ?? new AbortController().signal;
     let last: PrismError = new PrismError('deadline_exceeded', 'no time left for an attempt');
     // A showcase key retries a target before the first byte as a plain call would (REQ-522);
@@ -1354,8 +1374,14 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       }
     };
     const send = sender(sink);
-    const errorEvent = (code: string, message: string) =>
-      send(sse(JSON.stringify({ error: { code, message } }), 'error')).catch(() => undefined);
+    const errorEvent = async (code: string, message: string) => {
+      try {
+        await send(sse(JSON.stringify({ error: { code, message } }), 'error'));
+      } catch (err) {
+        // A client that stopped reading must still be dropped; any other write failure is moot.
+        if (err instanceof ClientStalled) stalled = true;
+      }
+    };
     const onAbort = () => {
       open.cancel();
     };
@@ -1409,17 +1435,28 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     } finally {
       signal.removeEventListener('abort', onAbort);
       open.cancel();
-      if (stalled) sink.close();
-      await settle(row, row.id, charged, hold);
-      row.status = 200;
-      row.errorCode = errorCode;
-      // A client that left is the route's to mark; anything else broke the stream (REQ-425).
-      if (errorCode !== null && errorCode !== 'client_closed') tracer.streamFailed(errorCode);
-      row.promptTokens = usage?.prompt ?? null;
-      row.completionTokens = usage?.completion ?? null;
-      row.costMicros = charged;
-      row.latencyMs = Math.max(0, Math.round(deps.now() - started));
-      if (await writeRow(row)) await capture(row, req, text);
+      try {
+        await settle(row, row.id, charged, hold);
+        row.status = 200;
+        row.errorCode = errorCode;
+        // A client that left is the route's to mark; anything else broke the stream (REQ-425).
+        if (errorCode !== null && errorCode !== 'client_closed') tracer.streamFailed(errorCode);
+        row.promptTokens = usage?.prompt ?? null;
+        row.completionTokens = usage?.completion ?? null;
+        row.costMicros = charged;
+        row.latencyMs = Math.max(0, Math.round(deps.now() - started));
+        if (await writeRow(row)) await capture(row, req, text);
+      } finally {
+        // Last, so a throwing close can't skip the settle or the log row, and guarded; a settle or
+        // log write that throws still lets the stalled socket close.
+        if (stalled) {
+          try {
+            sink.close();
+          } catch (err) {
+            deps.log.warn({ err, request_id: row.id }, 'closing a stalled stream failed');
+          }
+        }
+      }
     }
     if (surface !== undefined) {
       throw surface instanceof Error ? surface : new Error('stream failed', { cause: surface });

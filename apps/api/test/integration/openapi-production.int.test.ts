@@ -8,6 +8,7 @@ import { setTenancyMode } from '../../src/tenancy/request-tenant.js';
 import { startApi, type ApiHarness } from '../support/api-harness.js';
 import { FULL_PRODUCTION, FULL_PRODUCTION_MULTI } from '../support/full-production.js';
 import { withMultiOnlyRoutes } from '../support/production-document.js';
+import { inlineRefs, SHARE_MIN_BYTES, shareComponents } from '../support/shared-components.js';
 
 // The production profile's document (REQ-228): the graded one stays openapi.json (REQ-085), and
 // this one is what @relay/sdk generates its types from. `pnpm openapi:update` rewrites both.
@@ -33,7 +34,7 @@ beforeAll(async () => {
   }
   h = await startApi({ env: FULL_PRODUCTION });
   merged = withMultiOnlyRoutes(h.app.swagger(), multiDoc);
-  generatedText = await openApiText(merged.doc);
+  generatedText = await openApiText(shareComponents(merged.doc));
 }, 120_000);
 afterAll(async () => {
   await h.close();
@@ -50,6 +51,13 @@ const Secured = z.object({
   responses: z.record(z.string(), z.unknown()),
 });
 const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete']);
+const Shared = Doc.extend({
+  components: z.object({ schemas: z.record(z.string(), z.unknown()) }).loose(),
+});
+const ERROR_REF = '#/components/schemas/ApiError';
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const rec = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
 
 async function openApiText(document: unknown): Promise<string> {
   const doc = JSON.stringify(document);
@@ -89,7 +97,8 @@ describe('production OpenAPI', () => {
   });
 
   it('REQ-780: documents the multi-only operator and support-access routes with session security and their errors, which a single-mode api still leaves unregistered', () => {
-    const doc = Doc.parse(JSON.parse(generatedText));
+    const parsed: unknown = JSON.parse(generatedText);
+    const doc = Doc.parse(inlineRefs(parsed, parsed));
     const multiOnly = Object.entries(doc.paths).flatMap(([path, item]) =>
       path.startsWith('/operator/') || path.startsWith('/support-access')
         ? Object.keys(item).map((m) => `${m} ${path}`)
@@ -134,6 +143,53 @@ describe('production OpenAPI', () => {
     for (const [, name] of text.matchAll(/"\$ref":\s*"#\/components\/schemas\/([^"]+)"/g)) {
       expect(Object.keys(schemas), `$ref ${String(name)}`).toContain(name);
     }
+  });
+
+  it('REQ-085: the error body and the error-code enum are one component each, and no inline schema of 200 bytes or more repeats', () => {
+    const doc = Shared.parse(JSON.parse(generatedText));
+    const { ApiError, ApiErrorCode } = doc.components.schemas;
+    expect(JSON.stringify(ApiErrorCode)).toContain('"internal_error"');
+    expect(generatedText.match(/"internal_error"/g)).toHaveLength(1);
+    expect(JSON.stringify(ApiError)).toContain('"$ref":"#/components/schemas/ApiErrorCode"');
+    // ApiError is the only schema holding the enum, so no other copy of the error body exists.
+    expect(generatedText.match(/"#\/components\/schemas\/ApiErrorCode"/g)).toHaveLength(1);
+    const errorBodies = new Set<string>();
+    for (const [path, item] of Object.entries(doc.paths)) {
+      for (const [method, op] of Object.entries(item)) {
+        for (const [status, response] of Object.entries(rec(rec(op)['responses']))) {
+          if (Number(status) < 400) continue;
+          const schema = rec(rec(rec(response)['content'])['application/json'])['schema'];
+          expect(Object.keys(rec(schema)), `${method} ${path} ${status}`).toEqual(['$ref']);
+          errorBodies.add(JSON.stringify(schema));
+        }
+      }
+    }
+    expect(errorBodies).toContain(JSON.stringify({ $ref: ERROR_REF }));
+    const seen = new Map<string, number>();
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) node.forEach(walk);
+      if (!isRecord(node)) return;
+      const text = JSON.stringify(node);
+      // A schema node has a type or a union; a properties map's values are objects.
+      const schema = ['type', 'anyOf', 'oneOf', 'allOf'].some(
+        (k) => !isRecord(node[k]) && k in node,
+      );
+      if (schema && text.length >= SHARE_MIN_BYTES) seen.set(text, (seen.get(text) ?? 0) + 1);
+      Object.values(node).forEach(walk);
+    };
+    walk([doc.paths, doc.components.schemas]);
+    expect([...seen].filter(([, n]) => n > 1).map(([text]) => text.slice(0, 120))).toEqual([]);
+  });
+
+  it('REQ-085: every $ref in the production document resolves, and every component is used', () => {
+    const doc = Shared.parse(JSON.parse(generatedText));
+    const refs = [...generatedText.matchAll(/"\$ref":\s*"([^"]*)"/g)].map(([, ref]) => ref ?? '');
+    for (const ref of refs) {
+      expect(ref.startsWith('#/components/schemas/'), ref).toBe(true);
+      expect(doc.components.schemas, ref).toHaveProperty([ref.split('/')[3] ?? '']);
+    }
+    const used = new Set(refs.map((ref) => ref.split('/')[3]));
+    expect(Object.keys(doc.components.schemas).filter((name) => !used.has(name))).toEqual([]);
   });
 
   it('REQ-228: every platform route is documented, and every operation declares a success', () => {

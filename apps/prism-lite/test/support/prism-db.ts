@@ -82,3 +82,29 @@ export const UNDO_0024 = `ALTER TABLE prism.workspace_routes DROP COLUMN require
 
 /** Takes 0025 back out, before UNDO_0024, so a test can re-run an earlier migration. */
 export const UNDO_0025 = `ALTER TABLE prism.workspace_routes DROP COLUMN cache; DELETE FROM prism.pgmigrations WHERE name = '0025_route_cache';`;
+
+/** Takes 0028 back out, first of the undos, so a test can re-run an earlier migration. */
+export const UNDO_0028 = `
+  DROP TRIGGER capture_settings_updated_at ON prism.capture_settings;
+  DROP FUNCTION prism.touch_capture_settings();
+  DELETE FROM prism.pgmigrations WHERE name = '0028_capture_settings_updated_at';
+`;
+
+/** Takes 0027 back out, after UNDO_0028, putting back the full search indexes 0008 built. */
+export const UNDO_0027 = `
+  DROP INDEX prism.requests_step_key_partial, prism.requests_trace_partial;
+  CREATE INDEX requests_step_key ON prism.requests (idempotency_key text_pattern_ops);
+  CREATE INDEX requests_trace ON prism.requests (trace_id);
+  DELETE FROM prism.pgmigrations WHERE name = '0027_partial_search_indexes';
+`;
+
+/** Takes 0026 back out, after UNDO_0027, so a test can re-run an earlier migration. */
+export const UNDO_0026 = `
+  ALTER TABLE prism.request_bodies
+    DROP CONSTRAINT request_bodies_workspace_fkey, DROP COLUMN workspace_id;
+  DELETE FROM prism.capture_settings WHERE workspace_id <> 'ws_default';
+  ALTER TABLE prism.capture_settings
+    DROP CONSTRAINT capture_settings_pkey, DROP COLUMN workspace_id,
+    ADD COLUMN singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton);
+  DELETE FROM prism.pgmigrations WHERE name = '0026_capture_per_workspace';
+`;

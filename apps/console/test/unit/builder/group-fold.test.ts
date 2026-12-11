@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { branchKey, collapse, foldGroups, groupFoldKey } from '../../../src/builder/collapse.js';
 import { buildGraph, TRIGGER_ID } from '../../../src/builder/graph-model.js';
+import { definitionOf } from '../../support/definitions.js';
 import { workflowFor } from '../../support/fixtures.js';
 
 const graph = buildGraph(workflowFor('wf_support_triage').definition);
@@ -20,6 +21,14 @@ describe('foldGroups (REQ-326 part five)', () => {
     expect(links).toContainEqual([chip, 'refund_gate', 'Yes']);
     expect(links).toContainEqual([chip, 'notify_support', 'No']);
     expect(shown.edges.some((e) => e.source === 'classify' || e.target === 'route')).toBe(false);
+  });
+
+  it("REQ-315: a folded group's link out names its target card, not the card's id", () => {
+    const shown = foldGroups(buildGraph(definitionOf([['a', 'notify', 'absent']])), [intake], {
+      a: 'g1',
+    });
+    const out = shown.edges.filter((e) => e.source === chip);
+    expect(out.map((e) => e.ariaLabel)).toEqual(['Group Intake, folded, to missing absent']);
   });
 
   it('REQ-326: an open group, or one with no drawn step, changes nothing', () => {

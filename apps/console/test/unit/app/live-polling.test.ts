@@ -8,6 +8,7 @@ import {
   MAX_BACKOFF_MS,
   pollInterval,
   RUN_POLL_MS,
+  runPollInterval,
 } from '../../../src/hooks/polling.js';
 import { runOf, summaryOf } from '../../support/fixtures.js';
 
@@ -41,6 +42,22 @@ describe('adaptive polling', () => {
     expect(pollInterval(LIST_POLL_MS, live, ok, () => true)).toBe(IDLE_POLL_MS);
     expect(pollInterval(LIST_POLL_MS, live, ok, () => false)).toBe(LIST_POLL_MS);
     expect(pollInterval(30_000, live, ok, () => true)).toBe(30_000);
+  });
+
+  it('REQ-253b: quick reconnects cannot postpone the next safety read', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const safetyLive = {
+      paused: false,
+      feed: 'streaming' as const,
+      safetyPollStartedAt: 0,
+      setPaused: vi.fn(),
+    };
+    expect(runPollInterval(RUN_POLL_MS, safetyLive, ok)).toBe(60_000);
+    vi.setSystemTime(30_000);
+    expect(runPollInterval(RUN_POLL_MS, { ...safetyLive }, ok)).toBe(30_000);
+    vi.setSystemTime(59_999);
+    expect(runPollInterval(RUN_POLL_MS, { ...safetyLive }, ok)).toBe(1);
   });
 });
 

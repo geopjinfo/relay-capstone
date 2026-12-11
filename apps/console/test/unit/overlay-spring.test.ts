@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { DIALOG_BACKDROP, dialogPopup } from '../../src/components/dialog-frame.js';
 import { MOTION, springAt } from '../../src/motion/tokens.js';
 
 const src = fileURLToPath(new URL('../../src', import.meta.url));
@@ -67,8 +68,11 @@ describe('overlay spring (ADR-0013)', () => {
   it('REQ-303: every confirm, decision and form dialog uses the spring and the fading scrim', () => {
     for (const f of ['confirm-dialog.tsx', 'decision-dialog.tsx', 'form-dialog.tsx']) {
       const text = readFileSync(join(src, 'components', f), 'utf8');
-      expect(text, f).toMatch(/AlertDialog\.Backdrop className="[^"]*\bscrim-fade\b/);
-      expect(text, f).toMatch(/AlertDialog\.Popup[\s\S]{0,120}className="[^"]*\boverlay-spring\b/);
+      expect(text, f).toMatch(/AlertDialog\.Backdrop className=\{DIALOG_BACKDROP\}/);
+      expect(text, f).toMatch(/AlertDialog\.Popup[\s\S]{0,120}className=\{dialogPopup\(/);
     }
+    // The shared frame (REQ-795) carries the spring and the fade for all of them.
+    expect(DIALOG_BACKDROP.split(' ')).toContain('scrim-fade');
+    expect(dialogPopup().split(' ')).toContain('overlay-spring');
   });
 });

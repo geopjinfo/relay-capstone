@@ -240,6 +240,21 @@ describe('fair claim', () => {
         await setPlan(`{"running_jobs": ${bad}}`, null);
         expect(await next(null), bad).toBeNull();
       }
+      // A non-object plan or override, JSON null included, is refused on write (0136 and 0164
+      // CHECKs), so the merge never yields an array that would leave the org uncapped.
+      for (const [limits, override] of [
+        ['{"running_jobs": 5}', 'null'],
+        ['{"running_jobs": 5}', '[]'],
+        ['{"running_jobs": 5}', '5'],
+        ['null', null],
+        ['[]', null],
+        ['5', null],
+      ] as const) {
+        await expect(
+          setPlan(limits, override),
+          `${limits} ${String(override)}`,
+        ).rejects.toMatchObject({ code: '23514' });
+      }
       await lease('leased');
       // A cap past int4 is a number like any other, not an error that stops every claim.
       await setPlan('{"running_jobs": 3000000000}', null);

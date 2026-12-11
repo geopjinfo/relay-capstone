@@ -5,6 +5,7 @@ import type { ConfirmCopy } from '../components/confirm-dialog.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
+import { Panel } from '../components/panel.js';
 import { useSetAiCapture, type ContentState } from '../hooks/use-ai-requests.js';
 
 const ConfirmDialog = lazy(async () => {
@@ -46,7 +47,8 @@ export function CapturePanel(props: {
   const [retention, setRetention] = useState<number | null>(null);
   const turnOnRef = useRef<HTMLButtonElement>(null);
 
-  // Another workspace (404) or a role the api refuses (403) has nothing to show here.
+  // A role the api refuses (403), or an older api outside the default workspace (404), has
+  // nothing to show here.
   if (isStatus(error, 404) || isStatus(error, 403)) return null;
   if (isPending) return <Loading />;
   if (data === undefined) return <ErrorBanner error={error} />;
@@ -65,83 +67,79 @@ export function CapturePanel(props: {
   };
 
   return (
-    <section
-      aria-labelledby="ai-capture-title"
-      className="mb-4 grid gap-2 rounded-control border border-border bg-surface p-4"
-    >
-      <h2 id="ai-capture-title" className="m-0 text-base">
-        Prompt capture
-      </h2>
-      <p className="m-0 max-w-prose text-sm" role="status">
-        {data.enabled
-          ? `On. Prompt and answer text is kept for ${days(data.retention_days)}, with emails, phone numbers and card numbers masked. Each read is recorded in the audit log.`
-          : 'Off. The log keeps call details only. Text stored while capture was on expires on its own.'}
-      </p>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 label-caps text-fg-muted">
-          Keep text for
-          <select
-            className="font-sans text-sm normal-case tracking-normal text-fg"
-            value={chosen}
-            disabled={set.isPending}
-            onChange={(e) => {
-              const next = Number(e.currentTarget.value);
-              setRetention(next);
-              // While off, the choice is sent with the turn-on, so nothing changes until then.
-              if (data.enabled) set.mutate({ retention_days: next }, forget);
-            }}
-          >
-            {choices.map((c) => (
-              <option key={c} value={c}>
-                {days(c)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!data.enabled && (
-          <p className="m-0 self-center text-sm text-fg-muted">Applies when capture turns on.</p>
+    <div className="mb-4">
+      <Panel titleId="ai-capture-title" title="Prompt capture">
+        <p className="m-0 max-w-prose text-sm" role="status">
+          {data.enabled
+            ? `On. Prompt and answer text is kept for ${days(data.retention_days)}, with emails, phone numbers and card numbers masked. Each read is recorded in the audit log.`
+            : 'Off. The log keeps call details only. Text stored while capture was on expires on its own.'}
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="grid gap-1 label-caps text-fg-muted">
+            Keep text for
+            <select
+              className="font-sans text-sm normal-case tracking-normal text-fg"
+              value={chosen}
+              disabled={set.isPending}
+              onChange={(e) => {
+                const next = Number(e.currentTarget.value);
+                setRetention(next);
+                // While off, the choice is sent with the turn-on, so nothing changes until then.
+                if (data.enabled) set.mutate({ retention_days: next }, forget);
+              }}
+            >
+              {choices.map((c) => (
+                <option key={c} value={c}>
+                  {days(c)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!data.enabled && (
+            <p className="m-0 self-center text-sm text-fg-muted">Applies when capture turns on.</p>
+          )}
+          {data.enabled ? (
+            <Button
+              variant="secondary"
+              disabled={set.isPending}
+              onClick={() => {
+                set.mutate({ enabled: false }, forget);
+              }}
+            >
+              Turn off capture
+            </Button>
+          ) : (
+            <Button
+              ref={turnOnRef}
+              variant="secondary"
+              disabled={set.isPending}
+              onClick={() => {
+                setAsking(true);
+              }}
+            >
+              Turn on capture...
+            </Button>
+          )}
+        </div>
+        {set.error !== null && <ErrorBanner error={set.error} />}
+        {asking && (
+          <Suspense fallback={null}>
+            <ConfirmDialog
+              copy={turnOnCopy(chosen)}
+              onCancel={() => {
+                setAsking(false);
+                setRetention(null);
+                turnOnRef.current?.focus();
+              }}
+              onConfirm={() => {
+                setAsking(false);
+                set.mutate({ enabled: true, retention_days: chosen }, forget);
+              }}
+            />
+          </Suspense>
         )}
-        {data.enabled ? (
-          <Button
-            variant="secondary"
-            disabled={set.isPending}
-            onClick={() => {
-              set.mutate({ enabled: false }, forget);
-            }}
-          >
-            Turn off capture
-          </Button>
-        ) : (
-          <Button
-            ref={turnOnRef}
-            variant="secondary"
-            disabled={set.isPending}
-            onClick={() => {
-              setAsking(true);
-            }}
-          >
-            Turn on capture...
-          </Button>
-        )}
-      </div>
-      {set.error !== null && <ErrorBanner error={set.error} />}
-      {asking && (
-        <Suspense fallback={null}>
-          <ConfirmDialog
-            copy={turnOnCopy(chosen)}
-            onCancel={() => {
-              setAsking(false);
-              setRetention(null);
-              turnOnRef.current?.focus();
-            }}
-            onConfirm={() => {
-              setAsking(false);
-              set.mutate({ enabled: true, retention_days: chosen }, forget);
-            }}
-          />
-        </Suspense>
-      )}
-    </section>
+      </Panel>
+    </div>
   );
 }
 

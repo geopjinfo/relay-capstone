@@ -8,6 +8,7 @@ import type {
   WaitpointRepository,
 } from '@relay/db';
 import {
+  DatabaseFailureError,
   DomainError,
   LeaseLostError,
   maxReclaimsError,
@@ -109,7 +110,10 @@ export interface LeaseService {
    * ended in the claim transaction and never returned.
    */
   claim(): Promise<ClaimedLease | null>;
-  /** Claims up to limit runs; each one past the reclaim cap is ended in its own transaction. */
+  /**
+   * Claims up to limit runs; each one past the reclaim cap is ended in its own transaction, and
+   * then the batch's other leases are renewed before they are returned.
+   */
   claimMany(limit: number): Promise<ClaimedLease[]>;
   /** Throws LeaseLostError when another claim owns the run or the job was released. */
   heartbeat(lease: Lease): Promise<void>;
@@ -224,15 +228,53 @@ export function createLeaseService(
       ),
     }));
     const leases: ClaimedLease[] = [];
+    let endedAny = false;
     for (const claim of claims) {
       if (!reclaimCapExceeded(claim.reclaimCount, settings.maxReclaims)) {
         recordClaim(claim, false);
         leases.push(leaseOf(claim));
-      } else if (await endCappedAlone(claim)) {
-        recordClaim(claim, true);
+      } else {
+        endedAny = true;
+        if (await endCappedAlone(claim)) recordClaim(claim, true);
       }
     }
-    return claims.length > 0 && leases.length === 0 ? null : leases;
+    // The claim set every expiry from its own start; ending capped jobs since then used up lease time.
+    const live = endedAny ? await renewed(leases) : leases;
+    return claims.length > 0 && live.length === 0 ? null : live;
+  }
+
+  /**
+   * Renews each lease in its own transaction, in its run's workspace, before the batch is handed
+   * out (#249). A lease lost meanwhile is dropped; one that failed to renew on a database error
+   * is kept, as a failed heartbeat is, and its heartbeat tries again.
+   */
+  async function renewed(batch: readonly ClaimedLease[]): Promise<ClaimedLease[]> {
+    const renewals = await Promise.allSettled(
+      batch.map(async (lease) => {
+        await inWorkspace(lease.workspaceId, () => heartbeat(lease));
+        return lease;
+      }),
+    );
+    const live: ClaimedLease[] = [];
+    for (const [index, renewal] of renewals.entries()) {
+      const lease = batch[index];
+      if (lease === undefined) continue;
+      if (renewal.status === 'fulfilled') {
+        live.push(renewal.value);
+        continue;
+      }
+      const err: unknown = renewal.reason;
+      const lost = err instanceof LeaseLostError;
+      if (!lost && !(err instanceof DatabaseFailureError)) throw err;
+      if (!lost) live.push(lease);
+      deps.log.warn(
+        { run_id: lease.runId, lease_version: lease.leaseVersion, err },
+        lost
+          ? 'lease lost while the batch ended capped runs (reclaimed or released)'
+          : 'renewing a batch lease after ending capped runs failed; its heartbeat retries',
+      );
+    }
+    return live;
   }
 
   /** One claim transaction; the keyed claim re-polls a few times while contended. */

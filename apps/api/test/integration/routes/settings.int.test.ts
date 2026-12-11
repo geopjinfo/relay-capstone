@@ -329,6 +329,113 @@ it('REQ-436: tightening and raising an org policy preserves other orgs’ sessio
     .execute();
 });
 
+it('REQ-436: an org-level tightening ends sessions of members only in a sibling workspace', async () => {
+  const owner = await signIn('owner', 'owner');
+  const siblingOnly = await signIn('viewer');
+  const workspaceId = 'ws_session_policy_sibling';
+  const key = 'session_absolute_hours';
+  const stored = await h.db
+    .selectFrom('workspace_settings')
+    .select('value')
+    .where('workspace_id', '=', DEFAULT_WORKSPACE_ID)
+    .where('key', '=', key)
+    .executeTakeFirst();
+  try {
+    await h.db
+      .insertInto('workspaces')
+      .values({ id: workspaceId, org_id: DEFAULT_ORG_ID, name: 'Sibling workspace' })
+      .execute();
+    await h.db
+      .insertInto('workspace_memberships')
+      .values({ workspace_id: workspaceId, user_id: siblingOnly.id, role: 'viewer' })
+      .execute();
+    await h.db
+      .deleteFrom('workspace_memberships')
+      .where('workspace_id', '=', DEFAULT_WORKSPACE_ID)
+      .where('user_id', '=', siblingOnly.id)
+      .execute();
+    // Inherit the org policy, so the org write below is what changes the effective limit.
+    expect(
+      (await put(key, await currentVersion(key, owner.headers), null, owner.headers)).statusCode,
+    ).toBe(200);
+    await sql`UPDATE sessions SET created_at = now() - interval '3 hours'
+      WHERE user_id = ${siblingOnly.id}`.execute(h.db);
+    const org = await h.app.inject({
+      method: 'PUT',
+      url: `/settings/org/${key}`,
+      headers: owner.headers,
+      payload: { version: 0, value: 2 },
+    });
+    expect(org.statusCode).toBe(200);
+    const left = await h.db
+      .selectFrom('sessions')
+      .select('id')
+      .where('user_id', '=', siblingOnly.id)
+      .execute();
+    expect(left).toEqual([]);
+  } finally {
+    // Later tests write this org value from version 0 and assert its audit trail, so drop both.
+    await h.db
+      .deleteFrom('org_settings')
+      .where('org_id', '=', DEFAULT_ORG_ID)
+      .where('key', '=', key)
+      .execute();
+    await h.db
+      .deleteFrom('audit_events')
+      .where('action', '=', 'org_setting_changed')
+      .where('target_id', '=', key)
+      .execute();
+    await h.db
+      .deleteFrom('workspace_memberships')
+      .where('workspace_id', '=', workspaceId)
+      .execute();
+    // The workspace_default_project trigger gave it a project.
+    await h.db.deleteFrom('projects').where('workspace_id', '=', workspaceId).execute();
+    await h.db.deleteFrom('workspaces').where('id', '=', workspaceId).execute();
+    await h.db
+      .insertInto('workspace_memberships')
+      .values({ workspace_id: DEFAULT_WORKSPACE_ID, user_id: siblingOnly.id, role: 'viewer' })
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+    // Put back the workspace's own limit, which this test cleared to inherit the org's.
+    if (typeof stored?.value === 'number') {
+      const restored = await put(
+        key,
+        await currentVersion(key, owner.headers),
+        stored.value,
+        owner.headers,
+      );
+      expect(restored.statusCode).toBe(200);
+    }
+  }
+});
+
+it('REQ-436: restarting with a raised absolute limit cannot revive a session ended under a lower one', async () => {
+  const viewer = await signIn('viewer');
+  await sql`UPDATE sessions SET created_at = now() - interval '3 hours'
+    WHERE user_id = ${viewer.id}`.execute(h.db);
+  const env = (absolute: string) => ({
+    RELAY_PROFILE: 'production',
+    RELAY_LOCAL_LOGIN: 'true',
+    RELAY_SESSION_IDLE_MINUTES: '30',
+    RELAY_SESSION_ABSOLUTE_HOURS: absolute,
+  });
+  const short = await startApi({ database: h.tdb, env: env('2') });
+  try {
+    const ended = await short.app.inject({ url: '/auth/session', headers: viewer.headers });
+    expect(ended.statusCode).toBe(401);
+  } finally {
+    await short.close();
+  }
+  const raised = await startApi({ database: h.tdb, env: env('24') });
+  try {
+    const response = await raised.app.inject({ url: '/auth/session', headers: viewer.headers });
+    expect(response.statusCode).toBe(401);
+  } finally {
+    await raised.close();
+  }
+});
+
 it('REQ-446: only keys with settings:manage can read and write runtime settings', async () => {
   const owner = await signIn('owner');
   async function issue(scope: ApiKeyScope) {

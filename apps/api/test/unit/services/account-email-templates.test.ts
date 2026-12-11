@@ -81,4 +81,22 @@ describe('account email templates', () => {
       expect(r.html).toMatch(/^<!doctype html>/);
     }
   });
+
+  it('REQ-726: the data export notice links to the account page by export id and names the last day', () => {
+    const id = 'exp_0f8fad5b-d9cb-469f-a165-70867728950e';
+    const mail = renderAccountEmail(
+      { template: 'data_export', exportId: id, expiresAt: new Date('2026-12-17T10:00:00Z') },
+      opts,
+    );
+    expect(mail.subject).toBe('Your Relay data export is ready');
+    expect(mail.text).toContain(`https://relay.example/console/#/settings/account?export=${id}`);
+    expect(mail.text).toContain('until 2026-12-17 (UTC)');
+    expect(mail.html).toContain('Download export');
+    expect(() =>
+      renderAccountEmail(
+        { template: 'data_export', exportId: 'exp_../../x', expiresAt: new Date() },
+        opts,
+      ),
+    ).toThrow(/not a minted id/);
+  });
 });

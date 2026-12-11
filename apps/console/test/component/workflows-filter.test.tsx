@@ -10,7 +10,7 @@ import { renderSignedIn } from '../support/render.js';
 
 const workflows = ['wf_expense_approval', 'wf_runaway', 'wf_slow_fulfillment'].map(summaryFor);
 const STATS = {
-  'GET /stats/workflows': () =>
+  'GET /stats/workflows?hourly=true': () =>
     json(200, { from: '2026-11-28T10:00:00Z', to: '2026-11-29T10:00:00Z', workflows: [] }),
 };
 const ids = (): (string | null)[] =>

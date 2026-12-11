@@ -19,6 +19,9 @@ import {
 } from './polling.js';
 import { ATTENTION_RUN_STATUSES, queryKeys } from './query-keys.js';
 
+/** Rows the workflow page's Recent runs panel shows, and so asks the api for. */
+export const RECENT_RUNS_LIMIT = 6;
+
 export interface OverviewStats {
   stats: Stats;
   /** The range that produced these stats, so placeholder data keeps its own chart frame. */
@@ -99,7 +102,8 @@ export function useWorkflowRecentRuns(workflowId: string): UseQueryResult<RunLis
   const live = useLive();
   return useQuery({
     queryKey: queryKeys.workflowRecentRuns(workflowId),
-    queryFn: ({ signal }) => listRuns(client, { workflowId, cursor: null }, signal),
+    queryFn: ({ signal }) =>
+      listRuns(client, { workflowId, cursor: null, limit: RECENT_RUNS_LIMIT }, signal),
     refetchInterval: (query) => runPollInterval(LIST_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),

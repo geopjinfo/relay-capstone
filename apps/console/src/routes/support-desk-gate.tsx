@@ -5,9 +5,12 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
 
 const flag: FlagName = 'RELAY_SUPPORT_DESK';
-const Page = lazy(() => import('./support-desk/page.js'));
+const Page = lazy(async () => {
+  const module = await import('./support-desk/page.js');
+  return { default: module.SupportDeskPage };
+});
 
-export default function SupportDeskGate(): JSX.Element {
+export function SupportDeskGate(): JSX.Element {
   // The shell reads the same flags; one parsed cache entry serves both.
   const settings = useBootFlagsQuery();
   if (settings.isPending) return <Loading />;

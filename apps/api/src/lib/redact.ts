@@ -1,14 +1,11 @@
 import { CREDENTIAL_HEADER, REDACTED, type RedactedDefinition } from '@relay/contract';
-import type { WorkflowDefinition } from '@relay/engine';
+import { isJsonObject, type WorkflowDefinition } from '@relay/engine';
 
 type NodeDef = WorkflowDefinition['nodes'][number];
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** A `headers` object with every credential value replaced; anything else is returned as is. */
 function redactHeaders(headers: unknown): unknown {
-  if (!isRecord(headers)) return headers;
+  if (!isJsonObject(headers)) return headers;
   const out: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(headers)) {
     out[name] = CREDENTIAL_HEADER.test(name) ? REDACTED : value;
@@ -35,11 +32,11 @@ export function redactHeadersIn(input: unknown, depth = 0): unknown {
   // Fail closed: a header group this deep would otherwise go out unredacted.
   if (depth > MAX_DEPTH) return REDACTED;
   if (Array.isArray(input)) return input.map((v) => redactHeadersIn(v, depth + 1));
-  if (!isRecord(input)) return input;
+  if (!isJsonObject(input)) return input;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input)) {
     out[key] =
-      isHeaderGroup(key) && isRecord(value)
+      isHeaderGroup(key) && isJsonObject(value)
         ? redactHeaders(value)
         : redactHeadersIn(value, depth + 1);
   }
@@ -60,7 +57,7 @@ export function redactDefinition(def: WorkflowDefinition): RedactedDefinition {
     nodes: def.nodes.map((n) => {
       if (n.params === undefined) return { ...n };
       const params = redactHeadersIn(n.params);
-      return { ...n, params: isRecord(params) ? params : { ...n.params } };
+      return { ...n, params: isJsonObject(params) ? params : { ...n.params } };
     }),
   };
 }
@@ -71,7 +68,7 @@ export type RestoreOutcome =
 
 /** The stored value of a header, matched by name case-insensitively, as HTTP does. */
 function storedHeader(headers: unknown, name: string): unknown {
-  if (!isRecord(headers)) return undefined;
+  if (!isJsonObject(headers)) return undefined;
   const lower = name.toLowerCase();
   for (const [k, v] of Object.entries(headers)) if (k.toLowerCase() === lower) return v;
   return undefined;
@@ -122,7 +119,7 @@ export function restoreRedacted(
       depth: 0,
     });
     if (!outcome.ok) return outcome;
-    nodes.push(isRecord(outcome.value) ? { ...node, params: outcome.value } : node);
+    nodes.push(isJsonObject(outcome.value) ? { ...node, params: outcome.value } : node);
   }
   return { ok: true, definition: { ...incoming, trigger, nodes } };
 }
@@ -167,12 +164,12 @@ function restoreIn(incoming: unknown, stored: unknown, walk: RestoreWalk): Resto
     }
     return { ok: true, value: out };
   }
-  if (!isRecord(incoming)) return { ok: true, value: incoming };
-  const before = isRecord(stored) ? stored : undefined;
+  if (!isJsonObject(incoming)) return { ok: true, value: incoming };
+  const before = isJsonObject(stored) ? stored : undefined;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(incoming)) {
     const path = `${walk.path}.${key}`;
-    if (isHeaderGroup(key) && isRecord(value)) {
+    if (isHeaderGroup(key) && isJsonObject(value)) {
       // Nested, the node's own destination must hold too, so a body-level group can't follow
       // an edited node URL.
       const destination =
@@ -236,13 +233,13 @@ export function redactDraftDefinition(def: Record<string, unknown>): Record<stri
   const trigger = def['trigger'];
   return {
     ...def,
-    ...(isRecord(trigger) && trigger['secret'] !== undefined
+    ...(isJsonObject(trigger) && trigger['secret'] !== undefined
       ? { trigger: { ...trigger, secret: REDACTED } }
       : {}),
     ...(Array.isArray(def['nodes'])
       ? {
           nodes: nodesOf(def).map((n) =>
-            isRecord(n) && isRecord(n['params'])
+            isJsonObject(n) && isJsonObject(n['params'])
               ? { ...n, params: redactHeadersIn(n['params']) }
               : n,
           ),
@@ -262,14 +259,14 @@ export function keepDraftSecrets(
   next: Record<string, unknown>,
   prev: unknown,
 ): Record<string, unknown> {
-  if (!isRecord(prev)) return next;
+  if (!isJsonObject(prev)) return next;
   let out = next;
   const trigger = next['trigger'];
   const prevTrigger = prev['trigger'];
   if (
-    isRecord(trigger) &&
+    isJsonObject(trigger) &&
     trigger['secret'] === REDACTED &&
-    isRecord(prevTrigger) &&
+    isJsonObject(prevTrigger) &&
     typeof prevTrigger['secret'] === 'string' &&
     prevTrigger['secret'] !== REDACTED
   ) {
@@ -277,16 +274,16 @@ export function keepDraftSecrets(
   }
   const prevNodes = new Map<string, Record<string, unknown>>();
   for (const n of nodesOf(prev)) {
-    if (isRecord(n) && typeof n['id'] === 'string') prevNodes.set(n['id'], n);
+    if (isJsonObject(n) && typeof n['id'] === 'string') prevNodes.set(n['id'], n);
   }
   if (prevNodes.size === 0 || !Array.isArray(next['nodes'])) return out;
   return {
     ...out,
     nodes: nodesOf(next).map((n) => {
-      if (!isRecord(n) || typeof n['id'] !== 'string' || !isRecord(n['params'])) return n;
+      if (!isJsonObject(n) || typeof n['id'] !== 'string' || !isJsonObject(n['params'])) return n;
       const params = n['params'];
       const before = prevNodes.get(n['id']);
-      if (before === undefined || !isRecord(before['params'])) return n;
+      if (before === undefined || !isJsonObject(before['params'])) return n;
       const beforeParams = before['params'];
       const sameNode = before['type'] === n['type'];
       const kept = restoreIn(params, beforeParams, {
@@ -296,7 +293,7 @@ export function keepDraftSecrets(
         lenient: true,
         depth: 0,
       });
-      return kept.ok && isRecord(kept.value) ? { ...n, params: kept.value } : n;
+      return kept.ok && isJsonObject(kept.value) ? { ...n, params: kept.value } : n;
     }),
   };
 }

@@ -154,6 +154,32 @@ describe('failed-run recovery', () => {
     });
   });
 
+  it('REQ-581: a recovered child stores its inherited tokens and /stats counts them once', async () => {
+    const { source } = await failedRecoverySource(api.tdb.pool);
+    const child = RecoveryChild.parse((await recover(source)).json()).run_id;
+    const tokens = await api.tdb.pool.query(
+      'SELECT ai_tokens_used, recovery_inherited_ai_tokens FROM runs WHERE id = $1',
+      [child],
+    );
+    expect(tokens.rows).toEqual([{ ai_tokens_used: 57, recovery_inherited_ai_tokens: 57 }]);
+
+    // The child's own model calls after recovery; a window of their own keeps other runs out.
+    await api.tdb.pool.query('UPDATE runs SET ai_tokens_used = ai_tokens_used + 8 WHERE id = $1', [
+      child,
+    ]);
+    await api.tdb.pool.query(
+      "UPDATE runs SET created_at = '2020-06-01T10:00:00Z' WHERE id = ANY($1::text[])",
+      [[source, child]],
+    );
+    const res = await api.app.inject({
+      method: 'GET',
+      url: '/stats?from=2020-06-01T00:00:00Z&to=2020-06-02T00:00:00Z',
+      headers: AUTH,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ runs: { total: 2 }, ai_tokens_used: 57 + 8 });
+  });
+
   it('REQ-581: carried steps remain readable by the positive-attempt API schemas', async () => {
     const { source } = await failedRecoverySource(api.tdb.pool);
     await api.tdb.pool.query('UPDATE steps SET attempt = 2 WHERE run_id = $1 AND step_seq = 1', [

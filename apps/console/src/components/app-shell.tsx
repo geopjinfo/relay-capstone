@@ -1,9 +1,11 @@
-import { Fragment, useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import type { RelayProfile } from '@relay/contract';
 import { animate } from '../motion/animate.js';
 import { openPalette } from '../app/shortcut-help.js';
+import { Badge } from './badge.js';
 import { ICON, Search, type LucideIcon } from './icons.js';
 import { TraceMark } from './trace-mark.js';
+import { ShellSlotContext } from './shell-slot.js';
 
 export interface NavItem {
   label: string;
@@ -21,18 +23,21 @@ export interface NavItem {
  * takes the danger colours, so a real deployment never looks like a test one (#662).
  */
 export function EnvironmentBadge(props: { profile: RelayProfile }): JSX.Element {
-  const tone =
-    props.profile === 'production'
-      ? 'border-danger-solid bg-danger-subtle text-danger-text'
-      : 'border-border-strong text-fg-muted';
+  const production = props.profile === 'production';
   return (
-    <span
-      className={`rounded-control border px-1.5 label-caps ${tone}`}
+    <Badge
+      size="none"
+      tone={production ? 'danger' : 'none'}
+      className={
+        production
+          ? 'bg-danger-subtle px-1.5 label-caps'
+          : 'border-border-strong px-1.5 text-fg-muted label-caps'
+      }
       data-profile={props.profile}
     >
       <span className="visually-hidden">Environment: </span>
       {props.profile}
-    </span>
+    </Badge>
   );
 }
 
@@ -79,6 +84,7 @@ export function AppShell(props: {
   const focus = props.focus === true;
   const main = useRef<HTMLElement>(null);
   const nav = useRef<HTMLElement>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   useSlidingMark(nav, props.nav.find((item) => item.current)?.href ?? null);
   const brand = (
     <>
@@ -170,11 +176,20 @@ export function AppShell(props: {
       <div className="order-1 contents md:order-none md:flex md:min-w-0 md:flex-col">
         <header className="order-1 flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-4 py-2 max-sm:gap-x-2 md:min-h-14 md:px-6">
           <span
-            className={`inline-flex items-center gap-1.5 font-mono text-sm font-medium lowercase ${focus ? '' : 'md:hidden'}`}
+            // A phone's builder bar keeps the title row first, in reading order, over the account row.
+            className={`inline-flex items-center gap-1.5 font-mono text-sm font-medium lowercase ${focus ? 'max-md:hidden' : 'md:hidden'}`}
           >
             {brand}
           </span>
-          {props.title !== undefined && (
+          {/* A full-bleed page puts its own title row here, so it keeps one bar (D-2364). */}
+          {focus && (
+            <div
+              ref={setSlot}
+              data-shell-slot=""
+              className="flex min-w-0 flex-1 empty:hidden max-md:basis-full"
+            />
+          )}
+          {props.title !== undefined && !focus && (
             <span data-page-title="" className="hidden text-sm font-semibold md:inline">
               {props.title}
             </span>
@@ -192,7 +207,7 @@ export function AppShell(props: {
           tabIndex={-1}
           className={`relative order-3 w-full min-w-0 flex-1 px-4 py-4 wrap-anywhere md:px-7 md:py-6 ${focus ? '' : 'max-w-[90rem]'}`}
         >
-          {props.children}
+          <ShellSlotContext value={focus ? slot : null}>{props.children}</ShellSlotContext>
         </main>
       </div>
     </div>

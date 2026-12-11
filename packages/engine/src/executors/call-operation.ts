@@ -1,3 +1,4 @@
+import { isJsonObject } from '../json-object.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type {
   OperationMethod,
@@ -116,7 +117,7 @@ export function checkedParams(input: Readonly<Record<string, unknown>>): Checked
   }
   // Header names are case-insensitive and the importer keeps them lowercased.
   const header = value['header'];
-  if (isObject(header)) {
+  if (isJsonObject(header)) {
     const lowered = Object.fromEntries(
       Object.entries(header).map(([name, v]) => [name.toLowerCase(), v]),
     );
@@ -150,9 +151,6 @@ export type ParamsVerdict =
   | { readonly kind: 'fails'; readonly message: string }
   | { readonly kind: 'uncompilable' };
 
-const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 const isScalar = (v: unknown): v is string | number | boolean =>
   typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
 
@@ -182,7 +180,7 @@ type Built =
   { readonly ok: true; readonly url: string } | { readonly ok: false; readonly message: string };
 
 function buildUrl(op: PinnedOperation, server: URL, path: unknown, query: unknown): Built {
-  const values = isObject(path) ? path : {};
+  const values = isJsonObject(path) ? path : {};
   const missing: string[] = [];
   const filled = op.path.replace(/\{([^{}]+)\}/g, (_match, name: string) => {
     const value = Object.hasOwn(values, name) ? values[name] : undefined;
@@ -203,7 +201,7 @@ function buildUrl(op: PinnedOperation, server: URL, path: unknown, query: unknow
   const base = `${server.origin}${server.pathname.replace(/\/+$/, '')}`;
   const url = URL.parse(`${base}${filled.startsWith('/') ? '' : '/'}${filled}`);
   if (url === null) return { ok: false, message: 'the operation path does not make a URL' };
-  if (isObject(query)) {
+  if (isJsonObject(query)) {
     for (const [name, value] of Object.entries(query)) {
       // OpenAPI's default for a list is form style, exploded: one name=value per item.
       const items: readonly unknown[] = Array.isArray(value) ? value : [value];
@@ -233,7 +231,7 @@ function buildHeaders(header: unknown, auth: unknown, signed: string | null): He
     ['auth', auth],
   ] as const) {
     if (values === undefined) continue;
-    if (!isObject(values)) return { ok: false, message: `${group} must be an object` };
+    if (!isJsonObject(values)) return { ok: false, message: `${group} must be an object` };
     const seen = new Set<string>();
     for (const [raw, value] of Object.entries(values)) {
       const name = raw.toLowerCase();

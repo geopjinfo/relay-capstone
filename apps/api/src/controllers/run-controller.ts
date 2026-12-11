@@ -18,8 +18,13 @@ export interface RunController {
     runId: string,
     summary?: boolean,
     showSecretBinding?: boolean,
+    production?: boolean,
   ): Promise<HttpResult<Run | RunOverview | ErrorBody>>;
-  getStep(runId: string, stepSeq: number): Promise<HttpResult<Step | ErrorBody>>;
+  getStep(
+    runId: string,
+    stepSeq: number,
+    production?: boolean,
+  ): Promise<HttpResult<Step | ErrorBody>>;
   version(runId: string): Promise<HttpResult<RunVersion | ErrorBody>>;
   list(req: RunListRequest): Promise<HttpResult<RunList | ProductionRunList | ErrorBody>>;
   acknowledge(
@@ -30,12 +35,12 @@ export interface RunController {
 
 export function createRunController(service: RunService): RunController {
   return {
-    async get(runId, summary = false, showSecretBinding = false) {
+    async get(runId, summary = false, showSecretBinding = false, production = false) {
       const res = await service.get(runId, { summary, showSecretBinding });
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.getRun,
-        body: summary ? toRunOverview(res.value) : toRun(res.value),
+        body: summary ? toRunOverview(res.value, { production }) : toRun(res.value, { production }),
       };
     },
     async version(runId) {
@@ -52,10 +57,13 @@ export function createRunController(service: RunService): RunController {
           }
         : toErrorResult(res.error);
     },
-    async getStep(runId, stepSeq) {
+    async getStep(runId, stepSeq, production = false) {
       const res = await service.getStep(runId, stepSeq);
       return res.ok
-        ? { status: SUCCESS_STATUS.getStep, body: toStep(res.value.step, res.value.approvalId) }
+        ? {
+            status: SUCCESS_STATUS.getStep,
+            body: toStep(res.value.step, res.value.approvalId, { production }),
+          }
         : toErrorResult(res.error);
     },
     async list(req) {

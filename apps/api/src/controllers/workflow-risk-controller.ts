@@ -1,5 +1,5 @@
 import type { ErrorBody, WorkflowRisk, WorkflowRiskQuery } from '@relay/contract';
-import type { RiskView } from '../services/workflow-risk.js';
+import type { RiskView } from '../lib/workflow-risk.js';
 import type { WorkflowRiskService } from '../services/workflow-risk-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 

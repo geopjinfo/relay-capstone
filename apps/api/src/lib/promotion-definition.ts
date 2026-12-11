@@ -1,8 +1,5 @@
 import { CREDENTIAL_HEADER, type PromotedDefinition } from '@relay/contract';
-import { isConnectionRef, isSecretRef, type WorkflowDefinition } from '@relay/engine';
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
+import { isConnectionRef, isSecretRef, type WorkflowDefinition, isJsonObject } from '@relay/engine';
 
 const HEADER_GROUPS = new Set(['headers', 'header']);
 /** Query keys that carry a credential when a token travels in the url instead of a header. */
@@ -47,10 +44,10 @@ function walk(value: unknown, path: string, nodeId: string, out: Found[]): void 
     });
     return;
   }
-  if (!isRecord(value)) return;
+  if (!isJsonObject(value)) return;
   for (const [key, v] of Object.entries(value)) {
     const at = `${path}.${key}`;
-    if (HEADER_GROUPS.has(key) && isRecord(v)) {
+    if (HEADER_GROUPS.has(key) && isJsonObject(v)) {
       for (const [name, header] of Object.entries(v)) {
         if (!CREDENTIAL_HEADER.test(name) || isSecretRef(header) || isConnectionRef(header))
           continue;
@@ -59,7 +56,7 @@ function walk(value: unknown, path: string, nodeId: string, out: Found[]): void 
           message: `Node ${nodeId} sends ${name} as a value; reference a secret or connection so it can be promoted`,
         });
       }
-    } else if (key === 'query' && isRecord(v)) {
+    } else if (key === 'query' && isJsonObject(v)) {
       for (const [name, q] of Object.entries(v))
         if (CREDENTIAL_QUERY.test(name) && isLiteral(q))
           out.push({

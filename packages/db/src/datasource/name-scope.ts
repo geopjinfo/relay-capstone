@@ -29,6 +29,7 @@ export const GLOBAL_KEY_KINDS: Readonly<Record<GlobalKeyKind, string>> = {
 
 /** Every unique index allowed to leave out `workspace_id` and `org_id`, by index name. */
 export const GLOBAL_KEYS: Readonly<Record<string, GlobalKeyKind>> = {
+  account_exports_pkey: 'server_id',
   account_tokens_pkey: 'server_id',
   account_tokens_token_sha256_key: 'secret_hash',
   ai_budget_holds_pkey: 'child_key',

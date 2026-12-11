@@ -18,14 +18,20 @@ export function traceabilityRows(text) {
         .slice(1, -1)
         .map((c) => c.trim()),
     )
-    .map((c) => ({ id: c[0], tests: c[8] ?? '', evidence: c[9] ?? '', status: c[10] ?? '' }));
+    .map((c) => ({
+      id: c[0],
+      decisions: c[4] ?? '',
+      tests: c[8] ?? '',
+      evidence: c[9] ?? '',
+      status: c[10] ?? '',
+    }));
 }
 
 /** Test-file paths in a Test files cell; `none`, `none yet` and `none (...)` mean there are none. */
 const testPaths = (cell) =>
   cell === '' || cell.startsWith('none') ? [] : cell.split(',').map((s) => s.trim());
 
-const STATUSES = ['done', 'manual', 'not built'];
+const STATUSES = ['done', 'manual', 'not built', 'deferred'];
 
 /** Every spec id has one row; a done row lists tests that exist and name the id; a manual row names its proof. */
 export function checkTraceability(root) {
@@ -55,6 +61,8 @@ export function checkTraceability(root) {
       problems.push(`${r.id}: done, but lists no test file`);
     if (r.status === 'manual' && (r.evidence === '' || r.evidence === 'none'))
       problems.push(`${r.id}: manual, but names no drill or check`);
+    if (r.status === 'deferred' && !/D-\d+/.test(r.decisions))
+      problems.push(`${r.id}: deferred, but cites no D-entry`);
   }
   return problems;
 }
@@ -80,6 +88,49 @@ export function checkChangelog(root, base) {
   return [
     `CHANGELOG [Unreleased] is unchanged since ${base}, but src changed: ${src.slice(0, 3).join(', ')}${src.length > 3 ? ', ...' : ''}`,
   ];
+}
+
+// Logs and generated pages change in nearly every PR; their review is the PR's, not a dated read.
+const UNDATED = new Set([
+  'CHANGELOG.md',
+  'DECISIONS.md',
+  'EXPERIMENTS.md',
+  'specs/requirements.md',
+  'docs/traceability.md',
+  'docs/proof.md',
+]);
+const VETTED = /<!-- doc: vetted (\d{4}-\d{2}-\d{2}) -->/;
+
+/** A vetted doc whose text changed since `base` carries a new vetted date (PLAYBOOK section 12). */
+export function checkVetted(root, base) {
+  let diff;
+  try {
+    diff = git(root, ['diff', '--name-only', '--diff-filter=M', `${base}...HEAD`]);
+  } catch (err) {
+    return [
+      `can't diff against ${base} (${err.status ?? 'error'}), so no vetted date was compared`,
+    ];
+  }
+  const changed = diff
+    .split('\n')
+    .filter((f) => f.endsWith('.md') && !f.startsWith('pack/') && !UNDATED.has(f));
+  const problems = [];
+  for (const f of changed) {
+    let baseText;
+    try {
+      baseText = git(root, ['show', `${base}:${f}`]);
+    } catch (err) {
+      problems.push(
+        `${f}: can't read it at ${base} (${err.status ?? 'error'}), so its vetted date wasn't compared`,
+      );
+      continue;
+    }
+    const before = VETTED.exec(baseText)?.[1];
+    const after = VETTED.exec(readFileSync(join(root, f), 'utf8'))?.[1];
+    if (before !== undefined && after === before)
+      problems.push(`${f} changed since ${base} but is still vetted ${before}`);
+  }
+  return problems;
 }
 
 /** GitHub's heading anchor: lower case, punctuation dropped, spaces to hyphens, -1, -2 for repeats. */
@@ -192,6 +243,7 @@ export function docsCheck(root, base) {
   return {
     traceability: checkTraceability(root),
     changelog: base === null ? [] : checkChangelog(root, base),
+    vetted: base === null ? [] : checkVetted(root, base),
     links: checkLinks(root, markdown),
     limitations: checkLimitations(
       readFileSync(join(root, 'README.md'), 'utf8'),
@@ -200,16 +252,28 @@ export function docsCheck(root, base) {
   };
 }
 
+// Report-only until the open PRs that predate it have landed (D-2644).
+const SOFT = new Set(['vetted']);
+
+/** One status line per check plus its problems; only a problem in a check outside SOFT fails. */
+export function summarize(results) {
+  const lines = [];
+  let failed = false;
+  for (const [name, problems] of Object.entries(results)) {
+    const soft = SOFT.has(name);
+    lines.push(`${problems.length === 0 ? 'pass' : soft ? 'note' : 'FAIL'}  ${name}`);
+    for (const p of problems) lines.push(`      ${p}`);
+    if (problems.length > 0 && !soft) failed = true;
+  }
+  return { lines, failed };
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const i = process.argv.indexOf('--base');
   const base = i > 0 ? (process.argv[i + 1] ?? 'main') : 'main';
   const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
   const results = docsCheck(root, base);
-  let failed = false;
-  for (const [name, problems] of Object.entries(results)) {
-    console.log(`${problems.length === 0 ? 'pass' : 'FAIL'}  ${name}`);
-    for (const p of problems) console.log(`      ${p}`);
-    if (problems.length > 0) failed = true;
-  }
+  const { lines, failed } = summarize(results);
+  for (const l of lines) console.log(l);
   if (failed) process.exit(1);
 }

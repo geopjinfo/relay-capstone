@@ -279,6 +279,12 @@ export function createEventStreams(opts: EventStreamOptions): EventStreams {
   }
 
   function startTimers(s: Stream, sink: EventSink): void {
+    // A heartbeat right away lets a client trust the feed now, not one interval later; a proxy
+    // that buffers the body holds this back too, so the client keeps polling (REQ-253b).
+    if (!sink.write(': ping\n\n')) {
+      close(s);
+      return;
+    }
     let checking = false;
     s.timers.push(
       setInterval(() => {

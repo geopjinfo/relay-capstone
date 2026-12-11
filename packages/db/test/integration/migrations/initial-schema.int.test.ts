@@ -236,7 +236,35 @@ describe('initial migration', () => {
       '0197_access_policies',
       '0198_sso_break_glass',
       '0199_member_removal_undo',
+      '0200_account_exports',
+      '0201_org_make_team',
+      '0202_recovery_inherited_tokens',
+      '0203_recovery_inherited_tokens_backfill',
+      '0204_session_policy_sweep',
+      '0205_workspace_settings_checks',
+      '0206_validate_workspace_settings_checks',
+      '0207_support_grant_page',
+      '0208_approval_votes_workspace_idx',
     ]);
+  });
+
+  it('REQ-430: workspace settings constraints reject malformed and oversized rows', async () => {
+    const base = `INSERT INTO workspace_settings (workspace_id, key, value, version, changed_by)
+                  VALUES ('ws_default', $1, $2, 1, $3)`;
+    await expect(db.pool.query(base, ['Not-A-Key', '1', 'usr_owner'])).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'workspace_settings_key_check',
+    });
+    await expect(db.pool.query(base, ['api_key', '1', 'u'.repeat(129)])).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'workspace_settings_changed_by_check',
+    });
+    await expect(
+      db.pool.query(base, ['api_key', JSON.stringify({ payload: 'x'.repeat(2050) }), 'usr_owner']),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'workspace_settings_value_size_check',
+    });
   });
 
   it('REQ-446: the validated API key scope constraint accepts new and original scopes and rejects unknown and empty scopes', async () => {
@@ -365,6 +393,47 @@ describe('initial migration', () => {
       );
       expect(await migrate({ databaseUrl: fresh.url })).toContain('0037_jobs_hygiene');
       expect(await oldIndex()).toBeNull();
+    } finally {
+      await fresh.drop();
+    }
+  });
+
+  it('REQ-287: approval_votes has a valid index on workspace_id', async () => {
+    const { rows } = await db.pool.query<{ definition: string; valid: boolean }>(
+      `SELECT pg_get_indexdef(i.indexrelid) AS definition, i.indisvalid AS valid
+         FROM pg_index i
+        WHERE i.indexrelid = to_regclass('approval_votes_workspace_id_idx')
+          AND i.indrelid = 'approval_votes'::regclass`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.valid).toBe(true);
+    expect(rows[0]?.definition).toMatch(/ON \S*approval_votes USING btree \(workspace_id\)$/);
+  });
+
+  it('REQ-287: the approval_votes workspace index migration refuses an invalid prebuilt index', async () => {
+    const fresh = await createTestDatabase({ empty: true });
+    try {
+      const all = (await readdir(new URL('../../../migrations/', import.meta.url))).sort();
+      const name = all.find((f) => f.endsWith('_approval_votes_workspace_idx.sql'));
+      expect(name).toBeDefined();
+      await migrate({ databaseUrl: fresh.url, count: all.indexOf(name ?? '') });
+      await fresh.pool.query(
+        'CREATE INDEX approval_votes_workspace_id_idx ON approval_votes (workspace_id)',
+      );
+      // Stands in for a failed CREATE INDEX CONCURRENTLY prebuild, which leaves it invalid.
+      await fresh.pool.query(
+        `UPDATE pg_index SET indisvalid = false
+          WHERE indexrelid = 'approval_votes_workspace_id_idx'::regclass`,
+      );
+      await expect(migrate({ databaseUrl: fresh.url })).rejects.toThrow(
+        /approval_votes_workspace_id_idx/,
+      );
+
+      await fresh.pool.query(
+        `UPDATE pg_index SET indisvalid = true
+          WHERE indexrelid = 'approval_votes_workspace_id_idx'::regclass`,
+      );
+      expect(await migrate({ databaseUrl: fresh.url })).toContain(name?.replace(/\.sql$/, ''));
     } finally {
       await fresh.drop();
     }

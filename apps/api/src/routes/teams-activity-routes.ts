@@ -62,8 +62,8 @@ export function teamsActivityRoutes(deps: {
         if (bearerOf(req.headers.authorization) === null) return sendResult(reply, missing());
         return undefined;
       });
-      // Checked before validation, so a forged request learns nothing about the body's shape.
-      teams.addHook('preValidation', async (req, reply) => {
+      // Checked before parsing, so a forged token gets no body read, size-checked or shape-checked.
+      teams.addHook('preParsing', async (req, reply) => {
         const token = bearerOf(req.headers.authorization);
         const check = token === null ? null : await deps.verifier.verify(token);
         if (check?.ok === false && check.reason === 'unavailable') {

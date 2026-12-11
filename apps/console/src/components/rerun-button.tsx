@@ -8,6 +8,7 @@ import { Button } from './button.js';
 import { ErrorBanner } from './error-banner.js';
 import { FormDialog, JsonField } from './form-dialog.js';
 import { RunStarted } from './run-started.js';
+import { plural } from '../app/format.js';
 
 type InputChoice = 'same' | 'edit';
 
@@ -52,9 +53,6 @@ function EffectList(props: {
     </div>
   );
 }
-
-const plural = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
 
 /**
  * The preview's lead, agreeing with the acknowledgement below it: recorded sends when there are

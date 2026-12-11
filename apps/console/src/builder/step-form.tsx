@@ -20,6 +20,7 @@ import {
   type AuthOperation,
   type OperationField,
 } from './call-operation.js';
+import { withHttpRequestChecks, withHttpRequestExtras } from './http-request-params.js';
 import { OperationPicker, PIN_PARAMS } from './operation-picker.js';
 import { useConnectionCatalog } from './use-idempotency.js';
 import { usePinnedOperation } from './use-operations.js';
@@ -36,6 +37,7 @@ import {
 import { plainText } from '@relay/contract/narrate';
 import { TemplateChips } from './template-chips.js';
 import { insertRef, removeRef, type TemplatePart } from './template-parts.js';
+import { FIELD_INPUT } from '../components/field.js';
 
 type RefPart = Extract<TemplatePart, { kind: 'ref' }>;
 
@@ -53,7 +55,6 @@ export interface FieldData {
 /** The longest plain step name the layout sidecar keeps (`WorkflowUiNode.label`). */
 export const STEP_NAME_MAX = 120;
 
-const INPUT = 'w-full rounded-control border px-2 py-1';
 // Kinds whose text can hold a `{{...}}`; a select or number never does. JSON gets chips but no
 // "Insert data…": a reference dropped outside a JSON string would break the object.
 const TEMPLATED = new Set<FormField['kind']>(['text', 'textarea', 'json']);
@@ -200,7 +201,7 @@ export function Field(props: {
           onChange={(e) => {
             change(e.target.value);
           }}
-          className={INPUT}
+          className={FIELD_INPUT}
         >
           <option value="">{field.required ? 'Pick one' : 'Not set'}</option>
           {field.options.map((o) => (
@@ -224,7 +225,7 @@ export function Field(props: {
           onChange={(e) => {
             change(e.target.value);
           }}
-          className={`${INPUT}${field.kind === 'json' ? ' font-mono text-xs' : ''}`}
+          className={`${FIELD_INPUT}${field.kind === 'json' ? ' font-mono text-xs' : ''}`}
         />
       );
       break;
@@ -238,7 +239,7 @@ export function Field(props: {
             onChange={(e) => {
               change(e.target.value);
             }}
-            className={INPUT}
+            className={FIELD_INPUT}
           />
           <select
             aria-label={`Unit for ${field.label}`}
@@ -270,7 +271,7 @@ export function Field(props: {
             onChange={(e) => {
               change(e.target.value);
             }}
-            className={INPUT}
+            className={FIELD_INPUT}
           />
         </span>
       );
@@ -287,7 +288,7 @@ export function Field(props: {
           onChange={(e) => {
             change(e.target.value);
           }}
-          className={INPUT}
+          className={FIELD_INPUT}
         />
       );
   }
@@ -406,8 +407,13 @@ export function StepForm(props: {
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
-  const entry = catalog.state === 'ready' ? catalog.node : undefined;
-  const fields = entry === undefined ? [] : formFields(entry);
+  // Production with connections on only; elsewhere the api refuses these params (REQ-465).
+  const connections = useConnectionCatalog();
+  const entry =
+    catalog.state === 'ready' && catalog.node !== undefined
+      ? withHttpRequestExtras(catalog.node, connections.on)
+      : undefined;
+  const fields = entry === undefined ? [] : withHttpRequestChecks(entry, formFields(entry));
   const unlisted = entry === undefined ? [] : unlistedParams(entry, node.params);
   // Read defensively, like the rest of the catalog: an older api may not send the list.
   const listed: unknown = entry?.templatable;
@@ -439,7 +445,6 @@ export function StepForm(props: {
     [...CONDITION_PARAMS].every((k) => fields.some((f) => f.key === k));
   // An imported operation's pin is chosen in the picker, never typed (REQ-494).
   const pinned = usePinnedOperation(node.type === 'call_operation' ? pinIn(node.params) : null);
-  const connections = useConnectionCatalog();
   const picked =
     node.type === 'call_operation' && props.onParams !== undefined && entry !== undefined;
   // Until the operation loads, or when it can't, the plain JSON fields stay.
@@ -475,7 +480,7 @@ export function StepForm(props: {
           onChange={(e) => {
             props.onName(e.target.value);
           }}
-          className={INPUT}
+          className={FIELD_INPUT}
         />
         <p id={`${nameId}-help`} className="m-0 text-xs text-fg-muted">
           {'A plain name shown on the card. Templates keep using the ID: '}

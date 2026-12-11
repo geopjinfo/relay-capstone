@@ -34,7 +34,8 @@ export interface StoredTestData {
  */
 export function useStoredTestData(workflowId: string | null): {
   query: UseQueryResult<StoredTestData>;
-  refresh: () => Promise<void>;
+  /** Reads again; true when that read succeeded, since a failed one keeps the last good data. */
+  refresh: (signal?: AbortSignal) => Promise<boolean>;
 } {
   const { client } = useApi();
   const queryClient = useQueryClient();
@@ -63,7 +64,20 @@ export function useStoredTestData(workflowId: string | null): {
   });
   return {
     query,
-    refresh: () => queryClient.invalidateQueries({ queryKey: key }),
+    refresh: async (signal) => {
+      if (signal?.aborted === true) return false;
+      const cancel = (): void => {
+        void queryClient.cancelQueries({ queryKey: key });
+      };
+      signal?.addEventListener('abort', cancel);
+      try {
+        await queryClient.invalidateQueries({ queryKey: key });
+      } finally {
+        signal?.removeEventListener('abort', cancel);
+      }
+      const gone = (): boolean => signal?.aborted === true;
+      return !gone() && queryClient.getQueryState(key)?.status === 'success';
+    },
   };
 }
 
@@ -81,12 +95,21 @@ export function useTestCalls() {
       simulate(client, body, signal),
     simulateLive: (body: Parameters<typeof simulateLive>[1], signal: AbortSignal) =>
       simulateLive(client, body, signal),
-    putPin: (workflowId: string, node: string, data: Record<string, unknown>) =>
-      putPin(client, workflowId, node, data),
-    deletePin: (workflowId: string, node: string) => deletePin(client, workflowId, node),
-    getSample: (workflowId: string, id: string) => getSample(client, workflowId, id),
-    createSample: (workflowId: string, body: Parameters<typeof createSample>[2]) =>
-      createSample(client, workflowId, body),
+    putPin: (
+      workflowId: string,
+      node: string,
+      data: Record<string, unknown>,
+      signal?: AbortSignal,
+    ) => putPin(client, workflowId, node, data, signal),
+    deletePin: (workflowId: string, node: string, signal?: AbortSignal) =>
+      deletePin(client, workflowId, node, signal),
+    getSample: (workflowId: string, id: string, signal?: AbortSignal) =>
+      getSample(client, workflowId, id, signal),
+    createSample: (
+      workflowId: string,
+      body: Parameters<typeof createSample>[2],
+      signal?: AbortSignal,
+    ) => createSample(client, workflowId, body, signal),
   };
 }
 

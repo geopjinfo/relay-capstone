@@ -8,7 +8,7 @@ import type {
 import { ProviderKeyList, type ProviderKeyInput } from '../lib/gateway-schemas.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
-import { fail, ok, type Result } from './result.js';
+import { fail, INTERNAL_ERROR_MESSAGE, ok, type Result } from './result.js';
 
 type KeyList = ProviderKeyList;
 
@@ -31,9 +31,6 @@ export interface ProviderKeyService {
   ): Promise<Result<KeyList>>;
 }
 
-// The same words as any other internal error, so the reply doesn't say which service failed.
-const UNAVAILABLE = 'Internal error';
-
 export function createProviderKeyService(deps: {
   readonly gateway: Pick<GatewayAdmin, 'connection'>;
   readonly uow: UnitOfWork<{ readonly audit: AuditRepository }>;
@@ -54,7 +51,7 @@ export function createProviderKeyService(deps: {
     } else {
       log.warn({ reason }, 'provider key request unavailable');
     }
-    return fail('internal_error', UNAVAILABLE);
+    return fail('internal_error', INTERNAL_ERROR_MESSAGE);
   }
 
   async function ask(workspaceId: string, request: ConnectionRequest): Promise<Result<KeyList>> {
@@ -111,7 +108,7 @@ export function createProviderKeyService(deps: {
         { err, audit_action: action, connection_id: connectionId, key_id: summary['key_id'] },
         'ai connection key change unaudited',
       );
-      return fail('internal_error', UNAVAILABLE);
+      return fail('internal_error', INTERNAL_ERROR_MESSAGE);
     }
   }
 

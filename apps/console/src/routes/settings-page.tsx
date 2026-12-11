@@ -1,3 +1,5 @@
+import { PageHeader } from '../components/page-header.js';
+import { PANEL_LIST, Panel } from '../components/panel.js';
 import { SavedMark } from '../components/saved-mark.js';
 import { useEffect, useState, type JSX } from 'react';
 import type { WorkspaceRole } from '@relay/contract';
@@ -60,10 +62,10 @@ function PreferenceField(props: { name: Preference; label: string; hint?: string
     };
   }, [name]);
   const select = (
-    <label className="grid max-w-60 gap-1 label-caps">
+    <label className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm font-medium">
       {label}
       <select
-        className="min-h-8 rounded-control border border-border-strong bg-surface px-2 font-sans text-sm tracking-normal text-fg normal-case"
+        className="min-h-8 min-w-40 rounded-control border border-border-strong bg-surface px-2 font-sans text-sm font-normal text-fg"
         value={value}
         aria-describedby={hint === undefined ? undefined : hintId}
         onChange={(event) => {
@@ -83,22 +85,23 @@ function PreferenceField(props: { name: Preference; label: string; hint?: string
   );
   // The choice applies at once, so the field itself says it was kept (D-2272).
   const field = (
-    <div className="flex flex-wrap items-end gap-2">
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
       {select}
-      <span className="min-h-8 content-center">
+      <span className="min-h-8 min-w-14 content-center">
         <SavedMark key={saves} show={saves > 0} announce />
       </span>
     </div>
   );
-  if (hint === undefined) return field;
-  // Outside the label, so the select's name stays just the label.
+  // The hint sits outside the label, so the select's name stays just the label.
   return (
-    <div className="grid gap-1">
+    <li className="grid gap-1 px-4 py-3">
       {field}
-      <p id={hintId} className="m-0 max-w-prose text-sm text-fg-muted">
-        {hint}
-      </p>
-    </div>
+      {hint !== undefined && (
+        <p id={hintId} className="m-0 max-w-prose text-sm text-fg-muted">
+          {hint}
+        </p>
+      )}
+    </li>
   );
 }
 
@@ -113,14 +116,16 @@ const VIEW_HINT =
 
 export function AppearancePage(): JSX.Element {
   return (
-    <section aria-labelledby="settings-title" className="grid min-w-0 max-w-3xl gap-3">
-      <h1 id="settings-title" className="m-0">
-        Appearance
-      </h1>
-      <PreferenceField name="theme" label="Theme" />
-      <PreferenceField name="contrast" label="Contrast" hint={CONTRAST_HINT} />
-      <PreferenceField name="motion" label="Motion" hint={MOTION_HINT} />
-      <PreferenceField name="view" label="View" hint={VIEW_HINT} />
+    <section aria-labelledby="settings-title" className="grid min-w-0 max-w-4xl gap-5">
+      <PageHeader titleId="settings-title" title="Appearance" eyebrow="Settings · You" />
+      <Panel titleId="appearance-panel" title="On this device" flush>
+        <ul className={PANEL_LIST}>
+          <PreferenceField name="theme" label="Theme" />
+          <PreferenceField name="contrast" label="Contrast" hint={CONTRAST_HINT} />
+          <PreferenceField name="motion" label="Motion" hint={MOTION_HINT} />
+          <PreferenceField name="view" label="View" hint={VIEW_HINT} />
+        </ul>
+      </Panel>
     </section>
   );
 }

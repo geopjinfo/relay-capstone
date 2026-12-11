@@ -266,4 +266,27 @@ describe('Run now from a saved sample', () => {
       .map((q) => JSON.stringify(q.state.data ?? null));
     expect(cached.some((d) => d.includes('A-2'))).toBe(false);
   });
+
+  it('REQ-251: Run now fills a sample holding 9007199254740993 without rounding it', async () => {
+    const user = userEvent.setup();
+    const body = JSON.stringify({ ...small, data: { order_id: 'X' } }).replace(
+      '"X"',
+      '9007199254740993',
+    );
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: routes(workflowFor(WF), [small], {
+        [`GET /workflows/${WF}/samples/smp_2`]: () =>
+          new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }),
+      }),
+    });
+    const dialog = await openRunNow(user);
+    const box = within(dialog).getByRole('textbox', { name: 'Trigger input (a JSON object)' });
+    await waitFor(() => {
+      expect(textOf(box)).toBe('{"order_id":9007199254740993}');
+    });
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      'Filled from the sample "Small order".',
+    );
+  });
 });

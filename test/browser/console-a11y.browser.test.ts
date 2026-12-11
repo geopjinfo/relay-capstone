@@ -5,10 +5,17 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Worker,
+} from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SESSION_COOKIE, TriggerResponse } from '@relay/contract';
-import { AUTH, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
+import { AUTH, TOKEN, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
 import { adminSession } from './support/console-session.js';
 
 const CONSOLE_DIR = fileURLToPath(new URL('../../apps/console/dist/', import.meta.url));
@@ -23,20 +30,25 @@ const workflow = 'wf_expense_approval';
 const approval = 'apr_browser_a11y';
 const schedule = 'browser-a11y-schedule';
 const scheduleName = 'Browser accessibility schedule';
+const httpWorkflow = 'wf_browser_a11y_http';
+const importedIntegration = 'Shop';
 let harness: ApiHarness | undefined;
 let browser: Browser | undefined;
 let zoomBrowser: BrowserContext | undefined;
 let extension: string | undefined;
+let extensionId: string | undefined;
 let origin = '';
 let session = '';
 let runId = '';
+let httpRunId = '';
 
 interface Screen {
   path: string;
   heading: string | RegExp;
   ready?: string | ((page: Page) => Locator);
   reveal?: { trigger: string; content: string }[];
-  auth?: 'sign-in' | 'token';
+  // 'token' is the token prompt; 'pasted-token' is a token tab after Continue (no session).
+  auth?: 'sign-in' | 'token' | 'pasted-token';
 }
 
 const screens: Screen[] = [
@@ -93,7 +105,11 @@ const screens: Screen[] = [
   { path: '/settings/admin/members', heading: 'Members and roles', ready: 'tbody tr' },
   { path: '/settings/admin/api-keys', heading: 'API keys', ready: 'main form' },
   { path: '/settings/admin/secrets', heading: 'Secrets', ready: 'main form' },
-  { path: '/settings/admin/inbound-webhooks', heading: 'Inbound webhooks', ready: 'main li h2' },
+  {
+    path: '/settings/admin/inbound-webhooks',
+    heading: 'Inbound webhooks',
+    ready: (page) => page.getByRole('region', { name: 'Inbound table' }),
+  },
   { path: '/settings/admin/outbound-webhooks', heading: 'Outbound webhooks', ready: 'main form' },
   {
     path: '/settings/admin/schedules',
@@ -104,13 +120,134 @@ const screens: Screen[] = [
   { path: '/settings/admin/limits', heading: 'Runtime limits', ready: '#boot-limits-title' },
   { path: '/settings/admin/system', heading: 'System', ready: 'main dl' },
   { path: '/settings/admin/features', heading: 'Features', ready: 'main article h2' },
+  // Signed-in pages that were not in the first pass (REQ-256, issue #297).
+  // Not yet here: template use, /describe, /ai/usage, /ai/requests, the signed-in sample run and
+  // org members never reach their loaded state in this harness (flags or data it doesn't set up).
+  // TODO(REQ-256): seed the flags and data they need and add them, see #1226.
+  { path: '/templates', heading: 'Templates', ready: 'main article' },
+  { path: '/integrations', heading: 'Integrations', ready: '#integrations-catalog' },
+  {
+    path: `/integrations/${importedIntegration}/changes`,
+    heading: `What changed in ${importedIntegration}`,
+    ready: 'main select',
+  },
+  { path: '/new', heading: 'New workflow', ready: 'main a' },
+  { path: '/ai/evals', heading: 'AI evals', ready: 'main section' },
+  { path: '/ai/addons', heading: 'AI add-ons', ready: 'main section' },
+  { path: '/settings/account', heading: 'Account', ready: 'main form, main dl' },
+  { path: `/workflows/${workflow}/tests`, heading: 'Tests', ready: 'main section' },
+  // /billing redirects to Plan and billing (REQ-771).
+  { path: '/billing', heading: 'Plan and billing', ready: 'main section' },
+  { path: '/settings/admin/projects', heading: 'Projects', ready: 'main section' },
+  { path: '/settings/admin/organization', heading: 'Organization', ready: 'main section' },
+  { path: '/settings/admin/security', heading: 'Security', ready: 'main section' },
+  { path: '/settings/admin/ai', heading: 'AI providers and budgets', ready: 'main section' },
+  { path: '/settings/admin/usage', heading: 'Usage and limits', ready: 'main section' },
+  { path: '/settings/admin/billing', heading: 'Plan and billing', ready: '#billing-plan, main p' },
+  {
+    path: '/settings/admin/workspaces',
+    heading: 'Workspaces',
+    ready: '[aria-label="Workspaces in this organization"]',
+  },
+  { path: '/settings/admin/access', heading: 'Sign-in and access', ready: 'main section' },
+  { path: '/settings/admin/sso', heading: 'Single sign-on', ready: 'main section' },
+  { path: '/settings/admin/support-access', heading: 'Support access', ready: 'main p' },
+  { path: '/settings/admin/org-audit', heading: 'Org audit', ready: 'main p' },
+  // /operator/orgs is multi-tenant only behind RELAY_OPERATOR_USER_IDS.
+  // The HTTP step with retries: the run's step panel and the builder's settings form.
+  {
+    path: '/runs/:httpRun?step=1',
+    heading: /^Run /,
+    ready: 'section[aria-labelledby=retries-1] ol',
+  },
+  {
+    path: `/workflows/${httpWorkflow}/builder`,
+    heading: /^Builder:/,
+    ready: '[data-step-row]',
+    reveal: [{ trigger: '[data-step-row]', content: 'h3:text-matches("^Settings")' }],
+  },
+  // Token tab (issue #297): v1's pages, after a token is pasted and accepted.
+  { path: '/', heading: 'Workflows', auth: 'pasted-token', ready: 'tbody a' },
+  { path: `/workflows/${workflow}`, heading: /expense/i, auth: 'pasted-token', ready: 'main h2' },
+  { path: '/runs', heading: 'Runs', auth: 'pasted-token', ready: 'tbody a' },
+  { path: '/runs/:run', heading: /^Run /, auth: 'pasted-token', ready: 'main table, main ol' },
+  { path: '/approvals', heading: 'Approvals', auth: 'pasted-token', ready: 'main table, main ul' },
+  { path: '/settings/audit', heading: 'Audit log', auth: 'pasted-token' },
+  { path: '/getting-started/sample-run', heading: 'Page not found', auth: 'pasted-token' },
   { path: '/sign-in', heading: 'Sign in to Relay', auth: 'sign-in', ready: 'form' },
   { path: '/', heading: 'Relay console', auth: 'token', ready: 'form' },
   { path: '/page-that-does-not-exist', heading: 'Page not found' },
 ];
 
+const orderSchema = {
+  type: 'object',
+  required: ['id', 'status'],
+  properties: {
+    id: { type: 'string' },
+    status: { type: 'string', enum: ['open', 'paid'] },
+  },
+} as const;
+const jsonResponse = (schema: unknown) => ({ 'application/json': { schema } });
+
+function shopSpec(order: unknown, extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    openapi: '3.1.0',
+    info: { title: importedIntegration, version: '1' },
+    paths: {
+      '/orders/{id}': {
+        get: {
+          operationId: 'getOrder',
+          summary: 'Get an order',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': {
+              description: 'ok',
+              content: jsonResponse({ $ref: '#/components/schemas/Order' }),
+            },
+          },
+        },
+      },
+      '/ping': { get: { operationId: 'ping', responses: { '204': { description: 'up' } } } },
+      ...extra,
+    },
+    components: { schemas: { Order: order } },
+  });
+}
+
+async function importSpec(h: ApiHarness, spec: string): Promise<void> {
+  const res = await h.app.inject({
+    method: 'PUT',
+    url: `/integrations/${importedIntegration}`,
+    headers: { ...AUTH, 'content-type': 'application/json' },
+    payload: JSON.stringify({ spec }),
+  });
+  expect(res.statusCode, res.body).toBe(201);
+}
+
 async function seed(h: ApiHarness): Promise<void> {
   await h.seed();
+  await importSpec(
+    h,
+    shopSpec(orderSchema, {
+      '/refunds': {
+        post: {
+          operationId: 'refund',
+          requestBody: { required: true, content: jsonResponse({ type: 'object' }) },
+          responses: { '200': { description: 'ok' } },
+        },
+      },
+    }),
+  );
+  await importSpec(
+    h,
+    shopSpec({
+      ...orderSchema,
+      properties: {
+        ...orderSchema.properties,
+        status: { type: 'string', enum: ['open', 'paid', 'void'] },
+      },
+    }),
+  );
   const scheduled = await h.app.inject({
     method: 'POST',
     url: '/workflows',
@@ -138,6 +275,75 @@ async function seed(h: ApiHarness): Promise<void> {
     headers: AUTH,
   });
   expect(published.statusCode, published.body).toBe(200);
+
+  const http = await h.app.inject({
+    method: 'POST',
+    url: '/workflows',
+    headers: AUTH,
+    payload: {
+      id: httpWorkflow,
+      name: 'Browser accessibility HTTP call',
+      trigger: { type: 'manual' },
+      entry: 'fetch',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        {
+          id: 'fetch',
+          type: 'http_request',
+          params: { method: 'GET', url: 'https://example.com/status' },
+          next: null,
+        },
+      ],
+    },
+  });
+  expect(http.statusCode, http.body).toBe(201);
+  const httpPublished = await h.app.inject({
+    method: 'POST',
+    url: `/workflows/${httpWorkflow}/publish`,
+    headers: AUTH,
+  });
+  expect(httpPublished.statusCode, httpPublished.body).toBe(200);
+  const httpTriggered = await h.app.inject({
+    method: 'POST',
+    url: `/workflows/${httpWorkflow}/trigger`,
+    headers: AUTH,
+    payload: { input: {} },
+  });
+  expect(httpTriggered.statusCode, httpTriggered.body).toBe(202);
+  httpRunId = TriggerResponse.parse(httpTriggered.json()).run_id;
+  // A run whose HTTP step used its third attempt on a 503: the step panel explains the retries.
+  await h.db.transaction().execute(async (db) => {
+    await db
+      .updateTable('runs')
+      .set({
+        status: 'failed',
+        current_node_id: 'fetch',
+        started_at: new Date(),
+        finished_at: new Date(),
+        steps_executed: 1,
+      })
+      .where('id', '=', httpRunId)
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('steps')
+      .values({
+        run_id: httpRunId,
+        node_id: 'fetch',
+        node_type: 'http_request',
+        step_seq: 1,
+        status: 'failed',
+        attempt: 3,
+        resolved_input: JSON.stringify({ method: 'GET', url: 'https://example.com/status' }),
+        error: JSON.stringify({
+          code: 'upstream_http',
+          message: 'The upstream answered 503.',
+          status: 503,
+        }),
+        finished_at: new Date(),
+        duration_ms: 120,
+      })
+      .executeTakeFirstOrThrow();
+  });
 
   const response = await h.app.inject({
     method: 'POST',
@@ -200,6 +406,9 @@ beforeAll(async () => {
       RELAY_WEBHOOKS: 'true',
       RELAY_SCHEDULES: 'true',
       RELAY_RETENTION: 'true',
+      RELAY_TEMPLATES: 'true',
+      RELAY_OPENAPI_IMPORT: 'true',
+      RELAY_WORKSPACE_PROJECTS: 'true',
     },
   });
   await seed(harness);
@@ -226,6 +435,8 @@ async function open(page: Page, screen: Screen, theme: (typeof themes)[number]):
   await page.context().clearCookies();
   if (screen.auth === 'token') {
     await page.route('**/auth/methods', (route) => route.fulfill({ status: 404 }));
+  } else if (screen.auth === 'pasted-token') {
+    await page.route('**/auth/methods', (route) => route.fulfill({ status: 404 }));
   } else if (screen.auth === undefined) {
     await page.context().addCookies([
       {
@@ -237,8 +448,19 @@ async function open(page: Page, screen: Screen, theme: (typeof themes)[number]):
       },
     ]);
   }
-  const path = screen.path.replace(':run', runId);
-  await page.goto(`${origin}/console/#${path}`);
+  const path = screen.path.replace(':httpRun', httpRunId).replace(':run', runId);
+  if (screen.auth === 'pasted-token') {
+    await page.goto(`${origin}/console/#/`);
+    await page.getByLabel(/token/i).fill(TOKEN);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Workflows' }).waitFor();
+    // The token lives in memory, so moving on by hash keeps it.
+    await page.evaluate((hash) => {
+      window.location.hash = hash;
+    }, `#${path}`);
+  } else {
+    await page.goto(`${origin}/console/#${path}`);
+  }
   await page.getByRole('heading', { level: 1, name: screen.heading }).waitFor();
   if (screen.ready !== undefined) {
     const ready =
@@ -346,13 +568,81 @@ async function zoomContext(): Promise<BrowserContext> {
       background: { service_worker: 'zoom.js' },
     }),
   );
-  await writeFile(join(extension, 'zoom.js'), 'chrome.runtime.onInstalled.addListener(() => {});');
+  await writeFile(
+    join(extension, 'zoom.js'),
+    "chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => { if (message?.type === 'ping') sendResponse({ ok: true }); });",
+  );
+  await writeFile(
+    join(extension, 'ping.html'),
+    '<!doctype html><title>Relay browser zoom test</title><script src="ping.js"></script>',
+  );
+  await writeFile(
+    join(extension, 'ping.js'),
+    "chrome.runtime.sendMessage({ type: 'ping' }, () => { document.documentElement.dataset.ping = chrome.runtime.lastError ? 'error' : 'ok'; });",
+  );
   zoomBrowser = await chromium.launchPersistentContext('', {
     channel: 'chromium',
     viewport: null,
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
   });
   return zoomBrowser;
+}
+
+function extensionIdFromWorker(worker: Worker): string {
+  const parsed = new URL(worker.url());
+  if (parsed.protocol !== 'chrome-extension:' || parsed.hostname.length === 0) {
+    throw new Error(`Unexpected zoom extension worker URL: ${worker.url()}`);
+  }
+  return parsed.hostname;
+}
+
+function isStoppedWorkerError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.message.includes('Target page, context or browser has been closed') ||
+      error.message.includes('Target closed') ||
+      error.message.includes('Worker was closed') ||
+      error.message.includes('Execution context was destroyed') ||
+      error.message.includes('Service worker restarted'))
+  );
+}
+
+async function liveZoomWorker(context: BrowserContext): Promise<Worker | undefined> {
+  for (const worker of context.serviceWorkers()) {
+    try {
+      const id = extensionIdFromWorker(worker);
+      await worker.evaluate(() => true);
+      extensionId = id;
+      return worker;
+    } catch (error: unknown) {
+      if (!isStoppedWorkerError(error)) throw error;
+      // A stopped MV3 worker can remain in Playwright's list until Chromium reports it gone.
+    }
+  }
+  return undefined;
+}
+
+async function zoomWorker(context: BrowserContext): Promise<Worker> {
+  const live = await liveZoomWorker(context);
+  if (live !== undefined) return live;
+
+  if (extensionId === undefined) {
+    const worker = await context.waitForEvent('serviceworker', { timeout: 10_000 });
+    extensionId = extensionIdFromWorker(worker);
+    return worker;
+  }
+
+  const page = await context.newPage();
+  try {
+    await page.goto(`chrome-extension://${extensionId}/ping.html`);
+    await page.waitForFunction(() => document.documentElement.dataset.ping === 'ok');
+    await expect.poll(async () => (await liveZoomWorker(context)) !== undefined).toBe(true);
+    const worker = await liveZoomWorker(context);
+    if (worker === undefined) throw new Error('Zoom extension service worker did not wake');
+    return worker;
+  } finally {
+    await page.close();
+  }
 }
 
 interface ZoomTabs {
@@ -377,10 +667,38 @@ async function sizeDesktop(context: BrowserContext, page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(desktop.width);
 }
 
+interface ServiceWorkerVersionUpdate {
+  versions: { versionId: string; scriptURL: string; runningStatus?: string }[];
+}
+
+async function stopZoomWorkers(context: BrowserContext, page: Page): Promise<void> {
+  const worker = await zoomWorker(context);
+  const scriptUrl = worker.url();
+  const versions: ServiceWorkerVersionUpdate['versions'] = [];
+  const devtools = await context.newCDPSession(page);
+  devtools.on('ServiceWorker.workerVersionUpdated', (event: ServiceWorkerVersionUpdate) => {
+    versions.push(...event.versions);
+  });
+  try {
+    await devtools.send('ServiceWorker.enable');
+    let versionId: string | undefined;
+    await expect
+      .poll(() => {
+        versionId = versions.find(
+          (version) => version.scriptURL === scriptUrl && version.runningStatus === 'running',
+        )?.versionId;
+        return versionId ?? null;
+      })
+      .not.toBeNull();
+    if (versionId === undefined) throw new Error('Zoom extension service worker was not running');
+    await devtools.send('ServiceWorker.stopWorker', { versionId });
+  } finally {
+    await devtools.detach();
+  }
+}
+
 async function zoomTo400(context: BrowserContext, page: Page): Promise<void> {
-  const worker =
-    context.serviceWorkers()[0] ??
-    (await context.waitForEvent('serviceworker', { timeout: 10_000 }));
+  const worker = await zoomWorker(context);
   const zoom = await worker.evaluate(async (url) => {
     const tabs = await chrome.tabs.query({});
     const tab = tabs.find((candidate) => candidate.url === url);
@@ -446,6 +764,57 @@ describe.each(screens)('console accessibility at $path ($heading)', (screen) => 
     },
     45_000,
   );
+});
+
+describe('approval card tap targets', () => {
+  it('REQ-363: every decision button is at least 44 by 44 CSS px at 390 px width', async () => {
+    if (browser === undefined) throw new Error('browser not started');
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await open(
+        page,
+        { path: `/approve/${approval}`, heading: `Approval ${approval}`, ready: 'main figure' },
+        'light',
+      );
+      const bar = page.getByRole('group', { name: 'Decision' });
+      const button = (name: string): Locator => bar.getByRole('button', { name, exact: true });
+      const small: string[] = [];
+      const measure = async (names: string[]): Promise<void> => {
+        for (const name of names) {
+          const box = await button(name).boundingBox();
+          if (box === null) throw new Error(`${name} has no box`);
+          if (box.width < 44 || box.height < 44) {
+            small.push(`${name}: ${String(box.width)} x ${String(box.height)}`);
+          }
+        }
+      };
+      await measure(['Approve', 'Reject']);
+      // Opening a confirm sends nothing; the other tests share this approval.
+      await button('Approve').click();
+      await measure(['Back', 'Confirm approve']);
+      await button('Back').click();
+      await button('Reject').click();
+      await measure(['Back', 'Confirm reject']);
+      expect(small).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+});
+
+describe('console 400 percent zoom extension worker', () => {
+  it('REQ-256: wakes the zoom worker after Chromium stops it', async () => {
+    const context = await zoomContext();
+    const page = await context.newPage();
+    try {
+      await sizeDesktop(context, page);
+      await page.goto(`${origin}/health?zoom-worker=wake`);
+      await stopZoomWorkers(context, page);
+      await zoomTo400(context, page);
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
 });
 
 describe('console runs table at desktop width', () => {

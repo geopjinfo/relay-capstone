@@ -9,8 +9,7 @@ import {
   type AuthNeed,
 } from './call-operation.js';
 import type { CatalogConnection } from './use-idempotency.js';
-
-const INPUT = 'w-full rounded-control border px-2 py-1';
+import { FIELD_INPUT } from '../components/field.js';
 
 // Which alternative the step's auth already fills, or -1 when none is filled.
 function filledAlternative(alternatives: readonly (readonly AuthNeed[])[], auth: unknown): number {
@@ -48,7 +47,7 @@ function NeedSelect(props: {
           props.onAuth(withConnection(props.auth, need.header, e.target.value || null));
           props.onLeave();
         }}
-        className={INPUT}
+        className={FIELD_INPUT}
       >
         <option value="">No connection</option>
         {unlisted !== null && (

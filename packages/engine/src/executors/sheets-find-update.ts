@@ -6,10 +6,10 @@ import {
   authorization,
   findLimit,
   FIRST_PARTY_ORIGINS,
-  isRecord,
   refused,
   scalarText,
 } from './first-party.js';
+import { isJsonObject } from '../json-object.js';
 import { sendFailure, sentRecord } from './http-call.js';
 import {
   badTabName,
@@ -55,7 +55,7 @@ export function rowNumber(raw: unknown, fallback: number | null): number | null 
 
 /** The match's shape, which publish also checks: 1 to 10 column letters. */
 export function sheetsMatchShapeProblem(match: unknown): string | null {
-  if (!isRecord(match)) return 'match is not an object';
+  if (!isJsonObject(match)) return 'match is not an object';
   const keys = Object.keys(match);
   if (keys.length === 0) return 'match is empty';
   if (keys.length > SHEETS_MATCH_MAX)
@@ -71,7 +71,7 @@ export function sheetsMatch(
   match: unknown,
 ): { ok: true; wanted: [number, Cell][] } | { ok: false; message: string } {
   const shape = sheetsMatchShapeProblem(match);
-  if (shape !== null || !isRecord(match))
+  if (shape !== null || !isJsonObject(match))
     return { ok: false, message: shape ?? 'match is not an object' };
   const wanted: [number, Cell][] = [];
   for (const [key, value] of Object.entries(match)) {
@@ -119,13 +119,13 @@ const GRID_FIELDS = 'sheets.properties(title,gridProperties.rowCount)';
 /** The tab's row count from spreadsheets.get; null when no tab has that title, undefined when
  * the answer isn't the shape asked for. */
 function gridRows(body: unknown, sheet: string): number | null | undefined {
-  const sheets = isRecord(body) ? body['sheets'] : undefined;
+  const sheets = isJsonObject(body) ? body['sheets'] : undefined;
   if (!Array.isArray(sheets)) return undefined;
   for (const item of sheets) {
-    const props = isRecord(item) ? item['properties'] : undefined;
-    if (!isRecord(props) || props['title'] !== sheet) continue;
+    const props = isJsonObject(item) ? item['properties'] : undefined;
+    if (!isJsonObject(props) || props['title'] !== sheet) continue;
     const grid = props['gridProperties'];
-    const rows = isRecord(grid) ? grid['rowCount'] : undefined;
+    const rows = isJsonObject(grid) ? grid['rowCount'] : undefined;
     return typeof rows === 'number' && Number.isInteger(rows) && rows >= 0 ? rows : undefined;
   }
   return null;
@@ -213,7 +213,7 @@ export function sheetsFindRowsExecutor(deps: { client: SideEffectClient }): Node
           ctx.signal,
         );
         const body = response.body;
-        if (!isRecord(body) || typeof body['range'] !== 'string')
+        if (!isJsonObject(body) || typeof body['range'] !== 'string')
           return {
             ...refused('upstream_invalid_response', 'Sheets answered without the range read'),
             attempts: [sentRecord(sized), sentRecord(response, 'upstream_invalid_response')],
@@ -271,7 +271,7 @@ export function sheetsUpdateRowExecutor(deps: { client: SideEffectClient }): Nod
       const row = rowNumber(step.input['row'], null);
       if (row === null) return refused('invalid_params', 'row is not a row number');
       const columns = step.input['columns'];
-      if (!isRecord(columns)) return refused('invalid_params', 'columns is not an object');
+      if (!isJsonObject(columns)) return refused('invalid_params', 'columns is not an object');
       const entries = Object.entries(columns);
       if (entries.length === 0) return refused('invalid_params', 'columns is empty');
       if (entries.length > SHEETS_COLUMNS_MAX)
@@ -317,8 +317,8 @@ export function sheetsUpdateRowExecutor(deps: { client: SideEffectClient }): Nod
           ctx.signal,
         );
         const body = response.body;
-        const cells = isRecord(body) ? body['totalUpdatedCells'] : undefined;
-        if (!isRecord(body) || typeof body['spreadsheetId'] !== 'string')
+        const cells = isJsonObject(body) ? body['totalUpdatedCells'] : undefined;
+        if (!isJsonObject(body) || typeof body['spreadsheetId'] !== 'string')
           return {
             ...refused('upstream_invalid_response', 'Sheets answered without the spreadsheet id'),
             attempts: [sentRecord(response, 'upstream_invalid_response')],

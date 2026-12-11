@@ -49,7 +49,8 @@ export const queryKeys = {
   /** Under projects, so a tree refresh also rereads any open access list. */
   projectGrants: (projectId: string) => ['projects', 'grants', projectId] as const,
   allWorkflowStats: () => ['workflow-stats'] as const,
-  workflowStats: (workflowId: string | null) => ['workflow-stats', workflowId] as const,
+  workflowStats: (workflowId: string | null, hourly = false) =>
+    ['workflow-stats', workflowId, hourly] as const,
   aiHealth: (workflowId: string) => ['ai-health', workflowId] as const,
   versions: (workflowId: string) => ['workflow-versions', workflowId] as const,
   workflowDiffs: (workflowId: string) => ['workflow-diff', workflowId] as const,
@@ -172,6 +173,8 @@ export const queryKeys = {
   /** The switcher's orgs and workspaces (REQ-731): any membership change refreshes it. */
   myOrgs: () => ['me', 'orgs'] as const,
   account: () => ['account'] as const,
+  /** The person's own data exports (REQ-726). Not under `account`, so account edits don't reread it. */
+  accountExports: () => ['account-exports'] as const,
   /** Single mode's join policy (REQ-729). */
   accessPolicy: () => ['settings', 'access'] as const,
   /** Under one org, so leaving or switching orgs can drop all of them by prefix. */

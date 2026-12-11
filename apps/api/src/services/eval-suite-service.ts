@@ -8,8 +8,9 @@ import type {
   PromptRepository,
   UnitOfWork,
 } from '@relay/db';
-import { compileOutputSchema } from '@relay/engine';
+import { compileOutputSchema, isJsonObject } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
+import { canonicalJson } from '../lib/canonical-json.js';
 import { promptHash } from '../lib/prompt-hash.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
@@ -57,24 +58,11 @@ export interface EvalSuiteService {
 const badRef = <T>(message: string): Result<T> =>
   fail('invalid_prompt_ref', message, [{ code: 'invalid_prompt_ref', path: 'prompt', message }]);
 
-const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** Key-sorted JSON, since jsonb hands objects back in its own key order. */
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (isObject(value)) {
-    const keys = Object.keys(value).sort();
-    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
 const sameSuite = (a: NewEvalSuite, b: NewEvalSuite): boolean =>
   a.prompt === b.prompt &&
   a.model === b.model &&
-  canonical(a.outputSchema) === canonical(b.outputSchema) &&
-  canonical(a.cases) === canonical(b.cases);
+  canonicalJson(a.outputSchema) === canonicalJson(b.outputSchema) &&
+  canonicalJson(a.cases) === canonicalJson(b.cases);
 
 /**
  * Expected fields the schema can never produce: one it doesn't declare, or a value outside its
@@ -82,13 +70,13 @@ const sameSuite = (a: NewEvalSuite, b: NewEvalSuite): boolean =>
  */
 export function caseIssues(suite: NewEvalSuite): ErrorDetail[] {
   const props = suite.outputSchema['properties'];
-  const declared = isObject(props) ? props : {};
+  const declared = isJsonObject(props) ? props : {};
   const issues: ErrorDetail[] = [];
   suite.cases.forEach((c, i) => {
     for (const [field, value] of Object.entries(c.expected)) {
       const path = `cases.${String(i)}.expected.${field}`;
       const prop = Object.hasOwn(declared, field) ? declared[field] : undefined;
-      if (!isObject(prop)) {
+      if (!isJsonObject(prop)) {
         issues.push({
           code: 'invalid_eval_case',
           path,
@@ -97,7 +85,7 @@ export function caseIssues(suite: NewEvalSuite): ErrorDetail[] {
         continue;
       }
       const values = prop['enum'];
-      if (Array.isArray(values) && !values.some((v) => canonical(v) === canonical(value))) {
+      if (Array.isArray(values) && !values.some((v) => canonicalJson(v) === canonicalJson(value))) {
         issues.push({
           code: 'invalid_eval_case',
           path,

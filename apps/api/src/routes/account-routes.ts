@@ -1,6 +1,9 @@
 import {
   Account,
   AccountDelete,
+  AccountExportCreated,
+  AccountExportId,
+  AccountExports,
   AccountUpdate,
   ErrorBody,
   NoBody,
@@ -34,7 +37,7 @@ export function accountRoutes(
   controller: AccountController,
   opts: {
     readonly events?: SecurityEventSink;
-    /** Deletes lapsed TOTP set-ups every `everyMs` while the api runs (REQ-725). */
+    /** Deletes lapsed TOTP set-ups and data exports every `everyMs` while the api runs. */
     readonly sweep?: {
       readonly run: () => Promise<number>;
       readonly everyMs: number;
@@ -50,7 +53,10 @@ export function accountRoutes(
         app.addHook('onReady', (hookDone) => {
           timer = setInterval(() => {
             sweep.run().catch((err: unknown) => {
-              sweep.log.warn({ err }, 'could not sweep lapsed TOTP set-ups; the next pass retries');
+              sweep.log.warn(
+                { err },
+                'could not sweep lapsed TOTP set-ups or data exports; the next pass retries',
+              );
             });
           }, sweep.everyMs);
           timer.unref();
@@ -199,6 +205,63 @@ export function accountRoutes(
               authTrailFor(req),
             ),
           ),
+      );
+      app.post(
+        '/account/export',
+        {
+          bodyLimit: SMALL_BODY_BYTES,
+          schema: {
+            tags: ['account'],
+            description:
+              'Builds a JSON file of what Relay holds about the signed-in person, kept 7 days; at most one an hour. Emails a notice when account email is set up.',
+            response: { 201: AccountExportCreated, 404: ErrorBody, ...writes },
+          },
+        },
+        async (req, reply) =>
+          sendResult(
+            reply,
+            await controller.createExport(sessionTokenFrom(req.headers.cookie), authTrailFor(req)),
+          ),
+      );
+      app.get(
+        '/account/exports',
+        {
+          schema: {
+            tags: ['account'],
+            description:
+              "The signed-in person's exports that can still be downloaded, newest first, at most 20.",
+            response: { 200: AccountExports, 404: ErrorBody, ...always },
+          },
+        },
+        async (req, reply) =>
+          sendResult(reply, await controller.listExports(sessionTokenFrom(req.headers.cookie))),
+      );
+      app.get(
+        '/account/exports/:id',
+        {
+          schema: {
+            tags: ['account'],
+            description:
+              'The export file (application/json), as an attachment. Each download is audited.',
+            params: z.strictObject({ id: AccountExportId }),
+            response: {
+              200: z.string().describe('The export document (application/json)'),
+              404: ErrorBody,
+              ...always,
+            },
+          },
+        },
+        async (req, reply) => {
+          const res = await controller.downloadExport(
+            sessionTokenFrom(req.headers.cookie),
+            req.params.id,
+            authTrailFor(req),
+          );
+          // The file goes out as stored; an error body is still JSON through the route's schema.
+          if (typeof res.body === 'string')
+            void reply.serializer((payload: unknown) => String(payload));
+          return sendResult(reply, res);
+        },
       );
       done();
     });

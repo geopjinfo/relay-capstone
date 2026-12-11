@@ -109,6 +109,7 @@ export {
   type ApprovalPolicy as StoredApprovalPolicy,
   type ApprovalPolicyRepository,
   type ApprovalVote as StoredApprovalVote,
+  type VoteOutcome,
   type DueExpiry,
   type NewApprovalPolicy,
 } from './repositories/approval-policy-repository.js';
@@ -344,6 +345,12 @@ export {
   type TotpState,
 } from './repositories/totp-repository.js';
 export {
+  type AccountExportRepository,
+  type AccountExportSummary,
+  createAccountExportRepository,
+  type CreateAccountExportOutcome,
+} from './repositories/account-export-repository.js';
+export {
   type AccountIdentity,
   type AccountProfile,
   type AccountRepository,
@@ -362,6 +369,7 @@ export {
   deleteExpiredSessionsForPolicy,
   type NewSession,
   type SessionMethod,
+  type SessionPolicyScope,
   type SessionRecord,
   type SessionRepository,
 } from './repositories/session-repository.js';
@@ -396,6 +404,28 @@ export {
   DEFAULT_WORKSPACE_ID,
   type WorkspaceScope,
 } from './repositories/tenancy.js';
+export {
+  exportOrgBundle,
+  ORG_EXPORT_EXCLUDED,
+  ORG_EXPORT_INCLUDED,
+  ORG_EXPORT_USER_COLUMNS,
+  OrgExportError,
+  UnknownOrgExportError,
+  verifyOrgBundle,
+  type OrgExportAuditHead,
+  type OrgExportExcludedTable,
+  type OrgExportHeader,
+  type OrgExportHooks,
+  type OrgExportTableSummary,
+  type OrgExportTrailer,
+} from './repositories/org-export-repository.js';
+export {
+  importOrgBundle,
+  ORG_IMPORT_REPLACE_KEEPS,
+  OrgImportError,
+  type OrgImportMode,
+  type OrgImportResult,
+} from './repositories/org-import-repository.js';
 export {
   createTenantLookupRepository,
   type TenantLookupRepository,
@@ -766,6 +796,7 @@ export {
   type TeamsConversationRepository,
   type TeamsConversationType,
   type TeamsInstall,
+  type TeamsInstallOutcome,
 } from './repositories/teams-conversation-repository.js';
 export {
   TOKEN_LEASE_SECONDS,

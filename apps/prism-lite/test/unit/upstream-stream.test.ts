@@ -114,6 +114,18 @@ describe('upstream stream', () => {
     expect(await drain(r.rest)).toEqual([]);
   });
 
+  it('REQ-523: an LF line followed by a CRLF blank line ends an event', async () => {
+    handler = (_q, _b, res) => {
+      sse(res);
+      res.write('data: {"n":1}\n\r\ndata: {"n":2}\n\r\n');
+      res.end('data: [DONE]\n\r\n');
+    };
+    const r = await client().stream(call());
+    if (r.kind !== 'open') throw new Error(`not open: ${r.message}`);
+    expect(r.first.data).toEqual({ n: 1 });
+    expect((await drain(r.rest)).map((e) => e.data)).toEqual([{ n: 2 }]);
+  });
+
   it('REQ-523: an event split across reads is joined before it is parsed', async () => {
     handler = (_q, _b, res) => {
       sse(res);

@@ -21,6 +21,7 @@ import {
   type NodeChange,
   type NodeTypes,
   type ReactFlowInstance,
+  useKeyPress,
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import './canvas.css';
@@ -227,8 +228,8 @@ function placed(
       draggable: editing && !marker,
       connectable: false,
       deletable: false,
-      // A chip stays selectable only so React Flow lets the pointer reach its Expand button.
-      selectable: editing && n.data.kind !== 'end' && n.data.kind !== 'stop',
+      // A marker is no card to select; a chip's Expand takes the pointer back itself (step-card).
+      selectable: editing && !marker,
       // A linked card's tab stop is its link.
       focusable: !linked && !marker,
       // React Flow drops the group role with focus; the card still needs its name read.
@@ -722,6 +723,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
   useLayoutEffect(() => {
     chosen.current = { ids: selectedIds, cards: nodes };
   }, [selectedIds, nodes]);
+  const multiPressed = useKeyPress(MULTI_SELECT);
+  const multiHeld = useRef(false);
+  useLayoutEffect(() => {
+    multiHeld.current = multiPressed;
+  }, [multiPressed]);
   // React Flow re-subscribes whenever this changes, and a fresh one each render loops.
   const onSelect = useCallback(
     ({ nodes: picked }: { nodes: StepNode[] }): void => {
@@ -735,12 +741,22 @@ export function Canvas(props: CanvasProps): JSX.Element {
       if (wanted !== undefined) {
         const drawn = new Set(cards.filter((n) => n.data.kind === 'step').map((n) => n.id));
         const shown = [...wanted].filter((w) => drawn.has(w));
-        if (shown.length === ids.length && shown.every((w) => ids.includes(w))) return;
+        const reported = new Set(ids);
+        if (shown.length === ids.length && shown.every((w) => reported.has(w))) return;
+        // With the multi-select key held, a click adds to the selection, hidden steps included.
+        if (multiHeld.current && shown.every((w) => reported.has(w))) {
+          const hidden = [...wanted].filter((w) => !drawn.has(w));
+          onSelectionChange?.([...hidden, ...ids]);
+          return;
+        }
       }
       onSelectionChange?.(ids);
     },
     [onSelectionChange],
   );
+  const onPaneClick = useCallback((): void => {
+    onSelectionChange?.([]);
+  }, [onSelectionChange]);
 
   const flow = useRef<ReactFlowInstance<StepNode, GraphEdge> | null>(null);
   // A card to bring into view and focus once it is laid out (after an unfold) and drawn.
@@ -987,7 +1003,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               multiSelectionKeyCode={editing ? MULTI_SELECT : null}
               deleteKeyCode={null}
               {...(editing && onSelectionChange !== undefined
-                ? { onSelectionChange: onSelect }
+                ? { onPaneClick, onSelectionChange: onSelect }
                 : {})}
               edgesFocusable={false}
               onlyRenderVisibleElements={visibleOnly}

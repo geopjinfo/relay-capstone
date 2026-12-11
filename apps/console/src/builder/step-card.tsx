@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, type JSX } from 'react';
 import { Handle, Position, useReactFlow, useStoreApi, type NodeProps } from '@xyflow/react';
+import { Badge } from '../components/badge.js';
 import { Button } from '../components/button.js';
 import { StatusChip } from '../components/status-chip.js';
 import { plainText } from '@relay/contract/narrate';
@@ -41,6 +42,12 @@ export const RestoreContext = createContext<((id: string) => void) | null>(null)
 
 // `nodrag` and `nopan` so pressing one neither drags the card nor pans the canvas.
 const FOLD_BUTTON = 'nodrag nopan px-1.5! py-0! text-xs';
+
+// React Flow turns the pointer off on a card it can't select or drag (a chip, a read-only card);
+// its button takes it back through CSSOM, as the graph's other styles do, so CSP needs no inline style.
+const takePointer = (button: HTMLButtonElement | null): void => {
+  button?.style.setProperty('pointer-events', 'all');
+};
 
 // The node acts on Enter, Space, the arrows and Escape (select, move, deselect); a button inside
 // it shouldn't trigger those. Only the builder's Ctrl+K and ? go on to the editor (REQ-514).
@@ -140,6 +147,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       <Button
         key={key}
         ref={(button) => {
+          takePointer(button);
           fold?.restoreFocus(key, action, button);
         }}
         variant="secondary"
@@ -184,6 +192,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         <span className="min-w-0 truncate">{`${data.group}, folded: ${data.label}`}</span>
         {fold !== null && (
           <Button
+            ref={takePointer}
             variant="secondary"
             className={FOLD_BUTTON}
             aria-label={`Expand group ${data.group}, ${data.label}`}
@@ -310,11 +319,8 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
             <Button
               variant="secondary"
               className={FOLD_BUTTON}
-              // A read-only card ignores the pointer; its Restore must not. Set through CSSOM,
-              // like the rest of the graph's styles (REQ-249), so CSP needs no inline style.
-              ref={(button) => {
-                button?.style.setProperty('pointer-events', 'all');
-              }}
+              // A read-only card ignores the pointer; its Restore must not.
+              ref={takePointer}
               aria-label={`Restore ${data.label}`}
               {...(data.inTabOrder === false ? { tabIndex: -1 } : {})}
               onFocus={(event) => {
@@ -336,20 +342,24 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       {(data.issues !== undefined || badge !== undefined || drafted) && (
         <span className="flex min-w-0 gap-1">
           {data.issues !== undefined && (
-            <span
-              className={`justify-self-start rounded-full border px-1.5 text-xs ${data.issues.fix > 0 ? 'border-danger-solid text-danger-text' : 'border-warning-solid text-warning-text'}`}
+            <Badge
+              tone={data.issues.fix > 0 ? 'danger' : 'warn'}
+              corner="own"
+              className="justify-self-start rounded-full"
             >
               {countLabel(data.issues)}
-            </span>
+            </Badge>
           )}
           {badge !== undefined && <IdempotencyBadge badge={badge} />}
           {drafted && (
-            <span
-              className="justify-self-start rounded-full border border-primary px-1.5 text-xs text-fg"
+            <Badge
+              tone="none"
+              corner="own"
+              className="justify-self-start rounded-full border-primary text-fg"
               data-drafted="true"
             >
               AI drafted
-            </span>
+            </Badge>
           )}
         </span>
       )}

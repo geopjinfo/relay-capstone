@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import type { Dataset } from '../domain/dataset.js';
 import { chunkKbDocument } from '../domain/kb.js';
+import { rollbackAfter } from './rollback.js';
 
 export interface SeedCounts {
   readonly customers: number;
@@ -37,6 +38,7 @@ const sha256 = (text: string): string => createHash('sha256').update(text).diges
 export async function seedDataset(pool: pg.Pool, ds: Dataset, source: string): Promise<SeedCounts> {
   const chunks = ds.kb.flatMap(chunkKbDocument);
   const client = await pool.connect();
+  let broken: Error | undefined;
   try {
     await client.query('BEGIN');
     // The row lock also serialises two migrate runs racing on a fresh database.
@@ -176,10 +178,10 @@ export async function seedDataset(pool: pg.Pool, ds: Dataset, source: string): P
       );
     await client.query('COMMIT');
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
+    broken = await rollbackAfter(client, err);
     throw err;
   } finally {
-    client.release();
+    client.release(broken);
   }
   return {
     customers: ds.customers.length,

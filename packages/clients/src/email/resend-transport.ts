@@ -6,6 +6,7 @@ import {
   type EmailTransport,
   type OutboundResponse,
   type SideEffectClient,
+  isJsonObject,
 } from '@relay/engine';
 
 export interface ResendTransportConfig {
@@ -14,9 +15,6 @@ export interface ResendTransportConfig {
   /** RELAY_RESEND_URL; https://api.resend.com unless a test or a proxy says otherwise. */
   readonly baseUrl?: string;
 }
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * Resend's HTTPS api as an EmailTransport (REQ-626). The step key goes out as Resend's
@@ -42,7 +40,7 @@ export class ResendTransport implements EmailTransport {
       );
     }
     const response = await this.send409Aware(message, options.credential, options);
-    const id = isRecord(response.body) ? response.body['id'] : undefined;
+    const id = isJsonObject(response.body) ? response.body['id'] : undefined;
     if (typeof id !== 'string' || id === '') {
       throw new UpstreamError(
         'upstream_invalid_response',
@@ -72,7 +70,7 @@ export class ResendTransport implements EmailTransport {
       if (
         err instanceof UpstreamError &&
         err.status === 409 &&
-        isRecord(err.body) &&
+        isJsonObject(err.body) &&
         err.body['name'] === 'concurrent_idempotent_requests'
       ) {
         throw new UpstreamError(

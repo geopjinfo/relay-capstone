@@ -2,6 +2,7 @@ import { pino } from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DrainState } from '../../src/services/readiness-service.js';
 import { createShutdown, type ShutdownDeps } from '../../src/shutdown.js';
+import { createShutdownSignal } from '../../src/shutdown-signal.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -28,6 +29,7 @@ function setup(overrides: Partial<ShutdownDeps> = {}): {
         return Promise.resolve();
       },
     ],
+    cancelOutbound: () => undefined,
     exit: (code) => events.push(`exit ${String(code)}`),
     ...overrides,
   };
@@ -39,6 +41,37 @@ describe('api shutdown', () => {
     const { events, deps } = setup();
     await createShutdown(deps)('SIGTERM');
     expect(events).toEqual(['close server, draining=true', 'close pool', 'exit 0']);
+  });
+
+  it('REQ-073: cancels outbound calls after the server drains and before the pool closes', async () => {
+    const { events, deps } = setup({
+      cancelOutbound: () => events.push('cancel outbound'),
+    });
+    await createShutdown(deps)('SIGTERM');
+    expect(events).toEqual([
+      'close server, draining=true',
+      'cancel outbound',
+      'close pool',
+      'exit 0',
+    ]);
+  });
+
+  it('REQ-073: a shutdown signal aborts only once its abort runs', () => {
+    const { signal, abort } = createShutdownSignal();
+    expect(signal.aborted).toBe(false);
+    abort();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it('REQ-073: a drain that outlasts API_DRAIN_MS exits 1 without cancelling outbound calls', async () => {
+    vi.useFakeTimers();
+    const { events, deps } = setup({
+      closeServer: () => new Promise<void>(() => undefined),
+      cancelOutbound: () => events.push('cancel outbound'),
+    });
+    void createShutdown(deps)('SIGTERM');
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(events).toEqual(['exit 1']);
   });
 
   it('REQ-073: a second SIGTERM during the drain exits 1 at once', async () => {

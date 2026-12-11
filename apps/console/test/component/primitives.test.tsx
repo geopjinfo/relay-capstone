@@ -216,6 +216,32 @@ describe('Duration, Skeleton, EmptyState and ErrorBanner', () => {
     expect(within(region).getByRole('link', { name: 'Trigger a workflow' })).toBeInTheDocument();
   });
 
+  it('REQ-795: a compact empty state has no dot-grid or border class', () => {
+    renderUi(<EmptyState compact title="No steps yet." />);
+    const region = screen.getByRole('region', { name: 'No steps yet.' });
+    expect(region).not.toHaveClass('dot-grid');
+    expect(region).not.toHaveClass('border');
+    expect(region).toHaveClass('px-3', 'py-4', 'text-center');
+  });
+
+  it('REQ-795: a compact empty state keeps the labelled section, children and action', () => {
+    renderUi(
+      <EmptyState compact title="No keys" action={<a href="#/k">Add a key</a>}>
+        Keys appear here.
+      </EmptyState>,
+    );
+    const region = screen.getByRole('region', { name: 'No keys' });
+    expect(region.tagName).toBe('SECTION');
+    expect(region).toHaveTextContent('Keys appear here.');
+    expect(within(region).getByRole('link', { name: 'Add a key' })).toBeInTheDocument();
+  });
+
+  it('REQ-795: a compact empty state ignores art', () => {
+    renderUi(<EmptyState compact title="No runs" art="Empty runs drawing" />);
+    expect(screen.queryByText('Empty runs drawing')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'No runs' }).querySelector('svg')).toBeNull();
+  });
+
   it('REQ-242: an error can offer to try again', async () => {
     const user = userEvent.setup();
     const onRetry = vi.fn();

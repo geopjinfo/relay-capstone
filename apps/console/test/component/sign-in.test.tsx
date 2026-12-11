@@ -139,6 +139,23 @@ describe('console sign-in', () => {
     expect(saml.compareDocumentPosition(email) & before).toBe(before);
   });
 
+  it('REQ-722: sign-in uses the split auth preview frame', async () => {
+    renderSignIn({
+      'GET /auth/methods': () => json(200, { local: true, oidc: false }),
+      'GET /auth/options': () => json(200, V3_OPTIONS),
+      'GET /auth/session': () => apiError(401, 'unauthorized', 'No active session'),
+    });
+    const heading = await screen.findByRole('heading', { name: 'Sign in to Relay' });
+    expect(heading.closest('[data-auth-content]')).not.toBeNull();
+    expect(document.querySelector('[data-auth-shell="sign-in"]')).not.toBeNull();
+    const brand = screen.getByRole('link', { name: 'relay' });
+    expect(brand).toHaveTextContent('relay');
+    const art = document.querySelector('[data-auth-art][aria-hidden="true"]');
+    expect(art).not.toBeNull();
+    expect(art).toHaveTextContent('LIVE TRACE · RUN C21F09AA · REFUND $340.00');
+    expect(art).toHaveTextContent('finished once · 0 duplicate charges');
+  });
+
   it('REQ-722: SSO is a secondary option, not the primary button', async () => {
     renderSignIn({
       'GET /auth/methods': () => json(200, { local: true, oidc: true, saml: true }),

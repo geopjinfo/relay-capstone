@@ -47,6 +47,8 @@ afterEach(() => {
 describe('toasts (REQ-353)', () => {
   it('REQ-353: a toast shows in a polite live region with its title and description', async () => {
     show({ title: 'Workflow published', description: 'Version 4 is live.' });
+    // The view loads lazily, so the region appears a tick after the click.
+    await screen.findByRole('region', { name: 'Notifications' });
     expect(region()).toHaveAttribute('aria-live', 'polite');
     const toast = await within(region()).findByRole('dialog');
     expect(toast).toHaveTextContent('Workflow published');
@@ -197,7 +199,7 @@ describe('toasts (REQ-353)', () => {
 
   it('REQ-353: enter and exit use the motion tokens and drop movement under reduced motion', () => {
     const source = readFileSync(
-      join(process.cwd(), 'apps/console/src/components/toaster.tsx'),
+      join(process.cwd(), 'apps/console/src/components/toaster-view.tsx'),
       'utf8',
     );
     expect(source).toContain('duration-(--dur-base)');

@@ -30,7 +30,7 @@ import type { Materialized } from './secret-resolver.js';
 /** Fills `{"$connection": ...}` header values just before a step runs (REQ-460 part two). */
 export interface ConnectionResolver {
   /** `signal` ends a wait on, or a call to, an OAuth2 token endpoint (REQ-466). */
-  materialize(run: RunState, planned: PlannedStep, signal?: AbortSignal): Promise<Materialized>;
+  materialize(run: RunState, planned: PlannedStep, signal: AbortSignal): Promise<Materialized>;
   /** The target answered 401: make the tokens the step sent due (REQ-466 part three). */
   rejected(run: RunState, sent: readonly SentToken[]): Promise<void>;
   /**
@@ -171,7 +171,7 @@ export function createConnectionResolver(deps: {
   }
 
   return {
-    async materialize(run, planned, signal = new AbortController().signal) {
+    async materialize(run, planned, signal) {
       const mcpTarget = planned.input['mcp'];
       if (planned.nodeType === AGENT_TOOL_STEP && mcpTarget !== undefined)
         return materializeMcp(run, planned, mcpTarget);

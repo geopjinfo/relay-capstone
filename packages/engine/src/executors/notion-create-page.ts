@@ -2,14 +2,8 @@ import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { SideEffectClient } from '../ports/side-effect-client.js';
 import type { StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
-import {
-  authorization,
-  badName,
-  FIRST_PARTY_ORIGINS,
-  isRecord,
-  refused,
-  scalarText,
-} from './first-party.js';
+import { authorization, badName, FIRST_PARTY_ORIGINS, refused, scalarText } from './first-party.js';
+import { isJsonObject } from '../json-object.js';
 import { sendFailureOnce, sentRecord } from './http-call.js';
 
 /** The API version every request pins; a newer one comes with its own tests (D-1538). */
@@ -145,7 +139,7 @@ function convert(type: PropertyType, raw: unknown, at: string): Converted {
  * object with one known type. A string, or null when the shape holds.
  */
 export function propertiesShapeProblem(properties: unknown): string | null {
-  if (!isRecord(properties)) return 'properties is not an object';
+  if (!isJsonObject(properties)) return 'properties is not an object';
   const names = Object.keys(properties);
   if (names.length === 0) return 'properties is empty';
   if (names.length > NOTION_PROPERTIES_MAX)
@@ -153,7 +147,7 @@ export function propertiesShapeProblem(properties: unknown): string | null {
   for (const [name, value] of Object.entries(properties)) {
     const at = `properties.${name.slice(0, 40)}`;
     if (badName(name, NOTION_NAME_MAX)) return `${at} is not a property name`;
-    if (!isRecord(value) || Object.keys(value).length !== 1)
+    if (!isJsonObject(value) || Object.keys(value).length !== 1)
       return `${at} is not one type and its value, such as {"title": "..."}`;
     const [type] = Object.keys(value);
     if (type === undefined || !isPropertyType(type))
@@ -167,12 +161,12 @@ export function notionProperties(
   properties: unknown,
 ): { ok: true; value: Record<string, unknown> } | { ok: false; message: string } {
   const shape = propertiesShapeProblem(properties);
-  if (shape !== null || !isRecord(properties))
+  if (shape !== null || !isJsonObject(properties))
     return { ok: false, message: shape ?? 'properties is not an object' };
   // Entries, not assignment: a property named __proto__ must stay a property.
   const entries: [string, unknown][] = [];
   for (const [name, value] of Object.entries(properties)) {
-    if (!isRecord(value)) continue;
+    if (!isJsonObject(value)) continue;
     for (const [type, raw] of Object.entries(value)) {
       if (!isPropertyType(type)) continue;
       const converted = convert(type, raw, `properties.${name.slice(0, 40)}.${type}`);
@@ -218,8 +212,8 @@ export function notionCreatePageExecutor(deps: { client: SideEffectClient }): No
           ctx.signal,
         );
         const body = response.body;
-        const id = isRecord(body) ? body['id'] : undefined;
-        const url = isRecord(body) ? body['url'] : undefined;
+        const id = isJsonObject(body) ? body['id'] : undefined;
+        const url = isJsonObject(body) ? body['url'] : undefined;
         if (typeof id !== 'string' || id === '' || typeof url !== 'string')
           return {
             ...refused('upstream_invalid_response', 'Notion answered without the page id and url'),

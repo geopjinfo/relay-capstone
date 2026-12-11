@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { newToken } from '../lib/tokens.js';
 import type {
   AuditRepository,
   LoginThrottlePolicy,
@@ -253,7 +254,7 @@ export function createLoginService(deps: {
     log: deps.log,
   });
   // Made at creation, so even the first unknown email costs one verify and no hash.
-  const dummy = deps.hasher.hash(randomBytes(32).toString('base64url'));
+  const dummy = deps.hasher.hash(newToken());
   dummy.catch(() => undefined);
   const dummyHash = (): Promise<string> => dummy;
 

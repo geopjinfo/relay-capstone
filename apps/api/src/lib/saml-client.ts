@@ -1,4 +1,5 @@
-import { createPublicKey, randomBytes, X509Certificate } from 'node:crypto';
+import { createPublicKey, X509Certificate } from 'node:crypto';
+import { newToken } from './tokens.js';
 import {
   SAML,
   ValidateInResponseTo,
@@ -109,7 +110,7 @@ const AUTHN_METHODS = 'http://schemas.microsoft.com/claims/authnmethodsreference
 /** The AuthnRequest's ID: an xsd:ID must not start with a digit or a dash, so it gets a `_`. */
 export const samlRequestId = (flow: OidcFlow): string => `_${flow.nonceSeed}`;
 
-const random = (): string => randomBytes(32).toString('base64url');
+const random = (): string => newToken();
 
 function text(v: unknown): string | null {
   if (typeof v === 'string') return v;
@@ -327,6 +328,7 @@ export function createSamlProvider(
         mfa: s.mfa === 'idp' || methods.some((m) => s.mfaContexts.includes(m)),
         hostedDomain: null,
         groups: [],
+        authTimeMs: statement.instantMs,
       } satisfies OidcAccount;
     },
   };

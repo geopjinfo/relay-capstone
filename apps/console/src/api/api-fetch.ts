@@ -76,6 +76,8 @@ export interface RequestOptions {
 export interface ApiResponse<T> {
   status: number;
   body: T;
+  /** The body as received, for a caller that must not take numbers through JSON.parse. */
+  raw?: string;
   runEventSession?: string;
 }
 
@@ -222,6 +224,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
         return {
           status: response.status,
           body: result,
+          raw: text,
           ...(session?.success === true ? { runEventSession: session.data } : {}),
         };
       }

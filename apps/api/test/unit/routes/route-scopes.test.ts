@@ -43,6 +43,7 @@ const catalog = loadCatalog(packFile);
 const captureStubs = () => ({
   getCapture: vi.fn(),
   setCapture: vi.fn(),
+  removeCapture: vi.fn(),
   getContent: vi.fn(),
   route: vi.fn<GatewayAdmin['route']>(),
   mintRunKey: vi.fn<GatewayAdmin['mintRunKey']>(),
@@ -1051,7 +1052,7 @@ describe('route scopes', () => {
     }
   });
 
-  it('REQ-411, REQ-424: prompt capture and call text stay with the default workspace once logs are per workspace', async () => {
+  it("REQ-411, REQ-424: a session's capture setting, change and call text are asked for in its own workspace only", async () => {
     const env = {
       RELAY_PROFILE: 'production',
       RELAY_LOCAL_LOGIN: 'true',
@@ -1083,7 +1084,14 @@ describe('route scopes', () => {
       kind: 'ok',
       body: { enabled: false, retention_days: 7, updated_at: '2026-12-05T10:00:00.000000Z' },
     });
-    const setCapture = vi.fn<GatewayAdmin['setCapture']>();
+    const view = { enabled: false, retention_days: 7, updated_at: null };
+    const after = { ...view, enabled: true, updated_at: '2026-12-05T10:30:00.000000Z' };
+    const setCapture = vi
+      .fn<GatewayAdmin['setCapture']>()
+      .mockResolvedValue({ kind: 'ok', body: { before: view, after } });
+    const removeCapture = vi
+      .fn<GatewayAdmin['removeCapture']>()
+      .mockResolvedValue({ kind: 'ok', body: { removed: true } });
     const getContent = vi
       .fn<GatewayAdmin['getContent']>()
       .mockResolvedValue({ kind: 'ok', body: content });
@@ -1093,6 +1101,7 @@ describe('route scopes', () => {
       mintRunKey: vi.fn(),
       getCapture,
       setCapture,
+      removeCapture,
       getContent,
       route: vi.fn(),
       gatewayKey: vi.fn(),
@@ -1100,25 +1109,34 @@ describe('route scopes', () => {
     const other = await platformRoutesFor(env, authFor('ws_provider_test'), gateway);
     const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
     try {
-      for (const req of [
-        { method: 'GET' as const, url: '/ai/capture' },
-        { method: 'PUT' as const, url: '/ai/capture', payload: { enabled: true } },
-        { method: 'GET' as const, url: `/ai/requests/${id}/content` },
-      ]) {
-        const res = await other.inject({ ...req, headers });
-        expect(res.statusCode, `${req.method} ${req.url}`).toBe(404);
-        expect(res.body).not.toContain('hi');
-      }
-      expect(getCapture).not.toHaveBeenCalled();
-      expect(setCapture).not.toHaveBeenCalled();
-      expect(getContent).not.toHaveBeenCalled();
+      expect((await other.inject({ method: 'GET', url: '/ai/capture', headers })).statusCode).toBe(
+        200,
+      );
+      expect(
+        (
+          await other.inject({
+            method: 'PUT',
+            url: '/ai/capture',
+            headers,
+            payload: { enabled: true },
+          })
+        ).statusCode,
+      ).toBe(500);
+      expect(
+        (await other.inject({ method: 'GET', url: `/ai/requests/${id}/content`, headers }))
+          .statusCode,
+      ).toBe(500);
+      expect(getCapture.mock.calls).toEqual([['ws_provider_test']]);
+      expect(setCapture.mock.calls).toEqual([['ws_provider_test', { enabled: true }]]);
+      expect(removeCapture.mock.calls).toEqual([['ws_provider_test', after.updated_at]]);
+      expect(getContent.mock.calls).toEqual([['ws_provider_test', id]]);
     } finally {
       await other.close();
     }
     const home = await platformRoutesFor(env, authFor('ws_default'), gateway);
     try {
       expect((await home.inject({ url: '/ai/capture', headers })).statusCode).toBe(200);
-      expect(getCapture).toHaveBeenCalledTimes(1);
+      expect(getCapture.mock.calls.at(-1)).toEqual(['ws_default']);
     } finally {
       await home.close();
     }
@@ -1531,6 +1549,7 @@ describe('route scopes', () => {
       mintRunKey: vi.fn(),
       getCapture: vi.fn(),
       setCapture: vi.fn(),
+      removeCapture: vi.fn(),
       getContent: vi.fn(),
       gatewayKey: vi.fn(),
       route,

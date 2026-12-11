@@ -5,12 +5,15 @@ import { API_KEY_CREATION, confirmLeavingDuringKeyCreation } from '../app/settin
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { CopyButton } from '../components/copy-button.js';
+import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
+import { Panel } from '../components/panel.js';
 import { Time } from '../components/time.js';
 import { useCredentialNavigationGuard } from '../hooks/use-credential-navigation-guard.js';
 import { useApiKeys } from '../hooks/use-api-keys.js';
 import { secretBindingsEnabled, useBootFlags } from '../hooks/use-profile.js';
+import { SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
 import { TENANT } from './tenant-secret-names.js';
 
 const SCOPES = {
@@ -117,18 +120,18 @@ export function ApiKeysPage(): JSX.Element {
       {issued !== null && (
         <section
           aria-labelledby="issued-key"
-          className="grid gap-2 rounded-control border border-border-strong bg-surface p-3"
+          className="grid gap-2 rounded-control border border-border-strong bg-subtle p-4"
         >
           <h2
             id="issued-key"
             ref={notice}
             tabIndex={-1}
             aria-describedby="issued-key-warning"
-            className="m-0"
+            className="m-0 text-sm font-semibold"
           >
             API key created
           </h2>
-          <p id="issued-key-warning" className="m-0">
+          <p id="issued-key-warning" className="m-0 text-sm text-fg-muted">
             Copy this key now. You can only view it here once.
           </p>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -146,53 +149,47 @@ export function ApiKeysPage(): JSX.Element {
         </section>
       )}
       {issued === null && (
-        <form
-          onSubmit={submit}
-          className="grid gap-2 rounded-control border border-border bg-surface p-3"
-        >
-          <label className="grid max-w-72 gap-1 label-caps">
-            Key name
-            <input
-              className="min-w-0 font-sans text-sm tracking-normal normal-case"
-              name="name"
-              maxLength={100}
-              required
-            />
-          </label>
-          <label className="grid max-w-72 gap-1 label-caps">
-            Expires (optional, local time)
-            <input
-              className="min-w-0 font-sans text-sm tracking-normal normal-case"
-              name="expiry"
-              type="datetime-local"
-            />
-          </label>
-          {tenants && (
-            <label className="grid max-w-72 gap-1 label-caps">
-              Tenant (optional, can’t be changed later)
-              <input
-                className="min-w-0 font-sans text-sm tracking-normal normal-case"
-                name="tenant"
-                maxLength={64}
-                autoComplete="off"
-              />
-            </label>
-          )}
-          <fieldset className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
-            <legend className="label-caps">Scopes</legend>
-            {Object.keys(SCOPES).map((scope) => (
-              <label key={scope} className="inline-flex items-center gap-1 text-sm">
-                <input type="checkbox" name="scope" value={scope} />
-                {scope}
+        <Panel titleId="create-api-key-title" title="Create an API key">
+          <form onSubmit={submit} className="grid gap-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className={SETTINGS_LABEL}>
+                Key name
+                <input className={SETTINGS_INPUT} name="name" maxLength={100} required />
               </label>
-            ))}
-          </fieldset>
-          {invalid !== null && <p role="alert">{invalid}</p>}
-          {create.isError && <ErrorBanner error={create.error} />}
-          <Button type="submit" className="justify-self-start" disabled={create.isPending}>
-            Create API key
-          </Button>
-        </form>
+              <label className={SETTINGS_LABEL}>
+                Expires (optional, local time)
+                <input className={SETTINGS_INPUT} name="expiry" type="datetime-local" />
+              </label>
+              {tenants && (
+                <label className={SETTINGS_LABEL}>
+                  Tenant (optional, can’t be changed later)
+                  <input
+                    className={SETTINGS_INPUT}
+                    name="tenant"
+                    maxLength={64}
+                    autoComplete="off"
+                  />
+                </label>
+              )}
+            </div>
+            <fieldset className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
+              <legend className="label-caps">Scopes</legend>
+              {Object.keys(SCOPES).map((scope) => (
+                <label key={scope} className="inline-flex items-center gap-1 text-sm">
+                  <input type="checkbox" name="scope" value={scope} />
+                  {scope}
+                </label>
+              ))}
+            </fieldset>
+            {invalid !== null && <p role="alert">{invalid}</p>}
+            {create.isError && <ErrorBanner error={create.error} />}
+            <div>
+              <Button type="submit" disabled={create.isPending}>
+                Create API key
+              </Button>
+            </div>
+          </form>
+        </Panel>
       )}
       {keys.isError && (
         <ErrorBanner
@@ -203,54 +200,97 @@ export function ApiKeysPage(): JSX.Element {
         />
       )}
       {revoke.isError && <ErrorBanner error={revoke.error} />}
-      {keys.data.length === 0 && <p>No API keys yet.</p>}
-      <ul className="grid gap-2">
-        {keys.data.map((key) => (
-          <li
-            key={key.id}
-            className="min-w-0 rounded-control border border-border bg-surface p-3 wrap-anywhere"
-          >
-            <h2 className="m-0 text-base">{key.name}</h2>
-            <code>{key.prefix}</code>
-            <p>{key.scopes.join(', ')}</p>
-            {key.tenant !== undefined && (
-              <p>
-                Tenant <code>{key.tenant}</code>
-              </p>
-            )}
-            <p>
-              Created <Time value={key.created_at} /> · Last used{' '}
-              <Time value={key.last_used_at} empty="Never" />
-            </p>
-            <p>
-              Expires <Time value={key.expires_at} empty="Never" />
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                aria-label={`Audit history for ${key.name}`}
-                href={`#/settings/audit?${new URLSearchParams({ area: 'api_keys', target: key.id }).toString()}`}
-              >
-                Audit history
-              </a>
-              {key.revoked_at !== null ? (
-                <span role="status">Revoked</span>
-              ) : (
-                <Button
-                  variant="secondary"
-                  disabled={revoke.isPending}
-                  aria-label={`Revoke ${key.name}`}
-                  onClick={(event) => {
-                    revokeTarget.current = event.currentTarget;
-                    setConfirm(key);
-                  }}
-                >
-                  Revoke
-                </Button>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
+      <Panel
+        titleId="api-keys-title"
+        title={
+          <>
+            <span aria-hidden="true">API keys</span>
+            <span className="sr-only">API keys list</span>
+          </>
+        }
+        flush
+      >
+        {keys.data.length === 0 ? (
+          <EmptyState compact title="No API keys yet." />
+        ) : (
+          <div className="table-scroll" role="region" aria-label="API keys table" tabIndex={0}>
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Scopes</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Last used</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {keys.data.map((key) => (
+                  <tr key={key.id} className="border-t border-border">
+                    <th scope="row" className="py-2.5 pr-3 font-mono font-medium">
+                      <span className="wrap-anywhere">{key.name}</span>
+                      <span className="block font-sans text-sm font-normal text-fg-muted">
+                        <code>{key.prefix}</code>
+                      </span>
+                      {key.tenant !== undefined && (
+                        <span className="block font-sans text-sm font-normal text-fg-muted">
+                          Tenant <code>{key.tenant}</code>
+                        </span>
+                      )}
+                    </th>
+                    <td className="py-2.5 pr-3">
+                      <div className="flex flex-wrap gap-1">
+                        {key.scopes.map((scope) => (
+                          <span
+                            key={scope}
+                            className="inline-flex rounded-control border border-border bg-subtle px-1.5 py-0.5 font-mono text-xs"
+                          >
+                            {scope}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <Time value={key.created_at} />
+                      <span className="block text-sm text-fg-muted">
+                        Expires <Time value={key.expires_at} empty="Never" />
+                      </span>
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <Time value={key.last_used_at} empty="Never" />
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <a
+                          aria-label={`Audit history for ${key.name}`}
+                          href={`#/settings/audit?${new URLSearchParams({ area: 'api_keys', target: key.id }).toString()}`}
+                        >
+                          Audit history
+                        </a>
+                        {key.revoked_at !== null ? (
+                          <span role="status">Revoked</span>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            disabled={revoke.isPending}
+                            aria-label={`Revoke ${key.name}`}
+                            onClick={(event) => {
+                              revokeTarget.current = event.currentTarget;
+                              setConfirm(key);
+                            }}
+                          >
+                            Revoke
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
       <ConfirmDialog
         copy={
           confirm === null

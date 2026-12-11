@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
   createGuardedFetch,
@@ -17,6 +17,7 @@ import { failoverBuckets } from '@relay/adapters-redis';
 import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { UpstreamError } from '@relay/engine';
 import { createTotpVault } from './lib/totp-vault.js';
+import { newToken } from './lib/tokens.js';
 import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
@@ -82,6 +83,7 @@ import {
   createUserRepository,
   createTotpRepository,
   createAccountRepository,
+  createAccountExportRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
@@ -149,6 +151,8 @@ import {
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
 import { BODY_LIMIT_BYTES, type ApiDeps, type RouteRegistrar } from './app.js';
+import { sessionCookieRateLimit } from './routes/rate-limit-hooks.js';
+import { withSessionLimit, withSessionLimitOnRoutes } from './routes/session-limit-scope.js';
 import { validateSessionLimits, type DemoSettings } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
@@ -269,8 +273,7 @@ import {
 import { createTeamsActivityService } from './services/teams-activity-service.js';
 import { createTeamsPressService, type TeamsPress } from './services/teams-press-service.js';
 import { inDefaultWorkspace, inWorkspaceOf } from './tenancy/inbound.js';
-import { fail } from './services/result.js';
-import type { AuthTrail } from './lib/audit-source.js';
+import { inboundInvites } from './tenancy/inbound-invites.js';
 import { createTeamsLinkService } from './services/teams-link-service.js';
 import { createDemoController } from './controllers/demo-controller.js';
 import { createTeamsLinkController } from './controllers/teams-link-controller.js';
@@ -286,6 +289,7 @@ import { integrationRoutes } from './routes/integration-routes.js';
 import { createIntegrationController } from './controllers/integration-controller.js';
 import { createIntegrationService, type SpecFetcher } from './services/integration-service.js';
 import { createSpecFetcher } from './spec-fetcher.js';
+import { shutdownSignal } from './shutdown-signal.js';
 import {
   createSpecImporter,
   IMPORT_WORKER_LIMITS,
@@ -314,6 +318,7 @@ import { createSignupGuard, type SignupGuardDeps } from './services/signup-guard
 import { loadDisposableDomains } from './lib/disposable-domains.js';
 import { createAccountController } from './controllers/account-controller.js';
 import { createAccountService } from './services/account-service.js';
+import { createAccountExportService, runAccountSweeps } from './services/account-export-service.js';
 import { createProviderSignInService } from './services/provider-sign-in-service.js';
 import { createProviderController } from './controllers/provider-controller.js';
 import { providerRoutes } from './routes/provider-routes.js';
@@ -453,7 +458,7 @@ import { createMembersController } from './controllers/members-controller.js';
 import { createOrgController } from './controllers/org-controller.js';
 import { createOrgSsoController } from './controllers/org-sso-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
-import { createMembersService, type MembersService } from './services/members-service.js';
+import { createMembersService } from './services/members-service.js';
 import { createOrgService } from './services/org-service.js';
 import { createOrgSsoService } from './services/org-sso-service.js';
 import { createTxtResolver, type TxtLookup } from './lib/dns-txt.js';
@@ -475,7 +480,11 @@ import { settingsRoutes } from './routes/settings-routes.js';
 import { setupRoutes } from './routes/setup-routes.js';
 import { createSetupService } from './services/setup-service.js';
 import { createSetupController } from './controllers/setup-controller.js';
-import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
+import {
+  createSettingsService,
+  startupSweepLimits,
+  type SettingsEnv,
+} from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
 import { billingRoutes } from './routes/billing-routes.js';
 import { operatorRoutes } from './routes/operator-routes.js';
@@ -963,6 +972,7 @@ export function wireUsageRollupJob(w: {
             gateway: createStripeClient({
               secretKey: w.meters.secretKey,
               timeoutMs: STRIPE_TIMEOUT_MS,
+              signal: shutdownSignal,
             }),
             events: w.meters.events,
             log: w.logger,
@@ -1144,7 +1154,7 @@ export function createConnectionProbe(
         {
           timeoutMs,
           maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
-          signal: new AbortController().signal,
+          signal: shutdownSignal,
           dispatcher,
         },
       );
@@ -1166,7 +1176,7 @@ export function createMcpToolsProbe(
       const tools = await listMcpTools(server, {
         timeoutMs,
         maxResponseBytes: MCP_CHECK_MAX_BYTES,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       });
       return { kind: 'tools', names: tools.map((t) => t.name) };
@@ -1211,7 +1221,7 @@ export function createConnectionTokenProbe(
     try {
       const issued = await fetchClientCredentialsToken(config, clientSecret, {
         timeoutMs,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       });
       return { kind: 'token', token: issued.accessToken };
@@ -1319,7 +1329,7 @@ export function createConnectionCodeExchange(
     try {
       const issued = await exchangeAuthorizationCode(config, clientSecret, grant, {
         timeoutMs,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       });
       return {
@@ -1642,8 +1652,8 @@ export function wireApi(w: Wiring): WiredApi {
         audit: createAuditRepository(ex, currentScope()),
         auditRead: createAuditReadRepository(ex, currentScope()),
         sessions: {
-          deleteExpiredForPolicy: (orgId, idle, absolute) =>
-            deleteExpiredSessionsForPolicy(ex, orgId, idle, absolute),
+          deleteExpiredForPolicy: (scope, idle, absolute) =>
+            deleteExpiredSessionsForPolicy(ex, scope, idle, absolute),
         },
       }),
       hooks,
@@ -2319,11 +2329,26 @@ export function wireApi(w: Wiring): WiredApi {
                 w.validateSessionPolicy ??
                 // At boot there's no request: check tenant one; every workspace's own limits are
                 // validated when they are written (REQ-436).
-                (() =>
-                  runAsTenant(DEFAULT_TENANT, async () => {
+                (async () => {
+                  await runAsTenant(DEFAULT_TENANT, async () => {
                     const { idleSeconds, absoluteSeconds } = await lifetimesFor();
                     validateSessionLimits(idleSeconds, absoluteSeconds);
-                  })),
+                  });
+                  // An environment limit binds every workspace, so a session past it is ended
+                  // now and a later, looser limit can't revive it (REQ-436, D-2666).
+                  const sweep =
+                    production && w.settingsEnv !== undefined
+                      ? startupSweepLimits(w.settingsEnv)
+                      : null;
+                  if (sweep !== null) {
+                    await deleteExpiredSessionsForPolicy(
+                      w.db,
+                      { level: 'install' },
+                      sweep.idleSeconds,
+                      sweep.absoluteSeconds,
+                    );
+                  }
+                }),
               onClose: () => refusals.drain(),
               local: localOn,
               oidc:
@@ -2422,6 +2447,24 @@ export function wireApi(w: Wiring): WiredApi {
             ),
       ]
     : [];
+  // Export my data (REQ-726 part three, D-2407); lapsed files go with the TOTP sweep.
+  const accountExports = createAccountExportService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        exports: createAccountExportRepository(ex),
+        account: createAccountRepository(ex),
+        outbox: createEmailOutboxRepository(ex),
+        audit: createAuditRepository(ex),
+      }),
+      { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+    ),
+    // The ready notice goes where account email does: multi mode with a public URL.
+    mail:
+      tenancyMode() === 'multi' && (w.publicUrl ?? null) !== null
+        ? { publicUrl: w.publicUrl ?? '', product: 'Relay' }
+        : null,
+  });
   const accountRouteList =
     production && (localOn || providerSignIn !== undefined)
       ? [
@@ -2438,10 +2481,16 @@ export function wireApi(w: Wiring): WiredApi {
                   : { installIssuer: w.oidcPolicy.issuer }),
               }),
               ...(providerSignIn === undefined ? {} : { providers: providerSignIn }),
+              exports: accountExports,
             }),
             {
               ...eventsDep,
-              sweep: { run: () => totpEnrolment.sweep(), everyMs: TOTP_SWEEP_MS, log: w.logger },
+              sweep: {
+                run: () =>
+                  runAccountSweeps([() => totpEnrolment.sweep(), () => accountExports.purge()]),
+                everyMs: TOTP_SWEEP_MS,
+                log: w.logger,
+              },
             },
           ),
         ]
@@ -2537,6 +2586,8 @@ export function wireApi(w: Wiring): WiredApi {
     ? createMembersService({
         workspaceId: currentWorkspaceId,
         lifetimesFor,
+        // Multi mode's org SSO and provider sign-in verify emails too, set up per org at runtime.
+        verifiedSignIn: oidcOn || samlOn || tenancyMode() === 'multi',
         uow: createUnitOfWork(
           w.db,
           (ex) => ({
@@ -3127,6 +3178,7 @@ export function wireApi(w: Wiring): WiredApi {
                         createStripeClient({
                           secretKey: w.billing.checkout.secretKey,
                           timeoutMs: STRIPE_TIMEOUT_MS,
+                          signal: shutdownSignal,
                         }),
                       prices: {
                         team: w.billing.checkout.teamPriceId,
@@ -3322,6 +3374,14 @@ export function wireApi(w: Wiring): WiredApi {
     recovery,
     addons,
   });
+  // Cookie routes outside the platform group count against the session bucket (REQ-787, D-2625).
+  const sessionLimit = sessionCookieRateLimit({
+    sessions,
+    limiter: rateLimiter ?? null,
+    ...eventsDep,
+  });
+  const sessionLimited = (group: readonly RouteRegistrar[]): RouteRegistrar[] =>
+    group.length === 0 ? [] : [withSessionLimit(sessionLimit, group)];
   return {
     logger: w.logger,
     ...(scheduler === undefined ? {} : { scheduler }),
@@ -3355,13 +3415,17 @@ export function wireApi(w: Wiring): WiredApi {
           : {}),
         ...eventsDep,
       }),
+      // Owns GET /auth/session, which REQ-787 leaves uncounted (D-2327), so outside the limit.
       ...loginRoutes,
-      ...accountRouteList,
-      ...accessRouteList,
-      ...providerRouteList,
+      ...sessionLimited(accountRouteList),
+      ...sessionLimited(accessRouteList),
+      // Its routes are added directly, not in a plugin of their own, so the hook goes on each.
+      ...(providerRouteList.length === 0
+        ? []
+        : [withSessionLimitOnRoutes(sessionLimit, providerRouteList)]),
       // The switcher's org routes act on the signed-in person, so they need a sign-in (REQ-731).
       ...(production && loginRoutes.length > 0
-        ? [
+        ? sessionLimited([
             orgRoutes(
               createOrgController({
                 sessions: loginService,
@@ -3408,11 +3472,11 @@ export function wireApi(w: Wiring): WiredApi {
               }),
               { ...eventsDep, invites: orgInvites !== undefined },
             ),
-          ]
+          ])
         : []),
       // An org's who-may-join policy (REQ-729): both modes, single mode answers 404.
       ...(production && loginRoutes.length > 0
-        ? [orgAccessRoutes(accessPolicyController, eventsDep)]
+        ? sessionLimited([orgAccessRoutes(accessPolicyController, eventsDep)])
         : []),
       // Per-org SSO settings (REQ-736): RELAY_ORG_SSO, secrets sealed under the KEK. Registered in
       // both modes like POST /orgs; single mode refuses, since there SSO is install-wide.
@@ -3420,7 +3484,7 @@ export function wireApi(w: Wiring): WiredApi {
       loginRoutes.length > 0 &&
       flagOn(flags.flags, 'RELAY_ORG_SSO') &&
       w.totpSealer !== undefined
-        ? [
+        ? sessionLimited([
             orgSsoRoutes(
               createOrgSsoController({
                 sessions: loginService,
@@ -3434,12 +3498,12 @@ export function wireApi(w: Wiring): WiredApi {
                   sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
                   sealer: w.totpSealer,
                   dns: w.orgSsoDns ?? createTxtResolver({ timeoutMs: 3_000 }),
-                  newChallenge: () => randomBytes(24).toString('base64url'),
+                  newChallenge: () => newToken(24),
                 }),
               }),
               eventsDep,
             ),
-          ]
+          ])
         : []),
       // Sign-in through an org's own provider (REQ-736 part two): needs the public URL for the
       // callback the org registers at its provider.
@@ -3502,7 +3566,9 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ]
         : []),
-      ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
+      ...(membersController === undefined
+        ? []
+        : [inviteAcceptanceRoute(membersController, eventsDep)]),
       ...slack.open,
       ...teams.open,
       // Stripe's webhook (REQ-771): the database function owns every write it makes.
@@ -3845,7 +3911,7 @@ export function createSlackResponder(dispatcher: ExchangeOptions['dispatcher']):
       {
         timeoutMs: SLACK_REPLY_TIMEOUT_MS,
         maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       },
     );
@@ -4215,23 +4281,5 @@ function guardDatabase<T extends object>(target: T, message: string): T {
 }
 
 const sha256 = (token: string): Buffer => createHash('sha256').update(token).digest();
-
-/**
- * Multi mode (REQ-713 part two): an invitation's token names its workspace. The person accepting
- * isn't a member yet, so the route can't take the workspace from their session.
- */
-function inboundInvites(service: MembersService, db: Kysely<Database>): MembersService {
-  if (tenancyMode() !== 'multi') return service;
-  const lookup = createTenantLookupRepository(db);
-  return {
-    ...service,
-    accept: inWorkspaceOf(
-      ([, token]) => lookup.workspaceOfInvite(sha256(token)),
-      (session: string, token: string, trail: AuthTrail) => service.accept(session, token, trail),
-      // A token found in no workspace, or in two, names neither: refuse it rather than guess.
-      () => fail('not_found', 'Invitation is invalid or expired'),
-    ),
-  };
-}
 
 type SignupCaptcha = NonNullable<SignupGuardDeps['captcha']>;

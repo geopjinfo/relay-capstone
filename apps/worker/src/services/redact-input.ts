@@ -1,5 +1,5 @@
 import { CREDENTIAL_HEADER } from '@relay/contract';
-import { isConnectionRef } from '@relay/engine';
+import { isConnectionRef, isJsonObject } from '@relay/engine';
 import { REDACTED } from '../observability/logger.js';
 
 export { REDACTED };
@@ -16,7 +16,7 @@ export function redactInput(input: Readonly<Record<string, unknown>>): Record<st
   const tools = redactTools(input['tools']);
   // A call_operation's `auth`: a connection reference names no secret and stays, so the trace
   // shows which connection was used; any other value is masked, whatever its header is called.
-  const auth = isObject(input['auth'])
+  const auth = isJsonObject(input['auth'])
     ? Object.fromEntries(
         Object.entries(input['auth']).map(([name, v]) => [name, isConnectionRef(v) ? v : REDACTED]),
       )
@@ -30,12 +30,8 @@ export function redactInput(input: Readonly<Record<string, unknown>>): Record<st
   };
 }
 
-function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function redactHeaders(headers: unknown): Record<string, unknown> | undefined {
-  if (!isObject(headers)) return undefined;
+  if (!isJsonObject(headers)) return undefined;
   const safe: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(headers)) {
     safe[name] = CREDENTIAL_HEADER.test(name) ? REDACTED : value;
@@ -45,10 +41,10 @@ function redactHeaders(headers: unknown): Record<string, unknown> | undefined {
 
 /** An agent turn's input carries every tool's literal headers, so they are masked the same way (REQ-286). */
 function redactTools(tools: unknown): Record<string, unknown> | undefined {
-  if (!isObject(tools)) return undefined;
+  if (!isJsonObject(tools)) return undefined;
   return Object.fromEntries(
     Object.entries(tools).map(([name, tool]) => {
-      if (!isObject(tool) || !isObject(tool['request'])) return [name, tool];
+      if (!isJsonObject(tool) || !isJsonObject(tool['request'])) return [name, tool];
       const headers = redactHeaders(tool['request']['headers']);
       return headers === undefined
         ? [name, tool]

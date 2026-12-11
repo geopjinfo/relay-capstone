@@ -273,7 +273,8 @@ export function createStatsRepository(
       }>`
         WITH w AS MATERIALIZED (
           SELECT date_trunc(${bucket}, created_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS start,
-                 status, trigger_type, ai_tokens_used,
+                 status, trigger_type,
+                 greatest(ai_tokens_used - recovery_inherited_ai_tokens, 0) AS ai_tokens_used,
                  extract(epoch FROM finished_at - started_at) * 1000 AS ms
           FROM runs WHERE ${inWindow} AND ${inWs}),
         g AS (

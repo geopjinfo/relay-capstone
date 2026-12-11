@@ -5,6 +5,7 @@ import { markFreshSignIn } from '../app/fresh-sign-in.js';
 import { pendingInvite, rememberInvite } from '../app/pending-invite.js';
 import { Button, buttonClass } from '../components/button.js';
 import { ProviderLink } from '../components/provider-link.js';
+import { AuthFrame, AuthTitle } from './access/auth-frame.js';
 import { useSignInExtras } from '../hooks/use-access.js';
 import { useSignIn } from '../hooks/use-sign-in.js';
 
@@ -122,8 +123,13 @@ export function SignInPage(props: {
   });
 
   return (
-    <main className="mx-auto grid max-w-[28rem] gap-4 px-4 py-8">
-      <h1>Sign in to Relay</h1>
+    <AuthFrame shell="sign-in">
+      <div className="grid gap-1.5">
+        <AuthTitle>Sign in to Relay</AuthTitle>
+        <p className="m-0 text-fg-muted">
+          Runs that finish once, with a person in the loop where it matters.
+        </p>
+      </div>
       {notice !== null && <p role="alert">{notice}</p>}
       {invite !== null && <p>Your invite opens once you&apos;re signed in.</p>}
       {extra !== null && extra.providers.length > 0 && (
@@ -150,7 +156,7 @@ export function SignInPage(props: {
         <div className="grid gap-2">
           {props.methods.oidc && (
             <a
-              className={buttonClass('secondary')}
+              className={buttonClass('secondary', 'w-full')}
               href={OIDC_START_PATH}
               onClick={() => {
                 markFreshSignIn(true);
@@ -160,7 +166,7 @@ export function SignInPage(props: {
             </a>
           )}
           {props.methods.saml === true && (
-            <a className={buttonClass('secondary')} href={SAML_START_PATH}>
+            <a className={buttonClass('secondary', 'w-full')} href={SAML_START_PATH}>
               Sign in with SAML
             </a>
           )}
@@ -188,6 +194,7 @@ export function SignInPage(props: {
             <label htmlFor={ids.email}>Email</label>
             <input
               id={ids.email}
+              className="w-full"
               name="email"
               type="email"
               autoComplete="username"
@@ -204,6 +211,7 @@ export function SignInPage(props: {
             </div>
             <input
               id={ids.password}
+              className="w-full"
               name="password"
               type="password"
               autoComplete="current-password"
@@ -215,6 +223,7 @@ export function SignInPage(props: {
                 <label htmlFor={ids.code}>Authenticator code</label>
                 <input
                   id={ids.code}
+                  className="w-full"
                   name="code"
                   type="text"
                   inputMode="numeric"
@@ -242,6 +251,6 @@ export function SignInPage(props: {
           Use an API token instead
         </Button>
       </p>
-    </main>
+    </AuthFrame>
   );
 }

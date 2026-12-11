@@ -2,6 +2,7 @@ import { Popover } from '@base-ui/react/popover';
 import type { JSX } from 'react';
 import { useView } from '../app/view.js';
 import { glossaryEntry, type GlossaryEntry } from '../copy/copy.js';
+import { POPOVER } from './card.js';
 
 /** A term's sentence, its example and, in the Developer view, the developer term. */
 export function ConceptText(props: { entry: GlossaryEntry }): JSX.Element {
@@ -35,7 +36,7 @@ export function ConceptHelp(props: { term: string }): JSX.Element {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="start" sideOffset={4} className="z-20">
-          <Popover.Popup className="max-w-80 rounded-control border border-border-strong bg-surface p-3 text-sm shadow-popover">
+          <Popover.Popup className={`max-w-80 ${POPOVER}`}>
             <Popover.Title className="m-0 mb-1 text-sm font-semibold">{entry.term}</Popover.Title>
             <ConceptText entry={entry} />
           </Popover.Popup>

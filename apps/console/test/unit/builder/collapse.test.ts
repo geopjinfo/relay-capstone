@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BACK_IN, BACK_OUT, buildGraph, type Graph } from '../../../src/builder/graph-model.js';
-import { branchKey, collapse, pruneCollapsed } from '../../../src/builder/collapse.js';
+import { adjacencyOf, branchKey, collapse, pruneCollapsed } from '../../../src/builder/collapse.js';
 import { definitionOf } from '../../support/definitions.js';
 import { workflowFor } from '../../support/fixtures.js';
 
@@ -201,6 +201,47 @@ describe('builder collapse', () => {
     const graph = collapse(buildGraph(def), new Set([branchKey('c', 'Yes')]));
     expect(chipOf(graph)).toBeUndefined();
     expect(node(graph, 'c')?.data.foldable).toEqual({ No: 1 });
+  });
+
+  it("REQ-315: a chip's link out names its target card as the graph does, not the card's id", () => {
+    const full = buildGraph(
+      definitionOf([
+        ['c', 'condition', 'y', 'absent'],
+        ['y', 'notify', 'absent'],
+      ]),
+    );
+    const graph = collapse(full, new Set([branchKey('c', 'Yes')]));
+    const out = graph.edges.filter((e) => e.source === chipOf(graph)?.id);
+    expect(out).toHaveLength(1);
+    expect(out[0]?.target).toBe('\u0000missing:absent');
+    expect(out[0]?.ariaLabel).toBe('Yes branch of c, hidden, to missing absent');
+  });
+
+  it("REQ-315: a duplicated condition id's later copy has no branch to collapse, so no button name repeats", () => {
+    const full = buildGraph(
+      definitionOf([
+        ['a', 'notify', 'c'],
+        ['c', 'condition', 'y', 'n'],
+        ['y', 'notify', null],
+        ['n', 'notify', null],
+        ['c', 'condition', 'z', 'w'],
+        ['z', 'notify', null],
+        ['w', 'notify', null],
+      ]),
+    );
+    const graph = collapse(full, new Set());
+    // Every link into the id goes to its first card, so a copy is never on a path to fold.
+    expect(node(graph, 'c')?.data.foldable).toEqual({ Yes: 1, No: 1 });
+    expect(node(graph, '\u0000dup:c:1')?.data.foldable).toEqual({});
+    expect(ids(collapse(full, new Set([branchKey('\u0000dup:c:1', 'Yes')])))).toEqual(ids(full));
+  });
+
+  it('REQ-315: the reachability map is built once per edge list and shared across calls', () => {
+    const full = buildGraph(workflowFor('wf_support_triage').definition);
+    const map = adjacencyOf(full.edges);
+    expect(adjacencyOf(full.edges)).toBe(map);
+    expect(map.get('route')?.map((e) => e.data?.branch)).toEqual(['Yes', 'No']);
+    expect(adjacencyOf([...full.edges])).not.toBe(map);
   });
 
   it('REQ-316: an edit forgets a collapsed branch it emptied or removed', () => {

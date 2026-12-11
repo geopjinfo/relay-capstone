@@ -10,8 +10,9 @@ import type {
   EvalSuiteRepository,
   UnitOfWork,
 } from '@relay/db';
-import { canonicalTimeZone, checkCron, nextFireAfter } from '@relay/engine';
+import { canonicalTimeZone, checkCron, isJsonObject, nextFireAfter } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
+import { canonicalJson } from '../lib/canonical-json.js';
 import type { AiRouteService } from './ai-route-service.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
@@ -124,19 +125,6 @@ export interface EvalRunService {
   removeSchedule(name: string, source: AuditSource): Promise<Result<null>>;
 }
 
-const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** JSON text with object keys sorted, so two answers compare by value, not key order. */
-function canonical(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
-  if (isObject(v)) {
-    const keys = Object.keys(v).sort();
-    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
-  }
-  return JSON.stringify(v);
-}
-
 const ratio = (n: number, of: number): number | null => (of === 0 ? null : n / of);
 
 /**
@@ -169,8 +157,8 @@ export function compareResults(
     else if (
       was.outcome !== now.outcome ||
       was.errorCode !== now.errorCode ||
-      canonical(was.output) !== canonical(now.output) ||
-      canonical([...was.mismatched].sort()) !== canonical([...now.mismatched].sort())
+      canonicalJson(was.output) !== canonicalJson(now.output) ||
+      canonicalJson([...was.mismatched].sort()) !== canonicalJson([...now.mismatched].sort())
     )
       changes.push({ caseId: now.caseId, change: 'answer_changed', base: was, head: now });
     else unchanged += 1;
@@ -213,13 +201,13 @@ function percentile(sorted: readonly number[], p: number): number {
  */
 function confusionOf(suite: EvalSuite, results: readonly EvalResult[]): ConfusionMatrix[] {
   const props = suite.outputSchema['properties'];
-  if (!isObject(props)) return [];
+  if (!isJsonObject(props)) return [];
   const byIndex = new Map(results.map((r) => [r.caseIndex, r]));
   const fields = new Set(suite.cases.flatMap((c) => Object.keys(c.expected)));
   const matrices: ConfusionMatrix[] = [];
   for (const field of [...fields].sort()) {
     const prop = Object.hasOwn(props, field) ? props[field] : undefined;
-    const values = isObject(prop) ? prop['enum'] : undefined;
+    const values = isJsonObject(prop) ? prop['enum'] : undefined;
     if (!Array.isArray(values)) continue;
     const enumLabels = values.map((v) => JSON.stringify(v));
     const labels: (string | null)[] = [...enumLabels, null];
@@ -232,7 +220,7 @@ function confusionOf(suite: EvalSuite, results: readonly EvalResult[]): Confusio
       if (!Object.hasOwn(c.expected, field)) return;
       const result = byIndex.get(i);
       if (result === undefined) return;
-      const answered = isObject(result.output) ? result.output[field] : undefined;
+      const answered = isJsonObject(result.output) ? result.output[field] : undefined;
       const row = counts[slot(c.expected[field])];
       const col = slot(answered);
       if (row !== undefined) row[col] = (row[col] ?? 0) + 1;

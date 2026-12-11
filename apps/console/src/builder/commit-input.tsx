@@ -1,6 +1,5 @@
 import { useId, useState, type JSX } from 'react';
-
-const INPUT = 'w-full rounded-control border px-2 py-1';
+import { FIELD_INPUT } from '../components/field.js';
 
 /**
  * A text box that commits on blur or Enter (`live` false) or on every valid keystroke. Text that
@@ -53,7 +52,7 @@ export function Commit(props: {
           onChange={(e) => {
             change(e.target.value);
           }}
-          className={INPUT}
+          className={FIELD_INPUT}
         />
       ) : (
         <input
@@ -65,7 +64,7 @@ export function Commit(props: {
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit(shown.text);
           }}
-          className={INPUT}
+          className={FIELD_INPUT}
         />
       )}
       {problem !== null && (

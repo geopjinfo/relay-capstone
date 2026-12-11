@@ -6,7 +6,10 @@ import type { VisitorStore } from '../../api/demo-visitor-store.js';
 import { parseJsonObject } from '../../app/json-input.js';
 import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
+import { EmptyState } from '../../components/empty-state.js';
 import { Loading } from '../../components/loading.js';
+import { PageHeader } from '../../components/page-header.js';
+import { PANEL_LIST, PANEL_ROW, Panel } from '../../components/panel.js';
 import { StatusChip } from '../../components/status-chip.js';
 import { AddonsPanel } from '../addons/addons-panel.js';
 import { ChaosCounters, EmailOutage, KillWorker } from './chaos-panel.js';
@@ -183,18 +186,23 @@ function StartForm(props: {
   const start = useStartDemoRun(client, workflow.workflow_id, props.onStarted);
   const limited = limitMessage(start.error);
   return (
-    <li className="flex flex-col gap-2 border-b border-border py-3">
-      <h3>{workflow.name}</h3>
-      {workflow.description !== null && <p className="text-fg-muted">{workflow.description}</p>}
+    <li className={`grid gap-2 ${PANEL_ROW}`}>
+      <h3 className="m-0 text-sm font-semibold">{workflow.name}</h3>
+      {workflow.description !== null && (
+        <p className="m-0 text-sm text-fg-muted">{workflow.description}</p>
+      )}
       {showcase !== undefined && (
         <>
-          <p className="text-fg-muted">
+          <p className="m-0 text-xs text-fg-muted">
             AI steps here run on a scripted demo model: it replays this showcase&apos;s sample
             answers, so only the sample inputs get an answer. Any other input fails the AI step.
           </p>
-          <label htmlFor={sampleId}>Sample</label>
+          <label htmlFor={sampleId} className="label-caps text-fg-muted">
+            Sample
+          </label>
           <select
             id={sampleId}
+            className="w-full rounded-control border border-border bg-surface px-2 py-1.5 text-sm"
             value={sampleName}
             onChange={(e) => {
               const picked = showcase.find((s) => s.name === e.target.value);
@@ -210,10 +218,12 @@ function StartForm(props: {
           </select>
         </>
       )}
-      <label htmlFor={inputId}>Input (JSON)</label>
+      <label htmlFor={inputId} className="label-caps text-fg-muted">
+        Input (JSON)
+      </label>
       <textarea
         id={inputId}
-        className="min-h-24 font-mono text-sm"
+        className="min-h-32 w-full rounded-control border border-border bg-surface p-2 font-mono text-xs"
         value={text}
         aria-invalid={input === null}
         aria-describedby={parsed.ok ? undefined : problemId}
@@ -221,7 +231,11 @@ function StartForm(props: {
           setText(e.target.value);
         }}
       />
-      {!parsed.ok && <p id={problemId}>{parsed.message}</p>}
+      {!parsed.ok && (
+        <p id={problemId} className="m-0 text-sm text-danger-text">
+          {parsed.message}
+        </p>
+      )}
       {limited !== null ? (
         <p role="alert">{limited}</p>
       ) : (
@@ -254,6 +268,7 @@ function RunPanel(props: {
   const run = useDemoRun(client, runId);
   const decide = useDecideDemoRun(client, runId);
   const heading = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
   const loaded = run.isSuccess;
   useEffect(() => {
     if (props.focus && loaded) heading.current?.focus();
@@ -262,14 +277,26 @@ function RunPanel(props: {
   if (run.isError) return <ErrorBanner error={run.error} onRetry={() => void run.refetch()} />;
   const { data } = run;
   return (
-    <section aria-label={`Run ${runId}`} className="flex flex-col gap-2">
-      <h2 ref={heading} tabIndex={-1}>
-        {data.workflow_name} <StatusChip status={data.status} labelled />
-      </h2>
-      <ol className="flex flex-col gap-1">
+    <Panel
+      titleId={titleId}
+      ariaLabel={`Run ${runId}`}
+      titleRef={heading}
+      title={
+        <>
+          {data.workflow_name} <StatusChip status={data.status} labelled />
+        </>
+      }
+    >
+      {/* The preview's run frame: numbered step rows on the dot grid, status at the far end. */}
+      <ol className="dot-grid m-0 -mx-4 -mt-4 grid list-none gap-2 border-b border-border bg-subtle p-4">
         {data.steps.map((step) => (
-          <li key={step.step_seq}>
-            {step.step_seq}. {step.node_id} <StatusChip status={step.status} labelled />
+          <li
+            key={step.step_seq}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-border bg-surface px-3 py-2.5 text-sm"
+          >
+            <span className="w-5 font-mono text-xs text-fg-muted">{step.step_seq}.</span>
+            <span className="min-w-0 flex-1 font-medium break-words">{step.node_id}</span>
+            <StatusChip status={step.status} labelled />
           </li>
         ))}
       </ol>
@@ -298,11 +325,11 @@ function RunPanel(props: {
       {props.chaos && (
         <KillWorker client={client} runId={runId} running={data.status === 'running'} />
       )}
-      {data.error !== null && <p>{data.error.message}</p>}
+      {data.error !== null && <p className="m-0 text-sm text-danger-text">{data.error.message}</p>}
       {data.status === 'failed' && (
         <TrialRecover client={client} runId={runId} onOpen={props.onOpen} paused={props.paused} />
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -314,14 +341,24 @@ function RunList(props: {
   const runs = useDemoRuns(props.client);
   if (runs.isPending) return <Loading />;
   if (runs.isError) return <ErrorBanner error={runs.error} onRetry={() => void runs.refetch()} />;
-  if (runs.data.runs.length === 0) return <p>No runs yet. Start one above.</p>;
+  if (runs.data.runs.length === 0)
+    return (
+      <div className="px-4">
+        <EmptyState title="No runs yet">
+          Start one of the sample workflows and it shows here, step by step.
+        </EmptyState>
+      </div>
+    );
   return (
-    <ul aria-label="Your runs" className="flex flex-col gap-1">
+    <ul aria-label="Your runs" className={PANEL_LIST}>
       {runs.data.runs.map((r) => (
-        <li key={r.run_id}>
+        <li
+          key={r.run_id}
+          className={`flex flex-wrap items-center justify-between gap-2 ${PANEL_ROW} ${props.selected === r.run_id ? 'bg-subtle' : ''}`}
+        >
           <Button
             variant="link"
-            className="text-left"
+            className="min-w-0 text-left break-all"
             aria-current={props.selected === r.run_id ? 'true' : undefined}
             onClick={() => {
               props.onSelect(r.run_id);
@@ -349,66 +386,71 @@ function Trial(props: { client: ApiClient }): JSX.Element {
   // Starting runs now would only hold the reset back: it waits for no run to be live (REQ-585).
   const resetting = chaos.data?.orders_resetting === true;
   return (
-    <div className="flex flex-col gap-6">
-      <section aria-labelledby={startId}>
-        <h2 id={startId}>Start a run</h2>
-        {resetting && (
-          <p role="status">
-            The demo is resetting its sample orders, which can each be refunded once. Try again in a
-            moment.
-          </p>
-        )}
-        {workflows.isPending ? (
-          <Loading />
-        ) : workflows.isError ? (
-          <ErrorBanner error={workflows.error} onRetry={() => void workflows.refetch()} />
-        ) : (
-          <ul>
-            {workflows.data.workflows.map((w) => (
-              <StartForm
-                key={w.workflow_id}
-                client={client}
-                workflow={w}
-                onStarted={(id) => {
-                  setFocusRun(false);
-                  setSelected(id);
-                }}
-                paused={resetting}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
-      <section aria-labelledby={runsId}>
-        <h2 id={runsId}>Your runs</h2>
-        <RunList
-          client={client}
-          selected={selected}
-          onSelect={(id) => {
-            setFocusRun(false);
-            setSelected(id);
-          }}
-        />
-      </section>
-      {selected !== null && (
-        // Keyed, so a kill's message and state never carry over to another run.
-        <RunPanel
-          key={selected}
-          client={client}
-          runId={selected}
-          chaos={chaos.data !== undefined && chaos.data.kill_available !== false}
-          onOpen={(id) => {
-            setFocusRun(true);
-            setSelected(id);
-          }}
-          paused={resetting}
-          focus={focusRun}
-        />
-      )}
-      {chaos.data !== undefined && <ChaosCounters stats={chaos.data} />}
-      {chaos.data?.email_down_until !== undefined && (
-        <EmailOutage client={client} downUntil={chaos.data.email_down_until} />
-      )}
+    <div className="grid gap-4">
+      {/* Forms and the run list on the left; the open run and its proof beside them. */}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="grid min-w-0 gap-4">
+          <Panel titleId={startId} title="Start a run" flush>
+            {resetting && (
+              <p role="status" className="m-0 border-b border-border px-4 py-3 text-sm">
+                The demo is resetting its sample orders, which can each be refunded once. Try again
+                in a moment.
+              </p>
+            )}
+            {workflows.isPending ? (
+              <Loading />
+            ) : workflows.isError ? (
+              <ErrorBanner error={workflows.error} onRetry={() => void workflows.refetch()} />
+            ) : (
+              <ul className={PANEL_LIST}>
+                {workflows.data.workflows.map((w) => (
+                  <StartForm
+                    key={w.workflow_id}
+                    client={client}
+                    workflow={w}
+                    onStarted={(id) => {
+                      setFocusRun(false);
+                      setSelected(id);
+                    }}
+                    paused={resetting}
+                  />
+                ))}
+              </ul>
+            )}
+          </Panel>
+          <Panel titleId={runsId} title="Your runs" flush>
+            <RunList
+              client={client}
+              selected={selected}
+              onSelect={(id) => {
+                setFocusRun(false);
+                setSelected(id);
+              }}
+            />
+          </Panel>
+        </div>
+        <div className="grid min-w-0 gap-4">
+          {selected !== null && (
+            // Keyed, so a kill's message and state never carry over to another run.
+            <RunPanel
+              key={selected}
+              client={client}
+              runId={selected}
+              chaos={chaos.data !== undefined && chaos.data.kill_available !== false}
+              onOpen={(id) => {
+                setFocusRun(true);
+                setSelected(id);
+              }}
+              paused={resetting}
+              focus={focusRun}
+            />
+          )}
+          {chaos.data !== undefined && <ChaosCounters stats={chaos.data} />}
+          {chaos.data?.email_down_until !== undefined && (
+            <EmailOutage client={client} downUntil={chaos.data.email_down_until} />
+          )}
+        </div>
+      </div>
       {/* Only where the server offers them (REQ-653); a 404 leaves the panel out. */}
       <AddonsPanel client={client} base="/demo/addons" />
     </div>
@@ -424,6 +466,7 @@ export function TryPage(props: { client: ApiClient; visitors: VisitorStore }): J
   const { client, visitors } = props;
   const token = useSyncExternalStore(visitors.subscribe, visitors.get);
   const join = useJoinTrial(client, visitors);
+  const titleId = useId();
   const queryClient = useQueryClient();
   useEffect(() => {
     document.title = 'Try Relay';
@@ -434,9 +477,9 @@ export function TryPage(props: { client: ApiClient; visitors: VisitorStore }): J
   }, [token, queryClient]);
   const closed = join.error instanceof ApiError && join.error.status === 404;
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-4 p-6">
-      <h1>Try Relay</h1>
-      <p>
+    <main className="mx-auto grid max-w-7xl content-start gap-4 p-4 sm:p-6">
+      <PageHeader titleId={titleId} title="Try Relay" eyebrow="Showcase · Demo instance" />
+      <p className="m-0 -mt-4 max-w-prose text-sm text-fg-muted">
         Start one of the sample workflows, watch it run step by step, and approve or reject it when
         it stops for a decision. Everything runs on sample data with a simulated AI, and you only
         see the runs you started.
@@ -468,5 +511,3 @@ export function TryPage(props: { client: ApiClient; visitors: VisitorStore }): J
     </main>
   );
 }
-
-export default TryPage;

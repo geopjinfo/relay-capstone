@@ -75,6 +75,7 @@ it.each([
     const service = createMembersService({
       workspaceId: 'workspace',
       lifetimesFor: () => Promise.resolve({ idleSeconds: 60, absoluteSeconds: 3_600 }),
+      verifiedSignIn: true,
       uow: { transaction: (run) => run(repos) },
     });
 
@@ -163,6 +164,7 @@ describe('plan member limits (REQ-752)', () => {
     const service = createMembersService({
       workspaceId: 'workspace',
       lifetimesFor: () => Promise.resolve({ idleSeconds: 60, absoluteSeconds: 3_600 }),
+      verifiedSignIn: true,
       uow: { transaction: (run) => run(repos) },
       ...(planLimits ? { planLimits: { log } } : {}),
     });

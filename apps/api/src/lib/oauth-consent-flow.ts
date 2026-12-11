@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { newToken, pkceChallenge } from './tokens.js';
 import { z } from 'zod';
 import { cookieFrom } from './session-token.js';
 
@@ -34,7 +34,7 @@ const flowValue = z.tuple([
     .transform(Number),
 ]);
 
-const random43 = () => randomBytes(32).toString('base64url');
+const random43 = () => newToken();
 
 /** A new flow for one connection version: random state and a PKCE verifier (RFC 7636). */
 export function newConsentFlow(name: string, version: number): ConsentFlow {
@@ -43,7 +43,7 @@ export function newConsentFlow(name: string, version: number): ConsentFlow {
 
 /** The S256 challenge the provider gets in place of the verifier. */
 export function codeChallenge(verifier: string): string {
-  return createHash('sha256').update(verifier, 'ascii').digest('base64url');
+  return pkceChallenge(verifier);
 }
 
 export function consentFlowCookie(flow: ConsentFlow, nowMs: number): string {

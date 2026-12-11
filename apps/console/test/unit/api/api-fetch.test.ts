@@ -31,7 +31,7 @@ describe('apiFetch', () => {
   it('REQ-038: sends the Bearer token and a request id on every call', async () => {
     const { client, calls } = setup({ 'GET /workflows': () => json(200, []) });
     const res = await client.request<unknown[]>('/workflows');
-    expect(res).toEqual({ status: 200, body: [] });
+    expect(res).toEqual({ status: 200, body: [], raw: '[]' });
     expect(calls[0]?.headers.get('authorization')).toBe('Bearer tok-123');
     expect(calls[0]?.headers.get('x-request-id')).toBe('req-1');
   });
@@ -236,6 +236,7 @@ describe('apiFetch', () => {
     expect(await client.request('/x', { method: 'POST' })).toEqual({
       status: 204,
       body: undefined,
+      raw: '',
     });
   });
 

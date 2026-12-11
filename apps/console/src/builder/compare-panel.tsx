@@ -8,9 +8,9 @@ import { DiffGraph } from '../graph/graph-view.js';
 import { useVersionDefinition, useVersions } from '../hooks/use-workflow-console.js';
 import { diffGraph } from './diff-graph.js';
 import { RestoreContext } from './step-card.js';
+import { FILTER_LABEL } from '../components/field.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
-const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 
 /**
@@ -77,7 +77,7 @@ function Comparison(props: {
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-end gap-3">
-        <label className={LABEL}>
+        <label className={FILTER_LABEL}>
           Version
           <select
             className={CONTROL}

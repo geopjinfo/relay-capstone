@@ -17,6 +17,11 @@ import {
 } from '@relay/engine';
 import { LiveModelRefusal, simulateRequest, type LiveModel } from '@relay/sandbox';
 import { z } from 'zod';
+import {
+  SIMULATION_CODE_RUNS,
+  SIMULATION_EPOCH_MS,
+  cappedCodeRunner,
+} from './lib/simulation-code.js';
 import { LiveAnswer, type LiveCall, type SimulationMessage } from './sandbox-worker.js';
 
 const port = parentPort;
@@ -212,8 +217,8 @@ const result = await simulateRequest(catalog, input, {
               nodes: EXTENSION_TYPES.nodes.filter((t) => !omitNodeTypes.includes(t)),
             },
           ),
-          runner: sandboxCodeRunner,
-          runCreatedAtMs: Date.now(),
+          runner: cappedCodeRunner(sandboxCodeRunner, SIMULATION_CODE_RUNS),
+          runCreatedAtMs: SIMULATION_EPOCH_MS,
           operations: new Map(operations.found),
           unreadOperations: new Map(operations.unread),
         },

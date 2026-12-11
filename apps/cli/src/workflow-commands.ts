@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { REDACTED } from '@relay/contract';
+import { CREDENTIAL_HEADER, REDACTED } from '@relay/contract';
 import { createRelayClient, type RelayClient } from '@relay/sdk';
 import {
   ApiFailure,
@@ -75,8 +75,28 @@ async function definitionFile(file: string): Promise<Record<string, unknown>> {
   return jsonObject(await readFile(file, 'utf8'), file);
 }
 
-const hasRealSecret = (definition: DefinitionBody): boolean =>
-  definition.trigger.secret !== undefined && definition.trigger.secret !== REDACTED;
+/**
+ * What the file sets in clear that a restore without versions keeps (#257): the trigger secret and
+ * any credential header on a node, since the server fills only `[Redacted]` values from the row.
+ */
+function realSecrets(definition: DefinitionBody): string[] {
+  const found: string[] = [];
+  if (definition.trigger.secret !== undefined && definition.trigger.secret !== REDACTED) {
+    found.push('its trigger secret is');
+  }
+  for (const node of definition.nodes) {
+    const params: unknown = node.params;
+    if (typeof params !== 'object' || params === null || !('headers' in params)) continue;
+    const { headers } = params;
+    if (typeof headers !== 'object' || headers === null) continue;
+    for (const [name, value] of Object.entries(headers)) {
+      if (CREDENTIAL_HEADER.test(name) && typeof value === 'string' && value !== REDACTED) {
+        found.push(`node ${node.id}'s ${name} header is`);
+      }
+    }
+  }
+  return found;
+}
 
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -299,7 +319,7 @@ async function restoreServing(
   before: Extract<Remote, { kind: 'serving' }>,
   workflowId: string,
   failure: ApiFailure,
-  newSecret: boolean,
+  newSecrets: readonly string[],
 ): Promise<ApiFailure> {
   const path = { workflowId };
   const lines = [...failure.lines];
@@ -327,9 +347,11 @@ async function restoreServing(
       if (again.data === undefined) throw apiFailure(again.response.status, again.error);
     }
     lines.push(`restored ${workflowId}${versionText(before.version)}, which served before`);
-    if (before.version === null && newSecret) {
-      // Without versions the restore keeps what's stored now, which is the file's secret.
-      lines.push(`  its trigger secret is the one in the file, not the one that served before`);
+    if (before.version === null) {
+      // Without versions the restore keeps what's stored now, which is the file's secrets.
+      for (const what of newSecrets) {
+        lines.push(`  ${what} the one in the file, not the one that served before`);
+      }
     }
   } catch (err) {
     if (!(err instanceof ApiFailure || err instanceof TypeError)) throw err;
@@ -405,7 +427,7 @@ export async function deployDefinition(
         ? published
         : apiFailure(published.response.status, published.error);
     throw remote.kind === 'serving'
-      ? await restoreServing(client, remote, workflowId, failure, hasRealSecret(local))
+      ? await restoreServing(client, remote, workflowId, failure, realSecrets(local))
       : failure;
   }
   for (const w of published.data.warnings ?? []) io.out(`warning ${w.code}: ${w.message}`);

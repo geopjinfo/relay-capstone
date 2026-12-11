@@ -8,7 +8,7 @@ import {
   OperatorOrgListQuery,
   OperatorOrgParams,
   OperatorSuspendRequest,
-  SupportGrantHistory,
+  SupportGrantHistoryPage,
   SupportGrantHistoryQuery,
   SupportRunDetail,
   SupportRunList,
@@ -169,10 +169,10 @@ export function operatorRoutes(
             tags,
             description:
               "The organization's support-access grants, newest first: who granted each, when, " +
-              'until when, whether it was revoked, and its state now.',
+              'until when, whether it was revoked, and its state now. Paged by cursor.',
             params: OperatorOrgParams,
             querystring: SupportGrantHistoryQuery,
-            response: { 200: SupportGrantHistory, ...ERRORS },
+            response: { 200: SupportGrantHistoryPage, ...ERRORS },
           },
         },
         async (req, reply) =>

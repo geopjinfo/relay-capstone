@@ -29,6 +29,7 @@ if (config.packDir !== undefined) {
 try {
   const result = await migrateAndSeed({
     databaseUrl: config.databaseUrl,
+    ...(config.profile === undefined ? {} : { profile: config.profile }),
     ...(config.demoKey === undefined ? {} : { demoKey: config.demoKey }),
     ...(config.byok === undefined
       ? {}

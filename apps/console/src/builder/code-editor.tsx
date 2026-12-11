@@ -6,6 +6,7 @@ import { caretPosition, indentText, inferSchema, inputHints } from './code-step.
 import type { DataSource } from './data-sources.js';
 import type { NodeDef } from './edits.js';
 import type { Issue } from './issues.js';
+import { FIELD_CODE } from '../components/field.js';
 
 export type CodeStepEvent = Extract<SimulationEvent, { type: 'step' }>;
 
@@ -23,9 +24,6 @@ export interface CodeRun {
   readonly onRun: () => void;
   readonly busy: boolean;
 }
-
-const BOX =
-  'w-full rounded-control border px-2 py-1 font-mono text-xs leading-5 [tab-size:2] whitespace-pre';
 
 // The step event's input is the step's resolved params; the code itself gets their `input`.
 function resolvedInput(last: CodeStepEvent | null): unknown {
@@ -116,7 +114,7 @@ export function CodeEditor(props: {
           setTabMoves(false);
           props.onLeave();
         }}
-        className={BOX}
+        className={`w-full leading-5 [tab-size:2] whitespace-pre ${FIELD_CODE}`}
       />
       <p id={helpId} className="m-0 flex flex-wrap justify-between gap-2 text-xs text-fg-muted">
         <span>

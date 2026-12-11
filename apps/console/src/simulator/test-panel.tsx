@@ -29,9 +29,9 @@ import {
 } from './simulation.js';
 import { caseFromRun, sendingNodes, TEST_CASE_NAME } from './test-case-draft.js';
 import { useStoredTestData, useTestCalls } from './use-test-data.js';
+import { FIELD_CODE } from '../components/field.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
-const FIELD = 'rounded-control border px-2 py-1 font-mono text-xs';
 const NO_AI: AiSetting = { custom: false, answerText: '{}', malformedOnce: false };
 
 export interface SimulationResult {
@@ -104,7 +104,7 @@ function AiChoice(props: {
             onChange={(e) => {
               onChange({ ...value, answerText: e.target.value });
             }}
-            className={FIELD}
+            className={FIELD_CODE}
           />
         </label>
       )}
@@ -161,15 +161,28 @@ export function TestPanel(props: {
   // Off on every page load: each live run costs money, so it is opted into, never remembered.
   const [realModel, setRealModel] = useState(false);
   const realModelId = useId();
-  // Pins write through only once the store has answered; until then they're page state.
-  const pinStore = stored.query.isSuccess ? storeId : null;
-  // Saved pins replace the page's own whenever they're read: after a pin write, they agree.
+  const titleId = useId();
+  const pinsTitleId = useId();
+  const resultTitleId = useId();
+  // Pins write through once the store has answered once; a later failed refresh keeps its last
+  // good data, so writes (an unpin included) keep going. Until then they're page state.
   const storedPins = stored.query.data?.pins;
-  const [seenPins, setSeenPins] = useState(storedPins);
-  if (storedPins !== seenPins) {
-    setSeenPins(storedPins);
-    if (storedPins !== undefined) setSettings((s) => ({ ...s, pins: storedPins }));
-  }
+  const pinStore = storedPins === undefined ? null : storeId;
+  // The page's own pin changes laid over the saved ones (null is an unpin). An entry goes once a
+  // good read has the saved pins agreeing with it, so until then a failed write still shows.
+  const [edits, setEdits] = useState<Readonly<Record<string, Record<string, unknown> | null>>>({});
+  const pins = useMemo(() => {
+    const all: Record<string, Record<string, unknown>> = { ...storedPins };
+    for (const [node, data] of Object.entries(edits)) {
+      if (data === null) Reflect.deleteProperty(all, node);
+      else all[node] = data;
+    }
+    return all;
+  }, [storedPins, edits]);
+  // Changes whose write hasn't succeeded: tried again after every good read.
+  const unsynced = useRef(new Map<string, Record<string, unknown> | null>());
+  // Changes written but not yet seen in a good read.
+  const written = useRef(new Map<string, Record<string, unknown> | null>());
   const [playing, setPlaying] = useState(false);
   // A pressed button that goes away (Clear, Pin, Unpin) hands focus to a heading that stays.
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -183,7 +196,8 @@ export function TestPanel(props: {
     setFocusTo((f) => ({ target, n: (f?.n ?? 0) + 1 }));
   };
   const [saving, setSaving] = useState(false);
-  const [savedNote, setSavedNote] = useState('');
+  // Each save adds a new element to the live region, so every save is announced, not just the first.
+  const [savedCount, setSavedCount] = useState(0);
   const [sampleName, setSampleName] = useState('');
   const [personal, setPersonal] = useState(true);
   const sampleId = useId();
@@ -204,17 +218,21 @@ export function TestPanel(props: {
   const [problem, setProblem] = useState<{ error: unknown } | { message: string } | null>(null);
   const triggerId = useId();
   const pending = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
+  // Aborted when the panel goes away, so saves and reads in flight don't outlive it.
+  const life = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const own = new AbortController();
+    life.current = own;
+    return () => {
+      own.abort();
       pending.current?.abort();
-    },
-    [],
-  );
+    };
+  }, []);
 
   /** True once a result is on screen; false when the run didn't start or failed. */
   const run = async (mode: TestMode): Promise<boolean> => {
     if (busy) return false;
-    const built = buildRequest(definition, settings, mode);
+    const built = buildRequest(definition, { ...settings, pins }, mode);
     const live = realModel && liveOffered && aiSteps(definition).length > 0;
     if (!built.ok) {
       setProblem({ message: built.message });
@@ -225,7 +243,7 @@ export function TestPanel(props: {
     setBusy(true);
     setProblem(null);
     // A note about an earlier save would read as if it described this run.
-    setSavedNote('');
+    setSavedCount(0);
     try {
       const events = live
         ? await calls.simulateLive(built.body, controller.signal)
@@ -279,25 +297,64 @@ export function TestPanel(props: {
     try {
       await what();
     } catch (error) {
-      setProblem({ error });
+      if (life.current?.signal.aborted !== true) setProblem({ error });
     }
   };
-  const setPin = (node: string, data: Record<string, unknown> | null): void => {
-    setSettings((s) => {
-      const pins = Object.fromEntries(Object.entries(s.pins).filter(([id]) => id !== node));
-      return { ...s, pins: data === null ? pins : { ...pins, [node]: data } };
-    });
+  // Pins being written, one request at a time each: a change made meanwhile is picked up by the
+  // running loop, so an older write can never land after a newer one.
+  const writing = useRef(new Set<string>());
+  const writePin = async (store: string, node: string): Promise<void> => {
+    if (writing.current.has(node)) return;
+    writing.current.add(node);
+    try {
+      for (let data = unsynced.current.get(node); data !== undefined;) {
+        try {
+          if (data === null) await calls.deletePin(store, node, life.current?.signal);
+          else await calls.putPin(store, node, data, life.current?.signal);
+          if (unsynced.current.get(node) === data) {
+            unsynced.current.delete(node);
+            written.current.set(node, data);
+          }
+          if (await stored.refresh(life.current?.signal)) {
+            // Saved pins now include every write so far; drop the page's copies unless changed since.
+            const seen = new Map(written.current);
+            written.current.clear();
+            setEdits((e) => {
+              const rest = { ...e };
+              for (const [id, d] of seen) if (rest[id] === d) Reflect.deleteProperty(rest, id);
+              return rest;
+            });
+          }
+        } catch (error) {
+          if (life.current?.signal.aborted === true) return;
+          setProblem({ error });
+        }
+        const next = unsynced.current.get(node);
+        // A failed write stays unsynced for the next good read; only a newer change goes on now.
+        data = next === data ? undefined : next;
+      }
+    } finally {
+      writing.current.delete(node);
+    }
+  };
+  // Whatever isn't saved is written after every good read, one pin at a time, so a failure
+  // neither holds back the others nor is forgotten.
+  const { dataUpdatedAt } = stored.query;
+  useEffect(() => {
     if (pinStore === null) return;
-    void attempt(async () => {
-      if (data === null) await calls.deletePin(pinStore, node);
-      else await calls.putPin(pinStore, node, data);
-      await stored.refresh();
-    });
+    for (const node of unsynced.current.keys()) void writePin(pinStore, node);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new read retries
+  }, [dataUpdatedAt]);
+  const setPin = (node: string, data: Record<string, unknown> | null): void => {
+    setEdits((e) => ({ ...e, [node]: data }));
+    if (storeId === null) return;
+    unsynced.current.set(node, data);
+    if (pinStore !== null) void writePin(pinStore, node);
   };
   const loadSample = (id: string): void => {
     if (storeId === null || id === '') return;
     void attempt(async () => {
-      const sample = await calls.getSample(storeId, id);
+      const sample = await calls.getSample(storeId, id, life.current?.signal);
       setSettings((s) => ({ ...s, triggerText: JSON.stringify(sample.data, null, 2) }));
     });
   };
@@ -319,18 +376,18 @@ export function TestPanel(props: {
       return;
     }
     const data = built.body.trigger?.body ?? {};
-    setSavedNote('');
+    setSavedCount(0);
     setSaving(true);
     void attempt(async () => {
       try {
-        await calls.createSample(storeId, {
-          name: sampleName.trim(),
-          data,
-          contains_personal_data: personal,
-        });
+        await calls.createSample(
+          storeId,
+          { name: sampleName.trim(), data, contains_personal_data: personal },
+          life.current?.signal,
+        );
         setSampleName('');
-        setSavedNote(`Saved the sample.`);
-        await stored.refresh();
+        setSavedCount((n) => n + 1);
+        await stored.refresh(life.current?.signal);
       } finally {
         setSaving(false);
       }
@@ -404,15 +461,13 @@ export function TestPanel(props: {
     if (result !== null) onResult({ ...result, shown: Math.min(result.shown + 1, total) });
   });
 
-  const pinned = Object.keys(settings.pins).filter((id) =>
-    definition.nodes.some((n) => n.id === id),
-  );
+  const pinned = Object.keys(pins).filter((id) => definition.nodes.some((n) => n.id === id));
   const ais = aiSteps(definition);
   const liveOn = realModel && liveOffered && ais.length > 0;
   const gates = approvalSteps(definition);
   return (
-    <section aria-labelledby="simulation-title" className="grid gap-3 rounded-control border p-3">
-      <h2 id="simulation-title" ref={titleRef} tabIndex={-1} className="m-0 text-base">
+    <section aria-labelledby={titleId} className="grid gap-3 rounded-control border p-3">
+      <h2 id={titleId} ref={titleRef} tabIndex={-1} className="m-0 text-base">
         Simulation
       </h2>
       <p className="m-0 text-sm text-fg-muted">{SIMULATION_NOTICE}</p>
@@ -424,8 +479,9 @@ export function TestPanel(props: {
           value={settings.triggerText}
           onChange={(e) => {
             setSettings((s) => ({ ...s, triggerText: e.target.value }));
+            setSavedCount(0);
           }}
-          className={FIELD}
+          className={FIELD_CODE}
         />
       </label>
       {storeId !== null && (stored.query.data?.triggers.length ?? 0) > 0 && (
@@ -458,6 +514,7 @@ export function TestPanel(props: {
               maxLength={120}
               onChange={(e) => {
                 setSampleName(e.target.value);
+                setSavedCount(0);
               }}
               className="rounded-control border px-2 py-1"
             />
@@ -476,7 +533,7 @@ export function TestPanel(props: {
             Save as a sample
           </Button>
           <span aria-live="polite" className="text-xs">
-            {savedNote}
+            {savedCount > 0 && <span key={savedCount}>Saved the sample.</span>}
           </span>
         </div>
       )}
@@ -489,14 +546,14 @@ export function TestPanel(props: {
           }}
           onCaptured={(id) => {
             void attempt(async () => {
-              await stored.refresh();
-              const sample = await calls.getSample(storeId, id);
+              await stored.refresh(life.current?.signal);
+              const sample = await calls.getSample(storeId, id, life.current?.signal);
               setSettings((s) => ({ ...s, triggerText: JSON.stringify(sample.data, null, 2) }));
             });
           }}
         />
       )}
-      {storeId !== null && stored.query.isError && (
+      {storeId !== null && stored.query.isError && stored.query.data === undefined && (
         <p className="m-0 text-sm text-fg-muted">
           {"Saved samples and pins didn't load, so pins last only while this page is open."}
         </p>
@@ -550,8 +607,8 @@ export function TestPanel(props: {
           />
         ))}
       {pinned.length > 0 && (
-        <section aria-labelledby="simulation-pins" className="grid gap-1">
-          <h3 id="simulation-pins" ref={pinsRef} tabIndex={-1} className="m-0 text-sm">
+        <section aria-labelledby={pinsTitleId} className="grid gap-1">
+          <h3 id={pinsTitleId} ref={pinsRef} tabIndex={-1} className="m-0 text-sm">
             Pinned outputs
           </h3>
           <p className="m-0 text-xs text-fg-muted">
@@ -647,8 +704,8 @@ export function TestPanel(props: {
           </p>
         ))}
       {result !== null && (
-        <section aria-labelledby="simulation-result" className="grid gap-2">
-          <h3 id="simulation-result" className="m-0 text-sm">
+        <section aria-labelledby={resultTitleId} className="grid gap-2">
+          <h3 id={resultTitleId} className="m-0 text-sm">
             Simulation result
           </h3>
           {stale && (
@@ -733,7 +790,7 @@ export function TestPanel(props: {
                 {describeEvent(e)}
                 {e.type === 'step' &&
                   pinnableOutput(e) !== null &&
-                  !Object.hasOwn(settings.pins, e.node_id) && (
+                  !Object.hasOwn(pins, e.node_id) && (
                     <Button
                       variant="ghost"
                       className={`${SMALL} ml-2`}

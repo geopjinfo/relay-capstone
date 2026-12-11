@@ -100,6 +100,61 @@ describe('trustdesk http shell', () => {
     }
   });
 
+  it("REQ-540: Fastify's own 4xx answer a fixed message per status, never the parser's", async () => {
+    // Signed in, so the body reaches the parser instead of stopping at the bearer check.
+    const open = buildApp({
+      logger: silent,
+      version: '0.0.0',
+      tickets,
+      kb,
+      policy,
+      desk,
+      tools,
+      guard: { ...guard, authorize: () => Promise.resolve(undefined) },
+    });
+    apps.push(open);
+    const badJson = await open.inject({
+      method: 'POST',
+      url: '/guard/check',
+      headers: { 'content-type': 'application/json' },
+      payload: '{"text": "sk-live-secret',
+    });
+    expect([badJson.statusCode, badJson.json()]).toEqual([
+      400,
+      { error: { code: 'invalid_request', message: 'the request is malformed or invalid' } },
+    ]);
+    const tooLarge = await open.inject({
+      method: 'POST',
+      url: '/guard/check',
+      headers: { 'content-type': 'application/json' },
+      payload: 'x'.repeat(BODY_LIMIT_BYTES + 1),
+    });
+    expect([tooLarge.statusCode, tooLarge.json()]).toEqual([
+      413,
+      { error: { code: 'request_too_large', message: 'the request body is too large' } },
+    ]);
+    const wrongType = await open.inject({
+      method: 'POST',
+      url: '/guard/check',
+      headers: { 'content-type': 'application/xml' },
+      payload: '<text>sk-live-secret</text>',
+    });
+    expect([wrongType.statusCode, wrongType.json()]).toEqual([
+      415,
+      { error: { code: 'invalid_request', message: 'the content type is not supported' } },
+    ]);
+    // A schema failure names the field, not its value, so its message is kept.
+    const invalid = await open.inject({
+      method: 'POST',
+      url: '/guard/check',
+      payload: { text: 7 },
+    });
+    expect(invalid.statusCode).toBe(400);
+    const { message } = invalid.json<{ error: { message: string } }>().error;
+    expect(message).not.toBe('the request is malformed or invalid');
+    expect(message).toContain('text');
+  });
+
   it('REQ-540: serves its OpenAPI document, and the committed openapi.json matches it', async () => {
     const res = await app().inject({ method: 'GET', url: '/openapi.json' });
     expect(res.statusCode).toBe(200);

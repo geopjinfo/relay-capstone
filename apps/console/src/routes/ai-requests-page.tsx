@@ -4,9 +4,11 @@ import type { AiRequestEntry } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import {
   AI_NAME_MAX,
+  NO_AI_REQUEST_FILTER,
   TRACE_MAX,
   aiRequestFilterSearch,
   aiRequestParams,
+  aiRequestsHref,
   formatMicros,
   isAiRequestFiltered,
   parseAiRequestFilter,
@@ -38,25 +40,10 @@ const CELL =
   'max-md:before:shrink-0 max-md:before:text-fg-muted max-md:before:content-[attr(data-label)]';
 const NONE = '—';
 
-const CLEARED: AiRequestFilter = {
-  route: null,
-  connection: null,
-  model: null,
-  status: null,
-  fallback: null,
-  range: null,
-  run: null,
-  step: null,
-  trace: null,
-};
-
 const FALLBACK_OPTIONS = [
   { value: 'yes', label: 'Fell back' },
   { value: 'no', label: 'No fallback' },
 ] as const;
-
-export const pageHref = (filter: AiRequestFilter): string =>
-  `#/ai/requests${stringifySearch({ ...aiRequestFilterSearch(filter) })}`;
 
 function tokens(row: AiRequestEntry): string {
   if (row.prompt_tokens === null && row.completion_tokens === null) return NONE;
@@ -150,7 +137,11 @@ function AiRequestRow(props: {
             <a
               className="block font-sans"
               // Every call in the trace, so only the time window carries over.
-              href={pageHref({ ...CLEARED, range: props.filter.range, trace: row.trace_id })}
+              href={aiRequestsHref({
+                ...NO_AI_REQUEST_FILTER,
+                range: props.filter.range,
+                trace: row.trace_id,
+              })}
             >
               <span className="visually-hidden">Calls in</span> trace {row.trace_id}
             </a>
@@ -185,7 +176,7 @@ function AiRequestRow(props: {
 export function AiRequestTable(props: {
   requests: readonly AiRequestEntry[];
   filter: AiRequestFilter;
-  /** Owners and admins of the default workspace: each row can show its stored text (REQ-424). */
+  /** Owners and admins: each row can show its stored text from this workspace (REQ-424). */
   canReadContent?: boolean;
 }): JSX.Element {
   return (
@@ -384,7 +375,7 @@ export function AiRequestLog(props: {
               <Button
                 variant="link"
                 onClick={() => {
-                  onChange(CLEARED);
+                  onChange(NO_AI_REQUEST_FILTER);
                 }}
               >
                 Clear filters

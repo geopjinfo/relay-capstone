@@ -5,7 +5,7 @@ import { Button } from '../components/button.js';
 import { QrCode } from '../components/qr-code.js';
 import { Time } from '../components/time.js';
 import { useTotp } from '../hooks/use-account.js';
-import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
+import { SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
 
 const CODE = /^[0-9]{6}$/;
 
@@ -235,11 +235,29 @@ export function TwoStepCard({ account }: { account: Account }): JSX.Element {
     if (was.current !== account.totp_enabled) heading.current?.focus();
     was.current = account.totp_enabled;
   }, [account.totp_enabled]);
+  // Drawn inside the account page's "Password and two-step sign-in" panel (D-2485).
   return (
-    <section aria-labelledby={`${id}-h`} className={SETTINGS_CARD}>
-      <h2 id={`${id}-h`} ref={heading} tabIndex={-1} className="m-0 text-base outline-none">
-        Two-step sign-in
-      </h2>
+    <div className="grid gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+        <div className="min-w-0">
+          <h3
+            id={`${id}-h`}
+            ref={heading}
+            tabIndex={-1}
+            className="m-0 text-sm font-semibold outline-none"
+          >
+            Two-step sign-in
+          </h3>
+          <p className="m-0 text-sm text-fg-muted">Authenticator app (TOTP)</p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-control border border-border bg-subtle px-1.5 text-xs">
+          <span
+            aria-hidden="true"
+            className={`size-1.5 rounded-control ${account.totp_enabled ? 'bg-success-solid' : 'bg-fg-subtle'}`}
+          />
+          {account.totp_enabled ? 'On' : 'Off'}
+        </span>
+      </div>
       {account.totp_enabled && account.totp_required ? (
         // Single mode, or an org shared with others: the api refuses to turn it off.
         <p className="m-0">
@@ -263,6 +281,6 @@ export function TwoStepCard({ account }: { account: Account }): JSX.Element {
           set a password above first.
         </p>
       )}
-    </section>
+    </div>
   );
 }

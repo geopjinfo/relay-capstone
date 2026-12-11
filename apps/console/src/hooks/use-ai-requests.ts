@@ -58,8 +58,9 @@ export function useAiRequests(params: URLSearchParams): AiRequestHistory {
 }
 
 /**
- * The gateway's capture setting (REQ-424), read only for owners and admins: anyone else gets a
- * 403, and a workspace other than the default a 404. The default retry never repeats a 4xx.
+ * This workspace's capture setting on the gateway (REQ-424), read only for owners and admins:
+ * anyone else gets a 403, and an api from before part five a 404 outside the default workspace.
+ * The default retry never repeats a 4xx.
  */
 export function useAiCapture(enabled: boolean) {
   const { client } = useApi();

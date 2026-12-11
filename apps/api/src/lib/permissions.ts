@@ -1,4 +1,10 @@
-import type { ApiKeyScope, GrantRole, ProjectGrantRole, WorkspaceRole } from '@relay/contract';
+import type {
+  ApiKeyScope,
+  GrantRole,
+  OrgRole,
+  ProjectGrantRole,
+  WorkspaceRole,
+} from '@relay/contract';
 
 /**
  * Everything a platform route can do (REQ-213). A route names one action; `can` is the only
@@ -160,7 +166,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   // Any member links their own account; the decision itself checks approvals:decide.
   'slack:link': 'viewer',
   'teams:link': 'viewer',
-  // TODO(REQ-733): use the org owner role once org roles exist; single mode has one workspace per org.
+  // Multi mode also needs the org owner role; checked in the session prehandler (D-2664).
   'billing:manage': 'owner',
 };
 
@@ -267,6 +273,11 @@ export interface AccessResolver {
   readonly workspaceId: string;
   /** The user's role and grants there, read on every request; null for a non-member. */
   accessOf(userId: string): Promise<MemberAccess | null>;
+  /**
+   * The user's org role for that workspace, read on every request; null for a non-member. Only
+   * multi-mode billing reads it, and a resolver without it is refused there.
+   */
+  orgRoleOf?(userId: string): Promise<OrgRole | null>;
   /** The workflow a run or an approval belongs to; null when there is none. */
   workflowOf(kind: 'run' | 'approval', id: string): Promise<string | null>;
 }

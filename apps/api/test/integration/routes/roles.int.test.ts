@@ -10,6 +10,7 @@ import {
 import {
   createAccessRepository,
   createAuditRepository,
+  createMembersRepository,
   createSessionRepository,
   createUnitOfWork,
   createUserRepository,
@@ -52,6 +53,7 @@ const access = () =>
     uow: createUnitOfWork(h.db, (ex) => ({
       users: createUserRepository(ex),
       access: createAccessRepository(ex, DEFAULT_SCOPE),
+      members: createMembersRepository(ex, DEFAULT_SCOPE),
       audit: createAuditRepository(ex),
     })),
   });

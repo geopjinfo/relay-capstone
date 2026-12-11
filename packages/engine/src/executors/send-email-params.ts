@@ -1,5 +1,7 @@
 /** The checks `send_email`'s part-two params share between publish and the executor (REQ-463). */
 
+import { isJsonObject } from '../json-object.js';
+
 /** Longest HTML body sent, in characters, after templates (REQ-463). */
 export const SEND_EMAIL_HTML_MAX = 200_000;
 /** Most files one email carries (REQ-463). */
@@ -27,9 +29,6 @@ export function filenameProblem(name: string): string | null {
   return null;
 }
 
-export const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 export function isFetchableUrl(value: string): boolean {
   if (!URL.canParse(value)) return false;
   const protocol = new URL(value).protocol;
@@ -51,7 +50,7 @@ function literalPrefixFetchable(url: string): boolean {
 /** What publish refuses in `attachments`, beyond its catalog type (REQ-463). */
 export function sendEmailParamProblems(params: Readonly<Record<string, unknown>>): ParamProblem[] {
   const attachments = params['attachments'];
-  if (!isRecord(attachments)) return [];
+  if (!isJsonObject(attachments)) return [];
   const problems: ParamProblem[] = [];
   const entries = Object.entries(attachments);
   if (entries.length > SEND_EMAIL_ATTACHMENTS_MAX) {
@@ -90,6 +89,7 @@ export function usesSendEmailRich(node: {
   const attachments = params['attachments'];
   return (
     Object.hasOwn(params, 'html') ||
-    (attachments !== undefined && (!isRecord(attachments) || Object.keys(attachments).length > 0))
+    (attachments !== undefined &&
+      (!isJsonObject(attachments) || Object.keys(attachments).length > 0))
   );
 }

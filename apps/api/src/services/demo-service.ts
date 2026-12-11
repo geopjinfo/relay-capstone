@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { newToken } from '../lib/tokens.js';
 import { DEMO_RUN_LIST_MAX, DEMO_TOKEN_PATTERN, DEMO_TOKEN_PREFIX } from '@relay/contract';
 import type {
   DemoRepository,
@@ -114,7 +115,7 @@ export function createDemoService(deps: {
 
   return {
     async addVisitor(address) {
-      const token = `${DEMO_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
+      const token = newToken(32, DEMO_TOKEN_PREFIX);
       const visitorId = `dv_${randomUUID()}`;
       const added = await uow.transaction(async (r) => {
         const rec = await r.demo.addVisitor(

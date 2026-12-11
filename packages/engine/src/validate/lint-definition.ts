@@ -3,6 +3,7 @@ import { isNodeType, type Catalog, type ExtensionCatalog } from '../catalog/cata
 import { stepSpec } from '../catalog/step-spec.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { asNumber } from '../executors/condition.js';
+import { isJsonObject } from '../json-object.js';
 import { literalOrigin } from '../secrets/secret-ref.js';
 import { templateReferences, type TemplateReference } from '../templates/resolve.js';
 import {
@@ -50,9 +51,17 @@ export interface LintOptions {
    * listed, and `ai` (whose own `output_schema` says), are checked by their own rules.
    */
   readonly outputFields?: ReadonlyMap<string, readonly string[]>;
+  /** Whether http_request's `response` mapping exists here (REQ-465); off, `fields` reads go unchecked. */
+  readonly httpRequestParams?: boolean;
 }
 
 const TEMPLATE = '{{';
+
+/** The keys an http_request's `response` mapping names; null with no mapping (shape unknown). */
+function mappedKeys(node: NodeDef): readonly string[] | null {
+  const response = node.params?.['response'];
+  return isJsonObject(response) ? Object.keys(response) : null;
+}
 
 function usesResponseFields(node: NodeDef): boolean {
   return Object.hasOwn(node.params ?? {}, 'response');
@@ -113,16 +122,12 @@ function lintUrlOrigins(def: WorkflowDefinition, out: LintFinding[]): void {
   });
 }
 
-function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** `output_schema.properties` of an `ai` node, or null when it doesn't list them. */
 function aiProperties(node: NodeDef): Readonly<Record<string, unknown>> | null {
   const schema = node.params?.['output_schema'];
-  if (!isObject(schema)) return null;
+  if (!isJsonObject(schema)) return null;
   const props = schema['properties'];
-  return isObject(props) ? props : null;
+  return isJsonObject(props) ? props : null;
 }
 
 /** The properties an `ai` node's own `output_schema` declares, or null when it doesn't list them. */
@@ -134,7 +139,7 @@ function aiFields(node: NodeDef): readonly string[] | null {
 /** The enum values an `ai` node's `output_schema` gives a top-level field, or null. */
 function aiEnum(node: NodeDef, field: string): readonly unknown[] | null {
   const prop = aiProperties(node)?.[field];
-  if (!isObject(prop)) return null;
+  if (!isJsonObject(prop)) return null;
   const values = prop['enum'];
   return Array.isArray(values) ? values : null;
 }
@@ -203,6 +208,16 @@ function lintTemplates(
     }
     const field = ref.field[0];
     if (field === undefined) continue;
+    if (opts.httpRequestParams === true && from.type === 'http_request' && field === 'fields') {
+      const name = ref.field[1];
+      const keys = mappedKeys(from);
+      if (name !== undefined && keys !== null && !keys.includes(name)) {
+        once(
+          'template_unknown_field',
+          `${ref.raw} reads response field "${name}", but the response mapping of "${from.id}" maps ${keys.length === 0 ? 'no fields' : keys.map((k) => `"${k}"`).join(', ')}`,
+        );
+      }
+    }
     const listed =
       from.type === 'ai' ? aiFields(from) : (opts.outputFields?.get(from.type) ?? null);
     // A response mapping adds `fields` to an http_request's output (REQ-465).

@@ -338,7 +338,10 @@ describe('gateway: routing', () => {
     const { gateway, warnings, log } = setup(scriptedUpstream([ok()]), meter);
     const reply = await gateway.chat(request());
     expect(reply.status).toBe(200);
-    expect(warnings).toEqual(['settle failed; the sweeper will expire the hold']);
+    expect(warnings).toEqual([
+      'settle failed; retrying once',
+      'settle failed; the sweeper will expire the hold',
+    ]);
     // Tried twice; the log keeps the true cost even though the key won't be charged it.
     expect(meter.settles).toHaveLength(2);
     expect(log.rows[0]?.status).toBe(200);
@@ -351,7 +354,8 @@ describe('gateway: routing', () => {
     expect((await gateway.chat(request())).status).toBe(200);
     expect(meter.settles).toHaveLength(2);
     expect(meter.settles[1]?.actualMicros).toBeGreaterThan(0n);
-    expect(warnings).toEqual([]);
+    // The first error is kept at warn so a flaky meter shows up before the sweeper hides it (#430).
+    expect(warnings).toEqual(['settle failed; retrying once']);
   });
 
   it('REQ-126: a request log that fails to write never turns a 200 into a 500', async () => {

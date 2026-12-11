@@ -845,6 +845,7 @@ function oauthService(
         cipher,
         fetchToken,
         owner,
+        log,
         pollMs: 20,
         ...(refresh === undefined
           ? {}
@@ -1005,6 +1006,7 @@ describe('oauth2 client-credentials connections (REQ-466)', () => {
       cipher: createLocalSecretCipher(KEK),
       fetchToken: endpoint.fetchToken,
       owner: 'w1',
+      log,
       waitMs: 100,
       pollMs: 20,
     });
@@ -1477,6 +1479,7 @@ describe('oauth2 authorization-code connections (REQ-466 part two)', () => {
       cipher: createLocalSecretCipher(KEK),
       fetchToken: noFetch.fetchToken,
       owner: 'w1',
+      log,
       waitMs: 100,
       pollMs: 20,
       grants: {
