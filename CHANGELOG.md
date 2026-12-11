@@ -34,6 +34,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - Builder form undo (#267, REQ-318, D-2682): typing a generated-field value back to what it had on focus drops the merged typing step, so Undo reaches the previous visible edit.
+- Builder canvas selection (#285, REQ-317, D-2682): Shift-selecting a drawn card keeps hidden Steps-list selections from collapsed branches, and an empty-pane click clears a hidden-only selection.
 - Settings storage hardening (#252, REQ-430, D-2675): workspace settings now reject malformed keys, oversized values and overlong writers at the database boundary, and RLS refuses moving a setting row into another workspace.
 - PITR restores start only Postgres before reapplying role defaults, then start the rest of the stack (#248, D-2674), so api and worker cannot connect before the defaults exist.
 - Logical restores use migration 0005's idempotent group-role creation block before `pg_restore` (#248, D-2674), so role provisioning matches migrated databases.
