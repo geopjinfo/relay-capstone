@@ -214,6 +214,7 @@ async function withClient<T>(
     maxResponseBytes: MAX_BYTES,
     allow: [allow],
     signal: new AbortController().signal,
+    log: { warn: () => undefined },
   });
   try {
     return await run(client);

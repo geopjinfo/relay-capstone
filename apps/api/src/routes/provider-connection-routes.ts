@@ -85,7 +85,13 @@ export function providerConnectionRoutes(
         if (parsed.success) return reply.code(200).send(parsed.data);
       }
     }
-    const reason = response.kind === 'unavailable' ? response.reason : 'unexpected_shape';
+    // Only an ok answer can have a bad shape; any other kind that gets here is logged as itself.
+    const reason =
+      response.kind === 'unavailable'
+        ? response.reason
+        : response.kind === 'ok'
+          ? 'unexpected_shape'
+          : response.kind;
     if (changes) {
       audit.outcomeUnknown(
         request.operation,

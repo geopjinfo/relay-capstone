@@ -23,6 +23,13 @@ function unreachable(err: unknown): UpstreamResult {
   };
 }
 
+// exchange's codes (destination_blocked, upstream_timeout, upstream_network) say why without
+// the message, which can quote a host or address.
+function reasonOf(err: unknown): string {
+  const code = err instanceof Error && 'code' in err ? err.code : undefined;
+  return typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? code : 'unknown';
+}
+
 const modelEndpoint = (baseUrl: string, path: string) => `${baseUrl.replace(/\/$/, '')}/${path}`;
 // The API admin proxy times out after five seconds by default.
 const MAX_PROBE_TIMEOUT_MS = 3_000;
@@ -34,6 +41,8 @@ export function createConnectionClient(options: {
   readonly signal: AbortSignal;
   /** Private `host:port` pairs the guard lets through; only a test provider sets any (REQ-427). */
   readonly allow?: readonly string[];
+  /** A failed probe is logged by reason code, never with the key or URL (#464). */
+  readonly log: { warn(fields: Record<string, unknown>, msg: string): void };
 }) {
   const dispatcher = createSsrfGuardedAgent({ allow: options.allow ?? [] });
   const request = (req: Parameters<typeof exchange>[0], timeoutMs: number) =>
@@ -43,6 +52,22 @@ export function createConnectionClient(options: {
       maxResponseBytes: options.maxResponseBytes,
       signal: options.signal,
     });
+
+  const failed = (reason: string, api: ProviderApi): false => {
+    options.log.warn({ reason, api }, 'provider probe failed');
+    return false;
+  };
+  // Only a status, a size flag or a parse result: never the body, which may echo the key.
+  const answerFailure = (response: {
+    readonly status: number;
+    readonly tooLarge: boolean;
+    readonly unparsedJson: boolean;
+  }): string | undefined => {
+    if (response.status !== 200) return `status_${String(response.status)}`;
+    if (response.tooLarge) return 'response_too_large';
+    if (response.unparsedJson) return 'unparsed_json';
+    return undefined;
+  };
 
   const messagesHeaders = (apiKey: string) => ({
     'x-api-key': apiKey,
@@ -60,10 +85,14 @@ export function createConnectionClient(options: {
         },
         Math.min(options.timeoutMs, MAX_PROBE_TIMEOUT_MS),
       );
-      if (response.status !== 200 || response.tooLarge || response.unparsedJson) return false;
-      return fromMessagesResponse(response.body) !== undefined;
-    } catch {
-      return false;
+      const bad = answerFailure(response);
+      if (bad !== undefined) return failed(bad, 'anthropic');
+      if (fromMessagesResponse(response.body) === undefined) {
+        return failed('unexpected_shape', 'anthropic');
+      }
+      return true;
+    } catch (err) {
+      return failed(reasonOf(err), 'anthropic');
     }
   }
 
@@ -146,7 +175,7 @@ export function createConnectionClient(options: {
       api: ProviderApi,
     ): Promise<boolean> {
       const model = models[0];
-      if (model === undefined) return false;
+      if (model === undefined) return failed('no_model', api);
       if (api === 'anthropic') return probeMessages(baseUrl, apiKey, model);
       try {
         const response = await request(
@@ -163,10 +192,12 @@ export function createConnectionClient(options: {
           },
           Math.min(options.timeoutMs, MAX_PROBE_TIMEOUT_MS),
         );
-        if (response.status !== 200 || response.tooLarge || response.unparsedJson) return false;
-        return Completion.safeParse(response.body).success;
-      } catch {
-        return false;
+        const bad = answerFailure(response);
+        if (bad !== undefined) return failed(bad, api);
+        if (!Completion.safeParse(response.body).success) return failed('unexpected_shape', api);
+        return true;
+      } catch (err) {
+        return failed(reasonOf(err), api);
       }
     },
     async complete(

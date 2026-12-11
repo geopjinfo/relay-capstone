@@ -8,7 +8,7 @@ import {
 } from '@relay/clients';
 import { isIP } from 'node:net';
 import type { GatewayKeyInput } from '@relay/contract';
-import { UpstreamError } from '@relay/engine';
+import { UpstreamError, type UpstreamErrorCode } from '@relay/engine';
 import { z } from 'zod';
 import { shutdownSignal } from '../shutdown-signal.js';
 
@@ -48,7 +48,20 @@ export type ConnectionAnswer =
         'refused' | 'not_found' | 'connection_limit' | 'rotation_in_progress' | 'key_limit';
     }
   // A reason code (an UpstreamError code, a status or a shape flag) for the log, never a body.
-  | { readonly kind: 'unavailable'; readonly reason: string };
+  | { readonly kind: 'unavailable'; readonly reason: ConnectionUnavailableReason };
+
+export type ConnectionUnavailableReason =
+  | UpstreamErrorCode
+  | 'insecure_admin_transport'
+  | 'response_too_large'
+  | 'unparsed_json'
+  | `status_${number}`;
+
+// The overload keeps the number in the type that String() (required by lint) widens away.
+function statusReason(status: number): `status_${number}`;
+function statusReason(status: number): string {
+  return `status_${String(status)}`;
+}
 
 export type RouteRequest =
   | { readonly operation: 'list' }
@@ -322,7 +335,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         if (response.tooLarge) return { kind: 'unavailable', reason: 'response_too_large' };
         if (response.unparsedJson) return { kind: 'unavailable', reason: 'unparsed_json' };
         if (response.status === 200) return { kind: 'ok', body: response.body };
-        return { kind: 'unavailable', reason: `status_${String(response.status)}` };
+        return { kind: 'unavailable', reason: statusReason(response.status) };
       } catch (err) {
         // A transport failure is an outcome; anything else is a bug. Only its class is kept:
         // the error handler logs causes in full, and a message can carry the gateway address.

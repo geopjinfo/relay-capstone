@@ -87,6 +87,7 @@ export async function composeGateway(
           timeoutMs: config.gateway.attemptTimeoutMs,
           maxResponseBytes: config.upstream.maxResponseBytes,
           signal: stopping.signal,
+          log: logger,
           ...(options.connectionAllow === undefined ? {} : { allow: options.connectionAllow }),
         });
   const byok =

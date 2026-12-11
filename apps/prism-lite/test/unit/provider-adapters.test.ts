@@ -105,6 +105,7 @@ describe('provider adapters (REQ-413)', () => {
       timeoutMs: 1_000,
       maxResponseBytes: 4_096,
       signal: new AbortController().signal,
+      log: { warn: () => undefined },
     });
     const user = { role: 'user', content: 'hi' };
     const cases: Record<string, unknown>[] = [
@@ -173,6 +174,7 @@ describe('provider adapters (REQ-413)', () => {
       timeoutMs: 1_000,
       maxResponseBytes: 4_096,
       signal: stop.signal,
+      log: { warn: () => undefined },
     });
     try {
       await client.complete('https://api.example.com/v1', apiKey, call(CHAT), 'anthropic');
@@ -191,6 +193,7 @@ describe('provider adapters (REQ-413)', () => {
       timeoutMs: 1_000,
       maxResponseBytes: 4_096,
       signal: new AbortController().signal,
+      log: { warn: () => undefined },
     });
     try {
       const result = await client.complete(
@@ -222,6 +225,7 @@ describe('provider adapters (REQ-413)', () => {
       timeoutMs: 1_000,
       maxResponseBytes: 4_096,
       signal: new AbortController().signal,
+      log: { warn: () => undefined },
     });
     const providerError = (type: string) => ({ type: 'error', error: { type, message: 'no' } });
     const table: [number, unknown, Partial<UpstreamResult>][] = [
@@ -273,6 +277,7 @@ describe('provider adapters (REQ-413)', () => {
       timeoutMs: 1_000,
       maxResponseBytes: 4_096,
       signal: new AbortController().signal,
+      log: { warn: () => undefined },
     });
     try {
       const good = answer(200, MESSAGE);
