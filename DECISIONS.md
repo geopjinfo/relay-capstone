@@ -8255,3 +8255,7 @@ The setup wizard becomes a centred card whose top row is the numbered step list,
 ## D-2484 Signed-out pages take the app preview's split frame
 
 Sign-in, sign-up, verify, reset and invite share one AuthFrame: the brand and a narrow form column on the left and, from `lg` up, a decorative trace of a refund run on a dot grid on the right (aria-hidden, static, bars placed with literal classes rather than inline styles). Headings, labels, the reset step strip and the move of focus to a new heading on a step swap stay as they were. Sign-in gains the preview's one-line tagline under its heading. The art is hidden on phones, so small screens stay on the form. The frame pushed the first bundle over its 200 KB budget, so the shell now loads the sign-in page lazily (a signed-in visit never needs it), which brings the first bundle to about 196 KB.
+
+## D-2489 AI budgets take the app preview's panels
+
+Admin > AI budgets lists every budget as a row of one Budgets panel, with spend and limit side by side and a native meter (high mark at 80%) when the month's spend is known; a run cap has no spend, so no meter. Set a budget moves to its own panel. The preview's forecast overlay stays on the usage page, which owns forecasts; the panel links there.

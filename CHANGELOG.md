@@ -23,6 +23,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Integrations in the app preview's layout (REQ-476, D-2492): a counted header, a search, a denser card grid with marks and status chips, and imported APIs, knowledge bases and sign-in connections in titled panels.
 - Template gallery in the app preview's shape (REQ-342, D-2493): a Describe it instead button in the header, and even cards with a thumbnail band, text clamped to three lines and the actions on the last row.
 - Signed-out access pages in the app preview's split layout (REQ-720, REQ-721, REQ-722, REQ-723, REQ-732, D-2484): sign-in, sign-up, verify, reset and invite now share a Relay brand column with centred forms and a decorative live-trace art panel.
+- AI budgets in the app preview's panels (REQ-438, D-2489): one Budgets panel of rows with spend, limit and a meter, a See usage link, and Set a budget in its own panel.
 - Appearance and the setup wizard in the app preview's frame (REQ-252, REQ-431, D-2488): Appearance is one panel of rows under a page head, and the wizard is a centred card with numbered step tabs.
 - Limits, sign-in, features, system health, data retention, organization and projects settings in the app preview's panels (REQ-434, REQ-433, REQ-441, REQ-451, REQ-437, D-2483).
 - Audit log and org audit in the app preview's frame (REQ-257, REQ-767, D-2487): events in one titled panel with the loaded count, exports in the page head.
