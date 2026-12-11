@@ -81,6 +81,27 @@ describe('runs list and run page lines in the Simple view (REQ-359)', () => {
     expect(cell).not.toHaveTextContent('step cap');
   });
 
+  it('REQ-359: the Simple view runs list links each run without showing its id or the workflow id', async () => {
+    savePreference('view', 'simple');
+    renderSignedIn({ hash: '#/runs', routes: { 'GET /runs': () => json(200, list([capped])) } });
+    const table = await screen.findByRole('table');
+    const row = within(table).getByRole('row', { name: /run_cap/ });
+    const link = within(row).getByRole('link', { name: /^Open run\s*run_cap$/ });
+    expect(link.firstChild).toHaveProperty('textContent', 'Open run');
+    expect(link).toHaveAttribute('href', '#/runs/run_cap');
+    expect(within(row).getByRole('cell', { name: /runaway/i })).not.toHaveTextContent('wf_runaway');
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-359: the Developer view keeps the run id and the workflow id in the runs list', async () => {
+    savePreference('view', 'developer');
+    renderSignedIn({ hash: '#/runs', routes: { 'GET /runs': () => json(200, list([capped])) } });
+    const table = await screen.findByRole('table');
+    const row = within(table).getByRole('row', { name: /run_cap/ });
+    expect(within(row).getByRole('link', { name: /run_cap/ })).toHaveTextContent('run_cap');
+    expect(row).toHaveTextContent('wf_runaway');
+  });
+
   it('REQ-359: an approval made on the run page says the run carries on, without the worker', async () => {
     const user = userEvent.setup();
     savePreference('view', 'simple');
