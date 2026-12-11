@@ -38930,13 +38930,20 @@
     "/operator/orgs/{orgId}/support/grants": {
       "get": {
         "tags": ["operator"],
-        "description": "The organization's support-access grants, newest first: who granted each, when, until when, whether it was revoked, and its state now.",
+        "description": "The organization's support-access grants, newest first: who granted each, when, until when, whether it was revoked, and its state now. Paged by cursor.",
         "parameters": [
           {
             "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 100 },
             "in": "query",
             "name": "limit",
             "required": false
+          },
+          {
+            "schema": { "type": "string", "pattern": "^sgr_[A-Za-z0-9-]{1,64}$" },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "The previous page's next_cursor"
           },
           {
             "schema": { "type": "string", "pattern": "^org_[A-Za-z0-9_-]{1,64}$" },
@@ -38991,9 +38998,13 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "next_cursor": {
+                      "description": "Pass back as cursor; null on the last page",
+                      "type": ["string", "null"]
                     }
                   },
-                  "required": ["grants"],
+                  "required": ["grants", "next_cursor"],
                   "additionalProperties": false
                 }
               }

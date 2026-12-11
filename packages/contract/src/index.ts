@@ -1058,6 +1058,7 @@ export {
   SUPPORT_GRANT_SCOPE,
   SupportGrantHistory,
   SupportGrantHistoryItem,
+  SupportGrantHistoryPage,
   SupportGrantHistoryQuery,
   SupportGrantState,
 } from './operator.js';

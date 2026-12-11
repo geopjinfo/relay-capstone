@@ -413,10 +413,15 @@ describe('support grant history and the list badge (REQ-781)', () => {
         ('sgr_gh-c-active', 'org_gh_c', 'usr_c', now() + interval '1 day')`);
   });
   afterAll(async () => apiPool.end());
+  // The first page, which no cursor can refuse.
+  const firstPage = async (orgId: string, limit: number) => {
+    const rows = await createOperatorRepository(createDb(apiPool)).grantHistory(orgId, limit);
+    if (rows === 'unknown_cursor') throw new Error(rows);
+    return rows;
+  };
 
   it("REQ-781: the grant history lists the org's grants newest first in every state, and never another org's", async () => {
-    const repo = createOperatorRepository(createDb(apiPool));
-    const a = await repo.grantHistory('org_gh_a', 50);
+    const a = await firstPage('org_gh_a', 50);
     expect(a?.map((g) => g.id)).toEqual(['sgr_gh-active', 'sgr_gh-revoked', 'sgr_gh-expired']);
     // The state comes from the database clock; revoked wins over expired.
     expect(a?.map((g) => g.state)).toEqual(['active', 'revoked', 'expired']);
@@ -431,14 +436,14 @@ describe('support grant history and the list badge (REQ-781)', () => {
       "SELECT jsonb_object_keys(to_jsonb(h)) AS c FROM relay_operator_grant_history('org_gh_a', 1) h",
     );
     expect(cols.rows.map((r) => r.c)).not.toContain('revoked_by');
-    expect((await repo.grantHistory('org_gh_b', 50))?.map((g) => [g.id, g.state])).toEqual([
+    expect((await firstPage('org_gh_b', 50))?.map((g) => [g.id, g.state])).toEqual([
       ['sgr_gh-b-revoked', 'revoked'],
       ['sgr_gh-b-both', 'revoked'],
       ['sgr_gh-b-expired', 'expired'],
     ]);
     // An org with no grant has an empty history; an unknown org has none at all.
-    expect(await repo.grantHistory('org_op_a', 50)).toEqual([]);
-    expect(await repo.grantHistory('org_missing', 50)).toBeNull();
+    expect(await firstPage('org_op_a', 50)).toEqual([]);
+    expect(await firstPage('org_missing', 50)).toBeNull();
   });
 
   it('REQ-781: the history is at most the limit asked, clamped to 1 to 100, ties broken by id', async () => {
@@ -459,12 +464,50 @@ describe('support grant history and the list badge (REQ-781)', () => {
     expect(await call(0)).toEqual(['sgr_gh-many-105']);
     expect(await call(-5)).toHaveLength(1);
     expect(await call(1000)).toHaveLength(100);
-    const repo = createOperatorRepository(createDb(apiPool));
-    expect(await repo.grantHistory('org_gh_many', 100)).toHaveLength(100);
-    expect((await repo.grantHistory('org_gh_many', 2))?.map((g) => g.id)).toEqual([
+    expect(await firstPage('org_gh_many', 100)).toHaveLength(100);
+    expect((await firstPage('org_gh_many', 2))?.map((g) => g.id)).toEqual([
       'sgr_gh-many-105',
       'sgr_gh-many-104',
     ]);
+  });
+
+  it("REQ-781: paging by cursor walks the org's whole history in order, with no gap, repeat or other org's grant", async () => {
+    // The oldest 30 share a creation time, so the id alone orders them across the 80th row.
+    await db.pool.query(`
+      INSERT INTO organizations (id, name) VALUES ('org_gh_page', 'Page');
+      INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at)
+        SELECT 'sgr_gh-page-' || lpad(i::text, 3, '0'), 'org_gh_page', 'usr_p',
+               now() - interval '6 days' + greatest(i, 30) * interval '1 minute',
+               now() - interval '5 days'
+          FROM generate_series(1, 105) i`);
+    const want = (
+      await db.pool.query<{ id: string }>(`SELECT id FROM support_grants
+        WHERE org_id = 'org_gh_page' ORDER BY created_at DESC, id DESC`)
+    ).rows.map((r) => r.id);
+    const repo = createOperatorRepository(createDb(apiPool));
+    const seen: string[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 10; page += 1) {
+      const rows = await repo.grantHistory('org_gh_page', 40, after);
+      if (rows === null || rows === 'unknown_cursor') throw new Error(String(rows));
+      if (rows.length === 0) break;
+      seen.push(...rows.map((g) => g.id));
+      after = rows.at(-1)?.id ?? null;
+    }
+    expect(seen).toHaveLength(105);
+    expect(seen).toEqual(want);
+    // A grant of another org, or none at all, can't place a page; an unknown org stays unknown.
+    expect(await repo.grantHistory('org_gh_page', 40, 'sgr_gh-active')).toBe('unknown_cursor');
+    expect(await repo.grantHistory('org_gh_page', 40, 'sgr_gh-none')).toBe('unknown_cursor');
+    expect(await repo.grantHistory('org_missing', 40, 'sgr_gh-page-001')).toBeNull();
+    const call = async (limit: number) =>
+      (
+        await apiPool.query('SELECT * FROM relay_operator_grant_page($1, NULL, $2)', [
+          'org_gh_page',
+          limit,
+        ])
+      ).rowCount;
+    expect([await call(0), await call(1000)]).toEqual([1, 101]);
   });
 
   it('REQ-781: the active-ids function returns only orgs with an unexpired, unrevoked grant, and the list marks them', async () => {
@@ -492,6 +535,7 @@ describe('support grant history and the list badge (REQ-781)', () => {
     const fns = [
       'relay_operator_grant_history(text, integer)',
       'relay_operator_grant_active(text[])',
+      'relay_operator_grant_page(text, text, integer)',
     ];
     for (const fn of fns) {
       const res = await db.pool.query<{ role: string; ok: boolean }>(

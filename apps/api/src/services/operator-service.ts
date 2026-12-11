@@ -45,11 +45,21 @@ export interface SupportGrantHistoryView extends OperatorGrantHistoryItem {
   readonly state: SupportGrantState;
 }
 
+/** A page of the org's grant history and the cursor for the next, null on the last page. */
+export interface SupportGrantHistoryPage {
+  readonly grants: readonly SupportGrantHistoryView[];
+  readonly nextCursor: string | null;
+}
+
 export interface OperatorService {
   list(after: string | null, limit: number): Promise<Result<OperatorPage>>;
   get(orgId: string): Promise<Result<OperatorOrgDetailView>>;
-  /** The org's support grants newest first, at most `limit` (1 to 100). */
-  grantHistory(orgId: string, limit: number): Promise<Result<readonly SupportGrantHistoryView[]>>;
+  /** The org's support grants newest first, at most `limit` (1 to 100), after the grant `after`. */
+  grantHistory(
+    orgId: string,
+    after: string | null,
+    limit: number,
+  ): Promise<Result<SupportGrantHistoryPage>>;
   setLimits(
     orgId: string,
     override: OperatorOverride | null,
@@ -140,10 +150,18 @@ export function createOperatorService(deps: {
       });
     },
     get: read,
-    async grantHistory(orgId, limit) {
-      const grants = await deps.repo.grantHistory(orgId, limit);
-      if (grants === null) return fail('not_found', NOT_FOUND);
-      return ok(grants);
+    async grantHistory(orgId, after, limit) {
+      // One more than asked, so the page knows whether another follows.
+      const rows = await deps.repo.grantHistory(orgId, Math.min(limit, 100) + 1, after);
+      if (rows === null) return fail('not_found', NOT_FOUND);
+      if (rows === 'unknown_cursor') {
+        return fail('invalid_request', 'cursor names no support grant of this organization');
+      }
+      const grants = rows.slice(0, limit);
+      return ok({
+        grants,
+        nextCursor: rows.length > limit ? (grants.at(-1)?.id ?? null) : null,
+      });
     },
     async setLimits(orgId, override, actor, log) {
       const bad = override === null ? null : badRequestLimit(override);

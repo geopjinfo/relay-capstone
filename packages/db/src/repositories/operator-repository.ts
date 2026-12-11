@@ -1,5 +1,6 @@
 import { sql, type Kysely } from 'kysely';
 import { z } from 'zod';
+import { sqlState } from '../errors.js';
 import type { Database } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
@@ -156,8 +157,16 @@ export interface OperatorRepository {
   list(after: string | null, limit: number, since: string): Promise<readonly OperatorOrgSummary[]>;
   /** One org and its active support grant, read in one statement. */
   get(orgId: string, since: string): Promise<OperatorOrgDetail | null>;
-  /** The org's support grants newest first, `limit` clamped to 1 to 100; null for an unknown org. */
-  grantHistory(orgId: string, limit: number): Promise<readonly OperatorGrantHistoryItem[] | null>;
+  /**
+   * The org's support grants newest first, after the grant `after` when given, `limit` clamped
+   * to 1 to 101 (a page and one more); null for an unknown org, and `unknown_cursor` when `after`
+   * names no grant of this org.
+   */
+  grantHistory(
+    orgId: string,
+    limit: number,
+    after?: string | null,
+  ): Promise<readonly OperatorGrantHistoryItem[] | null | 'unknown_cursor'>;
   /** Sets or, with null, clears the org's limits override; audited in the org when it changes. */
   setLimitsOverride(
     orgId: string,
@@ -200,13 +209,22 @@ export function createOperatorRepository(db: Kysely<Database>): OperatorReposito
       const row = res.rows[0];
       return row === undefined ? null : toDetail(row);
     },
-    async grantHistory(orgId, limit) {
-      // The org read tells an unknown org (no row) from one without grants (one null row).
-      const res = await sql`
-        SELECT h.* FROM relay_operator_orgs(${orgId}, NULL, 1, current_date) o
-          LEFT JOIN LATERAL relay_operator_grant_history(o.org_id, ${limit}::int) h ON true
-         ORDER BY h.created_at DESC, h.grant_id DESC
-      `.execute(db);
+    async grantHistory(orgId, limit, after = null) {
+      // The org read tells an unknown org (no row) from one without grants (one null row), and
+      // runs first, so an unknown org is unknown whatever the cursor.
+      let res;
+      try {
+        res = await sql`
+          SELECT h.* FROM relay_operator_orgs(${orgId}, NULL, 1, current_date) o
+            LEFT JOIN LATERAL relay_operator_grant_page(o.org_id, ${after}::text, ${limit}::int) h
+              ON true
+           ORDER BY h.created_at DESC, h.grant_id DESC
+        `.execute(db);
+      } catch (err) {
+        // invalid_parameter_value: the function's own refusal of a cursor it can't place.
+        if (sqlState(err) === '22023') return 'unknown_cursor';
+        throw err;
+      }
       if (res.rows.length === 0) return null;
       return res.rows.map(toHistoryItem).filter((g) => g !== null);
     },
