@@ -17,6 +17,19 @@ const WORKFLOW = 'wf_expense_approval';
 const LATENCY_MS = 3_000;
 const DRAIN_MS = 500;
 const DISPATCH_WAIT_MS = 30_000;
+// Aborted by SIGINT/SIGTERM so the drill unwinds through the same cleanup as any other failure.
+const cancel = new AbortController();
+const cancelled = () => {
+  if (cancel.signal.aborted) throw new Error(`cancelled by ${String(cancel.signal.reason)}`);
+};
+async function pause(ms) {
+  try {
+    await sleep(ms, undefined, { signal: cancel.signal });
+  } catch (error) {
+    cancelled();
+    throw error;
+  }
+}
 const runId = z.string().regex(/^run_[0-9a-f-]+$/);
 const ledger = z.object({
   entries: z.array(
@@ -109,6 +122,7 @@ function workload(seed, runs) {
 async function submit(inputs, secret) {
   const ids = [];
   for (const body of inputs) {
+    cancelled();
     const response = await api('POST', `/hooks/${WORKFLOW}`, body, { 'x-relay-secret': secret });
     ids.push(z.object({ run_id: runId }).parse(response).run_id);
   }
@@ -179,9 +193,10 @@ function jobs(ids) {
 async function waitFor(description, check, timeoutMs = DISPATCH_WAIT_MS) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    cancelled();
     const value = check();
     if (value !== undefined) return value;
-    await sleep(150);
+    await pause(150);
   }
   throw new Error(`timed out waiting for ${description}`);
 }
@@ -247,6 +262,7 @@ async function compareRuns(options, overlay) {
   await resetWorld();
   const initial = await submit(inputs.slice(0, 3), secret);
   await waitDispatching(initial, workers(1));
+  cancelled();
   scale(3, overlay);
 
   const victim = workers(3)[killIndex];
@@ -270,6 +286,7 @@ async function compareRuns(options, overlay) {
   const held = await waitDispatching(drainWave, ten);
   // Compose stop targets the entire service. Stop one seeded replica with the same SIGTERM
   // and grace period first, then use Compose to drain the rest together.
+  cancelled();
   docker('stop', '--time', '40', ten[drainIndex].Id);
   compose('stop', 'worker');
   if (inspect(ten.map(({ Id }) => Id)).some(({ State }) => State.Running || State.ExitCode !== 0))
@@ -285,7 +302,7 @@ async function compareRuns(options, overlay) {
   if (handedBack.length === 0) throw new Error('no observed lease was returned to the ready queue');
 
   // Let the mock finish handling any HTTP requests whose callers were aborted by the drain.
-  await sleep(LATENCY_MS);
+  await pause(LATENCY_MS);
   scale(1, overlay);
   const drained = await waitSucceeded(drainWave, timeoutMs);
   if (drained.some(({ reclaim_count }) => reclaim_count !== 0))
@@ -305,6 +322,13 @@ async function run(options) {
   const overlay = join(temp, 'compose.yaml');
   const errors = [];
   let summary;
+  const handlers = ['SIGINT', 'SIGTERM'].map((name) => [
+    name,
+    () => {
+      if (!cancel.signal.aborted) cancel.abort(name);
+    },
+  ]);
+  for (const [name, handler] of handlers) process.on(name, handler);
   try {
     // A drain shorter than the mock call exercises release at the deadline over a real SIGTERM.
     writeFileSync(
@@ -326,6 +350,7 @@ async function run(options) {
       errors.push(`cleanup: ${errorText(error)}`);
     }
   }
+  for (const [name, handler] of handlers) process.off(name, handler);
   if (errors.length > 0) throw new Error(errors.join(' | '));
   return summary;
 }
