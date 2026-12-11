@@ -10,7 +10,7 @@ import type { GatewayAdmin, GatewayAnswer } from '../adapters/gateway-admin-clie
 import type { Logger } from '../observability/logger.js';
 import { z } from 'zod';
 import { recordAudit } from './audit.js';
-import { fail, ok, type Result } from './result.js';
+import { fail, INTERNAL_ERROR_MESSAGE, ok, type Result } from './result.js';
 
 export interface AiCaptureService {
   /** A workspace's capture setting on the gateway (REQ-419, REQ-424 part five). */
@@ -29,9 +29,6 @@ export interface AiCaptureService {
   ): Promise<Result<AiRequestContent>>;
 }
 
-// The same words as any other internal error, so the reply doesn't say which service failed.
-const UNAVAILABLE = 'Internal error';
-
 type Shape<T> = { safeParse(v: unknown): { success: true; data: T } | { success: false } };
 
 const RemovedCapture = z.strictObject({ removed: z.boolean() });
@@ -49,13 +46,13 @@ export function createAiCaptureService(deps: {
     if (answer.kind === 'missing') return fail('not_found', `No stored content for ${what}`);
     if (answer.kind === 'unavailable') {
       log.warn({ reason: answer.reason }, 'ai gateway admin call failed');
-      return fail('internal_error', UNAVAILABLE);
+      return fail('internal_error', INTERNAL_ERROR_MESSAGE);
     }
     // The gateway is a separate service; an answer we can't vouch for never reaches the caller.
     const parsed = shape.safeParse(answer.body);
     if (!parsed.success) {
       log.warn({ reason: 'unexpected_shape' }, 'ai gateway admin call failed');
-      return fail('internal_error', UNAVAILABLE);
+      return fail('internal_error', INTERNAL_ERROR_MESSAGE);
     }
     return ok(parsed.data);
   }
@@ -156,7 +153,7 @@ export function createAiCaptureService(deps: {
       // A first change must remove the row, including bodies captured under it.
       if (before.updated_at === null) {
         await undoUnauditedFirstChange(workspaceId, after.updated_at);
-        return fail('internal_error', UNAVAILABLE);
+        return fail('internal_error', INTERNAL_ERROR_MESSAGE);
       }
       // A change nobody can trace is worse than a failed one, so put the old value back.
       const undo = await deps.gateway.setCapture(workspaceId, {
@@ -171,7 +168,7 @@ export function createAiCaptureService(deps: {
           'ai capture change unaudited',
         );
       }
-      return fail('internal_error', UNAVAILABLE);
+      return fail('internal_error', INTERNAL_ERROR_MESSAGE);
     },
 
     async content(workspaceId, rawId, source) {
@@ -191,7 +188,7 @@ export function createAiCaptureService(deps: {
         targetId: requestId,
         summary: { messages: res.value.messages.length, answered: res.value.answer !== null },
       });
-      return written ? res : fail('internal_error', UNAVAILABLE);
+      return written ? res : fail('internal_error', INTERNAL_ERROR_MESSAGE);
     },
   };
 }

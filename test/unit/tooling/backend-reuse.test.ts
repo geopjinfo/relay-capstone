@@ -30,11 +30,6 @@ const ALLOWED_ELSEWHERE: Readonly<Record<string, readonly string[]>> = {
     'packages/engine/src/executors/agent.ts',
     'packages/clients/src/ai/recorded-provider.ts',
   ],
-  // TODO(D-2622): drop once the prompt-capture work lands; its branch edits these two files.
-  UNAVAILABLE: [
-    'apps/api/src/services/ai-capture-service.ts',
-    'apps/api/src/services/ai-request-service.ts',
-  ],
 };
 // The two files that may spell out the object guard; every other file imports it.
 const GUARD_HOMES = new Set([
@@ -88,7 +83,7 @@ function definersOf(name: string): string[] {
 }
 
 describe('backend reuse', () => {
-  it('REQ-790: each shared backend helper is defined in its home file only', () => {
+  it('REQ-790: each shared backend helper is defined in its home file only, with no UNAVAILABLE copy left', () => {
     const problems: string[] = [];
     for (const [name, home] of Object.entries(SINGLE_SOURCE)) {
       const allowed = ALLOWED_ELSEWHERE[name] ?? [];

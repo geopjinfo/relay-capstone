@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AiRequestEntry, AiRequestList } from '@relay/contract';
 import type { GatewayAdmin } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
-import { fail, ok, type Result } from './result.js';
+import { fail, INTERNAL_ERROR_MESSAGE, ok, type Result } from './result.js';
 
 export interface AiRequestService {
   /** One page of the gateway's request log (REQ-419); the params go to the gateway as they are. */
@@ -28,9 +28,6 @@ const GatewayPage = z.strictObject({
   next_cursor: AiRequestList.shape.next_cursor,
 });
 
-// The same words as any other internal error, so the reply doesn't say which service failed.
-const UNAVAILABLE = 'Internal error';
-
 export function createAiRequestService(deps: {
   readonly gateway: GatewayAdmin;
   readonly logger: Logger;
@@ -43,11 +40,11 @@ export function createAiRequestService(deps: {
       // broken gateway if it ever does.
       if (answer.kind === 'missing') {
         deps.logger.warn({ reason: 'status_404' }, 'ai gateway request log unavailable');
-        return fail('internal_error', UNAVAILABLE);
+        return fail('internal_error', INTERNAL_ERROR_MESSAGE);
       }
       if (answer.kind === 'unavailable') {
         deps.logger.warn({ reason: answer.reason }, 'ai gateway request log unavailable');
-        return fail('internal_error', UNAVAILABLE);
+        return fail('internal_error', INTERNAL_ERROR_MESSAGE);
       }
       // The gateway is a separate service; a row we can't vouch for never reaches the caller.
       const page = GatewayPage.safeParse(answer.body);
@@ -56,7 +53,7 @@ export function createAiRequestService(deps: {
           { reason: 'unexpected_shape', path: page.error.issues[0]?.path.join('.') ?? '' },
           'ai gateway request log unavailable',
         );
-        return fail('internal_error', UNAVAILABLE);
+        return fail('internal_error', INTERNAL_ERROR_MESSAGE);
       }
       return ok(page.data);
     },
