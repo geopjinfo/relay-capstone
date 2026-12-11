@@ -26,6 +26,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Evals confusion matrices now fade non-zero counts in largest first, while zero cells and reduced-motion views show at once (REQ-283, D-2383).
 
 ### Added
+- The account menu shows who is signed in, lets you pick System, Light or Dark in place, and gives Account, Appearance and Sign out icons, like the app preview (REQ-241, D-2365).
 - `GET /stats/workflows?hourly=true` adds each workflow's runs and failures per hour of the window, for the workflows list's 24 hour bars (REQ-250).
 - Approval SLA read names each gate's policy (REQ-489, D-2463): `GET /approvals/sla` adds `policy` with approvals needed and given, the named approvers by email, the assignee input path and the reminder interval, from the version the gate is pinned to.
 - Production run list rows say how far each run got (`steps.total`, `steps.succeeded`), and `GET /runs?minDurationMs=` lists only finished runs that took at least that long (REQ-227).
@@ -41,6 +42,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Admin settings search and section fade (REQ-437, D-2381): Settings > Admin now filters navigation by setting or group, highlights matches, announces result counts and fades only the selected section when it changes.
 - Approvals inbox in the app preview's layout (REQ-247, D-2460): one framed inbox with underline tabs and a count, hairline rows, a large question with key facts from the trigger input, a decision bar with a green Approve (a new success button variant, REQ-240), and labelled context.
 - Monthly or yearly billing, REQ-771 part four (D-2406): `STRIPE_TEAM_YEARLY_PRICE_ID` adds a yearly team price; `POST /billing/checkout` takes `interval`; `GET /billing/prices` lists the prices and the live interval; `POST /billing/preview` quotes the full price or Stripe's proration; `POST /billing/change` applies a previewed switch and invoices the difference at once.
+- The builder folds its title row into the console's top bar, so the editor has one bar like the app preview, and the canvas panes gain that row's height (REQ-315, D-2364).
+- Workflows list: a 24 hour bar strip per workflow in the Runs, 24 h cell, failure hours in the danger ink, as in the app preview (REQ-250).
 - Run page: the title shortens a long run id in the middle, and the step timeline gets time marks from the run's start, as in the app preview (REQ-245).
 - Runs list views row (All runs, Waiting on people, Failed, Slower than 1 min) and a Steps progress cell on production rows, as in the app preview (REQ-246, REQ-227).
 - Workflow page: the graph reads left to right, Yes above No, as the app preview's "How it runs" draws a workflow (REQ-249, D-2358).

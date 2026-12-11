@@ -87,12 +87,16 @@ export function useWorkflowPages(folder?: WorkflowFolder, enabled = true): Workf
  * Run stats for the 24 hours before now, per workflow or for one (REQ-250, D-410), refreshed every
  * 30 s like the runs list's counts. A failure only hides the numbers, so it isn't retried.
  */
-export function useWorkflowStats(workflowId: string | null): UseQueryResult<WorkflowStats> {
+export function useWorkflowStats(
+  workflowId: string | null,
+  /** The list asks for runs per hour too, for its bar strip (D-2363). */
+  hourly = false,
+): UseQueryResult<WorkflowStats> {
   const { client } = useApi();
   const live = useLive();
   return useQuery({
-    queryKey: queryKeys.workflowStats(workflowId),
-    queryFn: ({ signal }) => getWorkflowStats(client, workflowId, signal),
+    queryKey: queryKeys.workflowStats(workflowId, hourly),
+    queryFn: ({ signal }) => getWorkflowStats(client, workflowId, signal, hourly),
     refetchInterval: (query) => pollInterval(COUNTS_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),
