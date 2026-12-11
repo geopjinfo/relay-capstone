@@ -266,4 +266,19 @@ describe('Data picker sources (REQ-319)', () => {
     expect(ids).toHaveLength(198);
     expect(ids).not.toContain('s11');
   });
+
+  it("REQ-326: while the catalog loads, each render's new empty list still reuses the steps' fields", () => {
+    const def = definitionOf([
+      ['a', 'notify', 'b'],
+      ['b', 'notify', null],
+    ]);
+    const fieldsOfA = (sources: ReturnType<typeof dataSources>) =>
+      sources.find((s) => s.id === 'a')?.fields;
+    // The editor passes `catalog.data?.nodes ?? []`, a new array on every render until it loads.
+    const first = fieldsOfA(dataSources(def, 'b', { catalog: [] }));
+    expect(first).toBeDefined();
+    expect(fieldsOfA(dataSources(def, 'b', { catalog: [] }))).toBe(first);
+    // Once it loads, the fields are read again from the catalog's schema.
+    expect(fieldsOfA(dataSources(def, 'b', { catalog: CATALOG }))).not.toBe(first);
+  });
 });
