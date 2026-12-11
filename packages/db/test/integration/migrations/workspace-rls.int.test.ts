@@ -672,6 +672,11 @@ describe('workspace row-level security', () => {
         "UPDATE workspace_settings SET value = '3' WHERE workspace_id = 'ws_other'",
       );
       expect(update.rowCount).toBe(0);
+      await c.query('SAVEPOINT move_workspace_setting');
+      await expectRlsDenied(
+        c.query("UPDATE workspace_settings SET workspace_id = 'ws_other' WHERE key = 'hook_ip'"),
+      );
+      await c.query('ROLLBACK TO SAVEPOINT move_workspace_setting');
       await expectRlsDenied(
         c.query(
           `INSERT INTO workspace_settings (workspace_id, key, value, version, changed_by)
