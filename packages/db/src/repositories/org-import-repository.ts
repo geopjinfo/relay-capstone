@@ -195,7 +195,7 @@ async function loadRows(
     // events are read by id.
     const id = q(plan.identity);
     const order = await db.query<{ ok: boolean | null; first: string | null; last: string | null }>(
-      `SELECT bool_and(x.id > x.prev) AS ok,
+      `SELECT bool_and(x.id IS NOT NULL AND (x.prev IS NULL OR x.id > x.prev)) AS ok,
               (array_agg(x.id ORDER BY x.o))[1]::text AS first,
               (array_agg(x.id ORDER BY x.o DESC))[1]::text AS last
          FROM (SELECT r.${id} AS id, r.ordinality AS o,
@@ -206,7 +206,7 @@ async function loadRows(
     const got = order.rows[0];
     if (
       got === undefined ||
-      got.ok === false ||
+      got.ok !== true ||
       got.first === null ||
       got.last === null ||
       (plan.lastId !== null && BigInt(got.first) <= plan.lastId)
@@ -288,6 +288,14 @@ async function checkConfined(
       throw new OrgImportError(`bundle has a ${table.name} row of another org`);
     }
   }
+  if (table.hasWorkspaceId && !table.hasOrgId) {
+    const none = await db.query(`SELECT 1 FROM ${from} WHERE r.workspace_id IS NULL LIMIT 1`, [
+      rows,
+    ]);
+    if ((none.rowCount ?? 0) > 0) {
+      throw new OrgImportError(`bundle has a ${table.name} row of another org`);
+    }
+  }
   if (table.hasWorkspaceId) {
     await db.query(
       `INSERT INTO pg_temp.org_import_workspaces (id)
@@ -319,7 +327,7 @@ async function checkInvariants(db: pg.ClientBase, orgId: string): Promise<void> 
          FROM projects p JOIN workspaces w ON w.id = p.workspace_id AND w.org_id = $1
        UNION ALL
        SELECT up.id, up.workspace_id, p.parent_id, up.depth + 1, up.path || p.id
-         FROM up JOIN projects p ON p.id = up.parent_id AND p.workspace_id = up.workspace_id
+         FROM up JOIN projects p ON p.id = up.parent_id
         WHERE up.depth <= 5 AND NOT p.id = ANY(up.path))
      SELECT 1 FROM up
       WHERE up.depth > 5
@@ -418,7 +426,8 @@ export async function importOrgBundle(
         `bundle is from migration ${header.migration}; this install is at ${migration.rows[0]?.name ?? 'none'}`,
       );
     }
-    // On a replace, lock order jobs -> runs (D-037): hold the org's jobs so no claim or lease
+    // On a replace, lock order jobs -> approvals -> runs -> org_suspensions -> organizations
+    // (D-037): hold the org's jobs so no claim or lease
     // starts on a row this import is about to delete, and keep each fencing token so it only
     // ever goes up. A fresh import has none.
     await client.query(
@@ -490,6 +499,25 @@ export async function importOrgBundle(
         .map((fk) => fk.parent),
     );
     const byName = new Map(catalog.map((t) => [t.name, t]));
+    // Keys the hand check below can't see: a bundle's user column that is a key, or a table
+    // outside every org that points into one. Refuse until the import learns about them.
+    for (const fk of fksAll) {
+      const child = byName.get(fk.child);
+      const parent = byName.get(fk.parent);
+      if (child === undefined || child.hasOrgId || child.hasWorkspaceId) continue;
+      if (child.name === 'organizations') continue;
+      const carried =
+        child.name === 'users' && fk.childColumns.some((c) => ORG_EXPORT_USER_COLUMNS.includes(c));
+      const intoOrg =
+        fk.parent === 'organizations' ||
+        (parent !== undefined && (parent.hasOrgId || parent.hasWorkspaceId));
+      const known = child.name === 'users' && fk.childColumns.join(',') === 'last_workspace_id';
+      if (carried || (intoOrg && !known)) {
+        throw new OrgImportError(
+          `${fk.child}.${fk.childColumns.join(',')} is a key this import doesn't check yet`,
+        );
+      }
+    }
     await client.query(
       'CREATE TEMP TABLE org_import_ids (tbl text, old_id bigint, new_id bigint, PRIMARY KEY (tbl, old_id)) ON COMMIT DROP',
     );
@@ -632,7 +660,16 @@ export async function importOrgBundle(
     // Triggers were off, so foreign keys are checked here, deferrable ones included.
     for (const fk of fksAll) {
       const child = byName.get(fk.child);
-      if (child === undefined || !(child.hasOrgId || child.hasWorkspaceId)) continue;
+      if (child === undefined) continue;
+      // The org row is checked like a tenant row; a user row carries no key (D-2502's columns),
+      // and the one key into an org from outside, a user's last workspace, is fixed up above.
+      const childScope =
+        fk.child === 'organizations'
+          ? 'c.id = (SELECT org FROM p)'
+          : child.hasOrgId || child.hasWorkspaceId
+            ? tenantFilter(child, 'c')
+            : null;
+      if (childScope === null) continue;
       const notNull = fk.childColumns.map((c) => `c.${q(c)} IS NOT NULL`).join(' AND ');
       const match = fk.childColumns
         .map((c, i) => `pt.${q(fk.parentColumns[i] ?? '')} = c.${q(c)}`)
@@ -649,7 +686,7 @@ export async function importOrgBundle(
       const lock = scope === '' ? ' FOR KEY SHARE' : '';
       const broken = await client.query(
         `${PARAMS} SELECT 1 FROM ${q(fk.child)} c
-          WHERE ${tenantFilter(child, 'c')} AND ${notNull}
+          WHERE ${childScope} AND ${notNull}
             AND NOT EXISTS (SELECT 1 FROM ${q(fk.parent)} pt WHERE ${match}${scope}${lock})
           LIMIT 1`,
         [orgId, ws, []],

@@ -429,6 +429,10 @@ describe('org import refuses a bundle that reaches outside its org (REQ-769)', (
       );
       expect(rekeyed.some((l) => l.startsWith('{"t":"jobs",'))).toBe(true);
       await expect(load(db, rekeyed, 'replace')).rejects.toThrow(/another org/);
+      const unkeyed = withRows(saved, 'jobs', (rows) =>
+        rows.map((r) => ({ ...r, org_id: null, workspace_id: null })),
+      );
+      await expect(load(db, unkeyed, 'replace')).rejects.toThrow(/another org/);
       expect(await contentOf(db, seeded.b.orgId)).toEqual(otherB);
     } finally {
       await db.drop();
@@ -544,6 +548,10 @@ describe('org import checks the stream itself (REQ-769)', () => {
       ]);
       const reversed = withRows(more, 'run_events', (rows) => [...rows].reverse());
       await expect(load(other, reversed)).rejects.toThrow(/run_events are not in id order/);
+      const holed = withRows(more, 'run_events', (rows) =>
+        rows.map((r, i) => (i === 1 ? { ...r, id: null } : r)),
+      );
+      await expect(load(other, holed)).rejects.toThrow(/run_events are not in id order/);
       expect(
         await count(other, 'SELECT count(*) FROM organizations WHERE id = $1', [tenants.a.orgId]),
       ).toBe(0);
