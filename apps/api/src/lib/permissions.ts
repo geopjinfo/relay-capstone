@@ -166,6 +166,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   // Any member links their own account; the decision itself checks approvals:decide.
   'slack:link': 'viewer',
   'teams:link': 'viewer',
+  // Multi mode also needs the org owner role; checked in the session prehandler (D-2664).
   'billing:manage': 'owner',
 };
 
