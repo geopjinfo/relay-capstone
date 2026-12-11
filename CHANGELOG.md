@@ -29,6 +29,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Fixed
 - The worker's log redaction list now matches the api's (REQ-021, D-2620): http node headers in a logged definition and a visitor's model key are redacted in worker logs too, and a test keeps the two lists equal.
 - One actor name and one session-workspace helper for api routes (REQ-790, D-2621): prompt, approval policy and retry policy versions now name the demo token `demo-token` like Git links, bindings and templates, and the seven copied `sessionWorkspace` and six `authorOf` helpers are one definition each, guarded by a test.
+- The Simple view runs list no longer shows run ids or workflow ids (REQ-359, D-2660): each row links "Open run", with the id kept for screen readers, and the Simple view browser check now catches a shortened id.
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed
