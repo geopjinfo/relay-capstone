@@ -300,28 +300,41 @@ export function TestPanel(props: {
       if (life.current?.signal.aborted !== true) setProblem({ error });
     }
   };
+  // Pins being written, one request at a time each: a change made meanwhile is picked up by the
+  // running loop, so an older write can never land after a newer one.
+  const writing = useRef(new Set<string>());
   const writePin = async (store: string, node: string): Promise<void> => {
-    const data = unsynced.current.get(node);
-    if (data === undefined) return;
+    if (writing.current.has(node)) return;
+    writing.current.add(node);
     try {
-      if (data === null) await calls.deletePin(store, node, life.current?.signal);
-      else await calls.putPin(store, node, data, life.current?.signal);
-      if (unsynced.current.get(node) === data) {
-        unsynced.current.delete(node);
-        written.current.set(node, data);
+      for (let data = unsynced.current.get(node); data !== undefined;) {
+        try {
+          if (data === null) await calls.deletePin(store, node, life.current?.signal);
+          else await calls.putPin(store, node, data, life.current?.signal);
+          if (unsynced.current.get(node) === data) {
+            unsynced.current.delete(node);
+            written.current.set(node, data);
+          }
+          if (await stored.refresh()) {
+            // Saved pins now include every write so far; drop the page's copies unless changed since.
+            const seen = new Map(written.current);
+            written.current.clear();
+            setEdits((e) => {
+              const rest = { ...e };
+              for (const [id, d] of seen) if (rest[id] === d) Reflect.deleteProperty(rest, id);
+              return rest;
+            });
+          }
+        } catch (error) {
+          if (life.current?.signal.aborted === true) return;
+          setProblem({ error });
+        }
+        const next = unsynced.current.get(node);
+        // A failed write stays unsynced for the next good read; only a newer change goes on now.
+        data = next === data ? undefined : next;
       }
-      if (await stored.refresh()) {
-        // Saved pins now include every write so far; drop the page's copies unless changed since.
-        const seen = new Map(written.current);
-        written.current.clear();
-        setEdits((e) => {
-          const rest = { ...e };
-          for (const [id, d] of seen) if (rest[id] === d) Reflect.deleteProperty(rest, id);
-          return rest;
-        });
-      }
-    } catch (error) {
-      if (life.current?.signal.aborted !== true) setProblem({ error });
+    } finally {
+      writing.current.delete(node);
     }
   };
   // Whatever isn't saved is written after every good read, one pin at a time, so a failure

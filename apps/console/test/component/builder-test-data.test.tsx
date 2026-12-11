@@ -447,6 +447,52 @@ describe('builder test playback, pins and samples', () => {
     });
   });
 
+  it('REQ-335: a slow pin write cannot land after, and undo, a later unpin', async () => {
+    let releaseLoad: () => void = () => undefined;
+    const loadHeld = new Promise<void>((resolve) => {
+      releaseLoad = resolve;
+    });
+    let releasePut: () => void = () => undefined;
+    const putHeld = new Promise<void>((resolve) => {
+      releasePut = resolve;
+    });
+    // What the server ends up holding for classify, in the order the writes land.
+    let serverPinned = false;
+    const { panel, calls, user } = await openBuilder({
+      routes: {
+        [`GET /workflows/${WF}/samples`]: async () => {
+          await loadHeld;
+          return json(200, { samples: [] });
+        },
+        [`PUT /workflows/${WF}/pins/classify`]: async () => {
+          await putHeld;
+          serverPinned = true;
+          return json(200, {});
+        },
+        [`DELETE /workflows/${WF}/pins/classify`]: () => {
+          serverPinned = false;
+          return new Response(null, { status: 204 });
+        },
+      },
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await user.click(await within(panel).findByRole('button', { name: "Pin classify's output" }));
+    releaseLoad();
+    await waitFor(() => {
+      expect(calledWith(calls, 'PUT', `/workflows/${WF}/pins/classify`)).toHaveLength(1);
+    });
+    const pins = await within(panel).findByRole('region', { name: 'Pinned outputs' });
+    await user.click(within(pins).getByRole('button', { name: 'Unpin classify' }));
+    releasePut();
+    await waitFor(() => {
+      expect(calledWith(calls, 'DELETE', `/workflows/${WF}/pins/classify`)).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(serverPinned).toBe(false);
+    });
+    expect(within(panel).queryByRole('region', { name: 'Pinned outputs' })).toBeNull();
+  });
+
   it('REQ-335: an unpin sticks after a later refresh of the saved pins fails', async () => {
     let stored: unknown[] = [];
     let failReads = false;
