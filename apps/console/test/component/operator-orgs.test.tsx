@@ -37,8 +37,8 @@ describe('operator orgs list (REQ-780)', () => {
       '/#/operator/orgs/org_acme',
     );
     expect(acme.getByText('team')).toBeInTheDocument();
-    expect(acme.getByText('1,250')).toBeInTheDocument();
-    expect(acme.getByText('$2.50')).toBeInTheDocument();
+    expect(acme.getByText(/1,250/)).toBeInTheDocument();
+    expect(acme.getByText(/\$2.50/)).toBeInTheDocument();
     expect(acme.getByText('Active')).toBeInTheDocument();
     const beta = within(table.getByRole('row', { name: /Beta/ }));
     expect(beta.getByText('free (overridden)')).toBeInTheDocument();
@@ -46,6 +46,22 @@ describe('operator orgs list (REQ-780)', () => {
     expect(beta.getByText('Card testing')).toBeInTheDocument();
     expect(beta.getByRole('button', { name: /Unsuspend\s*Beta/ })).toBeInTheDocument();
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-780: frames the operator orgs list in the preview structure', async () => {
+    open();
+    await pageHeading('Organizations');
+    expect(screen.getByText('Operator · all orgs · every action is audited')).toBeInTheDocument();
+    expect(await screen.findByText('Orgs')).toBeInTheDocument();
+    expect(screen.getByText('Runs this period')).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole('region', { name: 'Organizations' })
+        .some((region) => region.hasAttribute('data-panel')),
+    ).toBe(true);
+    const table = within(screen.getByRole('region', { name: 'Organization list' }));
+    expect(table.getByRole('columnheader', { name: 'Runs vs limit' })).toBeInTheDocument();
+    expect(table.getAllByLabelText('Runs vs limit')[0]).toHaveAttribute('value');
   });
 
   it('REQ-780: the Operator link shows only for an operator on a multi-mode install', async () => {

@@ -8048,3 +8048,9 @@ Limits, sign-in and security, features, system health, data retention, organizat
 API keys, secrets, inbound webhooks, outbound webhooks and schedules list their items as flush table panels, with create forms in their own panels, one-time credentials in strong bordered blocks and the write-only and inbound notes as callouts. Expanded outbound delivery and edit details reuse their existing views inside the row, so labels and flows stay the same.
 
 Schedules list every published schedule in one table, as the preview does, instead of a workflow picker. That reads each scheduled workflow's schedule (one GET per row, at most the 50 workflows the catalog page returns), which is fine for a workspace's handful of schedules; a list endpoint for schedules would replace it if that grows.
+
+## D-2485 Account and Operator pages take the app preview's panels
+- **Date:** 2026-12-11
+- **Decision:** Account and Operator pages render the preview `PageHeader`, KPI/fact strips and titled panels, with operator lists in flush panel tables and account sign-in rows in panel lists.
+- **Why:** George asked for every console screen to be ported to the app preview.
+- **Trade-off:** Account export and session data stay limited to what the current account API returns, so the page frames available flows without adding new calls.

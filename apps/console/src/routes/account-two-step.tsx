@@ -5,7 +5,8 @@ import { Button } from '../components/button.js';
 import { QrCode } from '../components/qr-code.js';
 import { Time } from '../components/time.js';
 import { useTotp } from '../hooks/use-account.js';
-import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
+import { Panel } from '../components/panel.js';
+import { SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
 
 const CODE = /^[0-9]{6}$/;
 
@@ -226,7 +227,13 @@ function TurnOn(): JSX.Element {
 }
 
 /** Account > Two-step (REQ-725): set up an authenticator app, or turn it off with a code. */
-export function TwoStepCard({ account }: { account: Account }): JSX.Element {
+export function TwoStepCard({
+  account,
+  embedded = false,
+}: {
+  account: Account;
+  embedded?: boolean;
+}): JSX.Element {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const was = useRef(account.totp_enabled);
@@ -235,11 +242,28 @@ export function TwoStepCard({ account }: { account: Account }): JSX.Element {
     if (was.current !== account.totp_enabled) heading.current?.focus();
     was.current = account.totp_enabled;
   }, [account.totp_enabled]);
-  return (
-    <section aria-labelledby={`${id}-h`} className={SETTINGS_CARD}>
-      <h2 id={`${id}-h`} ref={heading} tabIndex={-1} className="m-0 text-base outline-none">
-        Two-step sign-in
-      </h2>
+  const body = (
+    <>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+        <div className="min-w-0">
+          <h3
+            id={`${id}-h`}
+            ref={heading}
+            tabIndex={-1}
+            className="m-0 text-sm font-semibold outline-none"
+          >
+            Two-step sign-in
+          </h3>
+          <p className="m-0 text-sm text-fg-muted">Authenticator app (TOTP)</p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-control border border-border bg-subtle px-1.5 text-xs">
+          <span
+            aria-hidden="true"
+            className={`size-1.5 rounded-full ${account.totp_enabled ? 'bg-success-solid' : 'bg-fg-subtle'}`}
+          />
+          {account.totp_enabled ? 'On' : 'Off'}
+        </span>
+      </div>
       {account.totp_enabled && account.totp_required ? (
         // Single mode, or an org shared with others: the api refuses to turn it off.
         <p className="m-0">
@@ -263,6 +287,12 @@ export function TwoStepCard({ account }: { account: Account }): JSX.Element {
           set a password above first.
         </p>
       )}
-    </section>
+    </>
+  );
+  if (embedded) return <div className="grid gap-3">{body}</div>;
+  return (
+    <Panel titleId={`${id}-panel`} title="Two-step sign-in">
+      {body}
+    </Panel>
   );
 }

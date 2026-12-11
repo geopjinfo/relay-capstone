@@ -135,6 +135,22 @@ describe('operator org detail (REQ-780)', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  it('REQ-780: frames the operator org detail as preview panels', async () => {
+    open();
+    await pageHeading('Acme');
+    expect(screen.getByText('Operator · org_acme')).toBeInTheDocument();
+    for (const name of [
+      'Organization facts',
+      'Usage this month',
+      'Limits',
+      'Active support grant',
+      'Grant history',
+      'Support access',
+    ]) {
+      expect(screen.getByRole('region', { name })).toHaveAttribute('data-panel', '');
+    }
+  });
+
   it('REQ-780: the override editor checks each value as the contract does before it sends', async () => {
     const user = userEvent.setup();
     const view = open({
