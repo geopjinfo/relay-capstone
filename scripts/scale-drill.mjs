@@ -6,12 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { api, compose, docker, lit, sql } from './drill-helpers.mjs';
+import { api, compose, docker, DOCKER_TIMEOUT_MS, lit, sql } from './drill-helpers.mjs';
 import {
   activeComposeFiles,
   composeFlags,
   killExpectation,
   ledgerHash,
+  remainingMs,
   scaleSchedule,
   withOverride,
 } from './scale-drill-plan.mjs';
@@ -185,36 +186,51 @@ function workers(count, files) {
   );
 }
 
-function jobs(ids) {
+function jobs(ids, timeoutMs) {
   return jobRows.parse(
     JSON.parse(
-      sql(`SELECT coalesce(json_agg(q), '[]') FROM (
+      sql(
+        `SELECT coalesce(json_agg(q), '[]') FROM (
              SELECT j.run_id, j.state, j.lease_owner, r.status, r.reclaim_count,
                     EXISTS (SELECT 1 FROM steps s WHERE s.run_id = j.run_id
                             AND s.status = 'dispatching') AS dispatching
                FROM jobs j JOIN runs r ON r.id = j.run_id
               WHERE j.run_id IN (${ids.map(lit).join(',')})
-           ) q`),
+           ) q`,
+        timeoutMs,
+      ),
     ),
   );
 }
 
+// check gets the time left, so a slow subprocess can't run past the deadline.
 async function waitFor(description, check, timeoutMs = DISPATCH_WAIT_MS) {
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  const timedOut = () => new Error(`timed out waiting for ${description}`);
+  for (;;) {
     cancelled();
-    const value = check();
+    const left = remainingMs(deadline, Date.now(), DOCKER_TIMEOUT_MS);
+    if (left === 0) throw timedOut();
+    let value;
+    try {
+      value = check(left);
+    } catch (error) {
+      if (error?.code === 'ETIMEDOUT' && Date.now() >= deadline)
+        throw new Error(timedOut().message, { cause: error });
+      throw error;
+    }
+    // A result that arrives after the deadline is not accepted.
+    if (Date.now() >= deadline) throw timedOut();
     if (value !== undefined) return value;
     await pause(150);
   }
-  throw new Error(`timed out waiting for ${description}`);
 }
 
 function waitSucceeded(ids, timeoutMs) {
   return waitFor(
     `${ids.length} runs to succeed`,
-    () => {
-      const rows = jobs(ids);
+    (left) => {
+      const rows = jobs(ids, left);
       const failed = rows.find(({ status }) => status === 'failed' || status === 'cancelled');
       if (failed) throw new Error(`${failed.run_id} ended ${failed.status}`);
       if (rows.length === ids.length && rows.every(({ status }) => status === 'succeeded'))
@@ -226,8 +242,10 @@ function waitSucceeded(ids, timeoutMs) {
 }
 
 function waitDispatching(ids, replicas) {
-  return waitFor(`a dispatching lease on each of ${replicas.length} target worker(s)`, () => {
-    const leased = jobs(ids).filter(({ state, dispatching }) => state === 'leased' && dispatching);
+  return waitFor(`a dispatching lease on each of ${replicas.length} target worker(s)`, (left) => {
+    const leased = jobs(ids, left).filter(
+      ({ state, dispatching }) => state === 'leased' && dispatching,
+    );
     const held = replicas.map(({ Config }) =>
       leased.find(({ lease_owner }) => lease_owner?.startsWith(`${Config.Hostname}:`)),
     );

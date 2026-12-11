@@ -6,6 +6,7 @@ import {
   composeFlags,
   killExpectation,
   ledgerHash,
+  remainingMs,
   scaleSchedule,
   withOverride,
 } from '../../../scripts/scale-drill-plan.mjs';
@@ -98,6 +99,18 @@ describe('scale-determinism drill kill expectation', () => {
   it('REQ-641: reports a missed injection when the victim held no lease', () => {
     const rows = [row('run_a', 'leased', 'abc1234:1'), row('run_b', 'ready', 'abc123:1')];
     expect(killExpectation(rows, 'abc123')).toEqual({ missedInjection: true, reclaimed: [] });
+  });
+});
+
+describe('scale-determinism drill poll bound', () => {
+  it('REQ-641: bounds a poll by the time left, capped at the per-call limit', () => {
+    expect(remainingMs(10_000, 4_000, 180_000)).toBe(6_000);
+    expect(remainingMs(1_000_000, 4_000, 180_000)).toBe(180_000);
+  });
+
+  it('REQ-641: reports no time left at or past the deadline', () => {
+    expect(remainingMs(4_000, 4_000, 180_000)).toBe(0);
+    expect(remainingMs(4_000, 9_000, 180_000)).toBe(0);
   });
 });
 

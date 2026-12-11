@@ -77,6 +77,9 @@ export function activeComposeFiles(env, exists) {
     : ['compose.yaml'];
 }
 
+/** Time a subprocess may still take: 0 once the deadline has passed, never above the cap. */
+export const remainingMs = (deadline, now, capMs) => Math.max(0, Math.min(capMs, deadline - now));
+
 export const withOverride = (files, overlay) => [...files, overlay];
 
 export const composeFlags = (files) => files.flatMap((file) => ['-f', file]);

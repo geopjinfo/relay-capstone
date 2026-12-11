@@ -4,16 +4,27 @@ import { collectResponse } from './scale-drill-plan.mjs';
 
 const API = process.env.RELAY_API_URL ?? 'http://localhost:8080';
 
+// Above `up --wait` on a cold start, so a wedged container fails the drill instead of hanging.
+export const DOCKER_TIMEOUT_MS = 180_000;
+
 export const docker = (...args) =>
   execFileSync('docker', args, {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
-    // Above `up --wait` on a cold start, so a wedged container fails the drill instead of hanging.
-    timeout: 180_000,
+    timeout: DOCKER_TIMEOUT_MS,
   });
 export const compose = (...args) => docker('compose', ...args);
-export const sql = (query) =>
-  compose('exec', '-T', 'postgres', 'psql', '-U', 'relay', '-d', 'relay', '-tAc', query).trim();
+// timeoutMs lets a polling caller keep one query from outliving its own deadline.
+export const sql = (query, timeoutMs) =>
+  execFileSync(
+    'docker',
+    ['compose', 'exec', '-T', 'postgres', 'psql', '-U', 'relay', '-d', 'relay', '-tAc', query],
+    {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: timeoutMs ?? DOCKER_TIMEOUT_MS,
+    },
+  ).trim();
 // Ids come from the api as run_<uuid>; checked so they can go into SQL as literals.
 export const lit = (id) => {
   if (!/^run_[0-9a-f-]+$/.test(id)) throw new Error(`unexpected run id ${id}`);

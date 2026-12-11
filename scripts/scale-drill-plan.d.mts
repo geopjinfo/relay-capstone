@@ -40,6 +40,8 @@ export declare function withOverride(files: readonly string[], overlay: string):
 
 export declare function composeFlags(files: readonly string[]): string[];
 
+export declare function remainingMs(deadline: number, now: number, capMs: number): number;
+
 export declare function scaleSchedule(
   seed: number,
   runs: number,
