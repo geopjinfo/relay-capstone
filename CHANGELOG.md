@@ -5,6 +5,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Added
+- The AI gateway in the Helm chart, off by default (REQ-410, REQ-597, D-2720, #272): `gateway.enabled` adds the `relay-prism-lite` Deployment and Service (image pinned by digest as `image.gateway`, `RELAY_PROFILE` from the chart's `profile`) and a migrate hook Job running `node dist/migrate-main.js` after Relay's. Both take existing Secrets (`secrets.gateway`, `secrets.gatewayMigrate`); the connection guard counts the gateway login's 10 connections; with `networkPolicy.enabled` only the release's workers (and `networkPolicy.gatewayFrom`) reach port 8090.
+
 ### Changed
 - Prism 0008/0009 follow-ups (REQ-419, D-2678, #283): gateway migration 0027 replaces the step key and trace id search indexes with partial ones that skip rows without a value, migration 0028 moves a capture settings row's `updated_at` on every update, and under production `prism-migrate` refuses to run 0008 or 0027 on an existing request log until the needed indexes are prebuilt and valid.
 - Backend source files are capped at 800 lines (REQ-790, D-2623): the 14 files already over it are baselined with a ceiling that can only go down, and `CODING_STANDARDS.md` says so.

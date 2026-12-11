@@ -12,6 +12,11 @@ image:
     repository: relay-worker
     tag: local
     digest: ""
+  # The AI gateway (Prism-lite), used only with gateway.enabled.
+  gateway:
+    repository: relay-prism-lite
+    tag: local
+    digest: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
@@ -28,6 +33,11 @@ secrets:
   # for the mock provider), and DATABASE_LISTEN_URL straight to Postgres if DATABASE_URL goes
   # through PgBouncer (the wake-up LISTEN needs a session).
   worker: ""
+  # Only with gateway.enabled. PRISM_DATABASE_URL as the prism_gateway login and
+  # PRISM_UPSTREAM_API_KEY, plus any other PRISM_* setting (RUNBOOK "AI gateway (production)").
+  gateway: ""
+  # Only with gateway.enabled. PRISM_DATABASE_URL as the Prism migration owner, straight to Postgres.
+  gatewayMigrate: ""
 
 # The runtime profile for every process (REQ-201). graded is the v1 grading shape.
 profile: production
@@ -99,6 +109,34 @@ migrate:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { memory: 384Mi }
 
+# The AI gateway (Prism-lite, ADR-0006, REQ-410), off by default. Workers use it only when their
+# Secret sets RELAY_AI_GATEWAY=true, AI_PROVIDER=prism and AI_BASE_URL=http://<release>-gateway:<port>/v1.
+# Its login has CONNECTION LIMIT 10 across every replica (REQ-597), so the connection guard counts
+# 10 whatever the replica count. A graded profile renders a gateway that refuses to start.
+gateway:
+  enabled: false
+  replicas: 1
+  port: 8090
+  # Extra plain env (SAD section 13, Prism-lite env).
+  env: {}
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+  # Above PRISM_DRAIN_MS (5 s by default, at most 9 s) plus the 2 s trace flush.
+  terminationGracePeriodSeconds: 12
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  # A hook Job after Relay's migrate Job, on install and every upgrade.
+  migrate:
+    backoffLimit: 1
+    activeDeadlineSeconds: 600
+    env: {}
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 384Mi }
+
 # KEDA scales workers on work that is due or running (REQ-270). Needs KEDA 2.x in the cluster.
 keda:
   enabled: false
@@ -148,10 +186,13 @@ networkPolicy:
       podSelector:
         matchLabels:
           app.kubernetes.io/name: prometheus
+  # With gateway.enabled, peers besides the release's workers that may reach the gateway port:
+  # the api's pods if it reads the request log through AI_GATEWAY_ADMIN_URL.
+  gatewayFrom: []
   postgres:
     # Labels of your Postgres pods in this namespace (or PgBouncer's, if DATABASE_URL goes
-    # through it). Set, the chart adds a policy that admits only the api, worker and migrate
-    # pods and extraFrom on the port below. Empty renders no Postgres policy.
+    # through it). Set, the chart adds a policy that admits only the api, worker and migrate pods
+    # (and the gateway's two, when enabled) and extraFrom on the port below. Empty renders no Postgres policy.
     podSelector: {}
     port: 5432
     # Other peers that must reach it: KEDA's operator with keda.trigger postgresql, PgBouncer

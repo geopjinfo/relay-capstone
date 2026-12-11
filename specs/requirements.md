@@ -4521,6 +4521,9 @@ Decisions D-760 to D-762.
 - `RELAY_AI_GATEWAY` is a worker flag in the registry: forced off under `graded`, off by default under `production`. With it on, the worker refuses to start unless `AI_PROVIDER=prism`. Under `production`, `AI_PROVIDER=prism` without the flag is a startup error naming `AI_PROVIDER`. Under `graded`, `AI_PROVIDER=prism` keeps its v1 add-on behaviour.
 - The gateway refuses to start with `RELAY_PROFILE=graded`, naming the variable; unset or empty it runs as the local add-on, and any value other than `graded` or `production` is refused.
 - Core `docker compose up` never starts a gateway service or makes a core service depend on one.
+- The Helm chart renders no gateway object by default. With `gateway.enabled` it renders the gateway Deployment and Service (image pinned by digest like the api and worker, `RELAY_PROFILE` from the chart's `profile`) and a migrate hook Job running `node dist/migrate-main.js` after Relay's migrate Job (#272, D-2720).
+- The chart takes the gateway's database URLs and upstream key only from existing Secrets (`secrets.gateway`, `secrets.gatewayMigrate`) and refuses to render without them; it never creates a Secret.
+- The chart's connection guard counts the `prism_gateway` login's 10 connections (REQ-597) when the gateway is enabled; with NetworkPolicies on, only the release's workers and the peers in `networkPolicy.gatewayFrom` reach the gateway port.
 
 ### REQ-411 Provider connections (v2 Must, G8, size M)
 
