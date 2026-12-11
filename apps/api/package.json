@@ -15,7 +15,8 @@
     "user:create": "tsx --conditions=@relay/source src/user-create.ts",
     "user:access": "tsx --conditions=@relay/source src/user-access.ts",
     "secrets:rewrap": "tsx --conditions=@relay/source src/secrets-rewrap.ts",
-    "secrets:shred": "tsx --conditions=@relay/source src/secrets-shred.ts"
+    "secrets:shred": "tsx --conditions=@relay/source src/secrets-shred.ts",
+    "org:export": "tsx --conditions=@relay/source src/org-export.ts"
   },
   "dependencies": {
     "@fastify/static": "10.1.12",

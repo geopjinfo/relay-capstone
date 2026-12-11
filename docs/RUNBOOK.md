@@ -2201,7 +2201,7 @@ To install the saturation alert through Prometheus Operator, set `keda.prometheu
 
 ## Multi mode
 
-`RELAY_TENANCY=multi` (REQ-701) serves many orgs from one install and refuses to start without the production profile, a database role that row-level security holds, the SSRF guard and an email sender, or with a demo or run token set (REQ-782, D-2105). On compose, set `RELAY_SECRETS_KEK`, `RELAY_SMTP_URL` (no password in it), `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the SMTP password), `RELAY_EMAIL_FROM` and `RELAY_SSRF_DENY` (this host's public address) in `.env`, then `docker compose -f compose.yaml -f compose.multi.yaml up -d --wait`; compose names any that are missing and starts nothing. The override connects the api and worker as `relay_api` and `relay_worker` through a startup parameter, which PgBouncer drops, so a pooled deploy needs the logins from Database roles. On Kubernetes, add `-f deploy/helm/relay/values-multi.yaml` before your own values, set `worker.env.RELAY_SSRF_DENY` to your ingress and node addresses, and give the api Secret no `RELAY_DEMO_TOKEN`; the file's header lists what each Secret holds. Backups need nothing new: `pnpm db:backup` dumps every org and `pnpm db:restore` brings every org back together (`pnpm drill:two-org-restore` checks it). Restoring one org alone waits for org export (REQ-769).
+`RELAY_TENANCY=multi` (REQ-701) serves many orgs from one install and refuses to start without the production profile, a database role that row-level security holds, the SSRF guard and an email sender, or with a demo or run token set (REQ-782, D-2105). On compose, set `RELAY_SECRETS_KEK`, `RELAY_SMTP_URL` (no password in it), `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the SMTP password), `RELAY_EMAIL_FROM` and `RELAY_SSRF_DENY` (this host's public address) in `.env`, then `docker compose -f compose.yaml -f compose.multi.yaml up -d --wait`; compose names any that are missing and starts nothing. The override connects the api and worker as `relay_api` and `relay_worker` through a startup parameter, which PgBouncer drops, so a pooled deploy needs the logins from Database roles. On Kubernetes, add `-f deploy/helm/relay/values-multi.yaml` before your own values, set `worker.env.RELAY_SSRF_DENY` to your ingress and node addresses, and give the api Secret no `RELAY_DEMO_TOKEN`; the file's header lists what each Secret holds. Backups need nothing new: `pnpm db:backup` dumps every org and `pnpm db:restore` brings every org back together (`pnpm drill:two-org-restore` checks it). Restoring one org alone waits for org import (REQ-769 part two).
 
 ### Switch a single install to multi mode
 
@@ -2376,8 +2376,24 @@ To cut one person off at once, do what Local login says for leaving: `UPDATE use
 Nothing changes in what to run: `pnpm db:backup` dumps the whole database, every org included, and `pnpm db:restore` brings every org back together (Backup and restore, Point-in-time recovery). `pnpm drill:two-org-restore` checks both with two orgs and that `relay_api` still sees only the workspace it names after the restore; run it after any change to the backup scripts, the roles or the policies.
 
 - A restore rolls **every** org back to the same moment. Tell every tenant, not only the one that asked.
-- Restoring one org alone needs its export (REQ-769, planned). Until then the only restore is the whole database.
+- Restoring one org alone needs import and the restore drill (REQ-769 part two and REQ-782 part two). Until then the only restore is the whole database.
 - Each workspace's secrets are sealed under its own data key, wrapped by the KEK. A dump without the KEK opens no tenant's secrets, and a lost KEK loses all of them: keep the KEK backed up apart from the dumps.
+
+### Export an org
+
+Use this when a tenant moves installs, or to keep a copy of one org. The tool reads with the owner's database login (the one you use for migrations and backups), since it must see every workspace in the org.
+
+```sh
+DATABASE_URL="$OWNER_DATABASE_URL" pnpm --filter @relay/api org:export -- --org org_... --out /secure/path/org_....jsonl
+```
+
+- The output path must not exist. The tool writes `<out>.partial` with mode 0600 and puts it in place only after the last line. If a run fails it removes its own partial; a partial left by a crash must be removed by hand before the next run.
+- Exit 1 with `no org <id>` means the id is wrong; no file is written. Exit 2 means the login is held by RLS (api or worker login) or the output exists.
+- The file holds the org's workflows, runs, steps, approvals, settings, secrets as sealed, wrapped workspace keys as stored, API keys as their SHA-256 and audit events, plus the ids, emails and names of its members and of anyone its runs or approvals still name. It holds no passwords, TOTP secrets or sessions, and it can't open a secret without this install's KEK. Store it like a database dump.
+- The export reads one snapshot, so a big org's run holds back vacuum until it finishes; run it off-peak.
+- `decide whether these tables travel` means a migration added a tenant table nobody has classified yet. Add it to `ORG_EXPORT_INCLUDED` or `ORG_EXPORT_EXCLUDED` (with a reason) in `packages/db` before exporting.
+- Live state that belongs to this install stays out: invites, link codes, rate counters, Stripe billing, suspensions, the fair-claim marks and audit seals. The header keeps each workspace's last seal hash. `ORG_EXPORT_EXCLUDED` in `packages/db` lists every such table with its reason.
+- Import is not built yet (REQ-769 part two); until then a one-org restore is not possible and the whole-database restore above is the only restore.
 
 ### Limits per tenant
 
