@@ -2729,6 +2729,7 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A compile whose kept answer was replayed returns `recorded: "Recorded on <slug>, <date>"` on the draft or the refusal; a live answer carries no such field. After a repair, the repaired answer decides.
 - The console's model-call view shows "Answer: Recorded on <slug>, <date> (a replay, no model was called)" for each replayed call.
 - Recording the demo tickets and compiler prompts on the pinned model needs a real-model key and is done by hand, then committed as data with the demo.
+- The owner-only check is tested on every OS: the opener is seen asking for `0600`, and the file then reads `0600` on Linux and macOS and writable (not read-only) on Windows, since NTFS keeps no POSIX mode bits and Node shows only the read-only flag there.
 
 ### REQ-552 TrustDesk docs, brief checklist and video (v2 Must, G13)
 - `docs/showcases/trustdesk.md` is the TrustDesk entry point: setup on the compose stack, the API TrustDesk serves, the architecture with where each step shows in Relay's trace, the design decisions with their D-entries, the eval flow from `pnpm eval:trustdesk` to a published page, and known limitations.

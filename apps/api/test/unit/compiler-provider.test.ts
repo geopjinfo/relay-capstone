@@ -1,16 +1,23 @@
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import type * as NodeFs from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordingLine } from '@relay/clients';
 import type { AiRequest } from '@relay/engine';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { compilerProviderFor, recordedLabelOf } from '../../src/compiler-provider.js';
 import { ConfigError, loadApiConfig } from '../../src/config.js';
 import { createLogger } from '../../src/observability/logger.js';
 
 // The api compiler's model with recorded answers (REQ-551): the same file format and checks as
 // the worker's, so one recordings file can hold both.
+
+// NTFS keeps no POSIX mode bits, so on Windows the test also checks the mode the opener asked for.
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof NodeFs>();
+  return { ...fs, chmodSync: vi.fn(fs.chmodSync) };
+});
 
 const LOG = createLogger(
   loadApiConfig({
@@ -104,7 +111,9 @@ describe('api compiler with recorded answers (REQ-551)', () => {
       const res = await live.complete(request, signal);
       expect(recordedLabelOf(res)).toBeUndefined();
       expect(readFileSync(file, 'utf8').trim().split('\n')).toHaveLength(1);
-      expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(vi.mocked(chmodSync)).toHaveBeenCalledWith(file, 0o600);
+      // Node on Windows shows only the read-only flag: 0o666 means writable, as 0o600 leaves it.
+      expect(statSync(file).mode & 0o777).toBe(process.platform === 'win32' ? 0o666 : 0o600);
       const replay = compilerProviderFor(recorded(file), LOG);
       expect((await replay.complete(request, signal)).text).toBe(answer.text);
     } finally {
