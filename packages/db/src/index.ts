@@ -419,6 +419,13 @@ export {
   type OrgExportTrailer,
 } from './repositories/org-export-repository.js';
 export {
+  importOrgBundle,
+  ORG_IMPORT_REPLACE_KEEPS,
+  OrgImportError,
+  type OrgImportMode,
+  type OrgImportResult,
+} from './repositories/org-import-repository.js';
+export {
   createTenantLookupRepository,
   type TenantLookupRepository,
 } from './repositories/tenant-lookup-repository.js';

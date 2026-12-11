@@ -135,8 +135,19 @@ export type SupportGrantHistoryItem = z.infer<typeof SupportGrantHistoryItem>;
 export const SupportGrantHistory = z.object({ grants: z.array(SupportGrantHistoryItem) });
 export type SupportGrantHistory = z.infer<typeof SupportGrantHistory>;
 
+/** The history's answer: a page and the next one's cursor, so a reader of grants alone still fits. */
+export const SupportGrantHistoryPage = SupportGrantHistory.extend({
+  next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
+});
+export type SupportGrantHistoryPage = z.infer<typeof SupportGrantHistoryPage>;
+
 export const SupportGrantHistoryQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z
+    .string()
+    .regex(/^sgr_[A-Za-z0-9-]{1,64}$/)
+    .optional()
+    .describe("The previous page's next_cursor"),
 });
 export type SupportGrantHistoryQuery = z.infer<typeof SupportGrantHistoryQuery>;
 

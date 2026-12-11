@@ -2201,7 +2201,7 @@ To install the saturation alert through Prometheus Operator, set `keda.prometheu
 
 ## Multi mode
 
-`RELAY_TENANCY=multi` (REQ-701) serves many orgs from one install and refuses to start without the production profile, a database role that row-level security holds, the SSRF guard and an email sender, or with a demo or run token set (REQ-782, D-2105). On compose, set `RELAY_SECRETS_KEK`, `RELAY_SMTP_URL` (no password in it), `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the SMTP password), `RELAY_EMAIL_FROM` and `RELAY_SSRF_DENY` (this host's public address) in `.env`, then `docker compose -f compose.yaml -f compose.multi.yaml up -d --wait`; compose names any that are missing and starts nothing. The override connects the api and worker as `relay_api` and `relay_worker` through a startup parameter, which PgBouncer drops, so a pooled deploy needs the logins from Database roles. On Kubernetes, add `-f deploy/helm/relay/values-multi.yaml` before your own values, set `worker.env.RELAY_SSRF_DENY` to your ingress and node addresses, and give the api Secret no `RELAY_DEMO_TOKEN`; the file's header lists what each Secret holds. Backups need nothing new: `pnpm db:backup` dumps every org and `pnpm db:restore` brings every org back together (`pnpm drill:two-org-restore` checks it). Restoring one org alone waits for org import (REQ-769 part two).
+`RELAY_TENANCY=multi` (REQ-701) serves many orgs from one install and refuses to start without the production profile, a database role that row-level security holds, the SSRF guard and an email sender, or with a demo or run token set (REQ-782, D-2105). On compose, set `RELAY_SECRETS_KEK`, `RELAY_SMTP_URL` (no password in it), `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the SMTP password), `RELAY_EMAIL_FROM` and `RELAY_SSRF_DENY` (this host's public address) in `.env`, then `docker compose -f compose.yaml -f compose.multi.yaml up -d --wait`; compose names any that are missing and starts nothing. The override connects the api and worker as `relay_api` and `relay_worker` through a startup parameter, which PgBouncer drops, so a pooled deploy needs the logins from Database roles. On Kubernetes, add `-f deploy/helm/relay/values-multi.yaml` before your own values, set `worker.env.RELAY_SSRF_DENY` to your ingress and node addresses, and give the api Secret no `RELAY_DEMO_TOKEN`; the file's header lists what each Secret holds. Backups need nothing new: `pnpm db:backup` dumps every org and `pnpm db:restore` brings every org back together (`pnpm drill:two-org-restore` checks it). Restoring one org alone uses its export and `org-import --replace` (Import or restore an org).
 
 ### Switch a single install to multi mode
 
@@ -2373,10 +2373,12 @@ To cut one person off at once, do what Local login says for leaving: `UPDATE use
 
 ### Backups and restore with many orgs
 
-Nothing changes in what to run: `pnpm db:backup` dumps the whole database, every org included, and `pnpm db:restore` brings every org back together (Backup and restore, Point-in-time recovery). `pnpm drill:two-org-restore` checks both with two orgs and that `relay_api` still sees only the workspace it names after the restore; run it after any change to the backup scripts, the roles or the policies.
+Nothing changes in what to run: `pnpm db:backup` dumps the whole database, every org included, and `pnpm db:restore` brings every org back together (Backup and restore, Point-in-time recovery). `pnpm drill:two-org-restore` checks both with two orgs and that `relay_api` still sees only the workspace it names after the restore; run it after any change to the backup scripts, the roles or the policies. `pnpm drill:one-org-restore` checks the one-org path: export, damage, `org:import --replace`, and the other org untouched; run it after any migration that adds a tenant table or changes `ORG_EXPORT_INCLUDED`.
+
+One-org drill on 2026-12-11 (REQ-782 part two, `pnpm drill:one-org-restore`): org A's 2 runs, steps and approvals came back from a 9 KB bundle with every count and row hash equal to the export, a workflow added after the export was gone, org B kept its 3 runs including one written after A's export, A stayed suspended with an `org_imported` row, and `relay_api` saw one workspace at a time. Export took 3.6 s and import 2.1 s, both including a cold tool start.
 
 - A restore rolls **every** org back to the same moment. Tell every tenant, not only the one that asked.
-- Restoring one org alone needs import and the restore drill (REQ-769 part two and REQ-782 part two). Until then the only restore is the whole database.
+- One org can be restored alone from its export with `org-import --replace` (Import or restore an org); the whole-database restore still rolls every org back together.
 - Each workspace's secrets are sealed under its own data key, wrapped by the KEK. A dump without the KEK opens no tenant's secrets, and a lost KEK loses all of them: keep the KEK backed up apart from the dumps.
 
 ### Export an org
@@ -2393,7 +2395,26 @@ DATABASE_URL="$OWNER_DATABASE_URL" pnpm --filter @relay/api org:export -- --org 
 - The export reads one snapshot, so a big org's run holds back vacuum until it finishes; run it off-peak.
 - `decide whether these tables travel` means a migration added a tenant table nobody has classified yet. Add it to `ORG_EXPORT_INCLUDED` or `ORG_EXPORT_EXCLUDED` (with a reason) in `packages/db` before exporting.
 - Live state that belongs to this install stays out: invites, link codes, rate counters, Stripe billing, suspensions, the fair-claim marks and audit seals. The header keeps each workspace's last seal hash. `ORG_EXPORT_EXCLUDED` in `packages/db` lists every such table with its reason.
-- Import is not built yet (REQ-769 part two); until then a one-org restore is not possible and the whole-database restore above is the only restore.
+
+### Import or restore an org
+
+Use this to bring an org's bundle into another install (a move) or back over itself (a one-org restore). It runs on the owner's database login, the same one as the export, and that login must be allowed to turn triggers off for its session (a superuser, or `GRANT SET ON PARAMETER session_replication_role TO <owner>` on Postgres 15 or later).
+
+```sh
+# Move: the org must not exist here.
+DATABASE_URL="$OWNER_DATABASE_URL" pnpm --filter @relay/api org:import -- --in /secure/path/org_....jsonl
+
+# Restore one org over itself: suspend it first (operator console, or
+# POST /operator/orgs/org_.../suspend with a reason), and wait until none of its jobs is leased.
+DATABASE_URL="$OWNER_DATABASE_URL" pnpm --filter @relay/api org:import -- --in /secure/path/org_....jsonl --replace
+```
+
+- Both install and bundle must be on the same migration. Export again after upgrading the source, or upgrade the target first.
+- Everything happens in one transaction. Exit 2 with `org-import: <reason>` means nothing changed: a cut or edited bundle, another migration, the org already here (use `--replace`) or not here, not suspended, a leased job, an address another org holds, or a row pointing at something the bundle lacks.
+- The org always lands suspended. Check it (members, workflows, last runs), then lift the suspension from the operator console or `POST /operator/orgs/{orgId}/unsuspend`. Jobs leased on the source come back ready.
+- A replace keeps this install's audit trail for the org and adds one `org_imported` row per workspace with the bundle's SHA-256 and the source's last seal. Everything else of the org is what the bundle holds: rows made after the export are gone, so tell the tenant.
+- A bundle older than a workspace created since can't replace the org; the tool names the audit rows it would orphan. Use the whole-database restore for that.
+- Accounts already on the install keep their password and settings; people new to this install sign in through a password reset or SSO.
 
 ### Limits per tenant
 

@@ -466,8 +466,11 @@ describe('support access (REQ-781)', () => {
     revoked_at: z.string().nullable(),
     state: z.enum(['active', 'expired', 'revoked']),
   });
-  const historyOf = (body: string) =>
-    z.strictObject({ grants: z.array(historyItem) }).parse(JSON.parse(body)).grants;
+  const pageOf = (body: string) =>
+    z
+      .strictObject({ grants: z.array(historyItem), next_cursor: z.string().nullable() })
+      .parse(JSON.parse(body));
+  const historyOf = (body: string) => pageOf(body).grants;
 
   it("REQ-781: the operator reads an org's grant history newest first, each with its state, and no secret or audit row", async () => {
     await owner.db.insertInto('organizations').values({ id: HIST, name: 'SA hist' }).execute();
@@ -506,6 +509,59 @@ describe('support access (REQ-781)', () => {
     }
     // Another org's history holds none of these.
     expect((await history(operator, 'org_default')).body).not.toContain('sgr_hist');
+  });
+
+  it("REQ-781: the operator pages an org's grant history by cursor in order with no gap or repeat, and a bad cursor is 400", async () => {
+    const PAGED = 'org_sa_paged';
+    await owner.db.insertInto('organizations').values({ id: PAGED, name: 'SA paged' }).execute();
+    await owner.tdb.pool.query(
+      `INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at)
+         SELECT 'sgr_paged-' || lpad(i::text, 3, '0'), $1, 'usr_p',
+                now() - interval '3 days' + i * interval '1 second', now() - interval '2 days'
+           FROM generate_series(1, 120) i`,
+      [PAGED],
+    );
+    const operator = await session(OPERATOR, null);
+    const ids: string[] = [];
+    const cursors: (string | null)[] = [];
+    let query = '?limit=100';
+    for (;;) {
+      const res = await history(operator, PAGED, query);
+      expect(res.statusCode, res.body).toBe(200);
+      const page = pageOf(res.body);
+      ids.push(...page.grants.map((g) => g.id));
+      cursors.push(page.next_cursor);
+      if (page.next_cursor === null || cursors.length > 3) break;
+      query = `?limit=100&cursor=${page.next_cursor}`;
+    }
+    const want = Array.from(
+      { length: 120 },
+      (_, i) => `sgr_paged-${String(120 - i).padStart(3, '0')}`,
+    );
+    expect(ids).toEqual(want);
+    expect(cursors).toEqual(['sgr_paged-021', null]);
+    // Another org's grant, an unknown grant or a malformed cursor can't place a page.
+    await owner.tdb.pool.query(
+      // Already expired, so no other test sees an active grant on the default org.
+      `INSERT INTO support_grants (id, org_id, granted_by, created_at, expires_at)
+         VALUES ('sgr_paged-other', 'org_default', 'usr_o', now() - interval '2 days',
+                 now() - interval '1 day')`,
+    );
+    for (const bad of [
+      '?cursor=sgr_paged-other',
+      '?cursor=sgr_none',
+      '?cursor=sgr_',
+      '?cursor=x',
+    ]) {
+      const res = await history(operator, PAGED, bad);
+      expect(res.statusCode, `${bad} ${res.body}`).toBe(400);
+      expect(res.body).not.toContain('sgr_paged-0');
+    }
+    expect((await history(operator, 'org_sa_missing', '?cursor=sgr_paged-001')).statusCode).toBe(
+      404,
+    );
+    const orgOwner = await session(`usr_${randomUUID()}`, B1, 'owner');
+    expect((await history(orgOwner, PAGED, '?cursor=sgr_paged-001')).statusCode).toBe(404);
   });
 
   it('REQ-781: the grant history is 404 for an unknown org and for anyone but the operator', async () => {

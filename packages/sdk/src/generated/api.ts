@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source e5874285b5a9e5a0fa41f6d8bfd72d6b7b1fbfccfcdaeb4d0e09ec250d0fb60e, body 7aff710f306776717daf99f097c03e8815f7648e88efdd91bbed71f18b8d3544.
+// Stamp: source 83a9ef51b60127df7aa4d73f8e8edce3a5ee135c67a4bd16bbac80f2541f404b, body 31f8305bbafeb852e32a34a7665a907090bb926814b0c40391af2031a5743154.
 
 export interface paths {
   '/account': {
@@ -17590,10 +17590,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The organization's support-access grants, newest first: who granted each, when, until when, whether it was revoked, and its state now. */
+    /** @description The organization's support-access grants, newest first: who granted each, when, until when, whether it was revoked, and its state now. Paged by cursor. */
     get: {
       parameters: {
         query?: {
+          /** @description The previous page's next_cursor */
+          cursor?: string;
           limit?: number;
         };
         header?: never;
@@ -17627,6 +17629,8 @@ export interface paths {
                 /** @enum {string} */
                 state: 'active' | 'expired' | 'revoked';
               }[];
+              /** @description Pass back as cursor; null on the last page */
+              next_cursor: string | null;
             };
           };
         };
