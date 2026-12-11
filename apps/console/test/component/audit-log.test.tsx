@@ -126,6 +126,26 @@ describe('audit log', () => {
     expect(auditCalls(calls)).toEqual(['/audit-events', '/audit-events/verify']);
   });
 
+  it('REQ-257: the events sit in a panel and the exports in the page head', async () => {
+    renderSignedIn({
+      hash: '#/settings/audit',
+      routes: {
+        'GET /audit-events': () => json(200, list([published, denied])),
+        'GET /audit-events/verify': () => json(200, verified),
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Audit events, newest first' });
+    const panel = table.closest('[data-panel]');
+    expect(panel).toHaveAccessibleName('Events');
+    expect(within(panel as HTMLElement).getByText('2 loaded')).toBeInTheDocument();
+    const head = screen
+      .getByRole('heading', { level: 1, name: 'Audit log' })
+      .closest('[data-page-header]');
+    expect(
+      within(head as HTMLElement).getByRole('link', { name: 'Export CSV' }),
+    ).toBeInTheDocument();
+  });
+
   it('REQ-257: facets, range and target search go into the URL, the list, the check and the export', async () => {
     const user = userEvent.setup();
     const { calls } = renderSignedIn({
