@@ -48,6 +48,23 @@ describe('http shell', () => {
     expect(res.json()).toMatchObject({ error: { code: 'invalid_request' } });
   });
 
+  it("REQ-121: bad JSON answers a fixed message, never the parser's", async () => {
+    const res = await appWith(echo).inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { 'content-type': 'application/json' },
+      payload: '{"model": "sk-live-secret',
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      error: {
+        code: 'invalid_request',
+        type: 'invalid_request_error',
+        message: 'the request is malformed or invalid',
+      },
+    });
+  });
+
   it('REQ-121: an unknown route is a 404, and a crash is a 500 that hides its message', async () => {
     const boom: GatewayService = { chat: () => Promise.reject(new Error('pg password in here')) };
     const app = appWith(boom);

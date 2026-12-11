@@ -57,6 +57,13 @@ const fail = (code: AppErrorCode, message: string) => ({
   error: { code, type: errorType(code), message },
 });
 
+// Fastify's own messages can quote the body or the schema, so a client gets one fixed per status.
+const SHELL_MESSAGES: Readonly<Partial<Record<number, string>>> = {
+  400: 'the request is malformed or invalid',
+  413: 'the request body is too large',
+  415: 'the content type is not supported',
+};
+
 /** The HTTP shell: one route, one error shape (REQ-122), no state of its own. */
 export function buildApp(deps: AppDeps): PrismFastify {
   const app = fastify({ loggerInstance: deps.logger, bodyLimit: BODY_LIMIT_BYTES });
@@ -66,7 +73,9 @@ export function buildApp(deps: AppDeps): PrismFastify {
     if (status === 500) req.log.error({ err }, 'request failed');
     const code =
       status === 413 ? 'request_too_large' : status === 500 ? 'internal' : 'invalid_request';
-    return reply.code(status).send(fail(code, status === 500 ? 'internal error' : err.message));
+    const message =
+      status === 500 ? 'internal error' : (SHELL_MESSAGES[status] ?? 'the request was refused');
+    return reply.code(status).send(fail(code, message));
   });
   app.setNotFoundHandler((_req, reply) => reply.code(404).send(fail('not_found', 'no such route')));
   chatRoutes(app, deps.chat, deps.tracer);
