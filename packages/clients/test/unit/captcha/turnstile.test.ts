@@ -131,7 +131,7 @@ describe('Turnstile verifier', () => {
     });
   });
 
-  it('REQ-724: aborting the signal cancels a check that is waiting for Cloudflare', async () => {
+  it('REQ-724 (D-2662): aborting the signal cancels a check that is waiting for Cloudflare', async () => {
     const hung = createServer(() => undefined);
     await new Promise<void>((ok) => hung.listen(0, '127.0.0.1', ok));
     try {

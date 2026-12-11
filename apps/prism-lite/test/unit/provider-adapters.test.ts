@@ -156,7 +156,7 @@ describe('provider adapters (REQ-413)', () => {
     expect(fromMessagesResponse({ type: 'error', error: { type: 'x' } })).toBeUndefined();
   });
 
-  it('REQ-413: every outbound call carries the client signal, so shutdown cancels it', async () => {
+  it('REQ-413 (D-2662): every outbound call carries the client signal, so shutdown cancels it', async () => {
     const seen: AbortSignal[] = [];
     vi.spyOn(clients, 'exchange').mockImplementation((_req, opts) => {
       seen.push(opts.signal);

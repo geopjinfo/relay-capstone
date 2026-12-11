@@ -6,11 +6,18 @@ import { describe, expect, it } from 'vitest';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const PLACEHOLDER = 'new AbortController().signal';
 
-/** Source files that may keep a placeholder signal, each with the reason nothing can cancel it. */
-const ALLOWED: Readonly<Record<string, string>> = {
-  'apps/prism-lite/src/services/gateway-service.ts':
-    'a direct service call without a request has no disconnect to tie to; the chat route always passes one',
+/** Source files that may keep placeholder signals: the exact count, and why nothing can cancel them. */
+const ALLOWED: Readonly<Record<string, { readonly count: number; readonly reason: string }>> = {
+  'apps/prism-lite/src/services/gateway-service.ts': {
+    count: 1,
+    reason:
+      'a direct service call without a request has no disconnect to tie to; the chat route always passes one',
+  },
 };
+
+function occurrences(file: string): number {
+  return readFileSync(`${ROOT}${file}`, 'utf8').split(PLACEHOLDER).length - 1;
+}
 
 function sourceFiles(): string[] {
   const listed = execFileSync('git', ['ls-files', '-z', 'apps', 'packages'], {
@@ -24,17 +31,15 @@ function sourceFiles(): string[] {
 }
 
 describe('outbound call signals (REQ-073)', () => {
-  it('REQ-073: no source file passes a signal nothing can abort without an allow-listed reason', () => {
-    const offenders = sourceFiles().filter(
-      (f) => !(f in ALLOWED) && readFileSync(`${ROOT}${f}`, 'utf8').includes(PLACEHOLDER),
-    );
+  it('REQ-073 (D-2662): no source file passes a signal nothing can abort beyond its allow-listed count', () => {
+    const offenders = sourceFiles().filter((f) => occurrences(f) > (ALLOWED[f]?.count ?? 0));
     expect(offenders).toEqual([]);
   });
 
-  it('REQ-073: every allow-listed file still has a placeholder, so the list cannot go stale', () => {
-    const stale = Object.keys(ALLOWED).filter(
-      (f) => !readFileSync(`${ROOT}${f}`, 'utf8').includes(PLACEHOLDER),
-    );
-    expect(stale).toEqual([]);
+  it('REQ-073 (D-2662): every allow-listed file has exactly its listed placeholders, so the list cannot go stale', () => {
+    const wrong = Object.entries(ALLOWED)
+      .filter(([f, { count }]) => occurrences(f) !== count)
+      .map(([f]) => f);
+    expect(wrong).toEqual([]);
   });
 });

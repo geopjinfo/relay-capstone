@@ -256,7 +256,7 @@ describe('Stripe client (REQ-771)', () => {
     expect(await stripe().changePrice(CHANGE, 'relay-change-2')).toEqual({ pending: true });
   });
 
-  it('REQ-771: aborting the signal cancels a call that is waiting for Stripe', async () => {
+  it('REQ-771 (D-2662): aborting the signal cancels a call that is waiting for Stripe', async () => {
     agent
       .get('https://api.stripe.com')
       .intercept({ path: '/v1/customers', method: 'POST' })
