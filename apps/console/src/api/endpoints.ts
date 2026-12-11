@@ -896,11 +896,13 @@ export async function createSample(
   client: ApiClient,
   workflowId: string,
   body: SampleCreateRequest,
+  signal?: AbortSignal,
 ): Promise<Sample> {
   return (
     await client.request<Sample>(`/workflows/${seg(workflowId)}/samples`, {
       method: 'POST',
       body,
+      ...(signal ? { signal } : {}),
     })
   ).body;
 }
@@ -940,10 +942,12 @@ export async function putPin(
   workflowId: string,
   nodeId: string,
   data: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<void> {
   await client.request<Sample>(`/workflows/${seg(workflowId)}/pins/${seg(nodeId)}`, {
     method: 'PUT',
     body: { data },
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -951,9 +955,11 @@ export async function deletePin(
   client: ApiClient,
   workflowId: string,
   nodeId: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   await client.request<undefined>(`/workflows/${seg(workflowId)}/pins/${seg(nodeId)}`, {
     method: 'DELETE',
+    ...(signal ? { signal } : {}),
   });
 }
 

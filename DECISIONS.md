@@ -8516,6 +8516,13 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Trade-off:** `teams_bot` endpoints made before the move keep the URL they were made with; this records the move but does not repoint them. Concurrent install activities for one conversation now serialize behind that conversation's advisory lock.
 - **Sign-off:** a separate cold reviewer read the advisory lock, the `FOR UPDATE` read and the upsert at head e7022c079 and signed off the SQL and locks on George's behalf (re-review: 0 blockers, 0 should-fix, 0 nits).
 
+## D-2682 Builder undo and hidden selection follow-ups
+- **Date:** 2026-12-11
+- **Context:** Console builder follow-ups #267 and #285 found two places where the UI kept internal state that no longer matched the visible edit: generated-field typing could leave a no-op undo step, and React Flow selection reports omitted steps hidden inside collapsed branches.
+- **Decision:** Generated-field typing history keeps the value at the start of a merged typing run and removes that run when the final draft is semantically equal to it. While the multi-select key is held (React Flow's `useKeyPress` on the same keys the canvas multi-selects with), canvas selection treats a report that contains the drawn part of the current selection as an add and carries the hidden selected ids forward; a plain click still replaces the selection, and a pane click clears a hidden-only selection. The key state is needed because React Flow reports only drawn cards, so with only hidden steps selected a plain click and a Shift-click report the same ids.
+- **Why:** Undo should always move to the previous visible edit, and a Shift-select add from the canvas should match the Steps list even when collapsed branches hide part of the selection.
+- **Trade-off:** Draft equality for cancelling a typing step canonicalizes object keys before comparing, which costs a little more than reference equality only on generated-field typing merges.
+
 ## D-2679 Member and invitation follow-ups: operator removal revokes invitations, only enabled owners count, and local-only servers issue no invitations
 - **Date:** 2026-12-11
 - **Context:** #275, REQ-435 follow-ups on the backend.
@@ -8556,6 +8563,7 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** the `prism.usage` event is the provider's figure when it sent one and an estimate otherwise, and `estimated` says which. Startup also refuses a config where `2 * PRISM_STREAM_IDLE_MS >= PRISM_HOLD_GRACE_MS`, naming both variables. The `PRISM_HOLD_GRACE_MS` default moves from 30 s to 45 s, because the old default sat exactly at twice the 15 s idle default.
 - **Why:** a stream whose client stalls can spend one idle window on the failing write and another on the error event that follows before it settles, so the hold has to outlive both or the sweeper can expire it first. Strictly more than twice leaves room for the settle itself.
 - **Trade-off:** a deployment that set a grace of 30 s or less with the default idle now fails at startup until it raises the grace or lowers the idle limit. Holds on unsettled streams are kept 15 s longer by default.
+
 
 ## D-2682 Builder undo and hidden selection follow-ups
 - **Date:** 2026-12-11
