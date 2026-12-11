@@ -42,6 +42,12 @@ export const RestoreContext = createContext<((id: string) => void) | null>(null)
 // `nodrag` and `nopan` so pressing one neither drags the card nor pans the canvas.
 const FOLD_BUTTON = 'nodrag nopan px-1.5! py-0! text-xs';
 
+// React Flow turns the pointer off on a card it can't select or drag (a chip, a read-only card);
+// its button takes it back through CSSOM, as the graph's other styles do, so CSP needs no inline style.
+const takePointer = (button: HTMLButtonElement | null): void => {
+  button?.style.setProperty('pointer-events', 'all');
+};
+
 // The node acts on Enter, Space, the arrows and Escape (select, move, deselect); a button inside
 // it shouldn't trigger those. Only the builder's Ctrl+K and ? go on to the editor (REQ-514).
 const keepKeys = (e: {
@@ -140,6 +146,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       <Button
         key={key}
         ref={(button) => {
+          takePointer(button);
           fold?.restoreFocus(key, action, button);
         }}
         variant="secondary"
@@ -184,6 +191,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         <span className="min-w-0 truncate">{`${data.group}, folded: ${data.label}`}</span>
         {fold !== null && (
           <Button
+            ref={takePointer}
             variant="secondary"
             className={FOLD_BUTTON}
             aria-label={`Expand group ${data.group}, ${data.label}`}
@@ -310,11 +318,8 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
             <Button
               variant="secondary"
               className={FOLD_BUTTON}
-              // A read-only card ignores the pointer; its Restore must not. Set through CSSOM,
-              // like the rest of the graph's styles (REQ-249), so CSP needs no inline style.
-              ref={(button) => {
-                button?.style.setProperty('pointer-events', 'all');
-              }}
+              // A read-only card ignores the pointer; its Restore must not.
+              ref={takePointer}
               aria-label={`Restore ${data.label}`}
               {...(data.inTabOrder === false ? { tabIndex: -1 } : {})}
               onFocus={(event) => {

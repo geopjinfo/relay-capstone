@@ -227,8 +227,8 @@ function placed(
       draggable: editing && !marker,
       connectable: false,
       deletable: false,
-      // A chip stays selectable only so React Flow lets the pointer reach its Expand button.
-      selectable: editing && n.data.kind !== 'end' && n.data.kind !== 'stop',
+      // A marker is no card to select; a chip's Expand takes the pointer back itself (step-card).
+      selectable: editing && !marker,
       // A linked card's tab stop is its link.
       focusable: !linked && !marker,
       // React Flow drops the group role with focus; the card still needs its name read.
