@@ -404,10 +404,26 @@ describe('event stream service', () => {
     await vi.waitFor(() => {
       expect(all.ids()).toEqual(['2-2', '2-3', '4-5']);
     });
-    expect(all.chunks).toHaveLength(1);
+    // The opening heartbeat is its own write; the batch is one more.
+    const events = (chunks: readonly string[]) => chunks.filter((c) => c !== ': ping\n\n');
+    expect(events(all.chunks)).toHaveLength(1);
     expect(one.ids()).toEqual(['2-3']);
-    expect(one.chunks).toHaveLength(1);
+    expect(events(one.chunks)).toHaveLength(1);
     // Each frame is still a whole SSE event.
-    expect(all.chunks[0]?.split('\n\n').filter((x) => x !== '')).toHaveLength(3);
+    expect(
+      events(all.chunks)[0]
+        ?.split('\n\n')
+        .filter((x) => x !== ''),
+    ).toHaveLength(3);
+  });
+
+  it('REQ-253b: a stream opens with a heartbeat, before the first interval and after the replay', async () => {
+    vi.useFakeTimers();
+    const f = feed([event(1, 1), event(1, 2)]);
+    const streams = build(f, { pollMs: 1_000, heartbeatMs: 15_000, recheckMs: 60_000 });
+    const s = sink();
+    await open(streams, s, { from: { xactId: '1', eventId: '1' } });
+    expect(s.chunks.at(-1)).toBe(': ping\n\n');
+    expect(s.ids()).toEqual(['1-2']);
   });
 });
