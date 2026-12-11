@@ -986,7 +986,8 @@ export function BuilderEditor(props: {
                 ...p,
                 ...Object.fromEntries(keptMarks.map((n) => [n.id, stepPrint(n)])),
               }));
-              setSaved(kept.definition);
+              // What was sent, as publish does, so a reshape on commit can't hold saves (REQ-337).
+              setSaved(definition);
               setStatus('Kept. The workflow now has what the editor shows.');
               toHeading();
             });

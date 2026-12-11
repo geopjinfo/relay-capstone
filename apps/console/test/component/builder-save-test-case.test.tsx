@@ -5,11 +5,14 @@ import '../support/builder-chunk.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import type { ValidateResponse } from '@relay/contract';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
 import { renderSignedIn } from '../support/render.js';
 
 const WF = 'wf_support_triage';
+const workflow = workflowFor(WF);
+const CLEAN: ValidateResponse = { valid: true, errors: [], warnings: [], lint: [] };
 const CASES = `/workflows/${WF}/test-cases`;
 
 const ndjson = (lines: unknown[]): Response =>
@@ -46,7 +49,7 @@ async function openBuilder(
     hash: `#/workflows/${WF}/builder`,
     routes: {
       'GET /ops/flags': () => json(200, { profile: options.profile ?? 'production', flags: [] }),
-      [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)),
+      [`GET /workflows/${WF}`]: () => json(200, workflow),
       'GET /catalog': () => json(200, { nodes: [] }),
       [`GET /workflows/${WF}/samples`]: () => json(200, { samples: [] }),
       'POST /sandbox/simulate': (call: Recorded) => {
@@ -225,5 +228,167 @@ describe('save a simulation as a test case (REQ-337)', () => {
       expect(within(panel).getByText('Simulation result')).toBeInTheDocument();
     });
     expect(within(panel).queryByLabelText('Test case name')).toBeNull();
+  });
+
+  it('REQ-337: once an edited draft is published, the result on screen can be saved', async () => {
+    let stored: Record<string, unknown> = { ...workflow };
+    const { panel, canvas, calls, user } = await openBuilder({
+      routes: {
+        [`GET /workflows/${WF}`]: () => json(200, stored),
+        'POST /workflows/validate': () => json(200, CLEAN),
+        [`PUT /workflows/${WF}`]: (call: Recorded) => {
+          const definition: unknown = JSON.parse(call.body ?? 'null');
+          stored = { ...stored, status: 'draft', definition };
+          return json(200, stored);
+        },
+        [`POST /workflows/${WF}/publish`]: () => json(200, { ...stored, status: 'published' }),
+        [`PUT ${CASES}/after-publish`]: () =>
+          json(200, { name: 'after-publish', case: {}, revision: 1, updated_at: 'x' }),
+      },
+    });
+    canvas.querySelector<HTMLElement>('[data-id="notify_support"]')?.focus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Delete step' }));
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await within(panel).findByText(/Test cases run against the workflow as the server holds it/);
+    await user.click(screen.getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    await waitFor(() => {
+      expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeEnabled();
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(
+      within(panel).queryByText(/Test cases run against the workflow as the server holds it/),
+    ).toBeNull();
+    await user.type(within(panel).getByLabelText('Test case name'), 'after-publish');
+    await user.click(within(panel).getByRole('button', { name: 'Save as a test case' }));
+    await within(panel).findByRole('link', { name: 'Open the Tests page' });
+    expect(puts(calls).map((c) => c.path)).toEqual([`/workflows/${WF}`, `${CASES}/after-publish`]);
+  });
+
+  it('REQ-337: a saved-sample note goes once the next simulation fails', async () => {
+    let fail = false;
+    const { panel, user } = await openBuilder({
+      routes: {
+        'POST /sandbox/simulate': () =>
+          fail ? apiError(500, 'internal_error', 'Simulator down') : ndjson(PATH),
+        [`POST /workflows/${WF}/samples`]: () =>
+          json(201, {
+            id: 'smp_1',
+            name: 'one',
+            data: {},
+            contains_personal_data: false,
+            created_at: 'x',
+          }),
+      },
+    });
+    await user.type(within(panel).getByLabelText(/Sample name/), 'one');
+    await user.click(within(panel).getByRole('button', { name: 'Save as a sample' }));
+    expect(await within(panel).findByText('Saved the sample.')).toBeInTheDocument();
+    fail = true;
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('Simulator down');
+    expect(within(panel).queryByText('Saved the sample.')).toBeNull();
+  });
+});
+
+describe('save a test case after a describe review is kept (REQ-337)', () => {
+  const DRAFTED: typeof workflow.definition = {
+    ...workflow.definition,
+    entry: 'tell_team',
+    nodes: [
+      {
+        id: 'tell_team',
+        type: 'notify',
+        params: { channel: 'chat', to: '#support', message: 'New order' },
+        next: null,
+      },
+    ],
+  };
+  const UI = { schema: 1, nodes: {}, notes: [], groups: [] };
+
+  it('REQ-337: a definition the server reshapes on commit still lets the kept draft be saved', async () => {
+    const tell = DRAFTED.nodes[0];
+    if (tell === undefined) throw new Error('no step');
+    // The commit answers with a default filled in: same workflow, different shape.
+    const reshaped: typeof workflow.definition = {
+      ...DRAFTED,
+      nodes: [{ ...tell, params: { ...tell.params, format: 'text' } }],
+    };
+    const view = renderSignedIn({
+      hash: `#/workflows/${WF}/builder`,
+      routes: {
+        'GET /ops/flags': () =>
+          json(200, {
+            profile: 'production',
+            flags: [
+              {
+                name: 'NL_COMPILER_ENABLED',
+                value: true,
+                source: 'env',
+                graded: 'forced_off',
+                description: 'compiler',
+              },
+            ],
+          }),
+        [`GET /workflows/${WF}`]: () => json(200, workflow),
+        'GET /catalog': () => json(200, { nodes: [], triggers: [] }),
+        'POST /workflows/validate': () => json(200, CLEAN),
+        [`GET /workflows/${WF}/samples`]: () => json(200, { samples: [] }),
+        [`GET /workflows/${WF}/builder/draft`]: () =>
+          json(200, { draft: null, commit_unpublishes: true }),
+        [`POST /workflows/${WF}/builder/draft/compile`]: () =>
+          json(200, {
+            draft: {
+              definition: DRAFTED,
+              ui: UI,
+              revision: 3,
+              stale: false,
+              updated_at: '2026-12-08T10:00:00Z',
+            },
+            commit_unpublishes: true,
+            explanation: 'Tells the support channel about each order.',
+            warnings: [],
+          }),
+        [`POST /workflows/${WF}/builder/draft/commit`]: () =>
+          json(200, {
+            workflow: { ...workflow, status: 'draft', definition: reshaped },
+            ui: UI,
+            revision: 1,
+            updated_at: null,
+          }),
+        'POST /sandbox/simulate': () =>
+          ndjson([
+            stepEvent(1, 'tell_team', 'notify'),
+            { type: 'end', status: 'succeeded', node_id: 'tell_team', steps_executed: 1, at_ms: 2 },
+          ]),
+        [`PUT ${CASES}/kept`]: () =>
+          json(200, { name: 'kept', case: {}, revision: 1, updated_at: 'x' }),
+      },
+    });
+    const user = userEvent.setup();
+    const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+    await within(canvas).findByText('refund_gate');
+    await user.type(
+      await screen.findByLabelText('What should this workflow do?'),
+      'Tell support about orders',
+    );
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    const review = await screen.findByRole('region', { name: 'Drafted from your description' });
+    await user.click(within(review).getByRole('button', { name: 'Keep' }));
+    await screen.findByText('Kept. The workflow now has what the editor shows.');
+    const panel = screen.getByRole('region', { name: 'Simulation' });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await within(panel).findByRole('toolbar', { name: 'Playback' });
+    expect(
+      within(panel).queryByText(/Test cases run against the workflow as the server holds it/),
+    ).toBeNull();
+    await user.type(within(panel).getByLabelText('Test case name'), 'kept');
+    await user.click(within(panel).getByRole('button', { name: 'Save as a test case' }));
+    await within(panel).findByRole('link', { name: 'Open the Tests page' });
+    expect(puts(view.calls).map((c) => c.path)).toEqual([`${CASES}/kept`]);
   });
 });
