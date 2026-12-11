@@ -12,7 +12,7 @@ import { pageHeading, renderConsole, renderSignedIn, TEST_SESSION } from '../sup
 
 const ROUTES = {
   'GET /workflows?limit=50': () => json(200, { workflows: [], next_cursor: null }),
-  'GET /stats/workflows': () =>
+  'GET /stats/workflows?hourly=true': () =>
     json(200, { from: '2026-11-28T10:00:00Z', to: '2026-11-29T10:00:00Z', workflows: [] }),
   'GET /runs?limit=50': () => json(200, { runs: [], next_cursor: null }),
 };

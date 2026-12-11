@@ -8015,6 +8015,29 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the port re-score named these two as the run page's gaps: a 26-character id pushed the status chip onto its own line, and the bars had no scale, so 4 s and 4 min looked the same.
 - **Trade-off:** sighted users read the full id in the tooltip or the Details list, not the title. The marks sit in the header row only, with no grid lines through the rows, to keep the table light.
 
+- **Decision:** `GET /stats/workflows` takes `hourly=true`, which adds `hourly: { total: int[], failed: int[] }` to each row, one entry per started hour from `from`. The counts come from the same statement and snapshot as the row's totals (a grouped CTE folded with `json_agg`), so the bars always add up to `runs.total`. With the flag the window is at most 48 hours. `/stats/failures` and the AI spend reads keep the window-only query, so they don't accept the flag.
+- **Why:** the app preview's Workflows list draws a 24 hour bar strip per workflow, with failure hours marked. Without per-hour counts the console would need one `/stats` call per row.
+- **Trade-off:** hours are UTC offsets from `from`, not wall-clock hours, so a window that doesn't start on the hour has bars that straddle hours. That is fine for a sparkline. The 48 hour cap bounds each row (at most 96 numbers); the response still grows with the number of workflows that ran in the window, as the route already did, so a workspace with thousands of active workflows gets a large body every 30 s poll. Longer trends belong to `/stats` with `bucket=day`. The slot count comes from Postgres at the bounds' microsecond precision, so it always matches the hour buckets.
+
+## D-2363 The workflows list draws runs per hour as a bar strip
+- **Date:** 2026-12-10
+- **Decision:** the list's stats read adds `hourly=true` (D-2362) and the Runs, 24 h cell leads with a 64 by 16 px SVG of 24 bars: height is runs over the busiest hour with a 12% floor, an hour with any failed run is `fill-danger-solid`, an empty hour a 1 px `fill-border` line, the rest `fill-fg-subtle`. The row is read with a shape check (app/hourly-runs.ts), so an api without the field, or a malformed one, draws no strip and the counts stay. The workflow page's own stats read doesn't ask for hours.
+- **Why:** the port re-score named the bar strip as the Workflows list's main gap against the app preview; it shows at a glance which flows are busy, quiet or failing now.
+- **Trade-off:** the strip is aria-hidden: the counts in the same cell carry the numbers, and hour-by-hour values would be noise for a screen reader. The bars are UTC offsets from the window start, so they don't line up with clock hours. The list depends on #1171 being on main first; until then the production api refuses the flag and the 24 hour columns show their unknown state.
+
+## D-2364 The builder's title row joins the console's top bar
+- **Date:** 2026-12-11
+- **Context:** D-2355 kept the console's top bar above the builder's own bar, so the editor sat one bar lower than the app preview, with the page title said twice.
+- **Decision:** In focus mode the shell renders an empty slot in its top bar and hands it down through ShellSlotContext. The builder portals its title row there; outside the shell (component tests, a token tab) it draws the row in its own bar as before. The tools row stays in the page. The shell's page-title text is dropped in focus mode, since the crumb names the page. On a phone the product mark hides so the title row leads and the account controls wrap below it, keeping DOM order and visual order the same.
+- **Trade-offs:** Keyboard order now runs Publish, then search, live and account, then the tools row; the REQ-332 publish test walks back to Publish instead of counting two stops. Search, environment and the account menu stay in the bar, unlike the preview, since they are the only way to those features from the full-bleed page. The panes' height budget drops from 10.5rem to 7.5rem.
+
+## D-2365 The account menu holds the theme picker and says who is signed in
+- **Date:** 2026-12-11
+- **Context:** George asked where the profile, theme switch and sign-out were. They lived in the avatar menu as three plain words (Account, Appearance, Sign out), so the theme took two clicks and a page change, and nothing in the menu said who was signed in.
+- **Decision:** The menu opens with an initials, name, email and role header, then a Base UI radio group for the theme that calls savePreference and stays open, then Account and Appearance links, then Sign out last, split by hairlines and each with a lucide icon, as in the preview. The radio reads the theme from `<html>` because preference listeners fire before the choice is stored.
+- **Trade-offs:** Motion, contrast and the Simple/Developer view stay on Appearance; the preview's single motion toggle can't express the three motion choices. The preview's Organization and workspace links stay in the sidebar nav, which already lists them for every role.
+
+
 ## D-2600 Console shared parts get one home each, held by a source scan
 - **Date:** 2026-12-11
 - **Decision:** text helpers the console repeats (`plural`, splitting micros into dollars) live in `apps/console/src/app/format.ts`, and later shared UI parts (dialog frame, field classes, card, badge, meter) in `src/components/`. `apps/console/test/unit/shared-parts.test.ts` scans `src/` and fails when another file defines its own copy (REQ-795). Where the copies are spread across screens another change is restyling, the guard is a ratchet: the count may only fall.

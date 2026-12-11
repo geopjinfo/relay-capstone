@@ -92,7 +92,7 @@ const FRAME = /rounded-control border border-border(?:-strong)? bg-surface/g;
  * Hand-written box class lists left on main (REQ-795). Lower it when a change moves boxes onto
  * components/card.ts or Panel; it may never rise.
  */
-const FRAME_CEILING = 69;
+const FRAME_CEILING = 68;
 
 // Settings and system screens another change is restyling; they move to CARD as they land.
 const CARD_WAIVED = new Set(['routes/runtime-settings-page.tsx', 'routes/system-health.tsx']);
