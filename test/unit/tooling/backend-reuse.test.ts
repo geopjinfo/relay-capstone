@@ -108,6 +108,11 @@ describe('backend reuse', () => {
         GUARD_BODY.test(file.text) && !GUARD_HOMES.has(file.rel) && !(file.rel in BODY_ALLOWED),
     ).map((file) => file.rel);
     expect(offenders).toEqual([]);
+    // An allowance whose file no longer has the shape is stale and comes off the list.
+    const stale = Object.keys(BODY_ALLOWED).filter(
+      (rel) => !FILES.some((file) => file.rel === rel && GUARD_BODY.test(file.text)),
+    );
+    expect(stale).toEqual([]);
   });
 
   it('REQ-790: demo-token authorship has one spelling', () => {
