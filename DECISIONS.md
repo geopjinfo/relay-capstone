@@ -8031,7 +8031,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** In focus mode the shell renders an empty slot in its top bar and hands it down through ShellSlotContext. The builder portals its title row there; outside the shell (component tests, a token tab) it draws the row in its own bar as before. The tools row stays in the page. The shell's page-title text is dropped in focus mode, since the crumb names the page. On a phone the product mark hides so the title row leads and the account controls wrap below it, keeping DOM order and visual order the same.
 - **Trade-offs:** Keyboard order now runs Publish, then search, live and account, then the tools row; the REQ-332 publish test walks back to Publish instead of counting two stops. Search, environment and the account menu stay in the bar, unlike the preview, since they are the only way to those features from the full-bleed page. The panes' height budget drops from 10.5rem to 7.5rem.
 
-## D-2620 The api and worker loggers share one redaction list
+## D-2620 The api and worker keep equal log redaction lists, held by a parity test
 - **Date:** 2026-12-11
 - **Context:** The 2026-12-11 backend audit found the worker's pino redact paths behind the api's: no http node headers (`nodes[*].params.headers` at three depths) and no visitor model key paths. The worker is the process that holds definitions with those headers.
 - **Decision:** The worker takes the same paths, and `test/unit/tooling/log-redaction-parity.test.ts` fails when the two lists differ. A shared package for the observability module was considered and left for later: the lists are the only part that is a security control, and a parity test closes that drift without a new workspace.

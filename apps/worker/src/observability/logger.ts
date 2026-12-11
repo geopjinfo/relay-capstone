@@ -8,8 +8,8 @@ export type { Logger } from 'pino';
 /** The placeholder in logs and API responses alike (SAD 11, REQ-021). */
 export const REDACTED = '[Redacted]';
 
-// SAD section 11, the same list as the api's (a tooling test keeps them equal). A pino `*` matches exactly one level, hence the
-// nested paths.
+// SAD section 11, the same list as the api's (a tooling test keeps them equal). A pino
+// `*` matches exactly one level, hence the nested paths.
 export const REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers["x-relay-secret"]',
