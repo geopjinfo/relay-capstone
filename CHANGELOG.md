@@ -33,6 +33,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Console live-feed probes now wait for a heartbeat or valid event before marking SSE healthy, hidden tabs defer event refetches until visible, and safety polls keep their cadence across reconnects (#244, #245, #246, REQ-253b).
 - Settings storage hardening (#252, REQ-430, D-2675): workspace settings now reject malformed keys, oversized values and overlong writers at the database boundary, and RLS refuses moving a setting row into another workspace.
 - PITR restores start only Postgres before reapplying role defaults, then start the rest of the stack (#248, D-2674), so api and worker cannot connect before the defaults exist.
 - Logical restores use migration 0005's idempotent group-role creation block before `pg_restore` (#248, D-2674), so role provisioning matches migrated databases.

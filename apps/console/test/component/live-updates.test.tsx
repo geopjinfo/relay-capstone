@@ -105,6 +105,7 @@ describe('live updates', () => {
       });
       // Let the initial stream reconciliation finish before measuring event-driven reads.
       await act(async () => {
+        send(': ping\n\n');
         await new Promise((resolve) => setTimeout(resolve, 300));
       });
       const before = reads();
@@ -270,6 +271,62 @@ describe('live updates', () => {
     fireEvent.click(liveButton());
     await waitFor(() => {
       expect(feedCalls().at(-1)?.headers.get('last-event-id')).toBe('1-3');
+    });
+  });
+
+  it('REQ-253b: hidden tabs mark event-matched queries stale without refetching', async () => {
+    allowRunEventStream();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    let send: (frame: string) => void = () => {
+      throw new Error('stream has not opened');
+    };
+    let reads = 0;
+    const { calls } = renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /events': () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                send = (frame) => {
+                  controller.enqueue(new TextEncoder().encode(frame));
+                };
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+        'GET /runs/run_1': () => {
+          reads += 1;
+          return json(200, runOf('wf_expense_approval', { status: 'running' }));
+        },
+      },
+    });
+    await waitFor(() => {
+      expect(reads).toBe(1);
+      expect(calls.some((call) => call.path === '/events')).toBe(true);
+    });
+    await act(async () => {
+      send(
+        `id: 1-2\nevent: run\ndata: ${JSON.stringify({
+          run_id: 'run_1',
+          workflow_id: 'wf_expense_approval',
+          seq: 2,
+          from_status: 'queued',
+          to_status: 'running',
+          current_node_id: null,
+          error_code: null,
+          at: '2026-12-03T10:00:00Z',
+        })}\n\n`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    expect(reads).toBe(1);
+    visibility.mockReturnValue('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => {
+      expect(reads).toBe(2);
     });
   });
 
