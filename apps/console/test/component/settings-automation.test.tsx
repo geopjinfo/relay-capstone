@@ -142,10 +142,12 @@ it('REQ-437: Secrets uses a preview table and write-only callout', async () => {
   expect(within(list).getByText('•••• write-only')).toHaveClass('font-mono');
   expect(screen.getByText(/Values can be replaced but never read back/)).toBeInTheDocument();
   const save = screen.getByRole('button', { name: 'Save secret version' });
-  const createPanel = save.closest('[data-panel]');
+  const createPanel = save.closest<HTMLElement>('[data-panel]');
   expect(createPanel).not.toBeNull();
   expect(
-    within(createPanel as HTMLElement).getByRole('heading', { name: 'Create a secret' }),
+    within(createPanel ?? document.createElement('div')).getByRole('heading', {
+      name: 'Create a secret',
+    }),
   ).toBeInTheDocument();
 });
 
@@ -274,10 +276,12 @@ it('REQ-437: Outbound webhooks uses create and list panels', async () => {
     routes: { 'GET /webhooks': () => json(200, { webhooks: [WEBHOOK] }) },
   });
   const create = await screen.findByRole('form', { name: 'Create webhook' });
-  const createPanel = create.closest('[data-panel]');
+  const createPanel = create.closest<HTMLElement>('[data-panel]');
   expect(createPanel).not.toBeNull();
   expect(
-    within(createPanel as HTMLElement).getByRole('heading', { name: 'Create webhook endpoint' }),
+    within(createPanel ?? document.createElement('div')).getByRole('heading', {
+      name: 'Create webhook endpoint',
+    }),
   ).toBeInTheDocument();
   const list = screen.getByRole('region', { name: 'Outbound table' });
   expect(within(list).getByRole('columnheader', { name: 'Endpoint' })).toBeInTheDocument();

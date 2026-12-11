@@ -135,14 +135,16 @@ describe('audit log', () => {
       },
     });
     const table = await screen.findByRole('table', { name: 'Audit events, newest first' });
-    const panel = table.closest('[data-panel]');
+    const panel = table.closest<HTMLElement>('[data-panel]');
     expect(panel).toHaveAccessibleName('Events');
-    expect(within(panel as HTMLElement).getByText('2 loaded')).toBeInTheDocument();
+    expect(
+      within(panel ?? document.createElement('div')).getByText('2 loaded'),
+    ).toBeInTheDocument();
     const head = screen
       .getByRole('heading', { level: 1, name: 'Audit log' })
-      .closest('[data-page-header]');
+      .closest<HTMLElement>('[data-page-header]');
     expect(
-      within(head as HTMLElement).getByRole('link', { name: 'Export CSV' }),
+      within(head ?? document.createElement('div')).getByRole('link', { name: 'Export CSV' }),
     ).toBeInTheDocument();
   });
 

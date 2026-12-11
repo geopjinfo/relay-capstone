@@ -118,9 +118,11 @@ describe('REQ-451: Settings > Projects', () => {
     const api = projectsApi([project('default', null, true), project('a', null)]);
     renderSignedIn({ hash: SETTINGS, routes: api.routes });
     const tree = await screen.findByRole('list', { name: 'Projects' });
-    const panel = tree.closest('[data-panel]');
+    const panel = tree.closest<HTMLElement>('[data-panel]');
     expect(panel).toHaveAccessibleName('All projects');
-    expect(within(panel as HTMLElement).getByText('2 projects')).toBeInTheDocument();
+    expect(
+      within(panel ?? document.createElement('div')).getByText('2 projects'),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText('Project name').closest('[data-panel]')).toHaveAccessibleName(
       'New project',
     );

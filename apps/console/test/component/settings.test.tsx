@@ -147,10 +147,12 @@ it('REQ-437: API keys uses preview panels and a table list', async () => {
   expect(within(list).getByRole('columnheader', { name: 'Scopes' })).toBeInTheDocument();
   expect(within(list).getByText('runs:read')).toHaveClass('font-mono');
   const create = screen.getByRole('button', { name: 'Create API key' });
-  const createPanel = create.closest('[data-panel]');
+  const createPanel = create.closest<HTMLElement>('[data-panel]');
   expect(createPanel).not.toBeNull();
   expect(
-    within(createPanel as HTMLElement).getByRole('heading', { name: 'Create an API key' }),
+    within(createPanel ?? document.createElement('div')).getByRole('heading', {
+      name: 'Create an API key',
+    }),
   ).toBeInTheDocument();
 });
 
