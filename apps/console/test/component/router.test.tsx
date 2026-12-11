@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { json } from '../support/fake-api.js';
@@ -12,6 +12,17 @@ describe('console router', () => {
     renderConsole({ hash: '#/approvals/x' });
     expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
     expect(screen.getByRole('main')).toHaveTextContent('Nothing lives at #/approvals/x.');
+  });
+
+  it('REQ-241: the not-found page is framed like the app preview, with one way back', () => {
+    renderConsole({ hash: '#/nope' });
+    const frame = screen.getByRole('region', { name: 'Nothing at this address' });
+    expect(frame.querySelector('[data-empty-art]')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(frame).getByRole('heading', { level: 1 })).toHaveTextContent('Page not found');
+    expect(within(frame).getByRole('link', { name: 'Go to workflows' })).toHaveAttribute(
+      'href',
+      '#/workflows',
+    );
   });
 
   it('REQ-243: a link click opens the page and the back button returns', async () => {
