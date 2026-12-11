@@ -28,6 +28,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Evals confusion matrices now fade non-zero counts in largest first, while zero cells and reduced-motion views show at once (REQ-283, D-2383).
 
 ### Added
+- The console names the tab's workspace in the address as `in=<org>/<workspace>` in multi mode, so a copied link opens in that workspace, and a link to another workspace asks before switching (REQ-731 part three, D-2500).
 - The account menu shows who is signed in, lets you pick System, Light or Dark in place, and gives Account, Appearance and Sign out icons, like the app preview (REQ-241, D-2365).
 - Export my data (REQ-726, D-2407): `POST /account/export` builds a JSON file of the signed-in person's account, sign-ins, memberships, key metadata, sessions and approval decisions, kept 7 days and at most one an hour, and emails a notice in multi mode; `GET /account/exports` lists them and `GET /account/exports/{id}` downloads one. Migration 0200 adds `account_exports`.
 - `GET /stats/workflows?hourly=true` adds each workflow's runs and failures per hour of the window, for the workflows list's 24 hour bars (REQ-250).
