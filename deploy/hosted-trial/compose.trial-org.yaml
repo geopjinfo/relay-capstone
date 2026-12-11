@@ -31,6 +31,8 @@ services:
 
   # The incident showcase's GITHUB_TOKEN in the demo workspace, as the mock GitHub expects it
   # (REQ-509 part three). --if-absent keeps it on every later start; the value never reaches a log.
+  # The owner's login, as demo-secrets: the tool has no request scope and checks the workspace
+  # across orgs. Change ws_trial here too if trial-org runs with --workspace.
   trial-secrets:
     image: relay-api:local
     build:
