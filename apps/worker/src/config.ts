@@ -79,6 +79,41 @@ const ORG_EGRESS = z.string().transform((value, ctx) => {
   return { orgId, entries };
 });
 
+/**
+ * `org_<id>=<base url>,org_<id>=<base url>` (REQ-719 part three): an http(s) model base URL up to
+ * `/v1`, with no credentials, query or fragment, and each org at most once.
+ */
+const ORG_AI_ROUTES = z.string().transform((value, ctx) => {
+  const routes: { orgId: string; baseUrl: string }[] = [];
+  for (const part of value.split(',').map((s) => s.trim())) {
+    if (part === '') continue;
+    const at = part.indexOf('=');
+    const orgId = part.slice(0, Math.max(at, 0)).trim();
+    const raw = part.slice(at + 1).trim();
+    // A `;`, `=` or space in the URL is a mistyped list, not a path anyone means.
+    const parsed = at === -1 || /[;=\s]/.test(raw) ? null : URL.parse(raw);
+    if (
+      !ORG_ID.test(orgId) ||
+      parsed === null ||
+      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.search !== '' ||
+      parsed.hash !== '' ||
+      routes.some((r) => r.orgId === orgId)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'must be comma-separated org_<id>=<http(s) base URL> pairs, each org once, no credentials or query, e.g. org_demo=http://model.internal:9212/v1',
+      });
+      return z.NEVER;
+    }
+    routes.push({ orgId, baseUrl: raw });
+  }
+  return routes;
+});
+
 // OpenRouter's provider routing fields Relay lets an operator set (REQ-288).
 const PROVIDER_ROUTING = z.strictObject({
   only: z.array(z.string().min(1)).min(1).optional(),
@@ -363,6 +398,9 @@ export const WORKER_ENV_SCHEMA = z
     // REQ-719 part two: one org whose runs may reach these host:port pairs past the multi-mode
     // guard, as the demo org reaches the stack's own mocks. Multi mode only.
     RELAY_ORG_EGRESS_ALLOW: z.preprocess(blankIsUnset, ORG_EGRESS.optional()),
+    // REQ-719 part three: orgs whose unrouted model steps go to their own model endpoint, set
+    // by the operator, as the demo org's go to the scripted model. Multi mode only.
+    RELAY_ORG_AI_BASE_URL: z.preprocess(blankIsUnset, ORG_AI_ROUTES.optional()),
     // Knowledge base embeddings (REQ-475): read only while RELAY_KNOWLEDGE_BASE is on.
     ...EMBEDDINGS_ENV_SHAPE,
   })
@@ -536,6 +574,11 @@ export interface WorkerConfig {
     readonly baseUrl: string;
     /** AI_TENANT_MOCK_URL (REQ-754): multi mode's mock for tenants without the operator key. */
     readonly tenantMockUrl: string | null;
+    /**
+     * RELAY_ORG_AI_BASE_URL (REQ-719 part three): each listed org's unrouted model steps go to
+     * its own endpoint, never with the operator's key. Empty unless set in multi mode.
+     */
+    readonly orgRoutes: readonly { readonly orgId: string; readonly baseUrl: string }[];
     readonly model: string;
     readonly apiKey: string;
     readonly timeoutMs: number;
@@ -813,6 +856,10 @@ export function loadWorkerConfig(
     ...(multi && parsed.success && parsed.data.RELAY_SSRF_ALLOWLIST.length > 0
       ? [{ path: 'RELAY_SSRF_ALLOWLIST', message: 'must be empty with RELAY_TENANCY=multi' }]
       : []),
+    // REQ-719 part three: operator routing of an org's model is multi mode's, and makes live calls.
+    ...(parsed.success && profile.ok && parsed.data.RELAY_ORG_AI_BASE_URL !== undefined
+      ? orgAiRouteIssues(parsed.data, profile.profile, multi)
+      : []),
     // REQ-719: the org exception is multi mode's; single mode has RELAY_SSRF_ALLOWLIST.
     ...(parsed.success && profile.ok && parsed.data.RELAY_ORG_EGRESS_ALLOW !== undefined
       ? orgEgressIssues(parsed.data, profile.profile, multi)
@@ -991,6 +1038,7 @@ export function loadWorkerConfig(
       recordTo: e.AI_RECORD_TO ?? null,
       baseUrl: e.AI_BASE_URL,
       tenantMockUrl: e.AI_TENANT_MOCK_URL ?? null,
+      orgRoutes: multi ? (e.RELAY_ORG_AI_BASE_URL ?? []) : [],
       model: e.AI_MODEL,
       apiKey: e.AI_API_KEY,
       timeoutMs: e.AI_TIMEOUT_MS,
@@ -1158,6 +1206,7 @@ function protectedServiceUrls(e: WorkerEnv): readonly (string | undefined)[] {
     e.DATABASE_LISTEN_URL,
     e.AI_BASE_URL,
     e.AI_TENANT_MOCK_URL,
+    ...(e.RELAY_ORG_AI_BASE_URL ?? []).map((r) => r.baseUrl),
     e.RELAY_SMTP_URL,
     e.OTEL_EXPORTER_OTLP_ENDPOINT,
     e.WORKER_LOOPBACK_TARGET === undefined ? undefined : `http://${e.WORKER_LOOPBACK_TARGET}`,
@@ -1223,6 +1272,20 @@ function hostPortKeys(entries: readonly string[]): readonly string[] {
     return allowKey(u.hostname, u.port, u.protocol);
   });
   return [...new Set(keys)].sort();
+}
+
+/** REQ-719 part three: RELAY_ORG_AI_BASE_URL only in multi mode, never graded or recorded. */
+function orgAiRouteIssues(
+  e: WorkerEnv,
+  profile: RelayProfile,
+  multi: boolean,
+): { path: string; message: string }[] {
+  const path = 'RELAY_ORG_AI_BASE_URL';
+  if (profile === 'graded') return [{ path, message: 'is refused under the graded profile' }];
+  if (!multi) return [{ path, message: 'needs RELAY_TENANCY=multi' }];
+  if (e.AI_PROVIDER === 'recorded')
+    return [{ path, message: 'makes live calls, which AI_PROVIDER=recorded never does' }];
+  return [];
 }
 
 /**

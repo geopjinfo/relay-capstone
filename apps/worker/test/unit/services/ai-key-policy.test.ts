@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AiProvider } from '@relay/engine';
-import { createAiKeyPolicy } from '../../../src/services/ai-key-policy.js';
+import { createAiKeyPolicy, withOrgRoutes } from '../../../src/services/ai-key-policy.js';
 
 const mock: AiProvider = {
   complete: () => Promise.reject(new Error('the policy never calls a provider')),
@@ -52,5 +52,47 @@ describe('ai key policy (REQ-754)', () => {
       mock,
     });
     await expect(policy.choose('ws_any')).rejects.toThrow('connection reset');
+  });
+});
+
+describe('per-org model routing (REQ-719 part three)', () => {
+  const routeA: AiProvider = { complete: () => Promise.reject(new Error('route a')) };
+  const routeB: AiProvider = { complete: () => Promise.reject(new Error('route b')) };
+  const routes = new Map([
+    ['org_a', routeA],
+    ['org_b', routeB],
+  ]);
+
+  it("REQ-719: a run in a routed org runs on its org's model, without asking the plan", async () => {
+    const { grants, asked } = grantsOf({ ws_a: true });
+    let org: string | undefined = 'org_a';
+    const policy = withOrgRoutes({
+      routes,
+      orgOf: () => org,
+      next: createAiKeyPolicy({ grants, mock }),
+    });
+    expect(await policy.choose('ws_a')).toEqual({ kind: 'mock', provider: routeA });
+    org = 'org_b';
+    expect(await policy.choose('ws_b')).toEqual({ kind: 'mock', provider: routeB });
+    expect(asked).toEqual([]);
+  });
+
+  it('REQ-719: an unrouted org, or a call outside a lease, gets the policy it had before', async () => {
+    const { grants, asked } = grantsOf({ ws_paid: true });
+    let org: string | undefined = 'org_c';
+    const policy = withOrgRoutes({
+      routes,
+      orgOf: () => org,
+      next: createAiKeyPolicy({ grants, mock }),
+    });
+    expect(await policy.choose('ws_paid')).toEqual({ kind: 'operator' });
+    org = undefined;
+    expect(await policy.choose('ws_free')).toEqual({ kind: 'mock', provider: mock });
+    expect(asked).toEqual(['ws_paid', 'ws_free']);
+  });
+
+  it("REQ-719: with no key policy behind it, an unrouted org runs on the worker's own provider", async () => {
+    const policy = withOrgRoutes({ routes, orgOf: () => 'org_c', next: null });
+    expect(await policy.choose('ws_c')).toEqual({ kind: 'install' });
   });
 });

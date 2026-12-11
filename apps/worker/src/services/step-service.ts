@@ -1311,7 +1311,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       attempt,
       elapsedMs,
       proved,
-      keyChoice?.kind,
+      // The worker's own provider is booked as it was before any policy (REQ-719 part three).
+      keyChoice?.kind === 'install' ? undefined : keyChoice?.kind,
     );
   }
 

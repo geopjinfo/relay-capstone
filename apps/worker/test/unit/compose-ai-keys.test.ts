@@ -49,6 +49,25 @@ describe('aiKeyPolicyFor (REQ-754)', () => {
   });
 });
 
+describe('aiKeyPolicyFor with per-org model routes (REQ-719 part three)', () => {
+  const routed = (tenancy: WorkerConfig['tenancy'], provider: WorkerConfig['ai']['provider']) => {
+    const c = config(tenancy, provider);
+    return {
+      ...c,
+      ai: { ...c.ai, orgRoutes: [{ orgId: 'org_a', baseUrl: 'http://model-a:9212/v1' }] },
+    };
+  };
+
+  it('REQ-719: a multi-mode worker with org routes builds a policy whatever its provider', () => {
+    for (const provider of ['mock', 'direct', 'prism'] as const)
+      expect(aiKeyPolicyFor(routed('multi', provider), db)).not.toBeNull();
+  });
+
+  it('REQ-719: single mode builds none, even if routes were set', () => {
+    expect(aiKeyPolicyFor(routed('single', 'mock'), db)).toBeNull();
+  });
+});
+
 describe('retrieveOperatorKeyFor (REQ-754 part two)', () => {
   const embeddings = (p: 'mock' | 'openai') => ({
     EMBEDDINGS_PROVIDER: p,
