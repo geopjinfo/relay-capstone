@@ -4928,6 +4928,12 @@ Part two, the rest of the list (D-1740): by now every change on the list writes 
 - Each row is written after the gateway answers. The gateway can't take a change back, so if the row can't be written the api answers 500 and logs `ai connection change unaudited` with the action and connection id. If the gateway's answer is lost (a timeout, a 5xx, a shape the api doesn't accept), the change may have landed with no row: the api answers 500 and logs `ai connection change outcome unknown`. A refused, unknown or forbidden change writes nothing.
 - A role table over the AI routes pins the permission half: viewers and up read usage (`/ai/requests`, `/stats/ai-spend`, `/ai/budgets`) and the route list an editor picks from in the builder; only admins and owners manage connections, keys, routes, the default route, the run key, budgets and capture, or read call content.
 
+Part three, capture safeguards (D-2470, D-2471):
+
+- Before the gateway stores captured text, it masks `{"$secret": ...}` references and also runs REQ-571's email, phone and card patterns over every message and the answer, whatever key sent the call. Calls that don't come from a Relay step never pass the worker's redaction, so the gateway can't rely on it. The same rules leave ids, dates and clock times alone.
+- `PUT /ai/capture` takes `retention_days` from 1 to 30 and answers 400 `invalid_request` above that. The gateway's own limit stays 90, and the default stays 7 days. A setting already above 30 is read as it is.
+- Capture stays one switch for the default workspace (D-910). A workspace connection's calls are never captured, and other workspaces get 404. Capture for each workspace would need its own gateway migration, so it is left as a follow-up.
+
 ### REQ-427 Gateway test suite and drills (v2 Must, G8, size M)
 
 Evidence that the gateway keeps provider keys secret, holds its limits under load and keeps a step effectively once when a provider or the gateway dies. Everything runs in `pnpm ci:local` on the production profile, against stub providers on loopback, so no real provider key is needed. Dependencies REQ-411..REQ-419. Decisions D-1646 onward. Built in four parts; the REQ is done when all four have landed.

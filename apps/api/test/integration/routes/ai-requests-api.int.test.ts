@@ -536,7 +536,7 @@ describe('AI capture and call content API (production, RELAY_AI_GATEWAY on)', ()
 
   it.each([
     ['no field', {}],
-    ['a retention over 90 days', { retention_days: 91 }],
+    ['a retention over 30 days', { retention_days: 31 }],
     ['an unknown field', { enabled: true, store_everything: true }],
     ['enabled that is not a boolean', { enabled: 'yes' }],
   ])('REQ-424: refuses a change with %s with 400 and never calls the gateway', async (_n, body) => {

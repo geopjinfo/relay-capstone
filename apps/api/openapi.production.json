@@ -474803,10 +474803,10 @@
                 "properties": {
                   "enabled": { "type": "boolean" },
                   "retention_days": {
-                    "description": "1 to 90",
+                    "description": "1 to 30",
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 90
+                    "maximum": 30
                   }
                 },
                 "additionalProperties": false
