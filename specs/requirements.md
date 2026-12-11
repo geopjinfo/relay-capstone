@@ -1538,6 +1538,7 @@ Decisions D-1699 (design) and D-1760 (SQL and lock sign-off). Behind `RELAY_INTA
 - The REQ-267 job purges Prism-lite's terminal reservations 24 hours after settlement, release or expiry and drops rate rows older than 24 hours. A workspace retention setting also purges request logs older than that many days. Prism belongs to the default workspace, including requests without an authenticated key.
 - Each table is processed oldest first in bounded batches using `FOR UPDATE SKIP LOCKED`. A held reservation and the monthly usage ledger survive every purge. Admission still counts requests by calendar minute.
 - Integration tests hold a row lock during a purge, verify the request and rate cutoffs, and settle a surviving hold against the reconciled totals.
+- Each workspace's retention pass purges that workspace's own request log rows older than its effective retention, and never another workspace's (#464). Rows written before requests named a workspace stay with the default workspace. A gateway that has not yet applied its per-workspace purge routine is still purged for the default workspace, and other workspaces are skipped until it has. An integration test purges one workspace and checks the default, the legacy and a third workspace's rows are untouched, and another runs against the old routine alone.
 
 ### REQ-597 Dedicated Prism-lite database role (v2 Must, G5)
 - The gateway connects as `prism_gateway`, with table grants limited to the `prism` schema. The migration owner controls the schema, purge function and its dependencies so Relay can safely invoke it as `relay_purge`. The gateway verifies the role and its connection limit at startup. It cannot read Relay runs or steps.
@@ -3307,7 +3308,7 @@ Depends on REQ-341 and REQ-342. Decision D-1425.
 
 ### REQ-507 Showcase templates first, part one (v2 Must, G7d, size S)
 
-Depends on REQ-340, REQ-341 and REQ-342. Decision D-1429. REQ-344's other templates build around these three.
+Depends on REQ-340, REQ-341 and REQ-342. Decisions D-1429, D-2724. REQ-344's other templates build around these three.
 
 - Three checked-in templates carry a `showcase` block (`rank` 1 to 3 and a one-paragraph `story`) in their manifest, and `GET /templates` returns it as `showcase` (null on other templates):
   1. `wf_refund_once`, **Refund with no double charge:** a webhook ticket, AI checks it against the refund policy, a person approves (a manager over the limit), the refund goes out through `order_action` under its idempotency key, and the customer gets an email. Out-of-policy requests get an email that says why.
@@ -3316,6 +3317,9 @@ Depends on REQ-340, REQ-341 and REQ-342. Decision D-1429. REQ-344's other templa
 - Every sample of each showcase reaches its declared end in the simulator and names the sends it tries, in order (as REQ-344 asks of the catalogue). A showcase that calls a vendor (an order action, or an http_request other than GET) has a sample where the vendor refuses and the run fails.
 - Each showcase's first sample sends nothing before an approval, and no step in it sends twice.
 - A manifest's `requires` must name the flags its definition needs to simulate or publish: `RELAY_AI_INPUT_GUARD` for a guards block, `RELAY_SECRETS` for a `$secret` reference. The template API then offers a showcase only where its flags are on (REQ-341), and each one instantiates as a draft there. Simulations now validate with the same flags publish uses, so a guarded workflow simulates with the guard on and is refused with `invalid_guards` with it off.
+- One table in the contract (`TEMPLATE_FLAGS`) lists each flag a template definition can need, what needs it, and the publish option it turns on (#555, D-2724). The manifest's `requires` check and the options a template's samples simulate with both read it, so a new flag-gated feature is one row, and a row naming an option publish lacks fails to compile.
+- Any object with a `$secret` key in a node's params needs `RELAY_SECRETS`, malformed or not and wherever it sits, so a malformed reference in a body is refused by the simulation with `invalid_secret_ref` rather than sent as written with the flag off (#555).
+- The refund showcase's simulated refund carries exactly its step's key, run id then step sequence, not just a key ending in the step (#555).
 - The gallery shows a "Showcases" group first, in rank order, each card with its story instead of the description, and search reads the story too; showcases leave their trigger category.
 - Each story passes the claims check (REQ-307).
 - End to end (G12, D-1884): every sample of each showcase also runs for real on the production profile, with a worker, the pack's mock world, the demo's scripted model and mock GitHub, and the GitHub token from the secrets store. Each run's end state, the gates it stopped at (stated per sample in the test) and the sends it tried must match, gates decided as the sample says. The mock world must have taken exactly the world sends the run recorded as done, each under its step's key and none replayed, the mock GitHub must have opened a revert only when the run says it did, and the duplication check must pass with no keyless sends.
@@ -4529,6 +4533,9 @@ Decisions D-760 to D-762.
 - `RELAY_AI_GATEWAY` is a worker flag in the registry: forced off under `graded`, off by default under `production`. With it on, the worker refuses to start unless `AI_PROVIDER=prism`. Under `production`, `AI_PROVIDER=prism` without the flag is a startup error naming `AI_PROVIDER`. Under `graded`, `AI_PROVIDER=prism` keeps its v1 add-on behaviour.
 - The gateway refuses to start with `RELAY_PROFILE=graded`, naming the variable; unset or empty it runs as the local add-on, and any value other than `graded` or `production` is refused.
 - Core `docker compose up` never starts a gateway service or makes a core service depend on one.
+- The Helm chart renders no gateway object by default. With `gateway.enabled` it renders the gateway Deployment and Service (image pinned by digest like the api and worker, `RELAY_PROFILE` from the chart's `profile`) and a migrate hook Job running `node dist/migrate-main.js` after Relay's migrate Job (#272, D-2720).
+- The chart takes the gateway's database URLs and upstream key only from existing Secrets (`secrets.gateway`, `secrets.gatewayMigrate`) and refuses to render without them; it never creates a Secret.
+- The chart's connection guard counts the `prism_gateway` login's 10 connections (REQ-597) when the gateway is enabled; with NetworkPolicies on, only the release's workers and the peers in `networkPolicy.gatewayFrom` reach the gateway port.
 
 ### REQ-411 Provider connections (v2 Must, G8, size M)
 
@@ -4538,6 +4545,7 @@ Dependencies REQ-223, REQ-213 and REQ-205. Decision D-910 and [ADR-0006](../docs
 - Prism keeps connection metadata in its own schema with a secret reference to the credential, envelope-encrypted using the secrets store's existing cipher. Admin responses expose only a fingerprint and up to the last four characters of the key. Responses and logs never expose the full credential.
 - Admins can test a saved connection and enable or disable it. A test uses the stored credential for a bounded probe through the outbound destination guard and returns only its result. The provider and base URL must match the operator's allowlist at registration and when used.
 - The gateway uses the authenticated virtual key's workspace to resolve a selected connection and model. Only enabled connections and explicitly allowed models receive completion calls. Existing add-on aliases continue to serve unscoped virtual keys.
+- Connection failures are logged with a reason code, never the key, a URL or an error message (#464): a gateway 500 on a connection route logs its SQLSTATE or error class, and the api logs why a gateway answer was unusable (`insecure_admin_transport`, a transport code, `status_<n>`, `response_too_large`, `unparsed_json` or `unexpected_shape`) on `provider connection request unavailable` and on unknown-outcome lines. Anything other than a transport failure is a thrown error, not an "unavailable".
 
 ### REQ-412 Key rotation and revocation (v2 Must, G8, size S)
 
@@ -6105,7 +6113,7 @@ Decisions D-2191, D-2192. Depends on REQ-711; the second org is made in SQL, so 
 - With a second org added, the single-mode api exits with code 1 and the refusal above, and the multi-mode api still starts on the same database.
 
 ### REQ-719 The hosted trial's demo account as an ordinary org (v3 Could, T8)
-Dependencies REQ-711, REQ-780, REQ-764. Decisions D-2195, D-2196, D-2324, D-2325. Part one replaces the demo account's separate stack (REQ-652) with an org on the shared multi-mode stack; the old stack keeps working, deprecated, until the operator cuts over.
+Dependencies REQ-711, REQ-780, REQ-764. Decisions D-2195, D-2196, D-2324, D-2325, D-2505, D-2710, D-2711. Part one replaces the demo account's separate stack (REQ-652) with an org on the shared multi-mode stack; the old stack keeps working, deprecated, until the operator cuts over.
 - `node dist/trial-org.js` (worker image, owner's login) makes the demo org `org_trial` with workspace `ws_trial` (both overridable), the free plan with the trial override (`TRIAL_LIMITS_OVERRIDE` in `@relay/engine`), and the pack's seeds and the three showcases published in that workspace. Each seed gets a server-picked id with its own id as the slug, and each webhook trigger a fresh secret.
 - Every part is insert-if-absent: a second run changes nothing, keeps an operator's later override and a grader's workflow edits, and publishes again only a seed that is gone. A workspace id another org holds is refused, and the default org is never touched.
 - The REQ-486 limits that map become the org's override (runs, steps, AI spend, members, workspaces, workflows, storage, one day of retention, 2 running and 50 queued jobs), each no looser than free; D-2195 says where each other trial limit lives.
@@ -6118,7 +6126,15 @@ Part two (D-2324, D-2325): the demo org's mock-backed steps on the shared stack.
 - It is refused in single mode (which keeps `RELAY_SSRF_ALLOWLIST`) and under graded, and when a listed host is one REQ-764 protects: the hosts of `DATABASE_URL`, `DATABASE_LISTEN_URL`, `AI_BASE_URL`, `AI_TENANT_MOCK_URL`, `RELAY_SMTP_URL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `METRICS_HOST` and the forwarder, a metadata name or address, or a `RELAY_SSRF_DENY` name or range. The mock world and `NOTIFY_EMAIL_URL` may be listed.
 - A call reaches a listed pair only when it is made under a lease whose run belongs to that org; the claim returns the job's org with its workspace in the same transaction, and nothing in the checkpoint path changes. Every other org, and any call outside a lease, gets the normal guard and fails `destination_blocked`. The port must match exactly. The guard resolves a listed name itself and refuses it if any answer is a metadata or link-local address or in a `RELAY_SSRF_DENY` range. The excepted org's connections are pooled apart, so none is reused for another org.
 - The worker logs the exception at start as `ssrf_org_egress`. `compose.trial-org.yaml` sets it to `org_trial=mock-world:9210`, so the showcases' `notify` and `order_action` steps work on the shared stack.
-- Deferred (D-2505): the multi stack runs no scripted model or mock GitHub, so the showcases' model and GitHub steps still differ from the account stack's (model calls never go through the guard); that needs per-org model routing. Deleting the account stack after the cut-over is a later operator step.
+Part three (D-2710): per-org model routing.
+- `RELAY_ORG_AI_BASE_URL` on the worker (`org_<id>=<base url>,org_<id>=<base url>`) names orgs whose unrouted `ai` and `agent` steps call that org's own OpenAI-compatible endpoint instead of `AI_BASE_URL`. Each URL is http or https with no credentials, query or fragment, and each org appears once; a malformed value stops the worker without echoing it.
+- It is refused in single mode, under graded and with `AI_PROVIDER=recorded`. Unset, every org runs as before.
+- The org is the lease's own, from the claim (D-2325); a call outside a lease is never routed. A step on the workspace's own `ai_routes` key still runs on that key.
+- A routed step never sends the operator's `AI_API_KEY`, asks no plan grant (REQ-754), holds nothing against the plan's AI spend or the workspace's budgets, and books nothing to the operator; an unrouted org's steps are unchanged, whatever the worker's provider.
+- Each route's host joins the multi-mode SSRF deny list as a protected service, so no tenant step can call it directly and `RELAY_ORG_EGRESS_ALLOW` can't list it. The worker logs the routes at start as `ai_org_routes`, org and host only.
+- `compose.trial-org.yaml` runs `trial-chaos` (the chaos controller with only the scripted model on 9212 and the mock GitHub on 9213, alias `mock-github`; no gate, email relay or order reset, no published port) and sets the worker's `RELAY_ORG_AI_BASE_URL=org_trial=http://trial-chaos:9212/v1` and `RELAY_ORG_EGRESS_ALLOW=org_trial=mock-world:9210,mock-github:9213`, each overridable from the env file. The worker waits for the controller to be healthy.
+- `trial-secrets` runs `secret-put --name GITHUB_TOKEN --workspace ws_trial --if-absent` after `trial-org` and before the api, storing `Bearer <RELAY_DEMO_GITHUB_TOKEN>`. `secret-put --workspace` stores a secret and its audit row in that workspace and refuses, writing nothing, a workspace that doesn't exist or an id that isn't one. Compose refuses to start without `RELAY_CHAOS_TOKEN` or `RELAY_DEMO_GITHUB_TOKEN`.
+- On the VPS, `vps/compose.vps-org-stack.yaml` runs both from the GHCR `-api` and `-chaos` images with no build and no published port. Deleting the account stack after the cut-over is a later operator step.
 
 ### REQ-784 Legal pages and abuse address (v3 Should, T8)
 Decision D-2104.

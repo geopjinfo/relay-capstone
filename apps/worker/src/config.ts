@@ -36,6 +36,7 @@ import {
 } from '@relay/contract';
 import type { DatabasePoolConfig } from '@relay/db';
 import type { NodeModels } from '@relay/engine';
+import { isHostPort, ORG_AI_ROUTES, ORG_EGRESS, orgAiRouteIssues } from './tenancy/org-routes.js';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
@@ -47,37 +48,6 @@ const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a
 
 /** The seeds hard-code http://localhost:9210 (pack/data/seed_workflows.json), so the forwarder listens there. */
 export const SEED_LOOPBACK_PORT = 9210;
-
-/** host:port with a DNS name, an IPv4 address or a bracketed IPv6 address, and a 1..65535 port. */
-function isHostPort(entry: string): boolean {
-  const m = /^(\[[0-9a-f:.]+\]|[a-z0-9.-]+):(\d{1,5})$/.exec(entry);
-  const port = Number(m?.[2]);
-  // The guard compares against the URL parser's spelling, so an entry it can't parse is refused
-  // here, as a config error naming the variable, rather than thrown later as a TypeError.
-  return m !== null && port >= 1 && port <= 65_535 && URL.canParse(`http://${entry}`);
-}
-
-const ORG_ID = /^org_[a-z0-9_]{1,40}$/;
-
-/** `org_<id>=host:port,host:port`: exact pairs, no wildcards or ranges (REQ-719). */
-const ORG_EGRESS = z.string().transform((value, ctx) => {
-  const at = value.indexOf('=');
-  const orgId = value.slice(0, Math.max(at, 0)).trim();
-  const entries = value
-    .slice(at + 1)
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter((s) => s !== '');
-  if (at === -1 || !ORG_ID.test(orgId) || entries.length === 0 || !entries.every(isHostPort)) {
-    ctx.addIssue({
-      code: 'custom',
-      message:
-        'must be an org id, =, then comma-separated host:port pairs, e.g. org_demo=world.internal:8080',
-    });
-    return z.NEVER;
-  }
-  return { orgId, entries };
-});
 
 // OpenRouter's provider routing fields Relay lets an operator set (REQ-288).
 const PROVIDER_ROUTING = z.strictObject({
@@ -363,6 +333,9 @@ export const WORKER_ENV_SCHEMA = z
     // REQ-719 part two: one org whose runs may reach these host:port pairs past the multi-mode
     // guard, as the demo org reaches the stack's own mocks. Multi mode only.
     RELAY_ORG_EGRESS_ALLOW: z.preprocess(blankIsUnset, ORG_EGRESS.optional()),
+    // REQ-719 part three: orgs whose unrouted model steps go to their own model endpoint, set
+    // by the operator, as the demo org's go to the scripted model. Multi mode only.
+    RELAY_ORG_AI_BASE_URL: z.preprocess(blankIsUnset, ORG_AI_ROUTES.optional()),
     // Knowledge base embeddings (REQ-475): read only while RELAY_KNOWLEDGE_BASE is on.
     ...EMBEDDINGS_ENV_SHAPE,
   })
@@ -536,6 +509,11 @@ export interface WorkerConfig {
     readonly baseUrl: string;
     /** AI_TENANT_MOCK_URL (REQ-754): multi mode's mock for tenants without the operator key. */
     readonly tenantMockUrl: string | null;
+    /**
+     * RELAY_ORG_AI_BASE_URL (REQ-719 part three): each listed org's unrouted model steps go to
+     * its own endpoint, never with the operator's key. Empty unless set in multi mode.
+     */
+    readonly orgRoutes: readonly { readonly orgId: string; readonly baseUrl: string }[];
     readonly model: string;
     readonly apiKey: string;
     readonly timeoutMs: number;
@@ -813,6 +791,10 @@ export function loadWorkerConfig(
     ...(multi && parsed.success && parsed.data.RELAY_SSRF_ALLOWLIST.length > 0
       ? [{ path: 'RELAY_SSRF_ALLOWLIST', message: 'must be empty with RELAY_TENANCY=multi' }]
       : []),
+    // REQ-719 part three: operator routing of an org's model is multi mode's, and makes live calls.
+    ...(parsed.success && profile.ok && parsed.data.RELAY_ORG_AI_BASE_URL !== undefined
+      ? orgAiRouteIssues(parsed.data, profile.profile, multi)
+      : []),
     // REQ-719: the org exception is multi mode's; single mode has RELAY_SSRF_ALLOWLIST.
     ...(parsed.success && profile.ok && parsed.data.RELAY_ORG_EGRESS_ALLOW !== undefined
       ? orgEgressIssues(parsed.data, profile.profile, multi)
@@ -991,6 +973,7 @@ export function loadWorkerConfig(
       recordTo: e.AI_RECORD_TO ?? null,
       baseUrl: e.AI_BASE_URL,
       tenantMockUrl: e.AI_TENANT_MOCK_URL ?? null,
+      orgRoutes: multi ? (e.RELAY_ORG_AI_BASE_URL ?? []) : [],
       model: e.AI_MODEL,
       apiKey: e.AI_API_KEY,
       timeoutMs: e.AI_TIMEOUT_MS,
@@ -1158,6 +1141,7 @@ function protectedServiceUrls(e: WorkerEnv): readonly (string | undefined)[] {
     e.DATABASE_LISTEN_URL,
     e.AI_BASE_URL,
     e.AI_TENANT_MOCK_URL,
+    ...(e.RELAY_ORG_AI_BASE_URL ?? []).map((r) => r.baseUrl),
     e.RELAY_SMTP_URL,
     e.OTEL_EXPORTER_OTLP_ENDPOINT,
     e.WORKER_LOOPBACK_TARGET === undefined ? undefined : `http://${e.WORKER_LOOPBACK_TARGET}`,

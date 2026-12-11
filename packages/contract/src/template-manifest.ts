@@ -43,9 +43,11 @@ const TemplateShowcase = z.strictObject({
 const SECRET_REF = z.strictObject({ $secret: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/) });
 const isSecretRef = (value: unknown): boolean => SECRET_REF.safeParse(value).success;
 
+// Any object with a `$secret` key counts, malformed too: publish with RELAY_SECRETS on refuses a
+// malformed one, while with it off the object would be sent as written.
 function holdsSecretRef(value: unknown): boolean {
-  if (isSecretRef(value)) return true;
   if (typeof value !== 'object' || value === null) return false;
+  if (!Array.isArray(value) && Object.hasOwn(value, '$secret')) return true;
   return Object.values(value).some(holdsSecretRef);
 }
 
@@ -70,29 +72,75 @@ function resolvesEditableField(definition: unknown, pointer: string): boolean {
   return target !== undefined;
 }
 
+type FlagName = (typeof FLAG_NAMES)[number];
+
+/** A definition with its trigger and nodes, as a flag rule reads it. */
+type FlagRuleInput = Pick<RedactedDefinition, 'trigger' | 'nodes' | 'guards'>;
+
 /**
- * The flags a definition needs to publish, each with what needs it, in a stable order with no
- * repeats. A manifest must list every one in `requires` (REQ-469 part two).
+ * Each flag a template's definition can need (REQ-469 part two, REQ-507): what needs it, and the
+ * publish option it turns on when the simulator checks a template. The manifest's `requires`
+ * check and the template simulations both read this table, so a new flag-gated feature is one row.
+ * `option` is null where the flag changes the catalog rather than a publish option.
+ */
+export const TEMPLATE_FLAGS: readonly {
+  readonly flag: FlagName;
+  readonly option: 'secrets' | 'schedules' | 'agentNode' | 'webhookDedupe' | 'aiInputGuard' | null;
+  readonly needs: (definition: FlagRuleInput) => readonly string[];
+}[] = [
+  {
+    flag: 'RELAY_SECRETS',
+    option: 'secrets',
+    needs: ({ trigger, nodes }) => [
+      ...(trigger.signing_secret === undefined ? [] : ['signing_secret']),
+      ...(nodes.some((n) => holdsSecretRef(n.params)) ? ['$secret'] : []),
+    ],
+  },
+  {
+    flag: 'RELAY_SCHEDULES',
+    option: 'schedules',
+    needs: ({ trigger }) => (trigger.type === 'schedule' ? ['a schedule trigger'] : []),
+  },
+  {
+    flag: 'RELAY_EXT_CATALOG',
+    option: null,
+    needs: ({ nodes }) =>
+      nodes.flatMap(({ type }) => (PACK_NODE_TYPES.has(type) ? [] : [`a ${type} step`])),
+  },
+  {
+    flag: 'RELAY_AGENT_NODE',
+    option: 'agentNode',
+    needs: ({ nodes }) => (nodes.some((n) => n.type === 'agent') ? ['an agent step'] : []),
+  },
+  {
+    flag: 'RELAY_SUBWORKFLOWS',
+    option: null,
+    needs: ({ nodes }) =>
+      nodes.some((n) => n.type === 'call_workflow') ? ['a call_workflow step'] : [],
+  },
+  {
+    flag: 'RELAY_TRIGGER_IDEMPOTENCY',
+    option: 'webhookDedupe',
+    // Publish checks dedupe whenever it is set, false included.
+    needs: ({ trigger }) => (trigger.dedupe === undefined ? [] : ['dedupe']),
+  },
+  {
+    flag: 'RELAY_AI_INPUT_GUARD',
+    option: 'aiInputGuard',
+    needs: ({ guards }) => (guards === undefined ? [] : ['guards']),
+  },
+];
+
+/**
+ * The flags a definition needs to publish, each with what needs it, in `TEMPLATE_FLAGS` order
+ * with no repeats. A manifest must list every one in `requires` (REQ-469 part two).
  */
 export function flagsNeeded(
-  definition: RedactedDefinition,
-): { readonly flag: (typeof FLAG_NAMES)[number]; readonly why: string }[] {
-  const found: { flag: (typeof FLAG_NAMES)[number]; why: string }[] = [];
-  const needs = (flag: (typeof FLAG_NAMES)[number], why: string) => {
-    if (!found.some((f) => f.flag === flag && f.why === why)) found.push({ flag, why });
-  };
-  if (definition.trigger.signing_secret !== undefined) needs('RELAY_SECRETS', 'signing_secret');
-  if (definition.trigger.type === 'schedule') needs('RELAY_SCHEDULES', 'a schedule trigger');
-  for (const { type } of definition.nodes) {
-    if (!PACK_NODE_TYPES.has(type)) needs('RELAY_EXT_CATALOG', `a ${type} step`);
-    if (type === 'agent') needs('RELAY_AGENT_NODE', 'an agent step');
-    if (type === 'call_workflow') needs('RELAY_SUBWORKFLOWS', 'a call_workflow step');
-  }
-  // Publish checks dedupe whenever it is set, false included.
-  if (definition.trigger.dedupe !== undefined) needs('RELAY_TRIGGER_IDEMPOTENCY', 'dedupe');
-  if (definition.guards !== undefined) needs('RELAY_AI_INPUT_GUARD', 'guards');
-  if (definition.nodes.some((n) => holdsSecretRef(n.params))) needs('RELAY_SECRETS', '$secret');
-  return found;
+  definition: FlagRuleInput,
+): { readonly flag: FlagName; readonly why: string }[] {
+  return TEMPLATE_FLAGS.flatMap(({ flag, needs }) =>
+    [...new Set(needs(definition))].map((why) => ({ flag, why })),
+  );
 }
 
 /** A checked-in workflow template. Pointers are relative to its definition. */

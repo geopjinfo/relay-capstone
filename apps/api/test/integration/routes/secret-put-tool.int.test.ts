@@ -140,4 +140,42 @@ describe('secret-put tool (REQ-509 part three)', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it('REQ-719: --workspace stores the secret in that workspace with its audit row there, and refuses an unknown or malformed one writing nothing', async () => {
+    await h.tdb.pool.query(`
+      INSERT INTO organizations (id, name) VALUES ('org_sp_trial', 'Demo') ON CONFLICT DO NOTHING;
+      INSERT INTO workspaces (id, org_id, name) VALUES ('ws_sp_trial', 'org_sp_trial', 'Demo')
+        ON CONFLICT DO NOTHING;
+    `);
+    const env = { RELAY_SECRETS_KEK: KEK, RELAY_SECRET_VALUE: VALUE };
+    const args = ['--name', 'GH_TRIAL', '--workspace', 'ws_sp_trial', '--if-absent'];
+    const made = await secretPut(h.tdb.url, args, env);
+    expect(made.stdout, made.stderr).toBe('Stored GH_TRIAL version 1.\n');
+    const kept = await secretPut(h.tdb.url, args, env);
+    expect(kept.stdout, kept.stderr).toBe('Kept GH_TRIAL: version 1 is active.\n');
+    const rows = await h.tdb.pool.query<{ workspace_id: string }>(
+      "SELECT workspace_id FROM secrets WHERE name = 'GH_TRIAL'",
+    );
+    expect(rows.rows).toEqual([{ workspace_id: 'ws_sp_trial' }]);
+    const audit = await h.tdb.pool.query<{ workspace_id: string }>(
+      "SELECT workspace_id FROM audit_events WHERE area = 'secrets' AND target_id = 'GH_TRIAL'",
+    );
+    expect(audit.rows).toEqual([{ workspace_id: 'ws_sp_trial' }]);
+
+    const unknown = await secretPut(
+      h.tdb.url,
+      ['--name', 'GH_NOWHERE', '--workspace', 'ws_nowhere'],
+      env,
+    );
+    expect([unknown.code, unknown.stderr]).toEqual([
+      1,
+      expect.stringContaining('workspace ws_nowhere does not exist'),
+    ]);
+    const malformed = await secretPut(h.tdb.url, ['--name', 'GH_NOWHERE', '--workspace', 'x'], env);
+    expect([malformed.code, malformed.stderr]).toEqual([2, expect.stringContaining('--workspace')]);
+    const none = await h.tdb.pool.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM secrets WHERE name = 'GH_NOWHERE'",
+    );
+    expect(none.rows[0]?.n).toBe('0');
+  }, 60_000);
 });

@@ -294,7 +294,9 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
         return true;
       }
       // A routed run is on the workspace's own run key and never asks (REQ-754).
-      const choice = await deps.operatorKey?.policy.choose(run.workspaceId);
+      const chosen = await deps.operatorKey?.policy.choose(run.workspaceId);
+      // The worker's own provider is exactly no policy (REQ-719 part three).
+      const choice = chosen?.kind === 'install' ? undefined : chosen;
       if (choice?.kind === 'refused') {
         await deps.repo.finish(run.id, deps.owner, {
           state: 'failed',

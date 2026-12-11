@@ -85,14 +85,15 @@ export function providerConnectionRoutes(
         if (parsed.success) return reply.code(200).send(parsed.data);
       }
     }
+    const reason = response.kind === 'unavailable' ? response.reason : 'unexpected_shape';
     if (changes) {
       audit.outcomeUnknown(
         request.operation,
         request.operation === 'setEnabled' ? request.id : null,
-        response.kind === 'ok' ? 'unexpected_shape' : response.kind,
+        reason,
       );
     } else {
-      req.log.warn('provider connection request unavailable');
+      req.log.warn({ reason }, 'provider connection request unavailable');
     }
     return sendResult(reply, toErrorResult({ code: 'internal_error', message: 'Internal error' }));
   }

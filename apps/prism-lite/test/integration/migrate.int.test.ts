@@ -55,6 +55,7 @@ const MIGRATIONS = [
   '0026_capture_per_workspace',
   '0027_partial_search_indexes',
   '0028_capture_settings_updated_at',
+  '0029_workspace_retention',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -429,7 +430,7 @@ ${UNDO_0022}
     }
   }, 60_000);
 
-  it('REQ-597: the migration owner controls the purge routine and its dependencies', async () => {
+  it('REQ-596, REQ-597: the migration owner controls the purge routines and their dependencies', async () => {
     const ownership = await db.pool.query(`
       SELECT nspowner = current_user::regrole AS trusted,
              has_schema_privilege('prism_gateway', oid, 'CREATE') AS gateway_can_create
@@ -448,6 +449,17 @@ ${UNDO_0022}
       WHERE oid = 'prism.purge_retention_batch(integer,integer)'::regprocedure
     `);
     expect(definition.rows).toEqual([{ trusted: true, purge_can_execute: true }]);
+    // REQ-596: the per-workspace overload has the same owner and only the purge login runs it.
+    const scoped = await db.pool.query(`
+      SELECT proowner = current_user::regrole AS trusted, prosecdef AS definer,
+             has_function_privilege('relay_purge', oid, 'EXECUTE') AS purge_can_execute,
+             has_function_privilege('prism_gateway', oid, 'EXECUTE') AS gateway_can_execute
+      FROM pg_proc
+      WHERE oid = 'prism.purge_retention_batch(text,integer,integer)'::regprocedure
+    `);
+    expect(scoped.rows).toEqual([
+      { trusted: true, definer: true, purge_can_execute: true, gateway_can_execute: false },
+    ]);
     const dependencies = await db.pool.query(`
       SELECT relname, has_table_privilege('prism_gateway', oid, 'TRIGGER') AS gateway_can_add_trigger
       FROM pg_class WHERE relnamespace = 'prism'::regnamespace

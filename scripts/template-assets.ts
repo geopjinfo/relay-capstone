@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { REDACTED, TemplateManifest } from '@relay/contract';
+import { REDACTED, TEMPLATE_FLAGS, TemplateManifest } from '@relay/contract';
 import {
   EXTENSION_CATALOG_FILE,
   loadExtensionCatalog,
@@ -148,24 +148,22 @@ export function generateSeedManifests(): TemplateManifest[] {
   });
 }
 
+type FlagOption = NonNullable<(typeof TEMPLATE_FLAGS)[number]['option']>;
+
 /**
  * The publish options a template's `requires` turns on, so the simulator checks it as an install
- * with those flags would (REQ-469 part two, REQ-344).
+ * with those flags would (REQ-469 part two, REQ-344). Read from the same table as the manifest's
+ * `requires` check (REQ-507).
  */
-export function validationFor({ requires = [] }: TemplateManifest): {
-  aiInputGuard?: boolean;
-  secrets?: boolean;
-  webhookDedupe?: boolean;
-  schedules?: boolean;
-  agentNode?: boolean;
-} {
-  return {
-    ...(requires.includes('RELAY_AI_INPUT_GUARD') ? { aiInputGuard: true } : {}),
-    ...(requires.includes('RELAY_SECRETS') ? { secrets: true } : {}),
-    ...(requires.includes('RELAY_TRIGGER_IDEMPOTENCY') ? { webhookDedupe: true } : {}),
-    ...(requires.includes('RELAY_SCHEDULES') ? { schedules: true } : {}),
-    ...(requires.includes('RELAY_AGENT_NODE') ? { agentNode: true } : {}),
-  };
+export function validationFor({
+  requires = [],
+}: TemplateManifest): Partial<Pick<SimulateRequestOptions['validation'], FlagOption>> {
+  // Pick fails to compile if a table row names an option publish doesn't have.
+  const options: { -readonly [K in FlagOption]?: boolean } = {};
+  for (const { flag, option } of TEMPLATE_FLAGS) {
+    if (option !== null && requires.includes(flag)) options[option] = true;
+  }
+  return options;
 }
 
 // Templates hold no code steps, so a code step reaching this runner is a template bug.

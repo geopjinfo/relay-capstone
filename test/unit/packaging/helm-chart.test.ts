@@ -156,6 +156,84 @@ describe('Helm noisy-neighbour rule (REQ-785)', () => {
   });
 });
 
+describe('Helm AI gateway (REQ-410)', () => {
+  const gateway = record(v['gateway']);
+  const template = read('templates/gateway.yaml');
+  const job = read('templates/gateway-migrate-job.yaml');
+  const helpers = read('templates/_helpers.tpl');
+  const script = readFileSync(`${root}scripts/helm-check.sh`, 'utf8');
+
+  it('REQ-410: the gateway is off by default and renders nothing until enabled', () => {
+    expect(gateway['enabled']).toBe(false);
+    for (const t of [template, job])
+      expect(t.startsWith('{{- if .Values.gateway.enabled }}')).toBe(true);
+    expect(script).toMatch(/if grep -q 'relay-gateway' "\$out\/default\.yaml"/);
+    expect(script).toContain('render gateway 1.30.0');
+    expect(script).toContain('helm_validate.py" 1.30.0 "$out/gateway.yaml"');
+  });
+
+  it('REQ-410: the image is pinned by digest and RELAY_PROFILE comes from the chart profile', () => {
+    expect(record(record(v['image'])['gateway'])).toEqual({
+      repository: 'relay-prism-lite',
+      tag: 'local',
+      digest: '',
+    });
+    expect(template).toContain('include "relay.image" .Values.image.gateway');
+    expect(job).toContain('include "relay.image" .Values.image.gateway');
+    for (const t of [template, job]) {
+      expect(t).toMatch(/- name: RELAY_PROFILE\n\s+value: \{\{ \.Values\.profile \| quote \}\}/);
+    }
+    expect(template).toContain('containerPort: {{ .Values.gateway.port }}');
+    expect(template).toMatch(/livenessProbe:\n\s+httpGet: \{ path: \/health, port: http \}/);
+  });
+
+  it("REQ-410: its migration Job runs migrate-main as a hook after Relay's migrate Job", () => {
+    expect(job).toContain('command: ["node", "dist/migrate-main.js"]');
+    expect(job).toContain('helm.sh/hook: pre-install,pre-upgrade');
+    // Helm runs hooks of one event in weight order and waits for each Job.
+    expect(read('templates/migrate-job.yaml')).toContain('helm.sh/hook-weight: "0"');
+    expect(job).toContain('helm.sh/hook-weight: "1"');
+    expect(job).not.toContain('serviceAccountName');
+  });
+
+  it('REQ-597: both databases logins come from existing Secrets the chart never creates', () => {
+    const secrets = record(v['secrets']);
+    expect(secrets['gateway']).toBe('');
+    expect(secrets['gatewayMigrate']).toBe('');
+    expect(template).toContain('secrets.gateway is required');
+    expect(job).toContain('secrets.gatewayMigrate is required');
+    expect(`${template}${job}`).not.toMatch(/^kind: Secret$/m);
+    expect(script).toContain("refuse 'secrets.gateway is required'");
+    expect(script).toContain("refuse 'secrets.gatewayMigrate is required'");
+  });
+
+  it("REQ-597: the connection guard counts the gateway login's 10 connections when enabled", () => {
+    const poolMax = /PRISM_POOL_MAX = (\d+);/.exec(
+      readFileSync(`${root}apps/prism-lite/src/database.ts`, 'utf8'),
+    )?.[1];
+    const role = readFileSync(`${root}apps/prism-lite/migrations/0004_database_role.sql`, 'utf8');
+    expect(poolMax).toBe('10');
+    expect(role).toContain(`CONNECTION LIMIT ${String(poolMax)}`);
+    expect(helpers).toContain(
+      `$gatewayConnections := ternary ${String(poolMax)} 0 (dig "enabled" false (.Values.gateway | default dict))`,
+    );
+    expect(helpers).toContain('$connections = add $connections $gatewayConnections');
+    expect(script).toContain(
+      "refuse 'requires 110 connections, but postgres.maxConnections is 100'",
+    );
+  });
+
+  it("REQ-410: with NetworkPolicies on, only the release's workers reach the gateway port", () => {
+    expect(template).toContain('{{- if .Values.networkPolicy.enabled }}');
+    expect(template).toMatch(
+      /- ports:\n\s+- \{ port: \{\{ \.Values\.gateway\.port \}\}, protocol: TCP \}\n\s+from:\n\s+- podSelector:\n\s+matchLabels:\n\s+\{\{- include "relay\.selector" \(dict "root" \. "component" "worker"\)/,
+    );
+    const np = read('templates/network-policy.yaml');
+    expect(np).toContain('$components = concat $components (list "gateway" "gateway-migrate")');
+    expect(script).toContain('render gateway-netpol 1.30.0');
+  });
+});
+
 /** Rendering and schema checks need Docker and live in `pnpm helm:check`; these hold the defaults. */
 describe('Helm chart (REQ-270)', () => {
   const api = record(v['api']);
@@ -194,7 +272,13 @@ describe('Helm chart (REQ-270)', () => {
     const image = record(v['image']);
     for (const name of ['api', 'worker']) expect(record(image[name])).toHaveProperty('digest');
     expect(read('templates/_helpers.tpl')).toContain('regexMatch "^sha256:[0-9a-f]{64}$"');
-    expect(Object.keys(record(v['secrets'])).sort()).toEqual(['api', 'migrate', 'worker']);
+    expect(Object.keys(record(v['secrets'])).sort()).toEqual([
+      'api',
+      'gateway',
+      'gatewayMigrate',
+      'migrate',
+      'worker',
+    ]);
     const templates = readdirSync(`${chart}/templates`).map((f) => read(`templates/${f}`));
     expect(templates.some((t) => /^kind: Secret$/m.test(t))).toBe(false);
     expect(keda['enabled']).toBe(false);
@@ -221,7 +305,7 @@ describe('Helm chart (REQ-270)', () => {
     expect(template).toMatch(/\{\{- with \$np\.metricsFrom \}\}\n\s+# A rule with no sources/);
     expect(template).toMatch(/\{\{- else \}\}\n\s+ingress: \[\]/);
     expect(template).toContain('{{- with $np.postgres.podSelector }}');
-    expect(template).toContain('{{- range $component := list "api" "worker" "migrate" }}');
+    expect(template).toContain('{{- $components := list "api" "worker" "migrate" }}');
     const script = readFileSync(`${root}scripts/helm-check.sh`, 'utf8');
     expect(script).toContain('helm_validate.py" 1.30.0 "$out/netpol.yaml"');
   });

@@ -64,7 +64,7 @@ import {
   ACCOUNT_EMAIL_RETENTION_SECONDS,
   createAccountEmailSender,
 } from './services/account-email-sender.js';
-import { createAiKeyPolicy, type AiKeyPolicy } from './services/ai-key-policy.js';
+import { createAiKeyPolicy, withOrgRoutes, type AiKeyPolicy } from './services/ai-key-policy.js';
 import { createEvalRunner, type EvalRunnerDeps } from './services/eval-runner.js';
 import {
   createWebhookSender,
@@ -654,6 +654,17 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
         });
 
   const aiKeys = aiKeyPolicyFor(config, db, hooks);
+  if (config.ai.orgRoutes.length > 0)
+    // REQ-719 part three: which orgs' model steps leave AI_BASE_URL, and for which host.
+    logger.info(
+      {
+        ai_org_routes: config.ai.orgRoutes.map((r) => ({
+          org_id: r.orgId,
+          host: new URL(r.baseUrl).host,
+        })),
+      },
+      'per-org model routing',
+    );
 
   const orgDueTopN = config.fairShareMetrics?.orgDueTopN ?? 0;
   const fairShareMetrics = { queueWait: config.fairShareMetrics !== null, orgDue: orgDueTopN > 0 };
@@ -1137,6 +1148,8 @@ export const EVAL_SCHEDULE_POLL_MS = 5_000;
  * REQ-754: in multi mode a worker with a real key (direct or prism) runs a tenant's unrouted model
  * step on it only when the org's plan grants it; else on AI_TENANT_MOCK_URL when set, else the step
  * is refused. A mock or recorded worker spends no key, and single mode builds nothing here.
+ * REQ-719 part three: RELAY_ORG_AI_BASE_URL puts a listed org's unrouted model steps on that org's
+ * own endpoint first, whatever the worker's provider.
  */
 export function aiKeyPolicyFor(
   config: WorkerConfig,
@@ -1144,6 +1157,22 @@ export function aiKeyPolicyFor(
   hooks: Parameters<typeof createUnitOfWork>[2] = {},
 ): AiKeyPolicy | null {
   if (config.tenancy !== 'multi') return null;
+  const keyed = operatorKeyPolicy(config, db, hooks);
+  if (config.ai.orgRoutes.length === 0) return keyed;
+  return withOrgRoutes({
+    routes: new Map(
+      config.ai.orgRoutes.map((r) => [r.orgId, keylessProvider(config, r.baseUrl)] as const),
+    ),
+    orgOf: leaseOrg,
+    next: keyed,
+  });
+}
+
+function operatorKeyPolicy(
+  config: WorkerConfig,
+  db: ReturnType<typeof createDb>,
+  hooks: Parameters<typeof createUnitOfWork>[2],
+): AiKeyPolicy | null {
   if (config.ai.provider !== 'direct' && config.ai.provider !== 'prism') return null;
   const reads = createUnitOfWork(db, (ex) => ({ grants: createOperatorAiKeyGrants(ex) }), hooks);
   const mockUrl = config.ai.tenantMockUrl;
@@ -1157,22 +1186,24 @@ export function aiKeyPolicyFor(
           }))
         ).granted,
     },
-    mock:
-      mockUrl === null
-        ? null
-        : tracedAiProvider(
-            new OpenAiCompatibleProvider({
-              baseUrl: mockUrl,
-              // The mock checks no key; the operator's is never sent to it.
-              apiKey: 'tenant-mock',
-              maxResponseBytes: config.ai.maxResponseBytes,
-              // As the main mock path sends them, so a tenant's step asks the mock the same way.
-              structuredOutput: config.ai.structuredOutput,
-              stepHeaders: config.ai.stepHeaders,
-            }),
-            { provider: 'mock', baseUrl: mockUrl, captureContent: config.otel.captureAiContent },
-          ),
+    mock: mockUrl === null ? null : keylessProvider(config, mockUrl),
   });
+}
+
+/** A model endpoint the operator's key is never sent to: the tenant mock or an org's route. */
+function keylessProvider(config: WorkerConfig, baseUrl: string): AiProvider {
+  return tracedAiProvider(
+    new OpenAiCompatibleProvider({
+      baseUrl,
+      // Neither checks a key; the operator's is never sent to them.
+      apiKey: 'tenant-mock',
+      maxResponseBytes: config.ai.maxResponseBytes,
+      // As the main mock path sends them, so a tenant's step asks the same way.
+      structuredOutput: config.ai.structuredOutput,
+      stepHeaders: config.ai.stepHeaders,
+    }),
+    { provider: 'mock', baseUrl, captureContent: config.otel.captureAiContent },
+  );
 }
 
 /**

@@ -4890,7 +4890,7 @@ apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-596: 
 apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-597: a managed migrator uses a precreated role without membership in it
 apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-597: an upgrade skips the gateway-owned routine and restores trusted ownership
 apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-597: rejects TRIGGER on prism.%s granted to %s before enabling purge
-apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-597: the migration owner controls the purge routine and its dependencies
+apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-596, REQ-597: the migration owner controls the purge routines and their dependencies
 apps/prism-lite/test/integration/pack-data.int.test.ts > Prism pack seed > REQ-521: a changed chain adds version 2 and the gateway serves it
 apps/prism-lite/test/integration/pack-data.int.test.ts > Prism pack seed > REQ-521: a route model with no price stops the gateway start, naming the model
 apps/prism-lite/test/integration/pack-data.int.test.ts > Prism pack seed > REQ-521: every seed key authenticates with its literal value and every alias resolves

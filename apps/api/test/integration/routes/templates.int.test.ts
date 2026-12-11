@@ -10,6 +10,7 @@ import {
   Workflow,
 } from '@relay/contract';
 import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
+import { keyFor } from '@relay/engine';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
@@ -371,8 +372,9 @@ describe('showcase templates (REQ-507)', () => {
     expect(refunds).toHaveLength(1);
     expect(refunds[0]?.sent).toHaveLength(1);
     const refund = refunds[0];
-    expect(Reflect.get(Object(refund?.sent[0]), 'idempotencyKey')).toMatch(
-      new RegExp(`:${String(refund?.seq)}$`),
+    // The whole key, run then step, as the worker builds it; the simulator's run id is `sim`.
+    expect(Reflect.get(Object(refund?.sent[0]), 'idempotencyKey')).toBe(
+      keyFor('sim', refund?.seq ?? -1),
     );
     const order = steps.map((e) => e.node_id);
     expect(order.indexOf('manager_gate')).toBeLessThan(order.indexOf('issue_refund'));

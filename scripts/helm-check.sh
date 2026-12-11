@@ -72,6 +72,27 @@ if grep -Fq 'RelayNoisyNeighbour' "$out/multi.yaml"; then
   echo 'the noisy-neighbour PrometheusRule must be disabled by default' >&2
   exit 1
 fi
+# REQ-410: the AI gateway is absent by default; enabled, it brings its Deployment, Service and
+# migrate hook (after Relay's), and with NetworkPolicies only the workers reach its port.
+gateway=(--set gateway.enabled=true,secrets.gateway=relay-gateway,secrets.gatewayMigrate=relay-gateway-migrate)
+if grep -q 'relay-gateway' "$out/default.yaml"; then
+  echo 'the AI gateway must be off by default' >&2
+  exit 1
+fi
+render gateway 1.30.0 "${gateway[@]}"
+render gateway-pinned 1.35.0 "${pinned[@]}" "${gateway[@]}" --set image.gateway.digest=$digest
+render gateway-netpol 1.30.0 "${gateway[@]}" --set networkPolicy.enabled=true,networkPolicy.postgres.podSelector.app=postgres
+render gateway-graded 1.30.0 "${gateway[@]}" --set profile=graded
+for kind in Deployment Service; do
+  grep -A3 "^kind: $kind" "$out/gateway.yaml" | grep -Fxq '  name: relay-gateway'
+done
+grep -A3 '^kind: Job' "$out/gateway.yaml" | grep -Fxq '  name: relay-gateway-migrate'
+grep -Fxq '          command: ["node", "dist/migrate-main.js"]' "$out/gateway.yaml"
+grep -Fxq '    helm.sh/hook-weight: "1"' "$out/gateway.yaml"
+grep -Fq "image: \"relay-prism-lite@$digest\"" "$out/gateway-pinned.yaml"
+grep -A1 'name: RELAY_PROFILE' "$out/gateway-graded.yaml" | grep -Fxq '              value: "graded"'
+grep -A3 '^kind: NetworkPolicy' "$out/gateway-netpol.yaml" | grep -Fxq '  name: relay-gateway'
+grep -Fxq '              app.kubernetes.io/component: gateway-migrate' "$out/gateway-netpol.yaml"
 render single-api 1.30.0 --set api.replicas=1,api.preStopSeconds=0,worker.env.LOG_LEVEL=debug
 # REQ-642: exactly 100 connections, with an unused KEDA ceiling that would exceed the budget.
 render scaling-at-budget 1.30.0 --set worker.replicas=10,worker.poolMax=6,api.env.DATABASE_POOL_MAX=15,keda.maxReplicas=100
@@ -95,6 +116,9 @@ python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/multi.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/multi-noisy-neighbour.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/netpol.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/netpol-no-metrics.yaml"
+python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/gateway.yaml"
+python3 "$repo/scripts/helm_validate.py" 1.35.0 "$out/gateway-pinned.yaml" --pinned
+python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/gateway-netpol.yaml"
 # One api replica gets no disruption budget, which would block every node drain.
 ! grep -q 'name: relay-api$' <(grep -A3 '^kind: PodDisruptionBudget' "$out/single-api.yaml") ||
   { echo "a single api replica must not get a PodDisruptionBudget" >&2; exit 1; }
@@ -144,6 +168,11 @@ refuse 'worker.env.WORKER_DRAIN_MS is too large' "${base[@]}" --set-string worke
 refuse 'api.replicas is too large' "${base[@]}" --set-string api.replicas=1000000000
 refuse 'worker.replicas is too large' "${base[@]}" --set-string worker.replicas=1000000000
 refuse 'keda.maxReplicas is too large' "${base[@]}" "${keda[@]}" --set-string keda.maxReplicas=1000000000
+refuse 'secrets.gateway is required' "${base[@]}" --set gateway.enabled=true,secrets.gatewayMigrate=m
+refuse 'secrets.gatewayMigrate is required' "${base[@]}" --set gateway.enabled=true,secrets.gateway=g
+refuse 'gateway.replicas must be a whole number' "${base[@]}" "${gateway[@]}" --set-string gateway.replicas=1.5
+# REQ-597: the gateway login's 10 connections tip a release that sits exactly at the budget.
+refuse 'requires 110 connections, but postgres.maxConnections is 100' "${base[@]}" "${gateway[@]}" --set worker.replicas=10,worker.poolMax=6,api.env.DATABASE_POOL_MAX=15
 # Equality and an override with a fractional second both leave too little time to drain.
 refuse 'worker.terminationGracePeriodSeconds (35 s) must exceed WORKER_DRAIN_MS (30000 ms) plus 5 s' "${base[@]}" --set worker.terminationGracePeriodSeconds=35
 refuse 'worker.terminationGracePeriodSeconds (35 s) must exceed WORKER_DRAIN_MS (30001 ms) plus 5 s' "${base[@]}" --set worker.terminationGracePeriodSeconds=35,worker.env.WORKER_DRAIN_MS=30001

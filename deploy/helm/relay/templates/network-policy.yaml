@@ -69,7 +69,11 @@ spec:
     - ports:
         - { port: {{ $np.postgres.port }}, protocol: TCP }
       from:
-        {{- range $component := list "api" "worker" "migrate" }}
+        {{- $components := list "api" "worker" "migrate" }}
+        {{- if $.Values.gateway.enabled }}
+        {{- $components = concat $components (list "gateway" "gateway-migrate") }}
+        {{- end }}
+        {{- range $component := $components }}
         - podSelector:
             matchLabels:
               {{- include "relay.selector" (dict "root" $ "component" $component) | nindent 14 }}
