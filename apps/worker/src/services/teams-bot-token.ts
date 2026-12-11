@@ -12,7 +12,13 @@ export interface TeamsBotTokenDeps {
 }
 
 export interface TeamsBotTokens {
-  /** A token with at least 5 minutes left, fetched once for every caller waiting on it. */
+  /**
+   * The cached token, or a fresh one fetched once for every caller waiting on it. A token is
+   * kept until 5 minutes before it ends, or for half its life when it lives under 10 minutes,
+   * so a short-lived one can come back with less than 5 minutes left. The shared fetch runs
+   * under the signal of the caller that started it: a later caller's signal doesn't cancel it,
+   * and that first caller's abort fails every caller waiting on it.
+   */
   get(signal?: AbortSignal): Promise<string>;
   /** The Connector refused this token: the next send fetches a new one. */
   drop(token: string): void;
@@ -24,7 +30,9 @@ const EARLY_MS = 5 * 60 * 1_000;
 /**
  * The Teams bot's app token for the Bot Connector (REQ-462 part two, D-1356). It is one token for
  * the whole bot, not per workspace or conversation, so each worker keeps it in memory; an hour's
- * token costs one call per worker. Never logged.
+ * token costs one call per worker. Never logged. At most one fetch is in flight, shared by every
+ * caller and run under the first caller's signal; the sender passes the worker's shutdown
+ * signal on every call, so in practice all callers share one signal.
  */
 export function createTeamsBotTokens(deps: TeamsBotTokenDeps): TeamsBotTokens {
   const now = deps.now ?? Date.now;

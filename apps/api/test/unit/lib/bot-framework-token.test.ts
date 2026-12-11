@@ -192,4 +192,20 @@ describe('Bot Framework tokens (REQ-462)', () => {
     expect(await w.verifier.verify(await token())).toEqual({ ok: false, reason: 'unavailable' });
     expect(w.calls).not.toContain('https://evil.example.com/keys');
   });
+
+  it("REQ-462: an error that isn't jose's escapes verify() as a fault, not as an invalid token", async () => {
+    const fault = new TypeError('a bug in our own code');
+    const verifier = createBotFrameworkVerifier({
+      appId: APP,
+      now: () => T0,
+      fetchJson: (url) =>
+        Promise.resolve(
+          url === BOT_FRAMEWORK_METADATA_URL ? { jwks_uri: KEYS_URL } : { keys: [teamsJwk] },
+        ),
+      onReload: () => {
+        throw fault;
+      },
+    });
+    await expect(verifier.verify(await token())).rejects.toBe(fault);
+  });
 });

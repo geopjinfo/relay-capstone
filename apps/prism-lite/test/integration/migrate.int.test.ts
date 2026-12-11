@@ -1,13 +1,22 @@
-import { UNDO_0022, UNDO_0026 } from '../support/prism-db.js';
+import { UNDO_0022, UNDO_0026, UNDO_0027, UNDO_0028 } from '../support/prism-db.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, createPurgeRepository } from '@relay/db';
 import { runner } from 'node-pg-migrate';
 import pg from 'pg';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { hashKey, RELAY_KEY_POLICY, type KeyPolicy } from '../../src/domain/keys.js';
-import { BYOK_KEY_ID, DEMO_KEY_ID, migratePrism, MIGRATIONS_DIR } from '../../src/migrate.js';
+import {
+  BYOK_KEY_ID,
+  DEMO_KEY_ID,
+  migratePrism,
+  MIGRATIONS_DIR,
+  MissingPrebuildError,
+  REQUEST_SEARCH_INDEXES,
+} from '../../src/migrate.js';
 import { BYOK_ONLY } from '../../src/services/byok-targets.js';
 import { createKeyRepository } from '../../src/repositories/key-repository.js';
+import { whereOfRequestSearch } from '../../src/repositories/request-repository.js';
+import type { RequestSearch } from '../../src/domain/ports.js';
 
 let db: TestDatabase;
 beforeAll(async () => {
@@ -44,6 +53,8 @@ const MIGRATIONS = [
   '0024_route_requirements',
   '0025_route_cache',
   '0026_capture_per_workspace',
+  '0027_partial_search_indexes',
+  '0028_capture_settings_updated_at',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -92,16 +103,36 @@ describe('prism migrate', () => {
     expect(indexes.rows).toEqual([{ indexname: 'rate_pkey' }, { indexname: 'rate_retention' }]);
   });
 
-  it('REQ-419: indexes the request log by step key and trace id for search', async () => {
+  it('REQ-419: indexes the request log by step key and trace id for search, only rows that have one', async () => {
     const indexes = await db.pool.query<{ indexdef: string }>(`
       SELECT indexdef FROM pg_indexes
-      WHERE schemaname = 'prism' AND indexname IN ('requests_step_key', 'requests_trace')
+      WHERE schemaname = 'prism' AND indexname LIKE ANY (ARRAY['requests\\_step\\_key%', 'requests\\_trace%'])
       ORDER BY indexname
     `);
-    expect(indexes.rows.map((r) => r.indexdef)).toEqual([
-      'CREATE INDEX requests_step_key ON prism.requests USING btree (idempotency_key text_pattern_ops)',
-      'CREATE INDEX requests_trace ON prism.requests USING btree (trace_id)',
-    ]);
+    expect(indexes.rows.map((r) => r.indexdef)).toEqual(
+      REQUEST_SEARCH_INDEXES.partial.map((index) => index.definition),
+    );
+  });
+
+  it.each<readonly [string, RequestSearch, string]>([
+    ['a step key', { runId: 'run_1', stepSeq: 2, limit: 10 }, 'requests_step_key_partial'],
+    ['a run prefix', { runId: 'run_1', limit: 10 }, 'requests_step_key_partial'],
+    ['a trace id', { traceId: 'trace-1', limit: 10 }, 'requests_trace_partial'],
+  ])('REQ-419: the partial index still serves a search by %s', async (_name, search, index) => {
+    const client = await db.pool.connect();
+    try {
+      // The test table is tiny; this makes the planner show which index can serve the filter.
+      await client.query('SET enable_seqscan = off');
+      const { sql, args } = whereOfRequestSearch(search);
+      const plan = await client.query<{ 'QUERY PLAN': string }>(
+        `EXPLAIN SELECT id FROM prism.requests ${sql}`,
+        args,
+      );
+      expect(plan.rows.map((r) => r['QUERY PLAN']).join('\n')).toContain(index);
+    } finally {
+      await client.query('RESET enable_seqscan');
+      client.release();
+    }
   });
 
   it('REQ-419: 0008 refuses a prebuilt search index with another definition', async () => {
@@ -109,6 +140,8 @@ describe('prism migrate', () => {
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
+${UNDO_0028}
+${UNDO_0027}
 ${UNDO_0026}
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0008_request_search';
@@ -136,6 +169,8 @@ ${UNDO_0022}
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
+${UNDO_0028}
+${UNDO_0027}
 ${UNDO_0026}
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0014_request_workspaces';
@@ -194,6 +229,8 @@ ${UNDO_0022}
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
+${UNDO_0028}
+${UNDO_0027}
 ${UNDO_0026}
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0014_request_workspaces';
@@ -248,6 +285,8 @@ ${UNDO_0022}
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
+${UNDO_0028}
+${UNDO_0027}
 ${UNDO_0026}
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
@@ -293,6 +332,8 @@ ${UNDO_0022}
       }
       // Half-built by hand: the guard skips the ALTER, and the check refuses to go on.
       await upgrade.pool.query(`
+${UNDO_0028}
+${UNDO_0027}
 ${UNDO_0026}
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
@@ -318,6 +359,8 @@ ${UNDO_0022}
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
+${UNDO_0028}
+${UNDO_0027}
 ${UNDO_0026}
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0003_retention';
@@ -429,6 +472,8 @@ ${UNDO_0022}
     try {
       await migratePrism({ databaseUrl: legacy.url });
       await legacy.pool.query(`
+${UNDO_0028}
+${UNDO_0027}
 ${UNDO_0026}
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
@@ -474,6 +519,8 @@ ${UNDO_0022}
       try {
         await migratePrism({ databaseUrl: upgrade.url });
         await upgrade.pool.query(`
+${UNDO_0028}
+${UNDO_0027}
 ${UNDO_0026}
 ${UNDO_0022}
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
@@ -633,14 +680,14 @@ describe('prism migrate 0026', () => {
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
+${UNDO_0028}
+${UNDO_0027}
 ${UNDO_0026}
         UPDATE prism.capture_settings SET enabled = true, retention_days = 30;
         INSERT INTO prism.request_bodies (request_id, messages, answer)
           VALUES ('before-0026', '[]', 'kept');
       `);
-      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual([
-        '0026_capture_per_workspace',
-      ]);
+      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual(MIGRATIONS.slice(25));
       const settings = await upgrade.pool.query(
         'SELECT workspace_id, enabled, retention_days FROM prism.capture_settings',
       );
@@ -669,18 +716,174 @@ ${UNDO_0026}
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
+${UNDO_0028}
+${UNDO_0027}
 ${UNDO_0026}
         DELETE FROM prism.capture_settings;
         INSERT INTO prism.request_bodies (request_id, messages) VALUES ('orphaned', '[]');
       `);
-      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual([
-        '0026_capture_per_workspace',
-      ]);
+      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual(MIGRATIONS.slice(25));
       const settings = await upgrade.pool.query(
         'SELECT workspace_id, enabled, retention_days FROM prism.capture_settings',
       );
       expect(settings.rows).toEqual([
         { workspace_id: 'ws_default', enabled: false, retention_days: 7 },
+      ]);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+});
+
+const SEARCH_INDEXES = `
+  SELECT indexname, indexdef FROM pg_indexes
+  WHERE schemaname = 'prism' AND indexname LIKE ANY (ARRAY['requests\\_step\\_key%', 'requests\\_trace%'])
+  ORDER BY indexname`;
+
+describe('prism migrate 0027', () => {
+  it('REQ-419: takes valid concurrent prebuilds while gateway writes hold the log', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`${UNDO_0028}\n${UNDO_0027}`);
+      // The RUNBOOK order: build the partial indexes, then drop the full ones, each concurrently.
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY requests_step_key_partial ON prism.requests
+          (idempotency_key text_pattern_ops) WHERE idempotency_key IS NOT NULL`);
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY requests_trace_partial ON prism.requests (trace_id)
+          WHERE trace_id IS NOT NULL`);
+      await upgrade.pool.query('DROP INDEX CONCURRENTLY prism.requests_step_key');
+      await upgrade.pool.query('DROP INDEX CONCURRENTLY prism.requests_trace');
+      const writer = await upgrade.pool.connect();
+      try {
+        await writer.query('BEGIN');
+        await writer.query('LOCK prism.requests IN ROW EXCLUSIVE MODE');
+        expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual(MIGRATIONS.slice(26));
+      } finally {
+        await writer.query('ROLLBACK');
+        writer.release();
+      }
+      const indexes = await upgrade.pool.query<{ indexname: string }>(SEARCH_INDEXES);
+      expect(indexes.rows.map((r) => r.indexname)).toEqual([
+        'requests_step_key_partial',
+        'requests_trace_partial',
+      ]);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
+  it('REQ-419: refuses an invalid prebuilt partial index and keeps the full ones', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`${UNDO_0028}\n${UNDO_0027}`);
+      await upgrade.pool.query(`
+        CREATE INDEX requests_trace_partial ON prism.requests (trace_id)
+          WHERE trace_id IS NOT NULL`);
+      await upgrade.pool.query(`
+        UPDATE pg_index SET indisvalid = false
+        WHERE indexrelid = 'prism.requests_trace_partial'::regclass`);
+      await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(
+        /requests_trace_partial/,
+      );
+      const indexes = await upgrade.pool.query<{ indexname: string }>(SEARCH_INDEXES);
+      expect(indexes.rows.map((r) => r.indexname)).toEqual([
+        'requests_step_key',
+        'requests_trace',
+        'requests_trace_partial',
+      ]);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+});
+
+describe('prism migrate pre-check under production', () => {
+  it('REQ-419: returns nothing when every migration was already applied', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      expect(await migratePrism({ databaseUrl: upgrade.url, profile: 'production' })).toEqual([]);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
+  it('REQ-419: refuses to start 0008 on an existing request log without its prebuilt indexes', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      // A new install has no log yet, so there is nothing to prebuild.
+      expect(await migratePrism({ databaseUrl: upgrade.url, profile: 'production' })).toEqual(
+        MIGRATIONS,
+      );
+      await upgrade.pool.query(`
+${UNDO_0028}
+${UNDO_0027}
+${UNDO_0026}
+${UNDO_0022}
+        DELETE FROM prism.pgmigrations WHERE name >= '0008_request_search';
+        ALTER TABLE prism.requests DROP COLUMN replayed;
+        ALTER TABLE prism.cache DROP COLUMN route_version;
+        DROP TABLE prism.semantic_cache;
+        DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
+        ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
+          DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP FUNCTION prism.set_run_key(text, text, integer, bigint);
+        DROP TABLE prism.workspace_routes;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
+        ALTER TABLE prism.requests DROP COLUMN workspace_id;
+        DROP INDEX prism.requests_trace;
+      `);
+      const refused = migratePrism({ databaseUrl: upgrade.url, profile: 'production' });
+      await expect(refused).rejects.toThrow(MissingPrebuildError);
+      await expect(refused).rejects.toThrow(/0008_request_search.*requests_trace/);
+      const last = await upgrade.pool.query('SELECT max(name) AS name FROM prism.pgmigrations');
+      expect(last.rows).toEqual([{ name: '0007_validate_retention' }]);
+      await upgrade.pool.query(
+        'CREATE INDEX CONCURRENTLY requests_trace ON prism.requests (trace_id)',
+      );
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY requests_step_key_partial ON prism.requests
+          (idempotency_key text_pattern_ops) WHERE idempotency_key IS NOT NULL`);
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY requests_trace_partial ON prism.requests (trace_id)
+          WHERE trace_id IS NOT NULL`);
+      expect(await migratePrism({ databaseUrl: upgrade.url, profile: 'production' })).toEqual(
+        MIGRATIONS.slice(7),
+      );
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
+  it('REQ-419: refuses to start 0027 without prebuilt partial indexes, then accepts them', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`${UNDO_0028}\n${UNDO_0027}`);
+      const refused = migratePrism({ databaseUrl: upgrade.url, profile: 'production' });
+      await expect(refused).rejects.toThrow(MissingPrebuildError);
+      await expect(refused).rejects.toThrow(
+        /0027_partial_search_indexes.*requests_step_key_partial.*requests_trace_partial/,
+      );
+      const last = await upgrade.pool.query('SELECT max(name) AS name FROM prism.pgmigrations');
+      expect(last.rows).toEqual([{ name: '0026_capture_per_workspace' }]);
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY requests_step_key_partial ON prism.requests
+          (idempotency_key text_pattern_ops) WHERE idempotency_key IS NOT NULL`);
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY requests_trace_partial ON prism.requests (trace_id)
+          WHERE trace_id IS NOT NULL`);
+      expect(await migratePrism({ databaseUrl: upgrade.url, profile: 'production' })).toEqual(
+        MIGRATIONS.slice(26),
+      );
+      const indexes = await upgrade.pool.query<{ indexname: string }>(SEARCH_INDEXES);
+      expect(indexes.rows.map((r) => r.indexname)).toEqual([
+        'requests_step_key_partial',
+        'requests_trace_partial',
       ]);
     } finally {
       await upgrade.drop();

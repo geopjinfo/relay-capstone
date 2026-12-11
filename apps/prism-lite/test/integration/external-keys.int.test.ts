@@ -27,6 +27,8 @@ import {
   UNDO_0024,
   UNDO_0025,
   UNDO_0026,
+  UNDO_0027,
+  UNDO_0028,
 } from '../support/prism-db.js';
 
 let db: PrismDb;
@@ -333,6 +335,8 @@ describe('REQ-423: migration 0022 refuses to add the key functions over an unsaf
     async (_name, unsafe, undo, refusal) => {
       const own = await createPrismDb();
       try {
+        await own.pool.query(UNDO_0028);
+        await own.pool.query(UNDO_0027);
         await own.pool.query(UNDO_0026);
         await own.pool.query(UNDO_0025);
         await own.pool.query(UNDO_0024);
@@ -351,6 +355,8 @@ describe('REQ-423: migration 0022 refuses to add the key functions over an unsaf
           '0024_route_requirements',
           '0025_route_cache',
           '0026_capture_per_workspace',
+          '0027_partial_search_indexes',
+          '0028_capture_settings_updated_at',
         ]);
       } finally {
         await own.drop();
