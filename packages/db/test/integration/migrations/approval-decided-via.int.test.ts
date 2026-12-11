@@ -30,7 +30,7 @@ async function validatedAcross(widen: string, validate: string): Promise<void> {
   }
 }
 
-it("REQ-462: Slack's decided_via and identity checks are NOT VALID after 0062 and validated by 0063", async () => {
+it("REQ-461: Slack's decided_via and identity checks are NOT VALID after 0062 and validated by 0063", async () => {
   await validatedAcross('0062_slack_approvals.sql', '0063_validate_slack_approvals.sql');
 });
 

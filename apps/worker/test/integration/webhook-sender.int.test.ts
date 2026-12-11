@@ -68,6 +68,7 @@ let secret: string;
 const received: Received[] = [];
 let answer = 200;
 let hang = false;
+let onReceived: (() => void) | null = null;
 
 function urlAs(login: string): string {
   const u = new URL(db.url);
@@ -110,6 +111,7 @@ beforeAll(async () => {
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
       received.push({ headers: req.headers, body: Buffer.concat(chunks).toString() });
+      onReceived?.();
       if (hang) return;
       res.statusCode = answer;
       res.end('ok');
@@ -135,6 +137,7 @@ beforeEach(async () => {
   received.length = 0;
   answer = 200;
   hang = false;
+  onReceived = null;
   await db.pool.query('DELETE FROM webhook_deliveries');
   await db.pool.query(
     `UPDATE webhook_endpoints SET failing_since = NULL, disabled_at = NULL, disabled_reason = NULL`,
@@ -919,6 +922,9 @@ describe('webhook sender', () => {
     });
     const id = await delivery({}, 'run.waiting_approval');
     await asTeamsBot(async () => {
+      onReceived = () => {
+        abort.abort();
+      };
       const pass = sender({
         abort,
         teams: { tokens, shutdown: abort.signal },
@@ -927,9 +933,6 @@ describe('webhook sender', () => {
           return Promise.resolve({ status: 201 });
         },
       }).pass();
-      setTimeout(() => {
-        abort.abort();
-      }, 200);
       const started = Date.now();
       await pass;
       expect(Date.now() - started).toBeLessThan(3_000);
