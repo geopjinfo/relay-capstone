@@ -219,6 +219,51 @@ describe('per-workflow stats route', () => {
     expect(WorkflowStats.parse(JSON.parse(plain.body)).workflows[0]).not.toHaveProperty('hourly');
   });
 
+  it('REQ-250: hourly without a workflowId gives each workflow its own hours, summing to its totals', async () => {
+    await prod.tdb.pool.query(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input, trace_id,
+                         created_at, started_at, finished_at)
+       SELECT 'run_hourly2_' || g, w.id, w.definition, s, 'manual', '{}', md5('h2' || g::text),
+              t::timestamptz, t::timestamptz, t::timestamptz + interval '1 second'
+       FROM workflows w JOIN (VALUES
+         (1, 'wf_runaway', 'succeeded', '2025-08-01T00:10:00Z'),
+         (2, 'wf_runaway', 'failed', '2025-08-01T01:10:00Z'),
+         (3, 'wf_slow_fulfillment', 'failed', '2025-08-01T01:20:00Z'),
+         (4, 'wf_slow_fulfillment', 'succeeded', '2025-08-01T01:40:00Z')) v(g, wf, s, t)
+         ON w.id = v.wf`,
+    );
+    const res = await getWf('?from=2025-08-01T00:00:00Z&to=2025-08-01T02:00:00Z&hourly=true');
+    expect(res.statusCode, res.body).toBe(200);
+    const rows = WorkflowStats.parse(JSON.parse(res.body)).workflows;
+    expect(rows.map((w) => [w.workflow_id, w.hourly])).toEqual([
+      ['wf_runaway', { total: [1, 1], failed: [0, 1] }],
+      ['wf_slow_fulfillment', { total: [0, 2], failed: [0, 1] }],
+    ]);
+    const sum = (xs: readonly number[] | undefined) => (xs ?? []).reduce((a, b) => a + b, 0);
+    for (const w of rows) {
+      expect(sum(w.hourly?.total)).toBe(w.runs.total);
+      expect(sum(w.hourly?.failed)).toBe(w.runs.by_status.failed);
+    }
+  });
+
+  it('REQ-250: sub-millisecond bounds still give every started hour its own slot', async () => {
+    await prod.tdb.pool.query(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input, trace_id,
+                         created_at)
+       SELECT 'run_hourly3', w.id, w.definition, 'queued', 'manual', '{}', md5('h3'),
+              '2025-09-01T01:00:00.000500Z'
+       FROM workflows w WHERE w.id = 'wf_runaway'`,
+    );
+    const res = await getWf(
+      '?from=2025-09-01T00:00:00.000001Z&to=2025-09-01T01:00:00.000999Z&workflowId=wf_runaway&hourly=true',
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    expect(WorkflowStats.parse(JSON.parse(res.body)).workflows[0]?.hourly).toEqual({
+      total: [0, 1],
+      failed: [0, 0],
+    });
+  });
+
   it('REQ-250: hourly over a window longer than 48 hours, or not "true", is a 400', async () => {
     const long = await getWf('?from=2025-07-01T00:00:00Z&to=2025-07-03T00:00:01Z&hourly=true');
     expect(long.statusCode).toBe(400);

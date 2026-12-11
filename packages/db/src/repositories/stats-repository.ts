@@ -181,11 +181,6 @@ function spendTotals(r: SpendSums): SpendTotals {
   };
 }
 
-/** Started hours in [from, to): a 24 h window has 24, and 90 minutes has 2. */
-function hourSlots(from: string, to: string): number {
-  return Math.max(1, Math.ceil((Date.parse(to) - Date.parse(from)) / 3_600_000));
-}
-
 /** The json_agg of [hour, runs, failed] triples as two arrays over every hour of the window. */
 function hoursOf(
   hours: readonly [number, string | number, string | number][] | null,
@@ -194,10 +189,11 @@ function hoursOf(
   const total = new Array<number>(slots).fill(0);
   const failed = new Array<number>(slots).fill(0);
   for (const [h, n, f] of hours ?? []) {
-    // A run at the very end of a sub-millisecond bound can round into the next slot.
-    const i = Math.min(Math.max(h, 0), slots - 1);
-    total[i] = (total[i] ?? 0) + Number(n);
-    failed[i] = (failed[i] ?? 0) + Number(f);
+    // Postgres counts both the slots and the hours, so one outside is a bug, not a rounding.
+    if (!Number.isInteger(h) || h < 0 || h >= slots)
+      throw new Error(`hour ${String(h)} is outside the window's ${String(slots)} hours`);
+    total[h] = (total[h] ?? 0) + Number(n);
+    failed[h] = (failed[h] ?? 0) + Number(f);
   }
   return { total, failed };
 }
@@ -354,6 +350,7 @@ export function createStatsRepository(
         p95: number | null;
         last: Date;
         hours: [number, string | number, string | number][] | null;
+        slots: number;
       }>`
         WITH w AS (
           SELECT workflow_id, status, created_at,
@@ -378,7 +375,10 @@ export function createStatsRepository(
         ha AS (
           SELECT workflow_id, json_agg(json_build_array(h, n, f)) AS hours
           FROM hb GROUP BY workflow_id)
-        SELECT g.workflow_id, g.status, g.n, p.p50, p.p95, p.last, ha.hours
+        SELECT g.workflow_id, g.status, g.n, p.p50, p.p95, p.last, ha.hours,
+               -- Started hours in [from, to), at the bounds' own microsecond precision.
+               greatest(1, ceil(extract(epoch FROM ${to}::timestamptz - ${from}::timestamptz)
+                 / 3600))::int AS slots
         FROM g JOIN p USING (workflow_id) LEFT JOIN ha USING (workflow_id)
         ORDER BY g.workflow_id COLLATE "C", g.status`.execute(db);
 
@@ -398,7 +398,7 @@ export function createStatsRepository(
           durationP50Ms: round(r.p50),
           durationP95Ms: round(r.p95),
           lastRunAt: r.last,
-          ...(hourly === true ? { hourly: hoursOf(r.hours, hourSlots(from, to)) } : {}),
+          ...(hourly === true ? { hourly: hoursOf(r.hours, r.slots) } : {}),
         };
         row.byStatus[r.status] += n;
         byId.set(r.workflow_id, { ...row, total: row.total + n });
