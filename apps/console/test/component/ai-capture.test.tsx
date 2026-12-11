@@ -149,7 +149,12 @@ describe('REQ-424: prompt capture on the AI request log', () => {
         const change: unknown = JSON.parse(c.body ?? 'null');
         puts.push(change);
         const before = now;
-        now = { ...now, ...AiCaptureUpdate.parse(change) };
+        const parsed = AiCaptureUpdate.parse(change);
+        now = {
+          ...now,
+          enabled: parsed.enabled ?? now.enabled,
+          retention_days: parsed.retention_days ?? now.retention_days,
+        };
         return json(200, { before, after: now });
       },
     });
