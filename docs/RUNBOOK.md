@@ -1447,6 +1447,8 @@ The browser lands on the console (`/console/`) signed in, or on its sign-in page
 
 In production, open **Settings → Admin → Access → Members and roles** as an owner or admin. Enter the invitee's email and role, then copy the one-time token from the result and send it privately. Relay does not send email. Reissuing an invitation invalidates the previous token for that address. The token expires 24 hours after issuance.
 
+Invitations need `RELAY_OIDC_LOGIN` or `RELAY_SAML_LOGIN` (multi mode's org SSO and provider sign-in count too). With only local sign-in no one could accept, so creating one answers 409 `verified_sign_in_not_configured`, and the roster, role changes and removal still work. Add people with `user-access` instead.
+
 The recipient needs a provisioned Relay account and an OIDC session whose provider asserted the matching verified email during sign-in. For a new invitee, create an SSO account with no workspace membership:
 
 ```sh
@@ -1458,7 +1460,7 @@ The invitee gains workspace access when they redeem the invitation. Local sessio
 
 From a client using the invitee's session cookie, send `POST /workspace/invites/accept` with `Content-Type: application/json`, `x-relay-csrf: 1` and the body `{"token":"<invitation token>"}`. A successful response returns the new membership. An invalid, expired or already redeemed token returns 404. A session without the matching verified email returns 403. Reload the console after acceptance to use the new access.
 
-For automation using an authorized owner or admin session, use `GET /workspace/members`, `PATCH /workspace/members/{userId}` with `{"role":"editor"}`, `DELETE /workspace/members/{userId}`, or `POST /workspace/invites` with `{"email":"dev@example.com","role":"editor"}`. Include `x-relay-csrf: 1` for writes. Removing a member invalidates any invitation for their email. Only an owner can grant ownership, change an owner's role, remove an owner, or replace or invalidate an active owner invitation. The last owner cannot be demoted or removed. **Member audit log** shows the changes.
+For automation using an authorized owner or admin session, use `GET /workspace/members`, `PATCH /workspace/members/{userId}` with `{"role":"editor"}`, `DELETE /workspace/members/{userId}`, or `POST /workspace/invites` with `{"email":"dev@example.com","role":"editor"}`. Include `x-relay-csrf: 1` for writes. Removing a member invalidates any invitation for their email. Only an owner can grant ownership, change an owner's role, remove an owner, or replace or invalidate an active owner invitation. The last owner cannot be demoted or removed, and neither can the last enabled owner: an owner whose account is disabled doesn't count, so enable or promote someone first. `user-access` refuses the same changes. **Member audit log** shows the changes.
 
 ## SAML sign-in
 
@@ -1480,7 +1482,7 @@ node dist/user-access.js --email dev@example.com --workflow wf_refunds --revoke 
 node dist/user-access.js --email dev@example.com --remove                                # remove from the workspace
 ```
 
-From a checkout, `pnpm --filter @relay/api user:access` takes the same flags. A grant raises a member to `editor` or `approver` on that one workflow, its runs and its approvals; it never lowers their role and gives nothing workspace-wide. Each change applies at the person's next request, and they stay signed in. A person with no role gets 403 "You are not a member of this workspace" on platform routes. A verified invitee can still call the invitation acceptance endpoint. A 403 such as "The viewer role does not allow runs:trigger" means the role or a grant is missing, not a bug. The demo token and API keys are not affected by roles.
+From a checkout, `pnpm --filter @relay/api user:access` takes the same flags. `--remove` also revokes any pending invitation for the person's email, as removal in the api does. A grant raises a member to `editor` or `approver` on that one workflow, its runs and its approvals; it never lowers their role and gives nothing workspace-wide. Each change applies at the person's next request, and they stay signed in. A person with no role gets 403 "You are not a member of this workspace" on platform routes. A verified invitee can still call the invitation acceptance endpoint. A 403 such as "The viewer role does not allow runs:trigger" means the role or a grant is missing, not a bug. The demo token and API keys are not affected by roles.
 
 **Upgrading to migration 0009.** People created before it have no role, so after the migration each of them gets 403 on every route until given one. Give each existing person a role with `user-access --role` straight after migrating; the migration deliberately assigns none, since a default could hand out more than intended. Establish an `owner` when preparing a workspace. Once it has an owner, migration 0043 prevents demoting or removing its last owner.
 

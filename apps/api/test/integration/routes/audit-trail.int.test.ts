@@ -6,6 +6,7 @@ import { CreatedApiKey, TriggerResponse, type WorkspaceRole } from '@relay/contr
 import {
   createAccessRepository,
   createAuditRepository,
+  createMembersRepository,
   createSessionRepository,
   createUnitOfWork,
   createUserRepository,
@@ -46,6 +47,7 @@ const userUow = (h: ApiHarness) =>
   createUnitOfWork(h.db, (ex) => ({
     users: createUserRepository(ex),
     access: createAccessRepository(ex, DEFAULT_SCOPE),
+    members: createMembersRepository(ex, DEFAULT_SCOPE),
     audit: createAuditRepository(ex),
   }));
 

@@ -2,12 +2,14 @@ import type {
   AccessRepository,
   AuditRepository,
   GrantRole,
+  MembersRepository,
   UnitOfWork,
   UserRepository,
   WorkspaceRole,
 } from '@relay/db';
 import { CLI_SOURCE } from '../lib/audit-source.js';
 import { recordAudit, type AuditedAction } from './audit.js';
+import { LAST_OWNER, memberChangeDenied } from './members-service.js';
 import { fail, ok, type Result } from './result.js';
 
 export interface AccessAdminService {
@@ -28,6 +30,8 @@ export interface AccessAdminService {
 type Repos = {
   readonly users: UserRepository;
   readonly access: AccessRepository;
+  /** The api's member queries: lock, last-owner count and invitation revoke (REQ-435). */
+  readonly members: Pick<MembersRepository, 'lock' | 'member' | 'ownerCount' | 'consume'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 };
 
@@ -46,27 +50,53 @@ export function createAccessAdminService(deps: {
 }): AccessAdminService {
   const withUser = (
     email: string,
-    fn: (repos: Repos, userId: string) => Promise<Result<{ readonly userId: string }>>,
+    fn: (
+      repos: Repos,
+      userId: string,
+      userEmail: string,
+    ) => Promise<Result<{ readonly userId: string }>>,
   ): Promise<Result<{ readonly userId: string }>> =>
     deps.uow.transaction(async (repos) => {
       const user = await repos.users.findByEmail(email.trim());
       if (user === null) return fail('not_found', 'email: no user has it');
-      return fn(repos, user.id);
+      return fn(repos, user.id, user.email);
     });
+
+  /**
+   * Takes the workspace membership lock, held to commit, then refuses a change that would leave
+   * no enabled owner, as the api's member routes do.
+   */
+  async function lastOwner(
+    members: Repos['members'],
+    userId: string,
+    after: WorkspaceRole | null,
+  ): Promise<Result<null>> {
+    await members.lock();
+    const before = await members.member(userId);
+    if (before === undefined || before.role !== 'owner' || after === 'owner') return ok(null);
+    // The operator acts with an owner's authority, so only the last-owner rule can refuse.
+    const denied = memberChangeDenied('owner', 'owner', after, await members.ownerCount(userId));
+    return denied === null ? ok(null) : fail(denied, LAST_OWNER);
+  }
 
   return {
     setRole: (email, role) =>
-      withUser(email, async ({ access, audit }, userId) => {
+      withUser(email, async ({ access, members, audit }, userId) => {
+        const refused = await lastOwner(members, userId, role);
+        if (!refused.ok) return refused;
         await access.setRole(userId, role);
         await recordAudit(audit, CLI_SOURCE, member(userId, 'role_set', { after: { role } }));
         return ok({ userId });
       }),
 
     remove: (email) =>
-      withUser(email, async ({ access, audit }, userId) => {
+      withUser(email, async ({ access, members, audit }, userId, userEmail) => {
+        const refused = await lastOwner(members, userId, null);
+        if (!refused.ok) return refused;
         if (!(await access.removeMember(userId))) {
           return fail('not_found', 'email: the user is not a member of this workspace');
         }
+        await members.consume(userEmail.toLowerCase());
         await recordAudit(audit, CLI_SOURCE, member(userId, 'member_removed', {}));
         return ok({ userId });
       }),
