@@ -170,7 +170,7 @@ export function createMembersService({
     issue: (actor: Actor | undefined, source: AuditSource, { email, role }: InviteWrite) =>
       manage(actor, true, async (repos, current) => {
         const { members, audit } = repos;
-        if (!verifiedSignIn) return fail('oidc_not_configured', NO_VERIFIED_SIGN_IN);
+        if (!verifiedSignIn) return fail('verified_sign_in_not_configured', NO_VERIFIED_SIGN_IN);
         if (memberChangeDenied(current.role, null, role, 0) !== null)
           return fail('forbidden', 'Only owners can invite another owner');
         if (await members.memberByEmail(email))

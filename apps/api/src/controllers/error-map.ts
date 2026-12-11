@@ -63,7 +63,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   sso_required: 403,
   already_member: 409,
   invite_limit_reached: 409,
-  oidc_not_configured: 409,
+  verified_sign_in_not_configured: 409,
   template_limit_reached: 409,
   template_preview_stale: 409,
   template_needs_sample: 409,
@@ -227,7 +227,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Inviting an email that already belongs to someone in the org (production profile)',
   invite_limit_reached:
     'Inviting someone while the org has 200 open invites or made 100 in the last hour; revoke some or wait (production profile)',
-  oidc_not_configured:
+  verified_sign_in_not_configured:
     'Creating a workspace invitation on a server with only local sign-in: acceptance needs a verified email, so turn on RELAY_OIDC_LOGIN or RELAY_SAML_LOGIN first (production profile)',
   template_limit_reached:
     'Saving a workspace template when the workspace already keeps 100; delete one first (production profile)',

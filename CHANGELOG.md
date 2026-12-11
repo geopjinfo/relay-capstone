@@ -52,7 +52,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - A routed `ai` step's budget hold is priced at the dearest model in `ai_prices`, never below `AI_MODEL`, so a route that sends the call to a pricier model can no longer pass a budget by one call (REQ-416, REQ-417, D-2673, #594).
 - `user-access --remove` now revokes the person's pending workspace invitation, under the same membership lock and with the same query as `DELETE /workspace/members/{userId}`, so an operator-removed member can no longer rejoin with an invitation issued before the removal (REQ-435, D-2679, #275).
 - Removing or demoting a workspace owner now needs another enabled owner, in the api and in `user-access`: an owner whose account is disabled no longer counts, so the last owner who can sign in can't leave the workspace to one who can't (409 `revision_conflict`, REQ-435, D-2679, #275).
-- On a single-mode server with only local sign-in, `POST /workspace/invites` now answers 409 `oidc_not_configured` naming `RELAY_OIDC_LOGIN` and `RELAY_SAML_LOGIN`, instead of issuing a token no one could accept; the roster and other member routes are unchanged (REQ-435, D-2679, #275).
+- On a single-mode server with only local sign-in, `POST /workspace/invites` now answers 409 `verified_sign_in_not_configured` naming `RELAY_OIDC_LOGIN` and `RELAY_SAML_LOGIN`, instead of issuing a token no one could accept; the roster and other member routes are unchanged (REQ-435, D-2679, #275).
 - Invitation acceptance records its own auth failures (bearer, CSRF, rejected or unverified session) to the security event log, as other routes do (REQ-216, REQ-435, #275).
 
 ### Changed

@@ -1447,7 +1447,7 @@ The browser lands on the console (`/console/`) signed in, or on its sign-in page
 
 In production, open **Settings → Admin → Access → Members and roles** as an owner or admin. Enter the invitee's email and role, then copy the one-time token from the result and send it privately. Relay does not send email. Reissuing an invitation invalidates the previous token for that address. The token expires 24 hours after issuance.
 
-Invitations need `RELAY_OIDC_LOGIN` or `RELAY_SAML_LOGIN` (multi mode's org SSO and provider sign-in count too). With only local sign-in no one could accept, so creating one answers 409 `oidc_not_configured`, and the roster, role changes and removal still work. Add people with `user-access` instead.
+Invitations need `RELAY_OIDC_LOGIN` or `RELAY_SAML_LOGIN` (multi mode's org SSO and provider sign-in count too). With only local sign-in no one could accept, so creating one answers 409 `verified_sign_in_not_configured`, and the roster, role changes and removal still work. Add people with `user-access` instead.
 
 The recipient needs a provisioned Relay account and an OIDC session whose provider asserted the matching verified email during sign-in. For a new invitee, create an SSO account with no workspace membership:
 

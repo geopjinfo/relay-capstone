@@ -177,7 +177,7 @@ it('REQ-435: concurrent api and user-access owner demotions serialize cleanly', 
   if (operatorSettled.status !== 'fulfilled' || apiSettled.status !== 'fulfilled') {
     const reasons = [operatorSettled, apiSettled]
       .filter((result) => result.status === 'rejected')
-      .map((result) => result.reason);
+      .map((result): unknown => result.reason);
     expect(reasons).not.toContainEqual(expect.objectContaining({ code: '23514' }));
     return;
   }
@@ -389,7 +389,7 @@ it('REQ-435: operator removal revokes the pending invitation so it cannot be red
   expect(await createAccessRepository(h.db, DEFAULT_SCOPE).accessOf(recipient.id)).toBeNull();
 });
 
-it('REQ-435: a local-only deployment refuses invitations with oidc_not_configured and keeps the roster', async () => {
+it('REQ-435: a local-only deployment refuses invitations with verified_sign_in_not_configured and keeps the roster', async () => {
   const local = await startApi({ env: LOCAL_ONLY });
   try {
     const admin = await account('local-admin', 'admin', false, local);
@@ -401,7 +401,7 @@ it('REQ-435: a local-only deployment refuses invitations with oidc_not_configure
     });
     expect(refused.statusCode).toBe(409);
     const { error } = ErrorBody.parse(refused.json());
-    expect(error.code).toBe('oidc_not_configured');
+    expect(error.code).toBe('verified_sign_in_not_configured');
     expect(error.message).toContain('RELAY_OIDC_LOGIN');
     expect(
       await local.db

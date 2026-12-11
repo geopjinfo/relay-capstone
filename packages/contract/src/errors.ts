@@ -65,7 +65,7 @@ export const API_ERROR_CODES = [
   'already_member',
   'invite_limit_reached',
   // A workspace invitation on a server whose sign-in can't verify an email (REQ-435).
-  'oidc_not_configured',
+  'verified_sign_in_not_configured',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
@@ -244,7 +244,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'already_member',
   'invite_limit_reached',
   // Workspace member routes are production-only (REQ-435).
-  'oidc_not_configured',
+  'verified_sign_in_not_configured',
   'template_limit_reached',
   'template_preview_stale',
   'template_needs_sample',
