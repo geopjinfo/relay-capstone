@@ -1628,6 +1628,9 @@ Part two, spend roll-ups (D-1351):
 - Every run succeeds and the pack's `duplication_check.py` exits 0. The SHA-256 hashes of the executed side effects match after projecting generated run IDs to seed input positions, sorting by the resulting idempotency keys and excluding timestamps and generated IDs.
 - The SIGKILL produces an expiry reclaim. Every drained worker exits cleanly and relinquishes its leases before workers restart. The drain wave shows a lease returned to the ready queue and zero reclaims in the existing run counters.
 - The command accepts seed and workload size flags, prints one result line and exits 1 on failure. REQ-262 covers the fixed two-api, three-worker setup and REQ-588 covers throughput.
+- SIGINT or SIGTERM kills the HTTP, docker, psql or Python call in flight instead of waiting for it, then the drill restores one worker with the original Compose files, restores the mock world config, removes its temporary override and exits 1 with `cancelled by <signal>` (#1271).
+- A cleanup step that fails after a signal names that signal in its error text. Cleanup calls take no abort signal, so a second signal does not cut the restore short.
+- A unit test spawns the drill with a stub `docker` on PATH, signals it while a docker call blocks and checks the cleanup calls, the restored config and the removed override.
 
 ### REQ-642 Helm guards for scaling (v2 Should, G5)
 - `postgres.maxConnections` defaults to 100 and must match the server's `max_connections` minus `superuser_reserved_connections`.

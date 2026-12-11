@@ -1,4 +1,18 @@
-import { EventEmitter } from 'node:events';
+import { spawn } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import {
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   activeComposeFiles,
@@ -189,4 +203,136 @@ describe('scale-determinism drill responses', () => {
     res.emit('end');
     await expect(done).rejects.toThrow(/incomplete/);
   });
+});
+
+const repo = fileURLToPath(new URL('../../..', import.meta.url));
+
+// Preloaded into the drill and into a copy of node named docker, which then acts as the stub:
+// it logs its arguments, blocks on the drill's own overlay (an `up --wait` that never returns)
+// and answers anything else at once.
+const PRELOAD = `
+const { appendFileSync } = require('node:fs');
+const { basename } = require('node:path');
+if (/^docker(\\.exe)?$/i.test(basename(process.argv0))) {
+  const args = [basename(process.argv[1]), ...process.argv.slice(2)];
+  appendFileSync(process.env.STUB_DOCKER_LOG, JSON.stringify(args) + '\\n');
+  if (args.some((arg) => arg.includes('relay-scale-drill-')))
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120000);
+  process.exit(0);
+}
+// Windows has no catchable SIGTERM, so there the test replays it as the same process event.
+if (process.send) {
+  process.on('message', (name) => process.emit(name));
+  process.channel.unref();
+}
+`;
+
+function stubDocker() {
+  const bin = mkdtempSync(join(tmpdir(), 'relay-scale-stub-'));
+  const docker = join(bin, process.platform === 'win32' ? 'docker.exe' : 'docker');
+  try {
+    linkSync(process.execPath, docker);
+  } catch {
+    // A hard link can't cross volumes; a copy behaves the same.
+    copyFileSync(process.execPath, docker);
+  }
+  writeFileSync(join(bin, 'preload.cjs'), PRELOAD);
+  return bin;
+}
+
+async function mockWorld() {
+  const posts: { path: string; body: unknown }[] = [];
+  const server = createServer((req, res) => {
+    let text = '';
+    req.on('data', (chunk: Buffer) => (text += chunk.toString()));
+    req.on('end', () => {
+      if (req.method === 'POST') posts.push({ path: req.url ?? '', body: JSON.parse(text) });
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ mode: 'chaos', fail_rate: 0.25, latency_ms: 40 }));
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('mock world has no port');
+  return { server, posts, url: `http://127.0.0.1:${String(address.port)}` };
+}
+
+const argList = (line: string): string[] => {
+  const value: unknown = JSON.parse(line);
+  if (!Array.isArray(value) || !value.every((arg) => typeof arg === 'string'))
+    throw new Error(`stub log line is not an argument list: ${line}`);
+  return value;
+};
+
+async function until(check: () => boolean, ms: number) {
+  const deadline = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error('condition not met in time');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+describe('scale-determinism drill cancellation', () => {
+  it('REQ-641: SIGTERM stops an in-flight docker call and still runs the cleanup', async () => {
+    const bin = stubDocker();
+    const log = join(bin, 'docker.log');
+    const world = await mockWorld();
+    const drill = spawn(process.execPath, ['scripts/scale-drill.mjs'], {
+      cwd: repo,
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      env: {
+        PATH: `${bin}${delimiter}${process.env['PATH'] ?? ''}`,
+        SystemRoot: process.env['SystemRoot'],
+        NODE_OPTIONS: `--require "${join(bin, 'preload.cjs').replaceAll('\\', '/')}"`,
+        STUB_DOCKER_LOG: log,
+        MOCK_WORLD_URL: world.url,
+        RELAY_DEMO_TOKEN: 'stub-token',
+        COMPOSE_FILE: 'compose.yaml',
+      },
+    });
+    let stderr = '';
+    if (!drill.stderr) throw new Error('drill stderr is not piped');
+    drill.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+    const exited = once(drill, 'exit');
+    const calls = () =>
+      existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(argList) : [];
+    try {
+      await until(() => calls().length === 1, 15_000);
+      const interruptedAt = Date.now();
+      if (process.platform === 'win32') drill.send('SIGTERM');
+      else drill.kill('SIGTERM');
+      await exited;
+      // The stub blocks for two minutes, so a prompt exit means the call was killed.
+      expect(Date.now() - interruptedAt).toBeLessThan(10_000);
+      expect(drill.exitCode).toBe(1);
+      expect(stderr).toMatch(/^FAIL REQ-641 cancelled by SIGTERM$/m);
+
+      const [hung, restore, ...rest] = calls();
+      const overlay = hung?.find((arg) => arg.includes('relay-scale-drill-'));
+      expect(overlay).toBeDefined();
+      expect(restore).toEqual([
+        'compose',
+        '-f',
+        'compose.yaml',
+        'up',
+        '-d',
+        '--no-build',
+        '--no-deps',
+        '--wait',
+        '--scale',
+        'worker=1',
+        'worker',
+      ]);
+      expect(rest).toEqual([]);
+      expect(world.posts).toEqual([
+        { path: '/admin/config', body: { mode: 'chaos', fail_rate: 0.25, latency_ms: 40 } },
+      ]);
+      expect(existsSync(join(overlay ?? '', '..'))).toBe(false);
+    } finally {
+      drill.kill('SIGKILL');
+      world.server.close();
+      rmSync(bin, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
