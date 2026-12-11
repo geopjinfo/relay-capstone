@@ -21,6 +21,7 @@ const admin: AdminController = {
   usage: () => Promise.resolve({ status: 200, body: {} }),
   capture: () => Promise.resolve({ status: 404, body: {} }),
   setCapture: () => Promise.resolve({ status: 404, body: {} }),
+  removeCapture: () => Promise.resolve({ status: 404, body: {} }),
   content: () => Promise.resolve({ status: 404, body: {} }),
 };
 

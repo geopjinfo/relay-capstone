@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newToken } from '../lib/tokens.js';
 import type {
   AuditRepository,
   TeamsAccount,
@@ -92,7 +93,7 @@ export function createTeamsLinkService(deps: {
   return {
     offer: (presser) =>
       uow.transaction(async (repos) => {
-        const code = randomBytes(32).toString('base64url');
+        const code = newToken();
         const expiresAt = await repos.teamsLinks.offerCode(
           hashTeamsLinkCode(code),
           {

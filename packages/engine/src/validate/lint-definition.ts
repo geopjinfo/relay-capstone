@@ -3,6 +3,7 @@ import { isNodeType, type Catalog, type ExtensionCatalog } from '../catalog/cata
 import { stepSpec } from '../catalog/step-spec.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { asNumber } from '../executors/condition.js';
+import { isJsonObject } from '../json-object.js';
 import { literalOrigin } from '../secrets/secret-ref.js';
 import { templateReferences, type TemplateReference } from '../templates/resolve.js';
 import {
@@ -113,16 +114,12 @@ function lintUrlOrigins(def: WorkflowDefinition, out: LintFinding[]): void {
   });
 }
 
-function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** `output_schema.properties` of an `ai` node, or null when it doesn't list them. */
 function aiProperties(node: NodeDef): Readonly<Record<string, unknown>> | null {
   const schema = node.params?.['output_schema'];
-  if (!isObject(schema)) return null;
+  if (!isJsonObject(schema)) return null;
   const props = schema['properties'];
-  return isObject(props) ? props : null;
+  return isJsonObject(props) ? props : null;
 }
 
 /** The properties an `ai` node's own `output_schema` declares, or null when it doesn't list them. */
@@ -134,7 +131,7 @@ function aiFields(node: NodeDef): readonly string[] | null {
 /** The enum values an `ai` node's `output_schema` gives a top-level field, or null. */
 function aiEnum(node: NodeDef, field: string): readonly unknown[] | null {
   const prop = aiProperties(node)?.[field];
-  if (!isObject(prop)) return null;
+  if (!isJsonObject(prop)) return null;
   const values = prop['enum'];
   return Array.isArray(values) ? values : null;
 }

@@ -46,7 +46,7 @@ import {
 import type { Logger } from '../observability/logger.js';
 import { startRunTrace, type RunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
-import { undoContext } from './undo-context.js';
+import { undoContext } from '../lib/undo-context.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
 import {
   orgQueueAdmits,
@@ -54,7 +54,7 @@ import {
   type PlanRepositories,
   type PlanWarning,
 } from './plan-gate.js';
-import { jobQueueRules } from './concurrency-key.js';
+import { jobQueueRules } from '../lib/concurrency-key.js';
 import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 export interface QueuedRun {

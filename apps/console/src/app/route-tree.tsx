@@ -1024,7 +1024,10 @@ const operatorOrgRoute = createRoute({
   },
 });
 
-const SupportDeskGate = lazy(() => import('../routes/support-desk-gate.js'));
+const SupportDeskGate = lazy(async () => {
+  const module = await import('../routes/support-desk-gate.js');
+  return { default: module.SupportDeskGate };
+});
 
 const supportDeskRoute = createRoute({
   getParentRoute: () => rootRoute,

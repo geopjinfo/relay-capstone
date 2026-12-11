@@ -65,7 +65,7 @@ function Ready(): null {
 }
 
 // Ready is a later sibling: React runs the Provider subtree's effects first, so it has subscribed.
-export default function ToasterView(): JSX.Element {
+export function ToasterView(): JSX.Element {
   return (
     <>
       <Toast.Provider toastManager={toastManager} limit={3}>

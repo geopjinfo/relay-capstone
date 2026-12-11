@@ -536,6 +536,7 @@ Criteria from SAD §13.1 (cross-cutting concerns). Entries still marked proposal
 
 ### REQ-068 Type-safety lint rules enforced (G, SAD §13.1.7, CODING_STANDARDS §4)
 - The ESLint config turns on typescript-eslint `strict-type-checked` plus the rules in CODING_STANDARDS §4 item 4 as errors, and bans `sql.raw` under `src/`.
+- Files under any `src/` export by name only: a default export, direct or re-exported, fails lint (CODING_STANDARDS §5).
 - `pnpm lint` fails on an explicit `any`, a non-null `!`, a `@ts-ignore`, an `as` cast other than `as const` without a disable comment, a floating promise and a non-exhaustive switch. CI runs `pnpm lint` on every PR.
 
 ### REQ-069 Readiness endpoint (G, SAD §13.1.6, §17)
@@ -626,6 +627,7 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - The committed `openapi.json` matches the generated document, and it lists every fixed route from the contract. A route change without a snapshot update fails the test.
 - Every code in the service failure union has a status in `error-map.ts` and a row in the error catalogue.
 - Publish, approve, reject and cancel with `Content-Type: application/json` and an empty body return 2xx, not 400.
+- The committed `openapi.production.json` shares schemas through `components.schemas` (D-2626): the error body (`ApiError`) and the error-code enum (`ApiErrorCode`) appear once each, no inline schema of 200 bytes or more appears twice, and every `$ref` resolves to a component. `openapi.json` stays byte-identical.
 
 ### REQ-086 Second crash-window drill (G, EG §2 extra check, SAD §13 test strategy, PLAYBOOK §4)
 - For each side effect of `wf_slow_fulfillment`, a worker killed with `SIGKILL` right after that call returns and before its checkpoint is replaced by a new worker, and the run ends `succeeded`.
@@ -741,6 +743,7 @@ Depends on REQ-208. Decision D-730.
 - Every relative link in the repo's Markdown (outside `pack/`) points at a file that exists, and an anchor into a Markdown file matches one of its headings as GitHub builds them.
 - Each README known limitation carries the v2 outcome and REQs from the plan's limitations table as `<!-- v2: <outcome>; REQ-... -->`. Once every REQ it names is done, the bullet must be revised for the production profile and the tag marked `; updated` (D-278).
 - `pnpm ci:local` runs it with its base; no Actions workflow changes.
+- A Markdown file with a vetted header that changed since the base carries a new vetted date; logs and generated pages (CHANGELOG, DECISIONS, EXPERIMENTS, the spec, traceability, proof) are exempt. Reported as a note, not a failure, until D-2644 turns it on.
 
 ### REQ-578 Wiki rebuild script (v2 Should, G0)
 - `pnpm wiki:build --out <dir>` writes every wiki page from main: README sections as pages, RUNBOOK, DEMO and the verification report whole, and an Architecture page that ends with a map of every SAD section. Home and the sidebar are generated.
@@ -755,7 +758,7 @@ Depends on REQ-208. Decision D-730.
 
 ### REQ-205 Close the fired triggers (v2 Must, G0)
 - `pnpm.onlyBuiltDependencies` in the root `package.json` allows install scripts for `esbuild` only, and `pnpm install --frozen-lockfile` still passes.
-- `pnpm ci:local` runs `req:coverage --strict`, so a Must Have with no test fails the gate.
+- `pnpm ci:local` runs `req:coverage --strict`, so a Must Have with no test fails the gate. It counts the graded Musts and every v2 and v3 Must, except a Must whose traceability row is `manual` (D-2643).
 - A nightly GitHub workflow runs `pnpm gate:graded` in full (graded suite, images, stack, smoke, duplication check, kill -9 and two-worker drills) on main, and can be started by hand.
 - `pnpm db:backup [dir]` writes `relay-<UTC>.dump` with `pg_dump -Fc`, checks it with `pg_restore --list`, and keeps it at mode 0600 in a 0700 directory; an empty dump fails and leaves nothing. `backups/` is gitignored.
 - `pnpm db:restore <file> --yes` drops the volume, restores into Postgres alone, then starts the stack; without `--yes`, or with a missing or empty file, it changes nothing.
@@ -1678,11 +1681,12 @@ Decisions D-1691 and D-1692, measured in E-026.
 ### REQ-650 Layer rows block upward imports in every layered app (v2 Should, G14)
 Decision D-1310. Follows the 2026-12-05 standards audit.
 - In each layered app (api, worker, Prism-lite, TrustDesk), lint rejects an import from a layer above the file's own, types included: controllers from routes; services from routes, controllers or the runner; repositories from those or services; clients and data files from repositories or above; the domain from any layer or `lib/`.
-- `lib/` imports no layer and no data source or client by value (`@relay/db`, fastify, pg, kysely, undici, and `@relay/clients` apart from its pure crypto exports `sign`, `signingKey`, `totpAad` and `KeyUnavailableError` and the AI gateway's zod wire schemas, D-1720), and no `adapters/` file by value; types are allowed.
+- `lib/` imports no layer and no data source or client by value (`@relay/db`, fastify, pg, kysely, undici, and `@relay/clients` apart from its pure crypto exports `sign`, `signingKey`, `totpAad`, `KeyUnavailableError`, `newToken`, `newWebhookSecret` and `pkceChallenge` and the AI gateway's zod wire schemas, D-1720), and no `adapters/` file by value; types are allowed.
 - Files that broke a row when it landed are listed in `LAYER_BASELINE` in `eslint.config.js`, each with the row it may still break and its audit finding. A test fails when an entry no longer breaks its row, and another caps the list, so it only shrinks; the cap is zero since D-1720.
 - In the console (D-1315), only the data layer imports `src/api/` by value: `src/api/`, `src/hooks/`, any `use-*.ts` hook file, the app shell in `src/app/` and `main.tsx`. Pages, components, the builder and the simulator reach the api through a hook; they may still import `ApiError` and types from `src/api/`, and components may call hooks.
 - The console imports the contract's index by type only, and may import its browser entry points (`@relay/contract/<entry>`, Zod Mini or plain TypeScript) by value with no inline lint disable (D-1316). Any other contract subpath fails lint.
 - Routes, controllers and services take an `adapters/` file as a type only; `main.ts` and the wiring build adapters (D-1720). `LAYER_BASELINE` is empty and capped at zero, so every file meets every row (D-1720).
+- A file in `apps/api/src/services/` is a `-service.ts` use case or one of the listed service-layer helpers; a pure helper lives in `lib/`. `test/unit/tooling/services-naming.test.ts` holds the list, which only shrinks (D-2628).
 
 ### REQ-651 Comment rules checked on every lint run (v2 Should, G14)
 Decision D-1311. Follows the 2026-12-05 standards audit.
@@ -4960,13 +4964,20 @@ Part three, capture safeguards (D-2470, D-2471):
 
 - Before the gateway stores captured text, it masks `{"$secret": ...}` references and also runs REQ-571's email, phone and card patterns over every message and the answer, whatever key sent the call. Calls that don't come from a Relay step never pass the worker's redaction, so the gateway can't rely on it. The same rules leave ids, dates and clock times alone.
 - `PUT /ai/capture` takes `retention_days` from 1 to 30 and answers 400 `invalid_request` above that. The gateway's own limit stays 90, and the default stays 7 days. A setting already above 30 is read as it is.
-- Capture stays one switch for the default workspace (D-910). A workspace connection's calls are never captured, and other workspaces get 404. Capture for each workspace would need its own gateway migration, so it is left as a follow-up.
+- Capture stays one switch for the default workspace (D-910). A workspace connection's calls are never captured, and other workspaces get 404. Capture for each workspace would need its own gateway migration, so it is left as a follow-up. Part five replaces this.
 
 Part four, the console (D-2472):
 
-- On `#/ai/requests`, owners and admins see a Prompt capture panel that says whether capture is on and for how long text is kept. It reads `GET /ai/capture` and nothing else. Editors, viewers and token tabs see no panel and never call `/ai/capture` or the content route. An admin outside the default workspace (404) sees the plain log with no error.
+- On `#/ai/requests`, owners and admins see a Prompt capture panel that says whether capture is on and for how long text is kept. It reads `GET /ai/capture` and nothing else. Editors, viewers and token tabs see no panel and never call `/ai/capture` or the content route. Where the api answers 404 (an api from before part five, outside the default workspace) an admin sees the plain log with no error.
 - Turning capture on asks for confirmation first. The dialog says what is kept, for how long, that emails, phone numbers and card numbers are masked, and that each read is audited. Backing out sends nothing. Retention is 7, 14 or 30 days. While capture is on, a stored value above that shows as itself. While it is off, that value is not offered and the turn-on sends 7. A choice abandoned by Cancel or refused by the api goes back to the stored value. The panel and Show prompt rely only on a capture answer read after the page opened, never on a cached one. While capture is off a retention change waits for the turn-on. While it is on, a change and Turn off each send one `PUT /ai/capture`. A refused change shows the api's error and leaves the shown setting as it was.
 - Where the panel shows, each row has a Show prompt button. The call's text is read on that click, once, and never before it or from a cache. It shows each message with its role, and the answer. Hide prompt drops the text from the page. A 404 says no prompt was stored for that call because capture was off or the text expired. Any other failure shows the api's error.
+
+Part five, capture per workspace (D-2473, D-2474):
+
+- Each workspace has its own capture switch and retention. Gateway migration 0026 keys `prism.capture_settings` by `workspace_id`, and the old single row becomes the default workspace's with its values kept. A workspace with no row has capture off with 7 days, and `GET /ai/capture` answers that with `updated_at: null`. A workspace's first change creates its row, and the `before` in the answer is that off state.
+- The gateway decides capture for a call by the switch of the workspace the call is logged under: an unscoped key's call belongs to the default workspace, and a workspace key's call (routes and connections included) to its own. One workspace's switch never stores another workspace's calls. Calls sent with the caller's own provider key are still never captured (REQ-653). The switch is cached for 5 seconds per workspace.
+- Every stored body names its workspace, and must have that workspace's settings row (foreign key, deleted with it). The purge applies each workspace's own retention, oldest first.
+- `GET` and `PUT /ai/capture` and `GET /ai/requests/{id}/content` act on the caller's workspace: a session's own, or the default one for a caller without a session. A body stored for another workspace reads as 404, the same as one never stored. The gateway's admin routes take `workspace_id` (default `ws_default`), and the api always sends it. The audit row for a change targets the workspace id. When the audit row for a workspace's first change can't be written, the api removes the row it created (and any text captured meanwhile) through the gateway's `DELETE /admin/capture`, which only removes a row whose `updated_at` is still the one the change answered.
 
 ### REQ-427 Gateway test suite and drills (v2 Must, G8, size M)
 
@@ -5540,6 +5551,7 @@ Decision D-2111. Closes the signed-in half of ASVS V2.4.1 in multi mode; queue a
 - Over the limit is 429 `rate_limited` with `Retry-After` and `Cache-Control: no-store`, a `rate_limited` security event with reason `session`, and `relay_rate_limited_total{scope="session"}`.
 - Single mode is unchanged: sessions there are not limited (REQ-260). The demo token stays unlimited; multi mode refuses it (REQ-701). With `RELAY_RATE_LIMITS` off nothing is counted.
 - The graded OpenAPI document doesn't change; the production document's `rate_limited` row names the limit.
+- Session-cookie routes outside the platform group (org, org access, org SSO settings, account, access, provider linking) count against the same bucket, through one shared check (D-2625).
 
 Follow-up (D-2327):
 - `GET /auth/session` is not counted. The console asks it once when a tab opens, and a 429 there would show the API-token prompt instead of the console, so a user over the limit would never see the 429 that names the limit and its `Retry-After`. Not counting it, the console opens signed in and the user meets the 429 on its first data call. Each call reads the session and the user's role and writes nothing.
@@ -5550,6 +5562,8 @@ Decisions D-2621 onward. Follows the 2026-12-11 backend reuse audit (api, worker
 - Each helper the audit found copied has exactly one definition: `actorName` in `apps/api/src/lib/actor-name.ts` and `sessionWorkspace` in `apps/api/src/routes/session-workspace.ts`. `authorOf` is defined nowhere. `test/unit/tooling/backend-reuse.test.ts` fails when a listed helper is missing from its home, defined in a second file, or a removed one comes back.
 - Version and policy authors name the demo token `demo-token` everywhere; `demo-approver` appears in api source only where approval decisions are named (D-2621).
 - A backend source file in api, worker, engine, db, contract or clients is at most 800 lines. The 14 files over it on 2026-12-11 are baselined with a ceiling each; a test fails when a new file passes 800, a baselined file passes its ceiling, or a baselined file drops under 800 and is still listed (D-2623).
+- `isJsonObject` is defined once in the engine (`packages/engine/src/json-object.ts`), with one browser-safe twin in `packages/contract/src/json-object.ts` that the contract's files share; `canonicalJson` once in `apps/api/src/lib/canonical-json.ts`; `INTERNAL_ERROR_MESSAGE` once in `apps/api/src/services/result.ts`. The object-guard copies the audit didn't list were swept too (D-2627); the one local guard kept is `isErrorLike` in `smtp-transport.ts`, which accepts arrays, and the reuse test checks the guard body, so a renamed copy fails too.
+- Random tokens, webhook secrets and PKCE challenges in the api and worker come from one helper each; a test fails on an inline `randomBytes(...).toString('base64url')` elsewhere (D-2624).
 
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
@@ -5665,6 +5679,14 @@ Part two (D-2404) tells the remove dialog what removal touches and lets it be un
 - Removing someone else keeps what it took away: their org role and join date, each workspace role and join date, and the API keys it revoked. Leaving the org yourself keeps nothing, and any removal (leaving included) ends the undo of an earlier one.
 - `POST /orgs/{slug}/members/{userId}/restore`, for owners and admins, within 15 minutes of the latest removal, puts those back as they were: the org role, the workspace roles in workspaces the org still has, and the keys the removal revoked in those workspaces (a key revoked again since stays revoked). It answers the member as the members list shows them. Nothing to undo (none, older than 15 minutes, or undone already) is 404; someone already back in the org another way is 409 `already_member`. In multi mode the undo counts against the plan's members limit like a join (REQ-752): someone else taking the seat since means 409 `plan_limit_reached`. Approvals and votes are not touched by removal or undo.
 
+### REQ-734 Personal org to team (v3 Should, T3)
+Decision D-2501. Depends on REQ-725 and REQ-732.
+- `PATCH /orgs/{slug}` takes `"personal": false`, with or without a new name and slug, from the org's owner, and the org stops being personal: `GET /me/orgs` shows `personal: false`. An admin or plain member gets 403, anyone outside the org 404. The contract refuses `"personal": true` (400), since a team never turns back, and `personal: false` with no name or slug on an org that is already a team is 400, like an update that names no field.
+- Creating an invite in a personal org (REQ-732), by anyone allowed to invite, clears the flag in the same transaction, so an org with someone invited is never shown as personal.
+- The change writes one `org_made_team` audit row in the org's first active workspace, in the same transaction; an org with no active workspace has nowhere to hold the row and gets none (as REQ-780's audit rows). A plain rename writes none, as before.
+- The TOTP rule doesn't change: once someone else joins, owners and admins need two-step sign-in (REQ-725).
+- Console: Admin > Organization members shows the owner of a personal org a Make this a team card with name and address (the address checked as on create) and the two-step sign-in note, in place of the invite form; it sends the PATCH, re-reads the org menu's list and then offers the invite form. A refused change stays in the card with the api's error. Admins and members of a personal org don't see the card.
+
 ### REQ-736 Per-org SSO (v3 Could, T3)
 Part one (D-2213) stores an org's own OIDC provider and the domains it has proven; sign-in through it is part two and enforcement part three. Off unless `RELAY_ORG_SSO` is on, which needs `RELAY_SECRETS` and a secrets KEK.
 - `GET /orgs/{slug}/sso` returns the provider (issuer, client id, whether a secret is stored, the role new members join with, whether SSO is enforced) and the org's domains with their TXT record name and value. Owners and admins read it; a plain member gets 403, anyone else 404. Single mode answers 403: the install-wide OIDC sign-in (REQ-211) stays the single-mode path.
@@ -5773,6 +5795,15 @@ Part two (D-2036) runs the same checks as `relay_worker`, the acceptance test fo
 - The suite is one module, `tenant-leak-suite.ts`, run once per role. A role may list exceptions, each a table, the commands it may use across workspaces and the reason; an exception naming a command the role doesn't hold on that table fails as stale.
 - The worker has no exception: the claim runs as every workspace (`'*'`, REQ-714), which a scoped transaction never is. An exception, where a role needs one, must name a command the role holds on that table. `org_claim_marks`, which only the fair claim reads and stamps, must show a scoped worker none of A's rows and none of B's. Every other check holds for the worker as for the api, with a move-check floor of 2 tables, since the worker writes a workspace key on few.
 - The canary swaps the role's restrictive all-commands policy on a table it updates (`secrets` for the api, `steps` for the worker) for a read-only one, and the blind-write probe must catch it.
+
+### REQ-769 Org export and import (v3 Could, T6)
+Part one (D-2502) is the operator export and the bundle format. Import and the one-org restore drill (REQ-782 part two) come later.
+- `org-export --org <org id> --out <file>` runs on the owner's database login, refuses a role that can't see every workspace with exit 2, refuses an existing output file, writes `<file>.partial` with mode 0600 and puts it in place only after the trailer, and reports an unknown org with exit 1 and no file.
+- The bundle is UTF-8 JSON Lines: a header with format, version, last migration, org id, export time, per-table row counts and each workspace's last audit seal (`seq`, `hash`); one line per row as `{"t":"<table>","r":<to_jsonb(row)>}`; and a trailer with the row count and the SHA-256 of every line before it. `verifyOrgBundle` rejects a cut or edited bundle.
+- The export is one repeatable-read read-only snapshot: a row committed while it runs is not in it.
+- Tables come in dependency order over the non-deferrable foreign keys, and a self-referencing table puts every parent row before its children, so a row always follows the rows it refers to and every user or tenant row it names is in the bundle. Deferrable keys close cycles and are checked at the end of import. The one reference out of the bundle is a cost ledger row's price, from the install's global price list.
+- It holds every row of the org and its workspaces and none of another org's. Users are the org's and its workspaces' members plus anyone a travelling row names, with identity columns only: never a password hash, TOTP secret, session or provider identity. Wrapped workspace data keys are copied as stored, never unsealed. Row values are written as Postgres prints them, so no number is rounded.
+- Every table with a `workspace_id` or `org_id` is in exactly one of `ORG_EXPORT_INCLUDED` and `ORG_EXPORT_EXCLUDED` (with a reason). A catalog test fails on a table in neither or both, and the export refuses to run while one is in neither.
 
 ### REQ-735 Org audit page (v3 Should, T6)
 The console's read of the org audit routes (REQ-767 part two, D-2220): Admin > Org audit.

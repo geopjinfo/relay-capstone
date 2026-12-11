@@ -33,6 +33,10 @@ describe('type-safety lint rules', () => {
     ['default-hides-variant.ts', '@typescript-eslint/switch-exhaustiveness-check'],
     ['src/sql-raw.ts', 'no-restricted-syntax'],
     ['src/sql-raw-bracket.ts', 'no-restricted-syntax'],
+    ['src/default-export.ts', 'no-restricted-exports'],
+    ['src/default-export-named.ts', 'no-restricted-exports'],
+    ['src/default-export-from.ts', 'no-restricted-exports'],
+    ['src/default-export-namespace.ts', 'no-restricted-exports'],
   ])('REQ-068: %s fails lint with %s', async (file, rule) => {
     expect(await ruleIds(file)).toContain(rule);
   });

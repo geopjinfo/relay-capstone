@@ -1,4 +1,4 @@
-import { UpstreamError } from '@relay/engine';
+import { UpstreamError, isJsonObject } from '@relay/engine';
 import type { Dispatcher } from 'undici';
 import { exchange } from '../http/exchange.js';
 
@@ -40,9 +40,6 @@ const API = 'https://api.github.com';
 // read:user for the id and name, user:email for the verified-email list; nothing that writes.
 const SCOPE = 'read:user user:email';
 const ANSWER_MAX = 64 * 1024;
-
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export function githubAuthorizeUrl(
   s: GitHubSignInSettings,
@@ -95,9 +92,9 @@ export async function githubFinish(
   );
   unreachableOn(tokenRes.status, 'token');
   // GitHub answers a refused code with 200 and an `error` field.
-  const token = isRecord(tokenRes.body) ? tokenRes.body['access_token'] : undefined;
+  const token = isJsonObject(tokenRes.body) ? tokenRes.body['access_token'] : undefined;
   if (tokenRes.status !== 200 || typeof token !== 'string' || !/^[\x21-\x7e]{1,255}$/.test(token)) {
-    const error = isRecord(tokenRes.body) ? tokenRes.body['error'] : undefined;
+    const error = isJsonObject(tokenRes.body) ? tokenRes.body['error'] : undefined;
     throw new GitHubSignInRefusedError(
       `token exchange refused${typeof error === 'string' ? ` (${error.replace(/[^a-z_]/g, '').slice(0, 60)})` : ''}`,
     );
@@ -114,7 +111,7 @@ export async function githubFinish(
   const user = userRes.body;
   if (
     userRes.status !== 200 ||
-    !isRecord(user) ||
+    !isJsonObject(user) ||
     typeof user['id'] !== 'number' ||
     !Number.isSafeInteger(user['id']) ||
     typeof user['login'] !== 'string'
@@ -128,7 +125,7 @@ export async function githubFinish(
   }
   const primary = emailsRes.body.find(
     (e): e is Readonly<Record<string, unknown>> =>
-      isRecord(e) && e['primary'] === true && e['verified'] === true,
+      isJsonObject(e) && e['primary'] === true && e['verified'] === true,
   );
   const email = primary?.['email'];
   return {

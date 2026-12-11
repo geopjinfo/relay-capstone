@@ -243,6 +243,9 @@ function replayKey(
 
 // How long a read of the capture toggle is reused, so a call doesn't pay a query for it.
 export const CAPTURE_CHECK_MS = 5_000;
+const CAPTURE_CACHE_MAX = 1_000;
+/** The workspace an unscoped key's calls are logged under (REQ-596). */
+const DEFAULT_WORKSPACE = 'ws_default';
 
 /** The first choice's message text in an OpenAI-shaped body, or null. */
 function answerOf(body: unknown): string | null {
@@ -421,31 +424,41 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     return key;
   }
 
-  let captureOn: { readonly value: boolean; readonly at: number } | undefined;
+  const captureOn = new Map<string, { readonly value: boolean; readonly at: number }>();
   /** A failed read counts as off: capture stores content, so it must never start by accident. */
-  async function capturing(): Promise<boolean> {
+  async function capturing(workspaceId: string): Promise<boolean> {
     if (deps.capture === undefined) return false;
     const now = deps.now();
-    if (captureOn !== undefined && now - captureOn.at < CAPTURE_CHECK_MS) return captureOn.value;
+    const seen = captureOn.get(workspaceId);
+    if (seen !== undefined && now - seen.at < CAPTURE_CHECK_MS) return seen.value;
+    let value = false;
     try {
-      captureOn = { value: (await deps.capture.settings()).enabled, at: now };
+      value = (await deps.capture.settings(workspaceId)).enabled;
     } catch (err) {
-      deps.log.warn({ err }, 'capture settings read failed; not capturing');
-      captureOn = { value: false, at: now };
+      deps.log.warn(
+        { err, workspace_id: workspaceId },
+        'capture settings read failed; not capturing',
+      );
     }
-    return captureOn.value;
+    // Workspaces come from keys, so the map is bounded by them; a full map starts over rather
+    // than keep entries a sweep would have to walk.
+    if (captureOn.size >= CAPTURE_CACHE_MAX && !captureOn.has(workspaceId)) captureOn.clear();
+    captureOn.set(workspaceId, { value, at: now });
+    return value;
   }
 
   /** Only an authenticated caller's call, after its log row: like the row, a loss is logged. */
   async function capture(row: RequestRow, req: ChatRequest, answer: string | null): Promise<void> {
-    // Capture is one gateway-wide switch read back through the default workspace, so a
-    // workspace connection's prompts are never stored where another workspace could turn it on.
-    if (row.keyId === null || row.workspaceId !== null || !(await capturing())) return;
+    // An unscoped key's call belongs to the default workspace, as its log row does (REQ-596), and
+    // each workspace's own switch decides, so one workspace can't turn on another's capture.
+    if (row.keyId === null) return;
+    const workspaceId = row.workspaceId ?? DEFAULT_WORKSPACE;
     // A caller's own key pays for the call, so its prompts are its own business (REQ-653).
-    if (req.providerKey !== undefined) return;
+    if (req.providerKey !== undefined || !(await capturing(workspaceId))) return;
     try {
       await deps.capture?.write({
         requestId: row.id,
+        workspaceId,
         messages: req.messages.map((m) => ({
           role: m.role ?? 'user',
           content: captureText(m.content),
@@ -1244,6 +1257,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   ): Promise<ChatReply> {
     const streamer = deps.streamer;
     if (streamer === undefined) throw new PrismError('invalid_request', 'streaming is off');
+    // The chat route always passes its disconnect signal; only a direct service call omits it.
     const signal = req.signal ?? new AbortController().signal;
     let last: PrismError = new PrismError('deadline_exceeded', 'no time left for an attempt');
     // A showcase key retries a target before the first byte as a plain call would (REQ-522);

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { toParseIssues, type ParseIssue } from '../parse-issues.js';
 import { INPUT_GUARD_POLICIES } from '../guard/input-guard.js';
+import { isJsonObject } from '../json-object.js';
 import {
   INPUT_SCHEMA_MAX_BYTES,
   jsonBytesUpTo,
@@ -46,10 +47,6 @@ const limitsSchema = z.strictObject({
   timeout_seconds: z.int().positive().optional(),
   max_ai_tokens: z.int().nonnegative().optional(),
 });
-
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 // z.record would silently drop an own `__proto__` key, changing the definition; reject it instead.
 const paramsSchema = z

@@ -26,6 +26,7 @@ export interface AdminController {
   requests(input: AdminInput): Promise<AdminReply>;
   capture(input: AdminInput): Promise<AdminReply>;
   setCapture(input: AdminInput): Promise<AdminReply>;
+  removeCapture(input: AdminInput): Promise<AdminReply>;
   content(input: AdminInput): Promise<AdminReply>;
   usage(input: AdminInput): Promise<AdminReply>;
 }
@@ -40,13 +41,12 @@ const intIn = (min: number, max: number) =>
     .transform(Number)
     .pipe(z.number().int().min(min).max(max));
 
+const WorkspaceId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/);
+
 // A repeated parameter arrives as an array, which every field refuses.
 const Query = z
   .strictObject({
-    workspace_id: z
-      .string()
-      .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/)
-      .optional(),
+    workspace_id: WorkspaceId.optional(),
     from: Instant.optional(),
     to: Instant.optional(),
     route: Name.optional(),
@@ -78,6 +78,18 @@ const CaptureChange = z
   });
 
 const RequestId = z.uuid();
+
+// The `updated_at` the change answered, as the api got it: UTC with microseconds.
+const RemoveCapture = z.strictObject({
+  workspace_id: WorkspaceId,
+  updated_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
+});
+
+// Capture is per workspace (REQ-424 part five). Without one the default workspace is meant, which
+// is what an api from before part five asks about during a rolling deploy.
+const CaptureScope = z
+  .strictObject({ workspace_id: WorkspaceId.optional() })
+  .transform((q) => q.workspace_id ?? 'ws_default');
 
 const settingsBody = (v: CaptureSettingsView) => ({
   enabled: v.enabled,
@@ -136,15 +148,19 @@ export function createAdminController(
     async capture(input) {
       const no = refused(input);
       if (no !== undefined) return no;
-      return { status: 200, body: settingsBody(await capture.view()) };
+      const ws = CaptureScope.safeParse(input.query ?? {});
+      if (!ws.success) return fail(400, 'invalid_request', 'invalid workspace_id');
+      return { status: 200, body: settingsBody(await capture.view(ws.data)) };
     },
     async setCapture(input) {
       const no = refused(input);
       if (no !== undefined) return no;
+      const ws = CaptureScope.safeParse(input.query ?? {});
+      if (!ws.success) return fail(400, 'invalid_request', 'invalid workspace_id');
       const parsed = CaptureChange.safeParse(input.body ?? null);
       if (!parsed.success)
         return fail(400, 'invalid_request', parsed.error.issues[0]?.message ?? 'invalid body');
-      const { before, after } = await capture.update({
+      const { before, after } = await capture.update(ws.data, {
         ...(parsed.data.enabled === undefined ? {} : { enabled: parsed.data.enabled }),
         ...(parsed.data.retention_days === undefined
           ? {}
@@ -152,13 +168,24 @@ export function createAdminController(
       });
       return { status: 200, body: { before: settingsBody(before), after: settingsBody(after) } };
     },
+    async removeCapture(input) {
+      const no = refused(input);
+      if (no !== undefined) return no;
+      const q = RemoveCapture.safeParse(input.query ?? {});
+      if (!q.success) return fail(400, 'invalid_request', 'give workspace_id and updated_at');
+      const removed = await capture.remove(q.data.workspace_id, q.data.updated_at);
+      return { status: 200, body: { removed } };
+    },
     async content(input) {
       const no = refused(input);
       if (no !== undefined) return no;
+      const ws = CaptureScope.safeParse(input.query ?? {});
+      if (!ws.success) return fail(400, 'invalid_request', 'invalid workspace_id');
       const id = RequestId.safeParse(input.id);
       if (!id.success) return fail(400, 'invalid_request', 'request id must be a UUID');
       // Ids are minted lowercase; an uppercase copy of one is the same call.
-      const body = await capture.content(id.data.toLowerCase());
+      // Another workspace's body reads as missing, so its id says nothing either way.
+      const body = await capture.content(ws.data, id.data.toLowerCase());
       if (body === undefined) return fail(404, 'not_found', 'no stored content for this request');
       return {
         status: 200,

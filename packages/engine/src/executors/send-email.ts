@@ -1,4 +1,5 @@
 import { DomainError } from '../errors.js';
+import { isJsonObject } from '../json-object.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { EmailAttachment, EmailTransport } from '../ports/email-transport.js';
 import { UpstreamError, type SideEffectClient } from '../ports/side-effect-client.js';
@@ -11,7 +12,6 @@ import {
   SEND_EMAIL_HTML_MAX,
   filenameProblem,
   isFetchableUrl,
-  isRecord,
 } from './send-email-params.js';
 
 /** The longest address SMTP carries (RFC 5321 path limit). */
@@ -186,9 +186,9 @@ export function sendEmailExecutor(deps: SendEmailDeps): NodeExecutor {
       // An empty object is no attachments, as publish and the feature check read it.
       if (
         attachmentsRaw !== undefined &&
-        !(isRecord(attachmentsRaw) && Object.keys(attachmentsRaw).length === 0)
+        !(isJsonObject(attachmentsRaw) && Object.keys(attachmentsRaw).length === 0)
       ) {
-        if (!isRecord(attachmentsRaw)) {
+        if (!isJsonObject(attachmentsRaw)) {
           return fail('invalid_attachment', 'attachments maps file names to URLs');
         }
         if (Object.keys(attachmentsRaw).length > SEND_EMAIL_ATTACHMENTS_MAX) {

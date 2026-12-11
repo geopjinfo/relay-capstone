@@ -13,10 +13,10 @@ import {
   badName,
   findLimit,
   FIRST_PARTY_ORIGINS,
-  isRecord,
   refused,
   scalarText,
 } from './first-party.js';
+import { isJsonObject } from '../json-object.js';
 import { sendFailure, sentRecord } from './http-call.js';
 
 /** A record id: "rec" and 14 letters or digits. */
@@ -47,7 +47,7 @@ export function airtableMatch(
   match: unknown,
 ): { ok: true; wanted: Wanted } | { ok: false; message: string } {
   const fail = (message: string) => ({ ok: false as const, message });
-  if (!isRecord(match)) return fail('match is not an object');
+  if (!isJsonObject(match)) return fail('match is not an object');
   const entries = Object.entries(match);
   if (entries.length === 0) return fail('match is empty');
   if (entries.length > AIRTABLE_MATCH_MAX)
@@ -165,17 +165,21 @@ export function airtableFindRecordsExecutor(deps: { client: SideEffectClient }):
           ctx.signal,
         );
         const body = response.body;
-        const listed = isRecord(body) ? body['records'] : undefined;
+        const listed = isJsonObject(body) ? body['records'] : undefined;
         if (!Array.isArray(listed))
           return {
             ...refused('upstream_invalid_response', 'Airtable answered without records'),
             attempts: [sentRecord(response, 'upstream_invalid_response')],
           };
         // More than a page matched the formula: a short list is then not proof of no match.
-        const truncated = isRecord(body) && typeof body['offset'] === 'string';
+        const truncated = isJsonObject(body) && typeof body['offset'] === 'string';
         const records: unknown[] = [];
         for (const item of listed) {
-          if (!isRecord(item) || typeof item['id'] !== 'string' || !isRecord(item['fields']))
+          if (
+            !isJsonObject(item) ||
+            typeof item['id'] !== 'string' ||
+            !isJsonObject(item['fields'])
+          )
             continue;
           const fields = item['fields'];
           if (!wanted.every(([name, value]) => fieldEquals(fields, name, value))) continue;
@@ -231,7 +235,7 @@ export function airtableUpdateRecordExecutor(deps: { client: SideEffectClient })
           ctx.signal,
         );
         const body = response.body;
-        const id = isRecord(body) ? body['id'] : undefined;
+        const id = isJsonObject(body) ? body['id'] : undefined;
         if (typeof id !== 'string' || id === '')
           return {
             ...refused('upstream_invalid_response', 'Airtable answered without the record id'),

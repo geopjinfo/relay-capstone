@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import {
   createGuardedFetch,
@@ -17,6 +17,7 @@ import { failoverBuckets } from '@relay/adapters-redis';
 import type { EventBus, RateLimitBuckets } from '@relay/platform';
 import { UpstreamError } from '@relay/engine';
 import { createTotpVault } from './lib/totp-vault.js';
+import { newToken } from './lib/tokens.js';
 import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
@@ -150,6 +151,8 @@ import {
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
 import { BODY_LIMIT_BYTES, type ApiDeps, type RouteRegistrar } from './app.js';
+import { sessionCookieRateLimit } from './routes/rate-limit-hooks.js';
+import { withSessionLimit, withSessionLimitOnRoutes } from './routes/session-limit-scope.js';
 import { validateSessionLimits, type DemoSettings } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
@@ -287,6 +290,7 @@ import { integrationRoutes } from './routes/integration-routes.js';
 import { createIntegrationController } from './controllers/integration-controller.js';
 import { createIntegrationService, type SpecFetcher } from './services/integration-service.js';
 import { createSpecFetcher } from './spec-fetcher.js';
+import { shutdownSignal } from './shutdown-signal.js';
 import {
   createSpecImporter,
   IMPORT_WORKER_LIMITS,
@@ -965,6 +969,7 @@ export function wireUsageRollupJob(w: {
             gateway: createStripeClient({
               secretKey: w.meters.secretKey,
               timeoutMs: STRIPE_TIMEOUT_MS,
+              signal: shutdownSignal,
             }),
             events: w.meters.events,
             log: w.logger,
@@ -1146,7 +1151,7 @@ export function createConnectionProbe(
         {
           timeoutMs,
           maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
-          signal: new AbortController().signal,
+          signal: shutdownSignal,
           dispatcher,
         },
       );
@@ -1168,7 +1173,7 @@ export function createMcpToolsProbe(
       const tools = await listMcpTools(server, {
         timeoutMs,
         maxResponseBytes: MCP_CHECK_MAX_BYTES,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       });
       return { kind: 'tools', names: tools.map((t) => t.name) };
@@ -1213,7 +1218,7 @@ export function createConnectionTokenProbe(
     try {
       const issued = await fetchClientCredentialsToken(config, clientSecret, {
         timeoutMs,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       });
       return { kind: 'token', token: issued.accessToken };
@@ -1321,7 +1326,7 @@ export function createConnectionCodeExchange(
     try {
       const issued = await exchangeAuthorizationCode(config, clientSecret, grant, {
         timeoutMs,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       });
       return {
@@ -3153,6 +3158,7 @@ export function wireApi(w: Wiring): WiredApi {
                         createStripeClient({
                           secretKey: w.billing.checkout.secretKey,
                           timeoutMs: STRIPE_TIMEOUT_MS,
+                          signal: shutdownSignal,
                         }),
                       prices: {
                         team: w.billing.checkout.teamPriceId,
@@ -3348,6 +3354,14 @@ export function wireApi(w: Wiring): WiredApi {
     recovery,
     addons,
   });
+  // Cookie routes outside the platform group count against the session bucket (REQ-787, D-2625).
+  const sessionLimit = sessionCookieRateLimit({
+    sessions,
+    limiter: rateLimiter ?? null,
+    ...eventsDep,
+  });
+  const sessionLimited = (group: readonly RouteRegistrar[]): RouteRegistrar[] =>
+    group.length === 0 ? [] : [withSessionLimit(sessionLimit, group)];
   return {
     logger: w.logger,
     ...(scheduler === undefined ? {} : { scheduler }),
@@ -3381,13 +3395,17 @@ export function wireApi(w: Wiring): WiredApi {
           : {}),
         ...eventsDep,
       }),
+      // Owns GET /auth/session, which REQ-787 leaves uncounted (D-2327), so outside the limit.
       ...loginRoutes,
-      ...accountRouteList,
-      ...accessRouteList,
-      ...providerRouteList,
+      ...sessionLimited(accountRouteList),
+      ...sessionLimited(accessRouteList),
+      // Its routes are added directly, not in a plugin of their own, so the hook goes on each.
+      ...(providerRouteList.length === 0
+        ? []
+        : [withSessionLimitOnRoutes(sessionLimit, providerRouteList)]),
       // The switcher's org routes act on the signed-in person, so they need a sign-in (REQ-731).
       ...(production && loginRoutes.length > 0
-        ? [
+        ? sessionLimited([
             orgRoutes(
               createOrgController({
                 sessions: loginService,
@@ -3434,11 +3452,11 @@ export function wireApi(w: Wiring): WiredApi {
               }),
               { ...eventsDep, invites: orgInvites !== undefined },
             ),
-          ]
+          ])
         : []),
       // An org's who-may-join policy (REQ-729): both modes, single mode answers 404.
       ...(production && loginRoutes.length > 0
-        ? [orgAccessRoutes(accessPolicyController, eventsDep)]
+        ? sessionLimited([orgAccessRoutes(accessPolicyController, eventsDep)])
         : []),
       // Per-org SSO settings (REQ-736): RELAY_ORG_SSO, secrets sealed under the KEK. Registered in
       // both modes like POST /orgs; single mode refuses, since there SSO is install-wide.
@@ -3446,7 +3464,7 @@ export function wireApi(w: Wiring): WiredApi {
       loginRoutes.length > 0 &&
       flagOn(flags.flags, 'RELAY_ORG_SSO') &&
       w.totpSealer !== undefined
-        ? [
+        ? sessionLimited([
             orgSsoRoutes(
               createOrgSsoController({
                 sessions: loginService,
@@ -3460,12 +3478,12 @@ export function wireApi(w: Wiring): WiredApi {
                   sso: guardDatabase(createOrgSsoRepository(w.db), 'org SSO lookup failed'),
                   sealer: w.totpSealer,
                   dns: w.orgSsoDns ?? createTxtResolver({ timeoutMs: 3_000 }),
-                  newChallenge: () => randomBytes(24).toString('base64url'),
+                  newChallenge: () => newToken(24),
                 }),
               }),
               eventsDep,
             ),
-          ]
+          ])
         : []),
       // Sign-in through an org's own provider (REQ-736 part two): needs the public URL for the
       // callback the org registers at its provider.
@@ -3871,7 +3889,7 @@ export function createSlackResponder(dispatcher: ExchangeOptions['dispatcher']):
       {
         timeoutMs: SLACK_REPLY_TIMEOUT_MS,
         maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       },
     );

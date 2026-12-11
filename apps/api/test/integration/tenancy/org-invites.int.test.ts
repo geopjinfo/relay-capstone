@@ -167,6 +167,42 @@ describe('org invites, part one (REQ-732, D-2205)', () => {
     expect(list.invites.map((i) => i.id)).toContain(invite.id);
   });
 
+  it('REQ-734: creating an invite clears a personal org and audits it in the same transaction', async () => {
+    const made = await send(ana, 'POST', '/orgs', { name: 'Solo Team', slug: `solo-${slug}` });
+    const org = SwitcherOrg.parse(JSON.parse(made.body));
+    await owner.db
+      .updateTable('organizations')
+      .set({ personal: true })
+      .where('id', '=', org.id)
+      .execute();
+    const email = `${randomUUID().slice(0, 8)}@person.test`;
+
+    const res = await send(ana, 'POST', `/orgs/${org.slug}/invites`, {
+      email,
+      org_role: 'member',
+      workspaces: [],
+    });
+
+    expect(res.statusCode, res.body).toBe(201);
+    const personal = await owner.db
+      .selectFrom('organizations')
+      .select('personal')
+      .where('id', '=', org.id)
+      .executeTakeFirstOrThrow();
+    expect(personal.personal).toBe(false);
+    const mine = MyOrgs.parse(JSON.parse((await send(ana, 'GET', '/me/orgs')).body));
+    expect(mine.orgs.find((o) => o.id === org.id)?.personal).toBe(false);
+    const audited = await owner.tdb.pool.query<{ same_tx: boolean; summary: unknown }>(
+      `SELECT a.tx_id::text = i.tx_id AS same_tx, a.summary
+         FROM (SELECT tx_id, summary FROM audit_events
+                WHERE target_id = $1 AND action = 'org_made_team'
+                ORDER BY occurred_at DESC LIMIT 1) a,
+              (SELECT xmin::text AS tx_id FROM org_invites WHERE org_id = $1 AND email = $2) i`,
+      [org.id, email],
+    );
+    expect(audited.rows[0]).toMatchObject({ same_tx: true, summary: { personal: false } });
+  });
+
   it('REQ-732: a plain member gets 403 and a stranger 404, and neither sends mail', async () => {
     const email = `${randomUUID().slice(0, 8)}@person.test`;
     const body = { email, org_role: 'member', workspaces: [] };

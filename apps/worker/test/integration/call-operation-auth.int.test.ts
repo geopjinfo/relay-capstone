@@ -120,6 +120,7 @@ function service(o: ServiceOptions = {}) {
               cipher,
               fetchToken: o.fetchToken,
               owner: 'w1',
+              log,
               pollMs: 20,
             }),
           }),

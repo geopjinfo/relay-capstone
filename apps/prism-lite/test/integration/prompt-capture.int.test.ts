@@ -1,4 +1,4 @@
-// Prompt capture against the real schema (REQ-419 part three).
+// Prompt capture against the real schema (REQ-419 part three, REQ-424 part five).
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCaptureRepository } from '../../src/repositories/capture-repository.js';
@@ -15,8 +15,17 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.pool.query('DELETE FROM prism.request_bodies');
   await db.pool.query('DELETE FROM prism.requests');
+  await db.pool.query(`DELETE FROM prism.capture_settings WHERE workspace_id <> 'ws_default'`);
   await db.pool.query('UPDATE prism.capture_settings SET enabled = false, retention_days = 7');
 });
+
+async function turnOn(workspaceId: string, retentionDays: number): Promise<void> {
+  await db.pool.query(
+    `INSERT INTO prism.capture_settings (workspace_id, enabled, retention_days) VALUES ($1, true, $2)
+     ON CONFLICT (workspace_id) DO UPDATE SET enabled = true, retention_days = $2`,
+    [workspaceId, retentionDays],
+  );
+}
 
 async function logRow(id: string): Promise<void> {
   await createRequestRepository(db.pool).write({
@@ -46,8 +55,9 @@ async function logRow(id: string): Promise<void> {
   });
 }
 
-const body = (requestId: string) => ({
+const body = (requestId: string, workspaceId = 'ws_default') => ({
   requestId,
+  workspaceId,
   messages: [{ role: 'user', content: 'hi' }],
   answer: 'hello',
 });
@@ -55,7 +65,7 @@ const body = (requestId: string) => ({
 describe('prompt capture store', () => {
   it('REQ-419: capture starts off with a 7-day retention, and a body is stored against its log row', async () => {
     const capture = createCaptureRepository(db.pool);
-    expect(await capture.settings()).toEqual({ enabled: false, retentionDays: 7 });
+    expect(await capture.settings('ws_default')).toEqual({ enabled: false, retentionDays: 7 });
     await logRow('a');
     await capture.write(body('a'));
     // A repeat write for the same call is ignored rather than failing the reply.
@@ -136,25 +146,69 @@ describe('prompt capture store', () => {
     }
   });
 
-  it('REQ-419: without a settings row the purge keeps to the default 7 days', async () => {
-    const capture = createCaptureRepository(db.pool);
-    await logRow('aged');
-    await capture.write(body('aged'));
-    await db.pool.query(`UPDATE prism.request_bodies SET created_at = now() - interval '8 days'`);
-    await db.pool.query('DELETE FROM prism.capture_settings');
-    try {
-      expect(await capture.purge(10)).toBe(1);
-    } finally {
-      await db.pool.query('INSERT INTO prism.capture_settings DEFAULT VALUES');
-    }
-  });
-
-  it('REQ-419: retention outside 1 to 90 days and a second settings row are refused', async () => {
+  it('REQ-419: retention outside 1 to 90 days, a second row for a workspace and a malformed workspace id are refused', async () => {
     await expect(
       db.pool.query('UPDATE prism.capture_settings SET retention_days = 91'),
     ).rejects.toThrow(/check/);
     await expect(
-      db.pool.query('INSERT INTO prism.capture_settings (singleton) VALUES (true)'),
+      db.pool.query(`INSERT INTO prism.capture_settings (workspace_id) VALUES ('ws_default')`),
     ).rejects.toThrow(/duplicate/);
+    await expect(
+      db.pool.query(`INSERT INTO prism.capture_settings (workspace_id) VALUES ('-bad id')`),
+    ).rejects.toThrow(/check/);
+  });
+});
+
+describe('prompt capture per workspace (REQ-424 part five)', () => {
+  it('REQ-424: each workspace has its own switch, and one nobody turned on reads as off with no row', async () => {
+    const capture = createCaptureRepository(db.pool);
+    await turnOn('ws_b', 14);
+    expect(await capture.settings('ws_b')).toEqual({ enabled: true, retentionDays: 14 });
+    expect(await capture.settings('ws_default')).toEqual({ enabled: false, retentionDays: 7 });
+    expect(await capture.settings('ws_never')).toEqual({ enabled: false, retentionDays: 7 });
+  });
+
+  it("REQ-424: a body names its workspace and can't be stored for a workspace without a settings row", async () => {
+    const capture = createCaptureRepository(db.pool);
+    await turnOn('ws_b', 7);
+    await logRow('b1');
+    await capture.write(body('b1', 'ws_b'));
+    const rows = await db.pool.query('SELECT request_id, workspace_id FROM prism.request_bodies');
+    expect(rows.rows).toEqual([{ request_id: 'b1', workspace_id: 'ws_b' }]);
+    await logRow('x1');
+    await expect(capture.write(body('x1', 'ws_never'))).rejects.toThrow(/foreign key/);
+  });
+
+  it("REQ-424: the purge keeps each workspace's own retention, and deleting a workspace's row deletes its bodies", async () => {
+    const capture = createCaptureRepository(db.pool);
+    await turnOn('ws_long', 30);
+    await turnOn('ws_short', 1);
+    for (const [id, ws, age] of [
+      ['default-old', 'ws_default', 8],
+      ['long-old', 'ws_long', 10],
+      ['short-old', 'ws_short', 2],
+      ['short-new', 'ws_short', 0],
+    ] as const) {
+      await logRow(id);
+      await capture.write(body(id, ws));
+      await db.pool.query(
+        `UPDATE prism.request_bodies SET created_at = now() - make_interval(days => $2)
+         WHERE request_id = $1`,
+        [id, age],
+      );
+    }
+    // Oldest first across workspaces: the default's 8-day body goes before the 2-day one.
+    expect(await capture.purge(1)).toBe(1);
+    const first = await db.pool.query<{ request_id: string }>(
+      'SELECT request_id FROM prism.request_bodies ORDER BY 1',
+    );
+    expect(first.rows.map((r) => r.request_id)).toEqual(['long-old', 'short-new', 'short-old']);
+    expect(await capture.purge(10)).toBe(1);
+    expect(await capture.purge(10)).toBe(0);
+    await db.pool.query(`DELETE FROM prism.capture_settings WHERE workspace_id = 'ws_long'`);
+    const left = await db.pool.query<{ request_id: string }>(
+      'SELECT request_id FROM prism.request_bodies ORDER BY 1',
+    );
+    expect(left.rows.map((r) => r.request_id)).toEqual(['short-new']);
   });
 });

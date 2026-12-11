@@ -31,6 +31,7 @@ import {
   getOrgMembers,
   getOrgUsage,
   inviteToOrg,
+  makeOrgTeam,
   putAccessPolicy,
   removeOrgMember,
   restoreOrgMember,
@@ -224,6 +225,19 @@ export function useRemovalUndo(orgSlug: string | null): {
       if (orgSlug !== null) setUndo(orgSlug, null);
     },
   };
+}
+
+export function useMakeOrgTeam(orgSlug: string | null) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const org = orgSlug ?? '';
+  return useMutation({
+    mutationFn: (body: SpaceCreate) => makeOrgTeam(client, org, body),
+    onSuccess: async () => {
+      await cache.invalidateQueries({ queryKey: queryKeys.myOrgs() });
+      await cache.invalidateQueries({ queryKey: queryKeys.orgMembers(org) });
+    },
+  });
 }
 
 export function useOrgMembers(orgSlug: string | null) {

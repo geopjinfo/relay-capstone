@@ -1,4 +1,4 @@
-import { planLimitsSchema, REQUEST_LIMIT_KEYS } from '@relay/engine';
+import { planLimitsSchema, REQUEST_LIMIT_KEYS, isJsonObject } from '@relay/engine';
 import type {
   OperatorActiveGrant,
   OperatorActor,
@@ -65,12 +65,9 @@ export interface OperatorService {
   ): Promise<Result<OperatorOrgDetailView>>;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** A stored limits object for display: integer or null values only, anything else dropped. */
 function limitsOf(v: unknown): Limits | null {
-  if (!isRecord(v)) return null;
+  if (!isJsonObject(v)) return null;
   const out: Record<string, number | null> = {};
   for (const [k, val] of Object.entries(v)) {
     if (val === null || (typeof val === 'number' && Number.isInteger(val))) out[k] = val;
@@ -108,8 +105,8 @@ export function createOperatorService(deps: {
 }): OperatorService {
   const now = deps.now ?? (() => new Date());
   const view = (org: OperatorOrg, since: string): OperatorOrgView => {
-    const plan = isRecord(org.limits) ? org.limits : null;
-    const override = isRecord(org.limitsOverride) ? org.limitsOverride : null;
+    const plan = isJsonObject(org.limits) ? org.limits : null;
+    const override = isJsonObject(org.limitsOverride) ? org.limitsOverride : null;
     const merged =
       org.planKey === null || plan === null
         ? null

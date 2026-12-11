@@ -73,6 +73,7 @@ import type { DrainState } from './services/readiness-service.js';
 import { createChangeFeedRelay } from './services/change-feed-service.js';
 import { createWebhookDeriver } from './services/webhook-deriver.js';
 import { createShutdown } from './shutdown.js';
+import { abortOutbound, shutdownSignal } from './shutdown-signal.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
@@ -422,6 +423,7 @@ const wired = wireApi({
             verify: createTurnstileVerifier({
               secret: config.signup.turnstile.secret,
               timeoutMs: 5_000,
+              signal: shutdownSignal,
             }),
             failOpen: config.signup.turnstile.failOpen,
           },
@@ -555,6 +557,7 @@ const shutdown = createShutdown({
   drainMs: config.http.drainMs,
   logger,
   closeServer: () => app.close(),
+  cancelOutbound: abortOutbound,
   // Tracing last, so the drain's spans are flushed.
   closeResources: [
     // Before the pool goes: a fire in flight commits or rolls back first.

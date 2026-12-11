@@ -797,6 +797,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
               refresh: oauth2Refresher(config.mockWorld.timeoutMs, guard),
             },
             owner: config.lease.owner,
+            log: logger,
           }),
           ...(operations === null ? {} : { operations }),
         });

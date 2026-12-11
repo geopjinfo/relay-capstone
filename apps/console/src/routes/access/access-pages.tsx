@@ -115,7 +115,7 @@ function Page(props: { route: AccessRoute }): JSX.Element {
  * One page per signed-out address. The route follows `hashchange` only, so a page dropping its
  * token with `replaceState` keeps showing the page it opened as.
  */
-export default function AccessPages(): JSX.Element {
+export function AccessPages(): JSX.Element {
   const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
     // The event's own URL, not location: a page may have dropped its token since it fired.

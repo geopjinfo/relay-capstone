@@ -73,6 +73,10 @@ const routes: RouteRegistrar = (app) => {
   app.post('/runs/:runId/cancel', () => ({ ok: true }));
   app.post('/bulk-actions/cancel', () => ({ ok: true }));
   app.post('/bulk-actions/:bulkActionId/stop', () => ({ ok: true }));
+  app.get('/billing', (req) => {
+    lastCheck = recheckOf(req);
+    return { ok: true };
+  });
   app.get('/ops/flags', () => ({ ok: true }));
   app.get('/not-in-the-table', () => ({ ok: true }));
   app.post('/api-keys', () => ({ ok: true }));
@@ -580,6 +584,74 @@ describe('platform auth for sessions (REQ-213)', () => {
     enrolled = true;
     expect(await check()).toBe(true);
     expect((await read()).statusCode).toBe(200);
+  });
+
+  describe('multi-mode billing needs the org owner', () => {
+    const billing = { ...cookie, 'x-relay-workspace': 'ws_default' };
+    type Seen = { event: string; reason?: string }[];
+
+    function buildMultiBilling(access: AccessResolver, seen: Seen = []): RelayFastify {
+      app = buildApi(
+        loadApiConfig({
+          ...BASE,
+          RELAY_PROFILE: 'production',
+          RELAY_LOCAL_LOGIN: 'true',
+          RELAY_DEMO_TOKEN_DISABLED: 'true',
+        }),
+        {
+          logger: pino({ level: 'silent' }),
+          platformRoutes: [routes],
+          publicRoutes: [],
+          apiKeys: store(new Map()),
+          sessions,
+          access,
+          securityEvents: {
+            record: (_req, event, fields) => {
+              seen.push({ event, ...fields });
+            },
+          },
+        },
+      );
+      return app;
+    }
+
+    it('REQ-771, REQ-733: a resolver without orgRoleOf is refused billing in multi mode', async () => {
+      setTenancyMode('multi');
+      try {
+        const seen: Seen = [];
+        const api = buildMultiBilling(resolver(member('owner')), seen);
+        const res = await api.inject({ method: 'GET', url: '/billing', headers: billing });
+        expect(res.statusCode).toBe(403);
+        expect(message(res.body)).toBe('Billing requires a signed-in org owner session');
+        expect(seen).toContainEqual({
+          event: 'session_forbidden',
+          reason: 'org_role:billing:manage',
+        });
+      } finally {
+        setTenancyMode('single');
+      }
+    });
+
+    it('REQ-771, REQ-733: the re-check fails once the org owner is demoted to admin', async () => {
+      setTenancyMode('multi');
+      try {
+        let orgRole: 'owner' | 'admin' = 'owner';
+        const access = {
+          ...resolver(member('owner')),
+          orgRoleOf: () => Promise.resolve(orgRole),
+        };
+        const api = buildMultiBilling(access);
+        lastCheck = undefined;
+        const res = await api.inject({ method: 'GET', url: '/billing', headers: billing });
+        expect(res.statusCode).toBe(200);
+        const check = takeCheck();
+        expect(await check()).toBe(true);
+        orgRole = 'admin';
+        expect(await check()).toBe(false);
+      } finally {
+        setTenancyMode('single');
+      }
+    });
   });
 
   it('REQ-213: sessions on without an access resolver is a build error, not an open door', () => {

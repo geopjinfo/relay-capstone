@@ -101,7 +101,11 @@ describe('provider adapters (REQ-413)', () => {
 
   it('REQ-413: a request the Messages adapter cannot carry is refused before any call', async () => {
     const { spy } = answer(200, MESSAGE);
-    const client = createConnectionClient({ timeoutMs: 1_000, maxResponseBytes: 4_096 });
+    const client = createConnectionClient({
+      timeoutMs: 1_000,
+      maxResponseBytes: 4_096,
+      signal: new AbortController().signal,
+    });
     const user = { role: 'user', content: 'hi' };
     const cases: Record<string, unknown>[] = [
       { messages: [{ role: 'tool', content: 'x' }] },
@@ -152,9 +156,42 @@ describe('provider adapters (REQ-413)', () => {
     expect(fromMessagesResponse({ type: 'error', error: { type: 'x' } })).toBeUndefined();
   });
 
+  it('REQ-413 (D-2662): every outbound call carries the client signal, so shutdown cancels it', async () => {
+    const seen: AbortSignal[] = [];
+    vi.spyOn(clients, 'exchange').mockImplementation((_req, opts) => {
+      seen.push(opts.signal);
+      return Promise.resolve({
+        status: 200,
+        headers: {},
+        tooLarge: false,
+        unparsedJson: false,
+        body: MESSAGE,
+      });
+    });
+    const stop = new AbortController();
+    const client = createConnectionClient({
+      timeoutMs: 1_000,
+      maxResponseBytes: 4_096,
+      signal: stop.signal,
+    });
+    try {
+      await client.complete('https://api.example.com/v1', apiKey, call(CHAT), 'anthropic');
+      await client.probe('https://api.example.com/v1', apiKey, ['m'], 'openai');
+      expect(seen).toHaveLength(2);
+      stop.abort();
+      expect(seen.every((s) => s.aborted)).toBe(true);
+    } finally {
+      await client.close();
+    }
+  });
+
   it('REQ-413: the Messages adapter sends the key as x-api-key with the pinned version and reports usage', async () => {
     const { sent } = answer(200, MESSAGE);
-    const client = createConnectionClient({ timeoutMs: 1_000, maxResponseBytes: 4_096 });
+    const client = createConnectionClient({
+      timeoutMs: 1_000,
+      maxResponseBytes: 4_096,
+      signal: new AbortController().signal,
+    });
     try {
       const result = await client.complete(
         'https://api.example.com/v1/',
@@ -181,7 +218,11 @@ describe('provider adapters (REQ-413)', () => {
   });
 
   it('REQ-413: both adapter families map provider errors to the same Prism failures', async () => {
-    const client = createConnectionClient({ timeoutMs: 1_000, maxResponseBytes: 4_096 });
+    const client = createConnectionClient({
+      timeoutMs: 1_000,
+      maxResponseBytes: 4_096,
+      signal: new AbortController().signal,
+    });
     const providerError = (type: string) => ({ type: 'error', error: { type, message: 'no' } });
     const table: [number, unknown, Partial<UpstreamResult>][] = [
       [429, providerError('rate_limit_error'), { failure: 'rate_limited', status: 429 }],
@@ -228,7 +269,11 @@ describe('provider adapters (REQ-413)', () => {
   });
 
   it('REQ-413: the Messages probe sends one one-token request and passes only on a real message', async () => {
-    const client = createConnectionClient({ timeoutMs: 1_000, maxResponseBytes: 4_096 });
+    const client = createConnectionClient({
+      timeoutMs: 1_000,
+      maxResponseBytes: 4_096,
+      signal: new AbortController().signal,
+    });
     try {
       const good = answer(200, MESSAGE);
       expect(

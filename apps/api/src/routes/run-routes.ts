@@ -96,6 +96,7 @@ export function runRoutes(controller: RunController, production = false): RouteR
             req.params.runId,
             req.query.steps === 'summary',
             actorOf(req)?.kind !== 'api_key',
+            production,
           ),
         ),
     );
@@ -132,7 +133,10 @@ export function runRoutes(controller: RunController, production = false): RouteR
         },
       },
       async (req, reply) =>
-        sendResult(reply, await controller.getStep(req.params.runId, req.params.stepSeq)),
+        sendResult(
+          reply,
+          await controller.getStep(req.params.runId, req.params.stepSeq, production),
+        ),
     );
     if (!production) return;
     // Seen it: the run leaves the attention list, and only an audit row records it (REQ-372).

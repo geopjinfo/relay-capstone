@@ -11,6 +11,8 @@ export interface TurnstileConfig {
   /** RELAY_TURNSTILE_SECRET. Never logged. */
   readonly secret: string;
   readonly timeoutMs: number;
+  /** Aborts every check this verifier makes (shutdown, an abandoned request); required so none is uncancellable. */
+  readonly signal: AbortSignal;
   /** For tests and proxies; Cloudflare's siteverify otherwise. */
   readonly url?: string;
   /** The hostname the widget must have been served on, when set. */
@@ -45,7 +47,7 @@ export function createTurnstileVerifier(config: TurnstileConfig) {
       {
         timeoutMs: config.timeoutMs,
         maxResponseBytes: 16_384,
-        signal: new AbortController().signal,
+        signal: config.signal,
       },
     );
 
@@ -61,15 +63,17 @@ export function createTurnstileVerifier(config: TurnstileConfig) {
     // Only a transient failure is retried or read as Cloudflare being down; anything else (a
     // bad timeout, a refused destination) is our bug and throws, so fail-open can't hide it.
     const transient = (err: unknown) => err instanceof UpstreamError && err.class === 'transient';
+    const stopped = () => config.signal.aborted;
     let res;
     try {
       res = await once(form);
     } catch (first) {
-      if (!transient(first)) throw first;
+      // An aborted check is neither an outage nor worth a retry; fail-open must not wave it through.
+      if (!transient(first) || stopped()) throw first;
       try {
         res = await once(form);
       } catch (second) {
-        if (!transient(second)) throw second;
+        if (!transient(second) || stopped()) throw second;
         return { ok: false, reason: 'unavailable', codes: ['unreachable'] };
       }
     }

@@ -1,5 +1,10 @@
 import { flagOn, type ResolvedFlag } from '@relay/contract';
-import { EXTENSION_CATALOG_FILE, extensionFileWithout, FIRST_PARTY_ORIGINS } from '@relay/engine';
+import {
+  EXTENSION_CATALOG_FILE,
+  extensionFileWithout,
+  FIRST_PARTY_ORIGINS,
+  isJsonObject,
+} from '@relay/engine';
 
 /** The catalog files the api loaded at startup, as read; main.ts passes them (REQ-222). */
 export interface CatalogFiles {
@@ -7,9 +12,6 @@ export interface CatalogFiles {
   /** Null unless RELAY_EXT_CATALOG is on, as the validator sees it (REQ-207). */
   readonly extension: Readonly<Record<string, unknown>> | null;
 }
-
-const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
  * Extension types no worker runs under these flags, so publish must not accept them: without
@@ -35,9 +37,9 @@ export function catalogFilesFor(
   extensionLoaded: boolean,
   omitNodeTypes: readonly string[] = [],
 ): CatalogFiles {
-  if (!isObject(pack)) throw new Error('the pack catalog file is not a JSON object');
+  if (!isJsonObject(pack)) throw new Error('the pack catalog file is not a JSON object');
   if (!extensionLoaded) return { pack, extension: null };
   const extension = extensionFileWithout(EXTENSION_CATALOG_FILE, omitNodeTypes);
-  if (!isObject(extension)) throw new Error('the extension catalog file is not a JSON object');
+  if (!isJsonObject(extension)) throw new Error('the extension catalog file is not a JSON object');
   return { pack, extension };
 }

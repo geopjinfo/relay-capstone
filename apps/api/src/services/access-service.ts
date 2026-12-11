@@ -23,6 +23,13 @@ export function createAccessService(deps: {
       }));
       return res.value;
     },
+    async orgRoleOf(userId) {
+      const res = await deps.uow.transaction(async ({ access }) => ({
+        ok: true,
+        value: await access.orgRoleOf(userId),
+      }));
+      return res.value;
+    },
     async workflowOf(kind, id) {
       const res = await deps.uow.transaction(async ({ access }) => ({
         ok: true,

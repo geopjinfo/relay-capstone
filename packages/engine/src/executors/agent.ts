@@ -1,4 +1,5 @@
 import type { ValidateFunction } from 'ajv';
+import { isJsonObject } from '../json-object.js';
 import type { StepType } from '../catalog/catalog.js';
 import { DomainError } from '../errors.js';
 import { keyFor } from '../idempotency/key-for.js';
@@ -59,14 +60,11 @@ export interface AgentTurn {
   readonly exchanges: readonly AgentExchange[];
 }
 
-const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 function toolCallOf(output: unknown): ToolCall | null {
-  if (!isObject(output) || output['status'] !== 'tool_call') return null;
+  if (!isJsonObject(output) || output['status'] !== 'tool_call') return null;
   const tool = output['tool'];
   const args = output['arguments'];
-  return typeof tool === 'string' && isObject(args) ? { tool, arguments: args } : null;
+  return typeof tool === 'string' && isJsonObject(args) ? { tool, arguments: args } : null;
 }
 
 /**
@@ -82,7 +80,8 @@ export function agentLoopState(
   for (let i = history.length - 1; i >= 0; i -= 1) {
     const row = history[i];
     if (row === undefined || row.nodeId !== nodeId) break;
-    if (row.nodeType === 'agent' && isObject(row.output) && row.output['status'] === 'final') break;
+    if (row.nodeType === 'agent' && isJsonObject(row.output) && row.output['status'] === 'final')
+      break;
     rows.unshift(row);
   }
   const exchanges: AgentExchange[] = [];
@@ -96,7 +95,7 @@ export function agentLoopState(
       turn += 1;
       pending = call;
     } else if (row.nodeType === AGENT_TOOL_STEP) {
-      if (pending === null || !isObject(row.output))
+      if (pending === null || !isJsonObject(row.output))
         return { kind: 'corrupt', message: `tool step ${String(row.stepSeq)} has no call` };
       const status = row.output['http_status'];
       exchanges.push({
@@ -117,7 +116,7 @@ export function agentLoopState(
 /** Keys sorted at every level, so a first send and a re-send from the stored row send the same bytes. */
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
-  if (!isObject(value)) return value;
+  if (!isJsonObject(value)) return value;
   return Object.fromEntries(
     Object.keys(value)
       .sort()
@@ -131,7 +130,7 @@ function canonical(value: unknown): unknown {
  */
 export function sentArguments(tool: AgentTool, call: ToolCall): Readonly<Record<string, unknown>> {
   const declared = tool.inputSchema['properties'];
-  const names = isObject(declared) ? Object.keys(declared) : [];
+  const names = isJsonObject(declared) ? Object.keys(declared) : [];
   return Object.fromEntries(
     Object.keys(call.arguments)
       .filter((k) => names.includes(k))
@@ -276,7 +275,7 @@ export function agentExecutor(deps: AiExecutorDeps): NodeExecutor {
       const { agent } = readAgentParams(step.input);
       if (
         typeof prompt !== 'string' ||
-        !isObject(outputSchema) ||
+        !isJsonObject(outputSchema) ||
         turn === undefined ||
         agent === null
       ) {
@@ -373,11 +372,15 @@ export function agentExecutor(deps: AiExecutorDeps): NodeExecutor {
           };
         }
         const reply = checked.value;
-        const done = !isObject(reply) || reply['action'] === 'finish';
+        const done = !isJsonObject(reply) || reply['action'] === 'finish';
         return {
           kind: 'succeeded',
           output: done
-            ? { status: 'final', turn: turn.turn, result: isObject(reply) ? reply['result'] : null }
+            ? {
+                status: 'final',
+                turn: turn.turn,
+                result: isJsonObject(reply) ? reply['result'] : null,
+              }
             : {
                 status: 'tool_call',
                 turn: turn.turn,
@@ -411,7 +414,7 @@ export function agentToolExecutor(http: NodeExecutor, mcp?: McpCaller): NodeExec
       if (target !== undefined) return callMcp(step, ctx, target, mcp);
       const result = await http.execute(step, ctx);
       if (result.kind !== 'succeeded') return result;
-      const output = isObject(result.output) ? result.output : {};
+      const output = isJsonObject(result.output) ? result.output : {};
       return {
         ...result,
         output: {
@@ -432,16 +435,16 @@ async function callMcp(
   target: unknown,
   mcp: McpCaller | undefined,
 ): Promise<StepResult> {
-  const url = isObject(target) ? target['url'] : undefined;
-  const tool = isObject(target) ? target['tool'] : undefined;
-  const authorization = isObject(target) ? target['authorization'] : undefined;
+  const url = isJsonObject(target) ? target['url'] : undefined;
+  const tool = isJsonObject(target) ? target['tool'] : undefined;
+  const authorization = isJsonObject(target) ? target['authorization'] : undefined;
   const args = step.input['arguments'];
   if (
     mcp === undefined ||
     typeof url !== 'string' ||
     typeof tool !== 'string' ||
     (authorization !== undefined && typeof authorization !== 'string') ||
-    !isObject(args)
+    !isJsonObject(args)
   ) {
     return {
       kind: 'failed',

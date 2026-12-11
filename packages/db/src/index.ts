@@ -403,6 +403,21 @@ export {
   type WorkspaceScope,
 } from './repositories/tenancy.js';
 export {
+  exportOrgBundle,
+  ORG_EXPORT_EXCLUDED,
+  ORG_EXPORT_INCLUDED,
+  ORG_EXPORT_USER_COLUMNS,
+  OrgExportError,
+  UnknownOrgExportError,
+  verifyOrgBundle,
+  type OrgExportAuditHead,
+  type OrgExportExcludedTable,
+  type OrgExportHeader,
+  type OrgExportHooks,
+  type OrgExportTableSummary,
+  type OrgExportTrailer,
+} from './repositories/org-export-repository.js';
+export {
   createTenantLookupRepository,
   type TenantLookupRepository,
 } from './repositories/tenant-lookup-repository.js';

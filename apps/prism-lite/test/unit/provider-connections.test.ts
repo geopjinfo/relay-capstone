@@ -293,7 +293,11 @@ describe('provider connections', () => {
   });
 
   it('REQ-411: blocks loopback destinations even when a provider URL was allowlisted', async () => {
-    const client = createConnectionClient({ timeoutMs: 250, maxResponseBytes: 1_024 });
+    const client = createConnectionClient({
+      timeoutMs: 250,
+      maxResponseBytes: 1_024,
+      signal: new AbortController().signal,
+    });
     try {
       const target = await client.complete(
         'https://127.0.0.1/v1',
@@ -322,7 +326,11 @@ describe('provider connections', () => {
         body: req.method === 'GET' ? { data: [{ id: 'vendor/chat' }] } : { error: 'invalid key' },
       }),
     );
-    const client = createConnectionClient({ timeoutMs: 30_000, maxResponseBytes: 1_024 });
+    const client = createConnectionClient({
+      timeoutMs: 30_000,
+      maxResponseBytes: 1_024,
+      signal: new AbortController().signal,
+    });
     try {
       expect(await client.probe(origin.baseUrl, apiKey, input.models, 'openai')).toBe(false);
       expect(exchange).toHaveBeenCalledOnce();
@@ -337,7 +345,11 @@ describe('provider connections', () => {
     const connection = await service.register(workspace, input);
     const id = connection?.id ?? '';
     await service.setEnabled(workspace, id, true);
-    const provider = createConnectionClient({ timeoutMs: 1_000, maxResponseBytes: 1_024 });
+    const provider = createConnectionClient({
+      timeoutMs: 1_000,
+      maxResponseBytes: 1_024,
+      signal: new AbortController().signal,
+    });
     complete.mockImplementation(() =>
       provider.complete(
         origin.baseUrl,
@@ -408,28 +420,41 @@ describe('provider connections', () => {
     expect(requests.rows.at(-1)).toMatchObject({ costMicros: 525n, chargedMicros: 525n });
   });
 
-  it('REQ-411: prompt capture never stores a workspace connection call, so no other workspace can read it', async () => {
+  it("REQ-411: prompt capture stores a workspace connection call only under that workspace's own switch, so no other workspace can turn it on or read it", async () => {
     const { service } = fixture();
     const connection = await service.register(workspace, input);
     const id = connection?.id ?? '';
     await service.setEnabled(workspace, id, true);
     const selector = `${id}/vendor/chat`;
-    const write = vi.fn<CaptureStore['write']>().mockResolvedValue(undefined);
-    const capture: CaptureStore = {
-      settings: () => Promise.resolve({ enabled: true, retentionDays: 7 }),
-      write,
-      purge: () => Promise.resolve(0),
+    const run = async (onFor: string) => {
+      const write = vi.fn<CaptureStore['write']>().mockResolvedValue(undefined);
+      const settings = vi.fn<CaptureStore['settings']>((ws) =>
+        Promise.resolve({ enabled: ws === onFor, retentionDays: 7 }),
+      );
+      const capture: CaptureStore = { settings, write, purge: () => Promise.resolve(0) };
+      const { chat, requests } = workspaceGateway(service, selector, fakeMeter(), capture);
+      expect((await chat([{ role: 'user', content: 'private to this workspace' }])).status).toBe(
+        200,
+      );
+      expect(requests.rows.at(-1)).toMatchObject({ workspaceId: workspace });
+      expect(settings.mock.calls).toEqual([[workspace]]);
+      return write;
     };
-    const { chat, requests } = workspaceGateway(service, selector, fakeMeter(), capture);
-    expect((await chat([{ role: 'user', content: 'private to this workspace' }])).status).toBe(200);
-    expect(requests.rows.at(-1)).toMatchObject({ workspaceId: workspace });
-    expect(write).not.toHaveBeenCalled();
+    // The default workspace's switch says nothing about this workspace's calls (REQ-424 part five).
+    expect(await run('ws_default')).not.toHaveBeenCalled();
+    expect(await run(workspace)).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: workspace }),
+    );
   });
 
   it('REQ-411: sends credentials only to the guarded upstream and rejects a completion that echoes them', async () => {
     const key = 'test-"' + randomUUID();
     const exchange = vi.spyOn(clients, 'exchange');
-    const client = createConnectionClient({ timeoutMs: 30_000, maxResponseBytes: 1_024 });
+    const client = createConnectionClient({
+      timeoutMs: 30_000,
+      maxResponseBytes: 1_024,
+      signal: new AbortController().signal,
+    });
     const response = { status: 200, headers: {}, tooLarge: false, unparsedJson: false };
     const completion = {
       target: { provider: 'example', model: 'vendor/chat' },

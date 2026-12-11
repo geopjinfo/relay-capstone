@@ -213,6 +213,7 @@ async function withClient<T>(
     timeoutMs: TIMEOUT_MS,
     maxResponseBytes: MAX_BYTES,
     allow: [allow],
+    signal: new AbortController().signal,
   });
   try {
     return await run(client);

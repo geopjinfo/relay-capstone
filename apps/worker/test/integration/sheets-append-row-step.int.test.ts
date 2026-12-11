@@ -121,6 +121,7 @@ function service() {
         cipher: createLocalSecretCipher(KEK),
         fetchToken,
         owner: 'w1',
+        log,
         pollMs: 20,
       }),
     }),

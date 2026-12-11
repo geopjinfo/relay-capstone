@@ -2,14 +2,8 @@ import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { SideEffectClient } from '../ports/side-effect-client.js';
 import type { StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
-import {
-  authorization,
-  badName,
-  FIRST_PARTY_ORIGINS,
-  isRecord,
-  refused,
-  scalarText,
-} from './first-party.js';
+import { authorization, badName, FIRST_PARTY_ORIGINS, refused, scalarText } from './first-party.js';
+import { isJsonObject } from '../json-object.js';
 import { sendFailureOnce, sentRecord } from './http-call.js';
 
 /** At most this many fields in one record; a table can hold more, a step shouldn't need them. */
@@ -37,7 +31,7 @@ export function badTableName(name: string): boolean {
  * 1,000,000 characters of JSON. Values go as given: Airtable checks them against each field's type.
  */
 export function fieldsProblem(fields: unknown): string | null {
-  if (!isRecord(fields)) return 'fields is not an object';
+  if (!isJsonObject(fields)) return 'fields is not an object';
   const names = Object.keys(fields);
   if (names.length === 0) return 'fields is empty';
   if (names.length > AIRTABLE_FIELDS_MAX)
@@ -82,13 +76,13 @@ export function airtableCreateRecordExecutor(deps: { client: SideEffectClient })
           ctx.signal,
         );
         const body = response.body;
-        const id = isRecord(body) ? body['id'] : undefined;
+        const id = isJsonObject(body) ? body['id'] : undefined;
         if (typeof id !== 'string' || id === '')
           return {
             ...refused('upstream_invalid_response', 'Airtable answered without the record id'),
             attempts: [sentRecord(response, 'upstream_invalid_response')],
           };
-        const created = isRecord(body) ? body['createdTime'] : undefined;
+        const created = isJsonObject(body) ? body['createdTime'] : undefined;
         if (typeof created !== 'string')
           return {
             ...refused('upstream_invalid_response', 'Airtable answered without createdTime'),

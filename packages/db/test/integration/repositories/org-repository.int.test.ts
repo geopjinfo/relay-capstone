@@ -728,7 +728,7 @@ describe('member change lock order (REQ-733)', () => {
   it("REQ-733: org and workspace writes wait on the caller's users row, so they queue behind deleting that account", async () => {
     const lock = `SELECT 1 FROM users WHERE id = '${OWN}' FOR UPDATE`;
     for (const call of [
-      `SELECT relay_update_org('${OWN}', 'org_lock', 'Renamed', NULL)`,
+      `SELECT relay_update_org('${OWN}', 'org_lock', 'Renamed', NULL, NULL)`,
       `SELECT relay_update_workspace('${OWN}', 'org_lock', 'lock-ws', 'Renamed', NULL, NULL)`,
       `SELECT relay_create_workspace('${OWN}', 'org_lock', 'ws_lock_two', 'Two', 'lock-two')`,
     ]) {

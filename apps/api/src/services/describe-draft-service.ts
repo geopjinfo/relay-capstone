@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { newWebhookSecret } from '../lib/tokens.js';
 import { REDACTED } from '@relay/contract';
 import { assertNever, UpstreamError, type WorkflowDefinition } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
@@ -43,7 +43,7 @@ export function createDescribeDraftService(deps: {
   readonly builder: Pick<BuilderService, 'get' | 'getDraft' | 'saveDraft'>;
   readonly newSecret?: () => string;
 }): DescribeDraftService {
-  const newSecret = deps.newSecret ?? (() => `whsec_${randomBytes(24).toString('base64url')}`);
+  const newSecret = deps.newSecret ?? newWebhookSecret;
   return {
     async describe(workflowId, description, expected, log, source) {
       const current = await deps.builder.get(workflowId);

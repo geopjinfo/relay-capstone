@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { newToken } from '../lib/tokens.js';
 import type {
   AuditRepository,
   SlackAccount,
@@ -96,7 +97,7 @@ export function createSlackLinkService(deps: SlackLinkServiceDeps): SlackLinkSer
   return {
     offer: (clicker) =>
       uow.transaction(async (repos) => {
-        const code = randomBytes(32).toString('base64url');
+        const code = newToken();
         const expiresAt = await repos.slackLinks.offerCode(
           hashSlackLinkCode(code),
           {

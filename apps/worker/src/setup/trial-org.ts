@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { newWebhookSecret } from '@relay/clients';
 import { readFileSync } from 'node:fs';
 import {
   createDb,
@@ -10,7 +10,7 @@ import {
   provisionOrg,
   type ProvisionOrgResult,
 } from '@relay/db';
-import { catalogPlan, TRIAL_LIMITS_OVERRIDE, TRIAL_PLAN_KEY } from '@relay/engine';
+import { catalogPlan, TRIAL_LIMITS_OVERRIDE, TRIAL_PLAN_KEY, isJsonObject } from '@relay/engine';
 import { showcaseSeeds } from './demo-showcase.js';
 
 /** The demo org's ids on a multi-mode stack (REQ-719); fixed so every run finds the same one. */
@@ -37,18 +37,15 @@ export interface TrialOrgResult extends ProvisionOrgResult {
   readonly existing: readonly string[];
 }
 
-const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** The pack's seeds with a fresh webhook secret each: the pack's own are public (REQ-276). */
 export function packSeedsWithFreshSecrets(
   seeds: unknown,
-  secret: () => string = () => `whsec_${randomBytes(24).toString('base64url')}`,
+  secret: () => string = newWebhookSecret,
 ): { readonly workflows: readonly unknown[] } {
-  const list = isRecord(seeds) && Array.isArray(seeds['workflows']) ? seeds['workflows'] : [];
+  const list = isJsonObject(seeds) && Array.isArray(seeds['workflows']) ? seeds['workflows'] : [];
   return {
     workflows: list.map((wf: unknown) => {
-      if (!isRecord(wf) || !isRecord(wf['trigger']) || wf['trigger']['type'] !== 'webhook')
+      if (!isJsonObject(wf) || !isJsonObject(wf['trigger']) || wf['trigger']['type'] !== 'webhook')
         return wf;
       return { ...wf, trigger: { ...wf['trigger'], secret: secret() } };
     }),

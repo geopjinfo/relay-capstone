@@ -188,6 +188,9 @@ it('REQ-448: the upgrade backfills every workspace, retains assignments and vali
       '0198_sso_break_glass',
       '0199_member_removal_undo',
       '0200_account_exports',
+      '0201_org_make_team',
+      '0202_recovery_inherited_tokens',
+      '0203_recovery_inherited_tokens_backfill',
     ]);
     expect(await migrate({ databaseUrl: old.url })).toEqual([]);
     expect((await old.pool.query(constraint)).rows).toEqual([{ convalidated: true }]);

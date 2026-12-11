@@ -63,10 +63,17 @@ export const WorkspaceCreate = z.strictObject({ name: Name, slug: Slug });
  * bodiless action (`POST …/archive`, `…/unarchive`), so it can be confirmed and audited apart.
  */
 export const OrgUpdate = z
+  .strictObject({
+    name: Name.optional(),
+    slug: Slug.optional(),
+    // REQ-734 (D-2501): a personal org may become a team; a team never turns back.
+    personal: z.literal(false).optional(),
+  })
+  .refine(atLeastOne, EMPTY);
+export const WorkspaceUpdate = z
   .strictObject({ name: Name.optional(), slug: Slug.optional() })
   .refine(atLeastOne, EMPTY);
-export const WorkspaceUpdate = OrgUpdate;
-export type WorkspaceUpdate = OrgUpdate;
+export type WorkspaceUpdate = z.infer<typeof WorkspaceUpdate>;
 export type OrgCreate = z.infer<typeof OrgCreate>;
 export type WorkspaceCreate = z.infer<typeof WorkspaceCreate>;
 export type OrgUpdate = z.infer<typeof OrgUpdate>;

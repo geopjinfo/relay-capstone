@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveRecoveryImpact, type ImpactStep } from '../../../src/services/recovery-impact.js';
+import { deriveRecoveryImpact, type ImpactStep } from '../../../src/lib/recovery-impact.js';
 
 const nodes = [
   { id: 'lookup', type: 'http_request', params: { method: 'GET', url: 'https://shop.example/o' } },

@@ -110,7 +110,8 @@ export function createDemoController(service: DemoService): DemoController {
     async run(visitorId, runId) {
       const res = await service.run(visitorId, runId);
       return res.ok
-        ? { status: SUCCESS_STATUS.getDemoRun, body: toRun(res.value) }
+        ? // Demo routes answer with the production run schema, so recovery fields stay in.
+          { status: SUCCESS_STATUS.getDemoRun, body: toRun(res.value, { production: true }) }
         : toErrorResult(res.error);
     },
     async decide(visitorId, runId, decision, log, source) {

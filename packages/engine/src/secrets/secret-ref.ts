@@ -1,4 +1,5 @@
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
+import { isJsonObject } from '../json-object.js';
 
 /**
  * A secret's name (REQ-223): a letter, then letters, digits and `_`, at most 64 characters, the
@@ -21,13 +22,9 @@ export interface SecretRefSite {
   readonly name: string;
 }
 
-function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** Any object with a `$secret` key, well formed or not; publish refuses the malformed ones. */
 export function hasSecretKey(value: unknown): value is Readonly<Record<string, unknown>> {
-  return isPlainObject(value) && Object.hasOwn(value, SECRET_REF_KEY);
+  return isJsonObject(value) && Object.hasOwn(value, SECRET_REF_KEY);
 }
 
 /** Exactly one own key, `$secret`, naming a secret by a valid name. */
@@ -63,7 +60,7 @@ export function secretKeySites(
 ): { readonly path: readonly string[]; readonly value: Readonly<Record<string, unknown>> }[] {
   if (hasSecretKey(value)) return [{ path, value }];
   if (Array.isArray(value)) return value.flatMap((v, i) => secretKeySites(v, [...path, String(i)]));
-  if (isPlainObject(value))
+  if (isJsonObject(value))
     return Object.entries(value).flatMap(([k, v]) => secretKeySites(v, [...path, k]));
   return [];
 }
@@ -122,7 +119,7 @@ function setAt(target: unknown, path: readonly string[], replacement: unknown): 
     copy[i] = setAt(copy[i], rest, replacement);
     return copy;
   }
-  if (isPlainObject(target) && Object.hasOwn(target, head)) {
+  if (isJsonObject(target) && Object.hasOwn(target, head)) {
     // fromEntries keeps a `__proto__` key as data, as resolveDeep does.
     return Object.fromEntries(
       Object.entries(target).map(([k, v]) => [k, k === head ? setAt(v, rest, replacement) : v]),
@@ -147,14 +144,14 @@ export function materializeSecrets(
     if (value === undefined || !isSecretRef(valueAt(out, site.path))) continue;
     out = setAt(out, site.path, value);
   }
-  return isPlainObject(out) ? { ...out } : {};
+  return isJsonObject(out) ? { ...out } : {};
 }
 
 function valueAt(value: unknown, path: readonly string[]): unknown {
   let cur: unknown = value;
   for (const key of path) {
     if (Array.isArray(cur)) cur = cur.at(Number(key));
-    else if (isPlainObject(cur) && Object.hasOwn(cur, key)) cur = cur[key];
+    else if (isJsonObject(cur) && Object.hasOwn(cur, key)) cur = cur[key];
     else return undefined;
   }
   return cur;

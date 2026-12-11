@@ -1,8 +1,9 @@
-import type {
-  OperationMethod,
-  OperationRef,
-  OperationSource,
-  PinnedOperation,
+import {
+  isJsonObject,
+  type OperationMethod,
+  type OperationRef,
+  type OperationSource,
+  type PinnedOperation,
 } from '@relay/engine';
 import type { Kysely } from 'kysely';
 import { asDatabaseFailure } from '../datasource/unit-of-work.js';
@@ -22,10 +23,6 @@ const METHODS: ReadonlySet<string> = new Set([
 
 function isMethod(value: string): value is OperationMethod {
   return METHODS.has(value);
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -64,7 +61,7 @@ export function createOperationReader(
       const method = row.method.toUpperCase();
       if (!isMethod(method)) throw new Error(`stored operation method ${row.method} is not HTTP`);
       const paramsCheck = row.params_check;
-      if (!isRecord(paramsCheck)) throw new Error('stored params_check is not an object');
+      if (!isJsonObject(paramsCheck)) throw new Error('stored params_check is not an object');
       return {
         method,
         path: row.path,

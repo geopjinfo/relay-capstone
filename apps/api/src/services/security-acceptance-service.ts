@@ -4,7 +4,7 @@ import type { AuditRepository, SecurityAcceptanceRepository, UnitOfWork } from '
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
-import { subjectOf } from './security-posture.js';
+import { subjectOf } from '../lib/security-posture.js';
 import {
   acceptanceView,
   type AcceptanceView,

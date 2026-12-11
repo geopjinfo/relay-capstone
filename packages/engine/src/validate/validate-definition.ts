@@ -54,6 +54,7 @@ import {
 } from '../executors/match-input.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
+import { isJsonObject } from '../json-object.js';
 import { checkCron } from '../schedule/cron.js';
 import { compileInputSchema, compileOutputSchema, errorFieldPath } from '../schema/json-schema.js';
 import { redactionIssues } from '../templates/redaction.js';
@@ -132,10 +133,6 @@ type EdgeKey = (typeof EDGE_KEYS)[number];
 
 // Five fields of digits, names (MON, JAN), *, /, - and commas. Never fires: schedule triggers aren't built (D-053).
 const CRON_FIELD = /^[0-9A-Za-z*/,-]+$/;
-
-function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function hasType(value: unknown, spec: ParamSpec): boolean {
   switch (spec.type) {

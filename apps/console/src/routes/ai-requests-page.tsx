@@ -174,7 +174,7 @@ function AiRequestRow(props: {
 export function AiRequestTable(props: {
   requests: readonly AiRequestEntry[];
   filter: AiRequestFilter;
-  /** Owners and admins of the default workspace: each row can show its stored text (REQ-424). */
+  /** Owners and admins: each row can show its stored text from this workspace (REQ-424). */
   canReadContent?: boolean;
 }): JSX.Element {
   return (
