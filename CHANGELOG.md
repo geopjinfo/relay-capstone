@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- The api's composition root starts splitting by area (REQ-790, D-2732, backend audit follow-up 2026-12-11): the Slack, Teams and email approval-channel wiring moves from `apps/api/src/wiring.ts` to `apps/api/src/wiring/approval-channels.ts`, with no behaviour change. `wiring.ts` drops from 4,285 to 4,018 lines, and its size ceiling drops to match.
 - Console shared parts (REQ-795, D-2606..D-2608): `Meter` wraps the native meter for quota and time-left bars, `Badge` holds the tone labels, and `EmptyState` gains a `compact` form for in-panel empties; guards keep `<meter>` and tone maps in one place.
 
 - Failed-run recovery (#428, REQ-582, D-2683): a send that may have landed is cleared only by a checked-first lookup (REQ-481); there is no acknowledgement path. Recorded as a decision, no behaviour change.

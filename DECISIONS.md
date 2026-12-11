@@ -8139,6 +8139,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `actorName` and `DEMO_TOKEN_AUTHOR` (`demo-token`) live in `apps/api/src/lib/actor-name.ts`, and `sessionWorkspace` in `apps/api/src/routes/session-workspace.ts`. The key routes' copies differed from the plain one (a no-store header, and an "admin session" message), so the shared helper takes those as options and each route keeps its exact response. `DEMO_DECIDER` (`demo-approver`) is unchanged: it names who decided an approval. `test/unit/tooling/backend-reuse.test.ts` fails on a second definition of a listed helper and on `'demo-approver'` outside the approval service.
 - **Trade-offs:** Rows written before this change keep `demo-approver` as author; there is no migration, since these are display authors on add-on and v2 features and the demo token is off in production. The guard matches top-level definitions by name, so a renamed copy still passes; the list is extended as audits find more.
 
+## D-2732 `wiring.ts` is split into per-area modules under `apps/api/src/wiring/`, one slice per PR
+- **Date:** 2026-12-11
+- **Context:** Backend audit follow-up (2026-12-11). `apps/api/src/wiring.ts` was 4,285 lines and D-2623 left splitting it by feature area as the next step.
+- **Decision:** Each area moves to `apps/api/src/wiring/<area>.ts`, which exports the builders `wireApi` calls and imports `Wiring` from `wiring.ts` as a type only, so there is no runtime import cycle. Helpers that callers already import from `wiring.ts` (`createSlackResponder`, `createBotFrameworkFetch`) are re-exported there. The first slice is the approval channels (Slack, Teams, email links). The ratchet is the existing REQ-790 size baseline, lowered to the file's new length after each slice rather than a second test.
+- **Trade-offs:** The Slack reply cap is now its own 64 KiB constant instead of sharing the connection check's, with the same value. A ceiling at the exact length means a lane that adds to `wiring.ts` must take lines out elsewhere in the file or move its code into a `wiring/` module.
+
 ## D-2623 Backend source files are capped at 800 lines with a shrinking baseline
 - **Date:** 2026-12-11
 - **Context:** The 2026-12-11 backend audit found no size rule beyond "one module, one concern", and 14 backend files over 800 lines, led by `apps/api/src/wiring.ts` (4,237 lines, one 2,400-line function every lane edits).
