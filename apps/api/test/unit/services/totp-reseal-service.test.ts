@@ -58,4 +58,25 @@ describe('resealTotpSecrets', () => {
     expect(report.resealed).toBe(1);
     expect(stored).toEqual(['u_ok']);
   });
+
+  it('REQ-276: a code or name that is not a plain token never reaches the report', async () => {
+    const leak = 'wrapped key 9f8e7d';
+    const { run } = setup(
+      [
+        { userId: 'u_code', totp: sealed('kek-old') },
+        { userId: 'u_name', totp: sealed('kek-old') },
+      ],
+      (userId) => {
+        if (userId === 'u_code') throw Object.assign(new SealOpenError('x'), { code: leak });
+        if (userId === 'u_name') throw Object.assign(new Error('x'), { name: leak });
+        return Buffer.alloc(20);
+      },
+    );
+    const report = await run();
+    expect(report.failed).toEqual([
+      { userId: 'u_code', kind: 'SealOpenError' },
+      { userId: 'u_name', kind: 'Error' },
+    ]);
+    expect(JSON.stringify(report)).not.toContain(leak);
+  });
 });

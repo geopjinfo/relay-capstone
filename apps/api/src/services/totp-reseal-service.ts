@@ -56,7 +56,12 @@ export async function resealTotpSecrets(deps: {
   return { sealed, resealed, failed, remaining };
 }
 
+// `code` and `name` are plain writable strings, so only token-shaped values are printed.
+const SAFE_KIND = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
 function errorKind(err: unknown): string {
   if (!(err instanceof Error)) return typeof err;
-  return 'code' in err && typeof err.code === 'string' ? err.code : err.name;
+  if ('code' in err && typeof err.code === 'string' && SAFE_KIND.test(err.code)) return err.code;
+  const named = err.constructor.name;
+  return SAFE_KIND.test(named) ? named : 'Error';
 }
