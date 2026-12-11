@@ -38,7 +38,13 @@ afterAll(() => {
 });
 
 const verifier = (over: { hostname?: string } = {}) =>
-  createTurnstileVerifier({ secret: 'sk_test', timeoutMs: 2_000, url, ...over });
+  createTurnstileVerifier({
+    secret: 'sk_test',
+    timeoutMs: 2_000,
+    signal: new AbortController().signal,
+    url,
+    ...over,
+  });
 
 describe('Turnstile verifier', () => {
   it('REQ-724: sends secret, token, address and an idempotency key as a form; success passes', async () => {
@@ -102,7 +108,12 @@ describe('Turnstile verifier', () => {
   });
 
   it('REQ-724: a misconfiguration throws instead of reading as an outage', async () => {
-    const broken = createTurnstileVerifier({ secret: 's', timeoutMs: 0, url });
+    const broken = createTurnstileVerifier({
+      secret: 's',
+      timeoutMs: 0,
+      signal: new AbortController().signal,
+      url,
+    });
     await expect(broken('tok-8', null)).rejects.toThrow(RangeError);
   });
 
@@ -110,6 +121,7 @@ describe('Turnstile verifier', () => {
     const dead = createTurnstileVerifier({
       secret: 's',
       timeoutMs: 500,
+      signal: new AbortController().signal,
       url: 'http://127.0.0.1:1/x',
     });
     expect(await dead('tok-6', null)).toEqual({
@@ -117,5 +129,28 @@ describe('Turnstile verifier', () => {
       reason: 'unavailable',
       codes: ['unreachable'],
     });
+  });
+
+  it('REQ-724: aborting the signal cancels a check that is waiting for Cloudflare', async () => {
+    const hung = createServer(() => undefined);
+    await new Promise<void>((ok) => hung.listen(0, '127.0.0.1', ok));
+    try {
+      const stop = new AbortController();
+      const check = createTurnstileVerifier({
+        secret: 's',
+        timeoutMs: 10_000,
+        signal: stop.signal,
+        url: `http://127.0.0.1:${String(port(hung.address()))}/siteverify`,
+      });
+      const pending = check('tok-9', null);
+      setTimeout(() => {
+        stop.abort();
+      }, 20);
+      // Not an `unavailable` verdict: fail-open must not read a cancelled check as an outage.
+      await expect(pending).rejects.toMatchObject({ message: 'upstream call aborted' });
+    } finally {
+      hung.closeAllConnections();
+      hung.close();
+    }
   });
 });

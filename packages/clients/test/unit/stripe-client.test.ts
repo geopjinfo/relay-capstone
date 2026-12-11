@@ -36,7 +36,12 @@ function reply(path: string, statusCode: number, data: object, method: 'GET' | '
 }
 
 const stripe = () =>
-  createStripeClient({ secretKey: 'sk_test_x', timeoutMs: 1_000, dispatcher: agent });
+  createStripeClient({
+    secretKey: 'sk_test_x',
+    timeoutMs: 1_000,
+    signal: new AbortController().signal,
+    dispatcher: agent,
+  });
 
 describe('Stripe client (REQ-771)', () => {
   it('REQ-771: checkout posts a subscription session for the org with a pinned version and an idempotency key', async () => {
@@ -249,5 +254,25 @@ describe('Stripe client (REQ-771)', () => {
     });
     // A declined card: Stripe holds the switch back as a pending update.
     expect(await stripe().changePrice(CHANGE, 'relay-change-2')).toEqual({ pending: true });
+  });
+
+  it('REQ-771: aborting the signal cancels a call that is waiting for Stripe', async () => {
+    agent
+      .get('https://api.stripe.com')
+      .intercept({ path: '/v1/customers', method: 'POST' })
+      .reply(200, { id: 'cus_1' }, json)
+      .delay(5_000);
+    const stop = new AbortController();
+    const client = createStripeClient({
+      secretKey: 'sk_test_x',
+      timeoutMs: 10_000,
+      signal: stop.signal,
+      dispatcher: agent,
+    });
+    const pending = client.createCustomer('org_a', 'k1');
+    setTimeout(() => {
+      stop.abort();
+    }, 20);
+    await expect(pending).rejects.toMatchObject({ message: 'upstream call aborted' });
   });
 });

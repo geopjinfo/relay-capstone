@@ -2,6 +2,7 @@ import { pino } from 'pino';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DrainState } from '../../src/services/readiness-service.js';
 import { createShutdown, type ShutdownDeps } from '../../src/shutdown.js';
+import { abortOutbound, shutdownSignal } from '../../src/shutdown-signal.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -39,6 +40,25 @@ describe('api shutdown', () => {
     const { events, deps } = setup();
     await createShutdown(deps)('SIGTERM');
     expect(events).toEqual(['close server, draining=true', 'close pool', 'exit 0']);
+  });
+
+  it('REQ-073: cancels outbound calls after the server drains and before the pool closes', async () => {
+    const { events, deps } = setup({
+      cancelOutbound: () => events.push('cancel outbound'),
+    });
+    await createShutdown(deps)('SIGTERM');
+    expect(events).toEqual([
+      'close server, draining=true',
+      'cancel outbound',
+      'close pool',
+      'exit 0',
+    ]);
+  });
+
+  it('REQ-073: the shutdown signal aborts only once abortOutbound runs', () => {
+    expect(shutdownSignal.aborted).toBe(false);
+    abortOutbound();
+    expect(shutdownSignal.aborted).toBe(true);
   });
 
   it('REQ-073: a second SIGTERM during the drain exits 1 at once', async () => {
