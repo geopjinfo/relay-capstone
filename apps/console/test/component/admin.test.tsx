@@ -65,6 +65,16 @@ it('REQ-437: a section switch fades in a new content pane and never the nav', as
   expect(screen.getByRole('navigation', { name: 'Admin' }).closest('.section-fade')).toBeNull();
 });
 
+it('REQ-437: the Admin page head names where the section applies', async () => {
+  renderSignedIn({ hash: '#/settings/admin/limits' });
+  const heading = await screen.findByRole('heading', { name: 'Runtime limits', level: 1 });
+  const head = heading.closest('[data-page-header]');
+  expect(head?.querySelector('[data-eyebrow]')).toHaveTextContent('Settings · Limits');
+  expect(
+    within(screen.getByRole('navigation', { name: 'Admin' })).queryByRole('heading', { level: 1 }),
+  ).toBeNull();
+});
+
 it('REQ-437: filters Admin navigation links by label', async () => {
   const user = userEvent.setup();
   renderSignedIn({ hash: '#/settings/admin' });

@@ -3371,6 +3371,7 @@ Depends on REQ-212, REQ-223, REQ-233, REQ-237 and REQ-432. Decision D-920.
 - API key creation and outbound signing-secret issuance retain their pending navigation guards. One-time values from a visit the user leaves are discarded, including when issuance completes after navigation. Secret values remain write-only.
 - `RELAY_ADMIN_INTEGRATIONS` defaults off and is production-only. When enabled, Admin explains which backing deployment flag must be enabled for an unavailable section and skips its management API calls. When off, the existing screens keep their endpoint-based availability handling. Graded and demo-token management behavior stays unchanged.
 - The Admin navigation has a Find a setting field that filters links by name or group, marks the match and says how many settings match; Esc clears it. Switching section fades the content in, not the navigation (none under reduced motion).
+- Settings follow the app preview's frame (D-2480): a page head over both columns with a mono caps eyebrow ("Settings · <org> / <workspace>" with many orgs, "Organization · <org>" on org-wide pages, "Settings · <group>" otherwise) and the section's title; the navigation is unboxed, quiet links under group labels with the current one on a subtle fill and an accent edge; the section's content takes the rest of the width, its blocks in titled panels.
 
 ### REQ-443 Features in Admin (v2 Must, G9, size S)
 
