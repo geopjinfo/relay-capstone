@@ -5,7 +5,14 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Worker,
+} from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SESSION_COOKIE, TriggerResponse } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
@@ -27,6 +34,7 @@ let harness: ApiHarness | undefined;
 let browser: Browser | undefined;
 let zoomBrowser: BrowserContext | undefined;
 let extension: string | undefined;
+let extensionId: string | undefined;
 let origin = '';
 let session = '';
 let runId = '';
@@ -346,13 +354,81 @@ async function zoomContext(): Promise<BrowserContext> {
       background: { service_worker: 'zoom.js' },
     }),
   );
-  await writeFile(join(extension, 'zoom.js'), 'chrome.runtime.onInstalled.addListener(() => {});');
+  await writeFile(
+    join(extension, 'zoom.js'),
+    "chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => { if (message?.type === 'ping') sendResponse({ ok: true }); });",
+  );
+  await writeFile(
+    join(extension, 'ping.html'),
+    '<!doctype html><title>Relay browser zoom test</title><script src="ping.js"></script>',
+  );
+  await writeFile(
+    join(extension, 'ping.js'),
+    "chrome.runtime.sendMessage({ type: 'ping' }, () => { document.documentElement.dataset.ping = chrome.runtime.lastError ? 'error' : 'ok'; });",
+  );
   zoomBrowser = await chromium.launchPersistentContext('', {
     channel: 'chromium',
     viewport: null,
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
   });
   return zoomBrowser;
+}
+
+function extensionIdFromWorker(worker: Worker): string {
+  const parsed = new URL(worker.url());
+  if (parsed.protocol !== 'chrome-extension:' || parsed.hostname.length === 0) {
+    throw new Error(`Unexpected zoom extension worker URL: ${worker.url()}`);
+  }
+  return parsed.hostname;
+}
+
+function isStoppedWorkerError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.message.includes('Target page, context or browser has been closed') ||
+      error.message.includes('Target closed') ||
+      error.message.includes('Worker was closed') ||
+      error.message.includes('Execution context was destroyed') ||
+      error.message.includes('Service worker restarted'))
+  );
+}
+
+async function liveZoomWorker(context: BrowserContext): Promise<Worker | undefined> {
+  for (const worker of context.serviceWorkers()) {
+    try {
+      const id = extensionIdFromWorker(worker);
+      await worker.evaluate(() => true);
+      extensionId = id;
+      return worker;
+    } catch (error: unknown) {
+      if (!isStoppedWorkerError(error)) throw error;
+      // A stopped MV3 worker can remain in Playwright's list until Chromium reports it gone.
+    }
+  }
+  return undefined;
+}
+
+async function zoomWorker(context: BrowserContext): Promise<Worker> {
+  const live = await liveZoomWorker(context);
+  if (live !== undefined) return live;
+
+  if (extensionId === undefined) {
+    const worker = await context.waitForEvent('serviceworker', { timeout: 10_000 });
+    extensionId = extensionIdFromWorker(worker);
+    return worker;
+  }
+
+  const page = await context.newPage();
+  try {
+    await page.goto(`chrome-extension://${extensionId}/ping.html`);
+    await page.waitForFunction(() => document.documentElement.dataset.ping === 'ok');
+    await expect.poll(async () => (await liveZoomWorker(context)) !== undefined).toBe(true);
+    const worker = await liveZoomWorker(context);
+    if (worker === undefined) throw new Error('Zoom extension service worker did not wake');
+    return worker;
+  } finally {
+    await page.close();
+  }
 }
 
 interface ZoomTabs {
@@ -377,10 +453,38 @@ async function sizeDesktop(context: BrowserContext, page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(desktop.width);
 }
 
+interface ServiceWorkerVersionUpdate {
+  versions: { versionId: string; scriptURL: string; runningStatus?: string }[];
+}
+
+async function stopZoomWorkers(context: BrowserContext, page: Page): Promise<void> {
+  const worker = await zoomWorker(context);
+  const scriptUrl = worker.url();
+  const versions: ServiceWorkerVersionUpdate['versions'] = [];
+  const devtools = await context.newCDPSession(page);
+  devtools.on('ServiceWorker.workerVersionUpdated', (event: ServiceWorkerVersionUpdate) => {
+    versions.push(...event.versions);
+  });
+  try {
+    await devtools.send('ServiceWorker.enable');
+    let versionId: string | undefined;
+    await expect
+      .poll(() => {
+        versionId = versions.find(
+          (version) => version.scriptURL === scriptUrl && version.runningStatus === 'running',
+        )?.versionId;
+        return versionId ?? null;
+      })
+      .not.toBeNull();
+    if (versionId === undefined) throw new Error('Zoom extension service worker was not running');
+    await devtools.send('ServiceWorker.stopWorker', { versionId });
+  } finally {
+    await devtools.detach();
+  }
+}
+
 async function zoomTo400(context: BrowserContext, page: Page): Promise<void> {
-  const worker =
-    context.serviceWorkers()[0] ??
-    (await context.waitForEvent('serviceworker', { timeout: 10_000 }));
+  const worker = await zoomWorker(context);
   const zoom = await worker.evaluate(async (url) => {
     const tabs = await chrome.tabs.query({});
     const tab = tabs.find((candidate) => candidate.url === url);
@@ -446,6 +550,21 @@ describe.each(screens)('console accessibility at $path ($heading)', (screen) => 
     },
     45_000,
   );
+});
+
+describe('console 400 percent zoom extension worker', () => {
+  it('REQ-256: wakes the zoom worker after Chromium stops it', async () => {
+    const context = await zoomContext();
+    const page = await context.newPage();
+    try {
+      await sizeDesktop(context, page);
+      await page.goto(`${origin}/health?zoom-worker=wake`);
+      await stopZoomWorkers(context, page);
+      await zoomTo400(context, page);
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
 });
 
 describe('console runs table at desktop width', () => {
