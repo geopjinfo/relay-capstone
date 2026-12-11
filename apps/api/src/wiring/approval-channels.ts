@@ -47,9 +47,8 @@ import { teamsLinkRoutes } from '../routes/teams-link-routes.js';
 import { teamsConversationRoutes } from '../routes/teams-conversation-routes.js';
 import { teamsActivityRoutes } from '../routes/teams-activity-routes.js';
 import { emailApprovalLinkRoutes } from '../routes/email-approval-link-routes.js';
+import { CONNECTION_CHECK_MAX_BYTES } from './connections.js';
 
-/** Slack's replies are short; the cap matches the connection check's (REQ-461). */
-const SLACK_REPLY_MAX_BYTES = 65_536;
 const SLACK_REPLY_TIMEOUT_MS = 5_000;
 
 /**
@@ -66,7 +65,8 @@ export function createSlackResponder(dispatcher: ExchangeOptions['dispatcher']):
       { method: 'POST', url, headers: {}, json },
       {
         timeoutMs: SLACK_REPLY_TIMEOUT_MS,
-        maxResponseBytes: SLACK_REPLY_MAX_BYTES,
+        // Slack's replies are short, so the connection check's cap fits them (REQ-461).
+        maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
         signal: shutdownSignal,
         dispatcher,
       },
