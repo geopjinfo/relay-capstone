@@ -423,12 +423,18 @@ export function createApprovalService(deps: {
             });
           }
           if (decision === 'approved' && policy.requiredApprovals > 1 && decider.userId) {
-            const counted = await repos.policies.castVote(id, {
+            // deciderFor sets a role with every user id; a vote without one would be miscounted.
+            if (decider.role === undefined)
+              throw new ApprovalInvariantError(`decider ${decider.userId} has no role on ${id}`);
+            const cast = await repos.policies.castVote(id, {
               userId: decider.userId,
-              role: decider.role ?? 'viewer',
+              role: decider.role,
               comment: request.comment ?? null,
             });
-            if (!counted)
+            // Deleted since the plain read above, which locks no approval row: a closed gate.
+            if (cast === 'gone')
+              return fail('approval_already_decided', `Approval ${id} is no longer pending`);
+            if (cast === 'repeat')
               return fail('approval_already_decided', `You have already approved ${id}`);
             const votes = (await repos.policies.listVotes(id)).length;
             if (votes < policy.requiredApprovals) {

@@ -8484,3 +8484,12 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Why:** where Relay may send the bot's credential is a security-relevant setting, and here it changed with nothing in the trail. Microsoft can move a conversation between Connector regions, so this is not refused: the URL is still checked against Microsoft's hosts on the way in and before each send.
 - **Trade-off:** `teams_bot` endpoints made before the move keep the URL they were made with; this records the move but does not repoint them. Concurrent install activities for one conversation now serialize behind that conversation's advisory lock.
 - **Sign-off:** a separate cold reviewer read the advisory lock, the `FOR UPDATE` read and the upsert at head e7022c079 and signed off the SQL and locks on George's behalf (re-review: 0 blockers, 0 should-fix, 0 nits).
+
+## D-2686 Vote reads are indexed by workspace, and a vote on a deleted gate is a closed gate
+- **Date:** 2026-12-11
+- **Context:** REQ-287, #380. `approval_votes` is filtered by `workspace_id` (its RLS policy and the workspaces foreign key) but indexed only by `(approval_id, user_id)`, so a workspace-wide scan or a workspace delete read every vote. `castVote` could also hit a foreign-key violation when the approval row was deleted between the job lock and the insert (a workflow delete cascade), which surfaced as a 500.
+- **Decision:** migration 0299 (placeholder, renumbered at queue time) adds `approval_votes_workspace_id_idx` on `(workspace_id)` with `lock_timeout` 5 s and refuses to finish if an index of that name exists but is invalid or a different shape, so a failed concurrent prebuild can't be skipped by `IF NOT EXISTS`. `castVote` returns `counted`, `repeat` or `gone`; `gone` is a 23503 on the approval's own foreign key only, and the api answers it with the same 409 `approval_already_decided` as a closed gate. Any other foreign-key violation, such as a missing workspace, still fails loudly. The vote path no longer falls back to `viewer` for a missing role: `deciderFor` always sets one with a user id, so a missing role is an invariant error.
+- **Why:** the index is the one the policy and the cascade need, and the gate that vanished is, to the voter, a gate that is no longer open.
+- **Trade-off:** after `gone` the transaction is aborted, so the service must return at once; it does. Large installs should prebuild the index concurrently first (RUNBOOK).
+- **SQL sign-off:** pending the cold review of this PR.
+

@@ -1,7 +1,17 @@
 import { sql, type Kysely } from 'kysely';
 import { isJsonObject } from '@relay/engine';
+import { sqlState } from '../errors.js';
 import type { Database, WorkspaceRoleColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
+
+const FOREIGN_KEY_VIOLATION = '23503';
+const APPROVAL_FOREIGN_KEY = 'approval_votes_approval_id_fkey';
+
+function constraintOf(err: unknown): string | undefined {
+  return typeof err === 'object' && err !== null && 'constraint' in err
+    ? String(err.constraint)
+    : undefined;
+}
 
 /** One version of a gate's approval policy (REQ-287). */
 export interface ApprovalPolicy {
@@ -84,6 +94,12 @@ export interface ApprovalVote {
   readonly votedAt: Date;
 }
 
+/**
+ * What a vote insert did: `repeat` when this person already voted on the gate, `gone` when the
+ * approval row was deleted under it (D-2686). After `gone` the transaction is aborted.
+ */
+export type VoteOutcome = 'counted' | 'repeat' | 'gone';
+
 export interface ApprovalPolicyRepository {
   /** The newest version of each gate's policy on a workflow, by node id. */
   listCurrent(workflowId: string): Promise<ApprovalPolicy[]>;
@@ -100,8 +116,8 @@ export interface ApprovalPolicyRepository {
   ): Promise<ApprovalPolicy | undefined>;
   /** The version a run follows: the newest created no later than the run itself. */
   pinnedFor(runId: string, workflowId: string, nodeId: string): Promise<ApprovalPolicy | null>;
-  /** Records a vote; false if this person has already voted on this gate. */
-  castVote(approvalId: string, vote: Omit<ApprovalVote, 'votedAt'>): Promise<boolean>;
+  /** Records a vote, unless this person has already voted or the approval is gone. */
+  castVote(approvalId: string, vote: Omit<ApprovalVote, 'votedAt'>): Promise<VoteOutcome>;
   listVotes(approvalId: string): Promise<ApprovalVote[]>;
   /** Stores a decider's answers; a repeat of the same author and decision keeps the first. */
   saveAnswer(approvalId: string, answer: Omit<ApprovalAnswer, 'answeredAt'>): Promise<void>;
@@ -321,19 +337,27 @@ export function createApprovalPolicyRepository(
     },
 
     async castVote(approvalId, vote) {
-      const row = await db
-        .insertInto('approval_votes')
-        .values({
-          approval_id: approvalId,
-          workspace_id: ws,
-          user_id: vote.userId,
-          role: vote.role,
-          comment: vote.comment,
-        })
-        .onConflict((oc) => oc.doNothing())
-        .returning('user_id')
-        .executeTakeFirst();
-      return row !== undefined;
+      let row: { user_id: string } | undefined;
+      try {
+        row = await db
+          .insertInto('approval_votes')
+          .values({
+            approval_id: approvalId,
+            workspace_id: ws,
+            user_id: vote.userId,
+            role: vote.role,
+            comment: vote.comment,
+          })
+          .onConflict((oc) => oc.doNothing())
+          .returning('user_id')
+          .executeTakeFirst();
+      } catch (err) {
+        // Only the approval's key: a missing workspace is a bug, not a gate deleted mid-vote.
+        if (sqlState(err) === FOREIGN_KEY_VIOLATION && constraintOf(err) === APPROVAL_FOREIGN_KEY)
+          return 'gone';
+        throw err;
+      }
+      return row === undefined ? 'repeat' : 'counted';
     },
 
     async listVotes(approvalId) {
