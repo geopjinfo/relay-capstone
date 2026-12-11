@@ -51,11 +51,15 @@ const BODY_ALLOWED: Readonly<Record<string, string>> = {
   'packages/engine/src/executors/http-request-params.ts':
     'inline narrowing of two params, not a named guard',
   'packages/clients/src/ai/openai-compatible-provider.ts':
-    'isSchema narrows to JsonSchema; clients may not import the engine',
+    'isSchema narrows to JsonSchema, not a plain object',
 };
-// The guard body under any name: the same identifier tested three times.
-const GUARD_BODY =
-  /typeof\s+(\w+)\s*===\s*'object'\s*&&\s*\1\s*!==\s*null\s*&&\s*!Array\.isArray\(\s*\1\s*\)/;
+// The guard body under any name, null check first or second: one identifier tested three times.
+const GUARD_BODY = new RegExp(
+  [
+    String.raw`typeof\s+(\w+)\s*===\s*'object'\s*&&\s*\1\s*!==\s*null\s*&&\s*!Array\.isArray\(\s*\1\s*\)`,
+    String.raw`(\w+)\s*!==\s*null\s*&&\s*typeof\s+\2\s*===\s*'object'\s*&&\s*!Array\.isArray\(\s*\2\s*\)`,
+  ].join('|'),
+);
 // Where `demo-approver` still belongs: it names who decided an approval, not who wrote a version.
 const DEMO_APPROVER_FILES = new Set([
   'apps/api/src/services/approval-service.ts',
