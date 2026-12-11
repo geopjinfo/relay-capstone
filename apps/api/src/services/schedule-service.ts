@@ -1,6 +1,6 @@
 import type { Repositories, ScheduleRow, UnitOfWork } from '@relay/db';
 import { nextFireAfter } from '@relay/engine';
-import { scheduleSpec } from './schedule-spec.js';
+import { scheduleSpec } from '../lib/schedule-spec.js';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';

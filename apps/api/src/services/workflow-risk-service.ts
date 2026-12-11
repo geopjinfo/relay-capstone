@@ -1,7 +1,7 @@
 import type { IdempotencySupport } from '@relay/contract';
 import type { AiBudget, AiBudgetRepository, UnitOfWork, WorkflowRepository } from '@relay/db';
 import { fail, ok, type Result } from './result.js';
-import { riskOf, type RiskContext, type RiskView } from './workflow-risk.js';
+import { riskOf, type RiskContext, type RiskView } from '../lib/workflow-risk.js';
 
 export interface WorkflowRiskRepositories {
   readonly workflows: Pick<WorkflowRepository, 'get' | 'getVersion'>;

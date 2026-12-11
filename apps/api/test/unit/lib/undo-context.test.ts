@@ -5,7 +5,7 @@ import {
   UNDO_OUTPUT_MAX_BYTES,
   UNDO_OUTPUTS_MAX_BYTES,
   undoContext,
-} from '../../../src/services/undo-context.js';
+} from '../../../src/lib/undo-context.js';
 
 describe('undo context for a failure handler (REQ-583)', () => {
   it('REQ-583: the per-output cap is the one the run repository applies before reading', () => {
