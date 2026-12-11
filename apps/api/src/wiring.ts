@@ -55,7 +55,6 @@ import {
   type UnitOfWork,
   type UnitOfWorkHooks,
   createUnitOfWork,
-  type UnitOfWorkOptions,
   createSettingsRepository,
   createEvalRunRepository,
   createEvalSuiteRepository,
@@ -91,9 +90,6 @@ import {
   createOrgSsoSignInRepository,
   createOperatorUsageRepository,
   createSamlReplayRepository,
-  createUsageRepository,
-  createMeterReportRepository,
-  type StripeUsageMeter,
   createBillingAccountRepository,
   createBillingHoldRepository,
   createBillingRepository,
@@ -329,8 +325,6 @@ import { createPromotionService } from './services/promotion-service.js';
 import { createPromotionController } from './controllers/promotion-controller.js';
 import { promotionRoutes } from './routes/promotion-routes.js';
 import { createCancelService } from './services/cancel-service.js';
-import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
-import { createDemoSweep, type DemoSweep } from './services/demo-sweep-service.js';
 import {
   createApprovalExpirySweeper,
   type ApprovalExpirySweeper,
@@ -453,13 +447,7 @@ import { createErasureController } from './controllers/erasure-controller.js';
 import { erasureRoutes } from './routes/erasure-routes.js';
 import { createErasureService } from './services/erasure-service.js';
 import { createBillingService, type BillingGateway } from './services/billing-service.js';
-import { createUsageRollupJob, type UsageRollupJob } from './services/usage-rollup-service.js';
-import { createMeterReporter } from './services/meter-report-service.js';
-import {
-  createRetentionJob,
-  createRetentionService,
-  type RetentionJob,
-} from './services/retention-service.js';
+import { createRetentionService } from './services/retention-service.js';
 import { createBulkActionController } from './controllers/bulk-action-controller.js';
 import {
   createBulkActionService,
@@ -551,6 +539,13 @@ export {
   createMcpToolsProbe,
   mcpConnectionViews,
 } from './wiring/connections.js';
+import { apiHooks, metricsDep, STRIPE_TIMEOUT_MS } from './wiring/unit-of-work.js';
+export {
+  wireDemoSweep,
+  wireLimitsSweeper,
+  wireRetentionJob,
+  wireUsageRollupJob,
+} from './wiring/jobs.js';
 
 /** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
 export const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
@@ -563,17 +558,8 @@ export const SPEND_ANOMALY_SWEEP_MS = 3_600_000;
 export const AI_DRIFT_SWEEP_MS = 3_600_000;
 // A week to update a card before new runs stop (REQ-773, D-2076).
 const BILLING_GRACE_DAYS = 7;
-// Checkout and Portal sessions answer in well under a second; a hung call shouldn't hold a request.
-const STRIPE_TIMEOUT_MS = 10_000;
 // The digest covers the week that ended on Monday; hourly checks catch it within the hour (REQ-599).
 export const INSIGHT_DIGEST_SWEEP_MS = 3_600_000;
-
-// exactOptionalPropertyTypes: pass the key only when there's a value.
-function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
-  metrics?: Pick<ApiMetrics, 'runCancelled'>;
-} {
-  return metrics === undefined ? {} : { metrics };
-}
 
 /** Publish's compile check for a code step: the sandbox's own parser, in its own thread. */
 async function compileCodeStep(
@@ -857,178 +843,6 @@ function gradedDefaults(): FlagsResponse {
   const res = resolveProfile({}, 'api');
   if (!res.ok) throw new Error('the empty env must resolve to the graded defaults');
   return { profile: res.profile, flags: [...res.flags] };
-}
-
-/**
- * The request's workspace (REQ-710), ws_default in single mode (D1, D-282, D-291). Every api transaction also
- * sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
- * D-287); the repositories filter by the same scope.
- */
-function apiHooks(
-  logger: Logger,
-  holdCap?: Wiring['holdCap'],
-): UnitOfWorkOptions & { readonly workspaceId: () => string } {
-  return {
-    // Read per transaction: the request's own workspace, or ws_default in single mode (REQ-712).
-    workspaceId: currentWorkspaceId,
-    onRollbackError: (err: unknown) => {
-      logger.warn({ err }, 'rollback failed');
-    },
-    onDeadlockRetry: (err: unknown) => {
-      logger.warn({ err }, 'deadlock, retrying the transaction once');
-    },
-    ...(holdCap === undefined
-      ? {}
-      : {
-          holdCapMs: holdCap.ms,
-          holdCapCancelDb: holdCap.cancelDb,
-          onHoldCapCancelError: (err: unknown) => {
-            logger.warn({ err }, 'hold cap cancel failed; the transaction still rolls back');
-          },
-        }),
-  };
-}
-
-/**
- * The limits sweeper (REQ-234, D-381), over the same scoped unit of work and cancel service as
- * POST /runs/{id}/cancel. main.ts starts it only when `config.limits` is set.
- */
-export function wireLimitsSweeper(w: {
-  readonly db: Kysely<Database>;
-  readonly logger: Logger;
-  readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
-  readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number };
-  /** RELAY_INTAKE_HOLD on (REQ-385): the queue TTL skips held runs. */
-  readonly intakeHold?: boolean;
-}): LimitsSweeper {
-  const uow = createUnitOfWork(
-    w.db,
-    (ex) => createRepositories(ex, currentScope()),
-    apiHooks(w.logger),
-  );
-  return createLimitsSweeper({
-    uow,
-    cancel: createCancelService({ uow, ...metricsDep(w.metrics) }),
-    queueTtlSeconds: w.limits.queueTtlSeconds,
-    ...(w.intakeHold === true ? { intakeHold: true } : {}),
-    everyMs: w.limits.sweepMs,
-    batch: 100,
-    log: w.logger,
-  });
-}
-
-/**
- * The daily usage rollup (REQ-751, D-2072): unscoped, since an org's counters span its
- * workspaces; the database functions it calls run as owner. main.ts starts it only when
- * `config.usageMetering` is set.
- */
-export function wireUsageRollupJob(w: {
-  readonly db: Kysely<Database>;
-  readonly logger: Logger;
-  readonly everyMs: number;
-  /** Stripe metering (REQ-772): the key and each meter's Stripe event name. */
-  readonly meters?: {
-    readonly secretKey: string;
-    readonly events: Readonly<Partial<Record<StripeUsageMeter, string>>>;
-  };
-}): UsageRollupJob {
-  return createUsageRollupJob({
-    usage: createUsageRepository(w.db),
-    everyMs: w.everyMs,
-    log: w.logger,
-    ...(w.meters === undefined
-      ? {}
-      : {
-          reporter: createMeterReporter({
-            reports: createMeterReportRepository(w.db),
-            gateway: createStripeClient({
-              secretKey: w.meters.secretKey,
-              timeoutMs: STRIPE_TIMEOUT_MS,
-              signal: shutdownSignal,
-            }),
-            events: w.meters.events,
-            log: w.logger,
-          }),
-        }),
-  });
-}
-
-/**
- * The retention job (REQ-267, D-328): reads the setting and audits through the api's own scoped
- * unit of work, and deletes through the purge role's pool. main.ts starts it only when
- * `config.retention` is set, which needs the production profile and RELAY_RETENTION on.
- */
-export function wireRetentionJob(w: {
-  readonly db: Kysely<Database>;
-  readonly purgeDb: Kysely<Database>;
-  readonly logger: Logger;
-  readonly metrics?: Pick<ApiMetrics, 'runsPurged'>;
-  readonly retention: { readonly batch: number; readonly everyMs: number };
-}): RetentionJob {
-  // The purge repository scopes its own batches because the purge role crosses workspaces.
-  const purgeUow = createUnitOfWork(w.purgeDb, (ex) => ({
-    purge: createPurgeRepository(ex, currentScope()),
-  }));
-  return createRetentionJob({
-    apiUow: createUnitOfWork(
-      w.db,
-      (ex) => ({
-        ...createRepositories(ex, currentScope()),
-        plans: createOrgPlanRepository(ex, currentScope()),
-      }),
-      apiHooks(w.logger),
-    ),
-    purgeUow,
-    purgePrismBatch: async (days, limit) => {
-      const result = await purgeUow.transaction(async ({ purge }) => ({
-        ok: true,
-        full: await purge.purgePrismBatch(days, limit),
-      }));
-      return result.full;
-    },
-    workspaceId: currentWorkspaceId,
-    batch: w.retention.batch,
-    everyMs: w.retention.everyMs,
-    log: w.logger,
-    ...(w.metrics === undefined ? {} : { metrics: w.metrics }),
-  });
-}
-
-/**
- * The hosted trial's sweep (REQ-486 part three, D-1457): reads the trial's tables and audits
- * through the api's scoped unit of work, cancels through the run cancel path, and erases through
- * the purge role's pool. main.ts starts it only with the trial on and a purge login set.
- */
-export function wireDemoSweep(w: {
-  readonly db: Kysely<Database>;
-  readonly purgeDb: Kysely<Database>;
-  readonly logger: Logger;
-  readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
-  readonly everyMs: number;
-}): DemoSweep {
-  const uow = createUnitOfWork(
-    w.db,
-    (ex) => createRepositories(ex, currentScope()),
-    apiHooks(w.logger),
-  );
-  return createDemoSweep({
-    apiUow: createUnitOfWork(
-      w.db,
-      (ex) => ({
-        demo: createDemoRepository(ex, currentScope()),
-        audit: createAuditRepository(ex, currentScope()),
-      }),
-      apiHooks(w.logger),
-    ),
-    purgeUow: createUnitOfWork(w.purgeDb, (ex) => ({
-      purge: createPurgeRepository(ex, currentScope()),
-    })),
-    cancel: createCancelService({ uow, ...metricsDep(w.metrics) }),
-    workspaceId: DEFAULT_SCOPE.workspaceId,
-    batch: 100,
-    everyMs: w.everyMs,
-    log: w.logger,
-  });
 }
 
 /**

@@ -32,7 +32,12 @@ describe('api wiring modules', () => {
 
   it('REQ-790: modules under apps/api/src/wiring import the parent wiring as a type only', () => {
     expect(MODULES.map((m) => m.name)).toEqual(
-      expect.arrayContaining(['approval-channels.ts', 'connections.ts']),
+      expect.arrayContaining([
+        'approval-channels.ts',
+        'connections.ts',
+        'jobs.ts',
+        'unit-of-work.ts',
+      ]),
     );
     const offenders = MODULES.flatMap((m) =>
       valueImportsOfParent(m.source).map((statement) => `${m.name}: ${statement}`),
