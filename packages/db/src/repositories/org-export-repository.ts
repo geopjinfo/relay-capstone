@@ -193,7 +193,7 @@ export interface OrgExportHooks {
   readonly afterCount?: () => Promise<void>;
 }
 
-interface CatalogTable {
+export interface CatalogTable {
   readonly name: string;
   readonly hasWorkspaceId: boolean;
   readonly hasOrgId: boolean;
@@ -201,7 +201,7 @@ interface CatalogTable {
   readonly pk: readonly string[];
 }
 
-interface ForeignKey {
+export interface ForeignKey {
   readonly child: string;
   readonly parent: string;
   readonly childColumns: readonly string[];
@@ -210,16 +210,16 @@ interface ForeignKey {
 
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 const FETCH_ROWS = 1000;
-// Every statement names both parameters once, so Postgres types them whatever the filter uses.
-const PARAMS =
+// Every statement names each parameter once, so Postgres types them whatever the filter uses.
+export const PARAMS =
   'WITH RECURSIVE p AS (SELECT $1::text AS org, $2::text[] AS ws, $3::text[] AS users)';
 
-function q(name: string): string {
+export function q(name: string): string {
   if (!IDENT.test(name)) throw new OrgExportError(`unexpected identifier ${name}`);
   return `"${name}"`;
 }
 
-async function catalogTables(db: pg.ClientBase): Promise<CatalogTable[]> {
+export async function catalogTables(db: pg.ClientBase): Promise<CatalogTable[]> {
   const res = await db.query<{
     name: string;
     has_workspace_id: boolean;
@@ -252,9 +252,13 @@ async function catalogTables(db: pg.ClientBase): Promise<CatalogTable[]> {
   }));
 }
 
-// Deferrable keys are left out: import defers them to commit, and they close the cycles
-// (connections -> connection_versions -> connections) a parent-first order can't break.
-async function foreignKeys(db: pg.ClientBase): Promise<ForeignKey[]> {
+// The export orders by the non-deferrable keys only: deferrable ones close the cycles
+// (connections -> connection_versions -> connections) a parent-first order can't break. Import
+// asks for all of them, and checks every one once its rows are in.
+export async function foreignKeys(
+  db: pg.ClientBase,
+  withDeferrable = false,
+): Promise<ForeignKey[]> {
   const res = await db.query<{
     child: string;
     parent: string;
@@ -270,10 +274,11 @@ async function foreignKeys(db: pg.ClientBase): Promise<ForeignKey[]> {
        CROSS JOIN unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(child_att, parent_att, ord)
        JOIN pg_attribute ca ON ca.attrelid = con.conrelid AND ca.attnum = k.child_att
        JOIN pg_attribute pc ON pc.attrelid = con.confrelid AND pc.attnum = k.parent_att
-      WHERE con.contype = 'f' AND NOT con.condeferrable AND con.conparentid = 0
+      WHERE con.contype = 'f' AND ($1 OR NOT con.condeferrable) AND con.conparentid = 0
         AND ch.relnamespace = current_schema()::regnamespace
       GROUP BY con.oid, ch.relname, pa.relname
       ORDER BY ch.relname, pa.relname, con.oid`,
+    [withDeferrable],
   );
   return res.rows.map((r) => ({
     child: r.child,
@@ -344,7 +349,7 @@ function filterOf(table: CatalogTable, alias: string): string {
   return tenantFilter(table, alias);
 }
 
-function tenantFilter(table: CatalogTable, alias: string): string {
+export function tenantFilter(table: CatalogTable, alias: string): string {
   const parts: string[] = [];
   if (table.hasOrgId) parts.push(`${alias}.org_id = (SELECT org FROM p)`);
   if (table.hasWorkspaceId) parts.push(`${alias}.workspace_id = ANY((SELECT ws FROM p)::text[])`);
