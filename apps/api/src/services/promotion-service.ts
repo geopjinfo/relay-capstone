@@ -116,7 +116,7 @@ const neededNames = (def: WorkflowDefinition) => ({
 });
 
 /** Who acted, the way audit rows name them. */
-const actorName = (s: AuditSource): string =>
+const sourceLabel = (s: AuditSource): string =>
   s.actorId === null ? s.actorType : `${s.actorType}:${s.actorId}`;
 
 /**
@@ -207,7 +207,7 @@ export function createPromotionService(deps: {
           workflowId,
           version,
           exportedAt: now(),
-          exportedBy: actorName(source),
+          exportedBy: sourceLabel(source),
           definition,
           definitionSha256: promotedSha256(definition),
           ...neededNames(definition),

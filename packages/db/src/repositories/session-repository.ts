@@ -169,7 +169,7 @@ export async function deleteExpiredSessionsForPolicy(
   absoluteSeconds: number,
 ): Promise<void> {
   if (scope.level === 'org') {
-    // The api role sees one workspace's members; migration 0200's function reads the whole org.
+    // The api role sees one workspace's members; migration 0203's function reads the whole org.
     await sql`SELECT relay_expire_org_sessions(${scope.orgId}, ${idleSeconds}, ${absoluteSeconds})`.execute(
       db,
     );

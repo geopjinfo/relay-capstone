@@ -52,6 +52,18 @@ describe('worker logger', () => {
     for (const s of ['sk-b', 'tok-a', 'whsec-a', 'pw-a']) expect(out).not.toContain(s);
   });
 
+  it('REQ-021: http node headers and a visitor model key are redacted', () => {
+    const { logger, raw } = capture();
+    const definition = {
+      nodes: [{ id: 'call', type: 'http_request', params: { headers: { 'x-api-key': 'hdr-a' } } }],
+    };
+    logger.info({ definition }, 'one level');
+    logger.info({ run: { definition } }, 'two levels');
+    logger.info({ providerKey: 'pk-a', headers: { 'x-relay-provider-key': 'pk-b' } }, 'key');
+    const out = raw.join('');
+    for (const s of ['hdr-a', 'pk-a', 'pk-b']) expect(out).not.toContain(s);
+  });
+
   it('REQ-027: ambient fields fill in only what the logger and the call leave out', () => {
     const { logger, raw } = capture();
     withLogFields({ run_id: 'run_a', trace_id: 't1' }, () => {

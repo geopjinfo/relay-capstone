@@ -82,6 +82,7 @@ import {
   createUserRepository,
   createTotpRepository,
   createAccountRepository,
+  createAccountExportRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
@@ -314,6 +315,7 @@ import { createSignupGuard, type SignupGuardDeps } from './services/signup-guard
 import { loadDisposableDomains } from './lib/disposable-domains.js';
 import { createAccountController } from './controllers/account-controller.js';
 import { createAccountService } from './services/account-service.js';
+import { createAccountExportService, runAccountSweeps } from './services/account-export-service.js';
 import { createProviderSignInService } from './services/provider-sign-in-service.js';
 import { createProviderController } from './controllers/provider-controller.js';
 import { providerRoutes } from './routes/provider-routes.js';
@@ -2441,6 +2443,24 @@ export function wireApi(w: Wiring): WiredApi {
             ),
       ]
     : [];
+  // Export my data (REQ-726 part three, D-2407); lapsed files go with the TOTP sweep.
+  const accountExports = createAccountExportService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        exports: createAccountExportRepository(ex),
+        account: createAccountRepository(ex),
+        outbox: createEmailOutboxRepository(ex),
+        audit: createAuditRepository(ex),
+      }),
+      { ...hooks, workspaceId: () => tenantOrDefault().workspaceId },
+    ),
+    // The ready notice goes where account email does: multi mode with a public URL.
+    mail:
+      tenancyMode() === 'multi' && (w.publicUrl ?? null) !== null
+        ? { publicUrl: w.publicUrl ?? '', product: 'Relay' }
+        : null,
+  });
   const accountRouteList =
     production && (localOn || providerSignIn !== undefined)
       ? [
@@ -2457,10 +2477,16 @@ export function wireApi(w: Wiring): WiredApi {
                   : { installIssuer: w.oidcPolicy.issuer }),
               }),
               ...(providerSignIn === undefined ? {} : { providers: providerSignIn }),
+              exports: accountExports,
             }),
             {
               ...eventsDep,
-              sweep: { run: () => totpEnrolment.sweep(), everyMs: TOTP_SWEEP_MS, log: w.logger },
+              sweep: {
+                run: () =>
+                  runAccountSweeps([() => totpEnrolment.sweep(), () => accountExports.purge()]),
+                everyMs: TOTP_SWEEP_MS,
+                log: w.logger,
+              },
             },
           ),
         ]

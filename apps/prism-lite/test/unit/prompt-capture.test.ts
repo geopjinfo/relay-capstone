@@ -170,6 +170,44 @@ describe('prompt capture (REQ-419 part three)', () => {
     expect(on.bodies).toEqual([]);
   });
 
+  it('REQ-424: stored text has emails, phone numbers and card numbers masked, with no redaction block from any workflow', async () => {
+    const on = store(true);
+    const prompt = 'Refund ana@example.com, call +44 20 7946 0958, card 4242 4242 4242 4242';
+    const { g } = gateway(on.capture, [ok('Done for ana@example.com, card 4111-1111-1111-1111')]);
+    await g.chat(request({ messages: [{ role: 'user', content: prompt }] }));
+    expect(on.bodies).toMatchObject([
+      {
+        messages: [{ role: 'user', content: 'Refund [email], call [phone], card [card]' }],
+        answer: 'Done for [email], card [card]',
+      },
+    ]);
+    const stored = JSON.stringify(on.bodies);
+    for (const raw of ['ana@example.com', '7946', '4242', '4111'])
+      expect(stored).not.toContain(raw);
+  });
+
+  it('REQ-424: the scrub leaves ids, dates and masked references as they are', () => {
+    const text = `order 12345 67890 at 2026-12-05 10:30, ${MASKED_REF}, ref {"$secret":"ops@example.com"}`;
+    expect(captureText(text)).toBe(
+      `order 12345 67890 at 2026-12-05 10:30, ${MASKED_REF}, ref ${MASKED_REF}`,
+    );
+  });
+
+  it('REQ-424: a scrub next to an astral character never leaves half a surrogate pair', () => {
+    const astral = '\u{1F600}';
+    for (const text of [
+      `${astral.repeat(40)}ana@example.com`,
+      `${astral}4242 4242 4242 4242${astral}`,
+      `${'x'.repeat(70)}${astral}@example.com`,
+    ]) {
+      const out = captureText(text);
+      expect(out).not.toMatch(
+        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+      );
+    }
+    expect(captureText(`${astral}ana@example.com`)).toBe(`${astral}[email]`);
+  });
+
   it('REQ-419: text jsonb cannot hold is replaced, so the write never fails on it', () => {
     expect(captureText('a\u0000b\ud800c')).toBe('a\ufffdb\ufffdc');
     expect(captureText('ok \ud83d\ude00')).toBe('ok \ud83d\ude00');

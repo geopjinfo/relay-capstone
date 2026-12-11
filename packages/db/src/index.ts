@@ -344,6 +344,12 @@ export {
   type TotpState,
 } from './repositories/totp-repository.js';
 export {
+  type AccountExportRepository,
+  type AccountExportSummary,
+  createAccountExportRepository,
+  type CreateAccountExportOutcome,
+} from './repositories/account-export-repository.js';
+export {
   type AccountIdentity,
   type AccountProfile,
   type AccountRepository,

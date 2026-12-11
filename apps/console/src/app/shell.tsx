@@ -234,6 +234,16 @@ export function Shell(): JSX.Element {
     session.status === 'signed_in'
       ? session.session.user.display_name?.trim() || session.session.user.email
       : '';
+  // The account menu's second line: who, and the role here when the session has one.
+  const userDetail =
+    session.status === 'signed_in'
+      ? [
+          session.session.user.email,
+          role === undefined ? null : role.charAt(0).toUpperCase() + role.slice(1),
+        ]
+          .filter((part) => part !== null && part !== userName)
+          .join(' · ') || undefined
+      : undefined;
   const user =
     token !== null ? (
       <>
@@ -276,6 +286,7 @@ export function Shell(): JSX.Element {
         >
           <UserMenu
             name={userName}
+            detail={userDetail}
             signingOut={signingOut}
             onSignOut={() => {
               if (
