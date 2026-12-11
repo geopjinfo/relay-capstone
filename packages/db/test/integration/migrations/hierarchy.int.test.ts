@@ -19,6 +19,7 @@ beforeAll(async () => {
 });
 afterAll(async () => db.drop());
 
+// Replays the 200-odd migrations into a fresh database: up to 4.2 s on a Windows laptop.
 it('REQ-448: the upgrade backfills every workspace, retains assignments and validates separately', async () => {
   const old = await createTestDatabase({ empty: true });
   try {
@@ -218,7 +219,7 @@ it('REQ-448: the upgrade backfills every workspace, retains assignments and vali
   } finally {
     await old.drop();
   }
-});
+}, 15_000);
 
 it('REQ-448: workspace RLS denies unscoped and foreign reads and writes, with no worker grant', async () => {
   const client = await db.pool.connect();
