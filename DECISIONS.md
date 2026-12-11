@@ -8484,3 +8484,11 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Why:** where Relay may send the bot's credential is a security-relevant setting, and here it changed with nothing in the trail. Microsoft can move a conversation between Connector regions, so this is not refused: the URL is still checked against Microsoft's hosts on the way in and before each send.
 - **Trade-off:** `teams_bot` endpoints made before the move keep the URL they were made with; this records the move but does not repoint them. Concurrent install activities for one conversation now serialize behind that conversation's advisory lock.
 - **Sign-off:** a separate cold reviewer read the advisory lock, the `FOR UPDATE` read and the upsert at head e7022c079 and signed off the SQL and locks on George's behalf (re-review: 0 blockers, 0 should-fix, 0 nits).
+
+## D-2687 Simulated code steps read a fixed clock and are capped at 25 runs
+- **Date:** 2026-12-11
+- **Context:** REQ-497, #309. In a simulation a `clock: seeded` code step was seeded from `Date.now()` at the moment the simulation started, so two identical simulations gave different output. A looping workflow could also start a new guest thread per visit, about 35 inside the 5 s budget, bounded only by the sandbox's concurrency cap of 4.
+- **Decision:** a simulation seeds its code steps from 2000-01-01T00:00:00Z, and runs at most 25 code steps, the same number of sources publish compiles (`MAX_CODE_CHECKS`; a test keeps the two equal). Every code step past the cap fails with reason `simulation_code_cap`, so the simulation shows where it stopped.
+- **Why:** a simulation is a check of the workflow, so the same input should give the same answer; and the cap matches a limit the author already meets at publish.
+- **Trade-off:** a seeded step that prints the date shows 2000-01-01 in a simulation, not today. Real runs are unchanged: they still seed from the run's own start.
+
