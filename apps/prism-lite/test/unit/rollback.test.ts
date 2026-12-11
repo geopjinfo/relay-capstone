@@ -24,7 +24,12 @@ describe('rollbackAfter', () => {
   it('REQ-521: a failed rollback becomes the cause of the original error and is returned', async () => {
     const lost = new Error('connection terminated');
     const original = new Error('seed failed');
-    expect(await rollbackAfter(client(() => Promise.reject(lost)), original)).toBe(lost);
+    expect(
+      await rollbackAfter(
+        client(() => Promise.reject(lost)),
+        original,
+      ),
+    ).toBe(lost);
     expect(original.cause).toBe(lost);
   });
 
@@ -32,7 +37,12 @@ describe('rollbackAfter', () => {
     const lost = new Error('connection terminated');
     const first = new Error('constraint');
     const original = new Error('seed failed', { cause: first });
-    expect(await rollbackAfter(client(() => Promise.reject(lost)), original)).toBe(lost);
+    expect(
+      await rollbackAfter(
+        client(() => Promise.reject(lost)),
+        original,
+      ),
+    ).toBe(lost);
     expect(original.cause).toBe(first);
   });
 });

@@ -2,10 +2,7 @@ import { KeyUnavailableError, SealOpenError } from '@relay/clients';
 import type { StoredTotp, UnitOfWork } from '@relay/db';
 import { describe, expect, it } from 'vitest';
 import type { TotpVault } from '../../../src/lib/totp-vault.js';
-import {
-  resealTotpSecrets,
-  type TotpUsers,
-} from '../../../src/services/totp-reseal-service.js';
+import { resealTotpSecrets, type TotpUsers } from '../../../src/services/totp-reseal-service.js';
 
 const sealed = (kekId: string): StoredTotp => ({
   kind: 'sealed',
