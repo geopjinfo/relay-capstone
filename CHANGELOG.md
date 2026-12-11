@@ -6,6 +6,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+
+- Failed-run recovery (#428, REQ-582, D-2683): a send that may have landed is cleared only by a checked-first lookup (REQ-481); there is no acknowledgement path. Recorded as a decision, no behaviour change.
 - Backend source files are capped at 800 lines (REQ-790, D-2623): the 14 files already over it are baselined with a ceiling that can only go down, and `CODING_STANDARDS.md` says so.
 - The remaining object-guard copies in the api, worker, engine, db, contract and clients use the shared `isJsonObject` (REQ-790, D-2627); no change in behaviour.
 - One object guard, one canonical JSON and one internal-error message in the backend (REQ-790, D-2622): `isJsonObject` from the engine replaces the per-file copies, the eval services use `canonicalJson`, and four ai key and route services share `INTERNAL_ERROR_MESSAGE`; no change in behaviour.
