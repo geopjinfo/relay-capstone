@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-12-11 -->
+<!-- doc: vetted 2026-12-12 -->
 # Relay runbook
 
 What to check and what to do when Relay misbehaves. One entry per symptom: what you see, what to check, what to do. It doubles as the recovery notes for the demo.
