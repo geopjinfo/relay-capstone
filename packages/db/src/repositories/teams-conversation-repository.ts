@@ -15,12 +15,12 @@ export interface TeamsInstall {
 
 /**
  * What recording an install did: `new` for a first install or one after a removal, `repeat` for
- * a live one seen again, with the service URL it held before (null only when a concurrent install
- * wrote the row after this one began), and `refused` when it is known under another tenant.
+ * a live one seen again, with the service URL it held before the update, and `refused` when it is
+ * known under another tenant.
  */
 export type TeamsInstallOutcome =
   | { readonly outcome: 'new' }
-  | { readonly outcome: 'repeat'; readonly previousServiceUrl: string | null }
+  | { readonly outcome: 'repeat'; readonly previousServiceUrl: string }
   | { readonly outcome: 'refused' };
 
 export interface TeamsConversation extends TeamsInstall {
@@ -55,45 +55,53 @@ export function createTeamsConversationRepository(
   const ws = scope.workspaceId;
   return {
     async installed(install) {
-      const res = await db
-        .insertInto('teams_conversations')
-        .values({
-          workspace_id: ws,
-          tenant_id: install.tenantId,
-          conversation_id: install.conversationId,
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`relay.teams_conversations:${ws}:${install.conversationId}`}, 0))`.execute(
+        db,
+      );
+      const prior = await sql<{
+        tenant_id: string;
+        service_url: string;
+        removed_at: Date | null;
+      }>`SELECT tenant_id, service_url, removed_at
+           FROM teams_conversations
+          WHERE workspace_id = ${ws}
+            AND conversation_id = ${install.conversationId}
+          FOR UPDATE`.execute(db);
+      const row = prior.rows[0];
+      if (row === undefined) {
+        await db
+          .insertInto('teams_conversations')
+          .values({
+            workspace_id: ws,
+            tenant_id: install.tenantId,
+            conversation_id: install.conversationId,
+            conversation_type: install.conversationType,
+            service_url: install.serviceUrl,
+            name: install.name,
+          })
+          .execute();
+        return { outcome: 'new' };
+      }
+      if (row.tenant_id !== install.tenantId) return { outcome: 'refused' };
+      const wasRemoved = row.removed_at !== null;
+      await db
+        .updateTable('teams_conversations')
+        .set({
           conversation_type: install.conversationType,
           service_url: install.serviceUrl,
           name: install.name,
+          // A re-install after a removal starts again; a repeat of a live install keeps its date.
+          installed_at: wasRemoved ? sql<Date>`now()` : sql<Date>`installed_at`,
+          removed_at: null,
+          updated_at: sql<Date>`now()`,
         })
-        .onConflict((oc) =>
-          oc
-            .columns(['workspace_id', 'conversation_id'])
-            .doUpdateSet({
-              conversation_type: install.conversationType,
-              service_url: install.serviceUrl,
-              name: install.name,
-              // A re-install after a removal starts again; a repeat of a live install keeps its date.
-              installed_at: sql<Date>`CASE WHEN teams_conversations.removed_at IS NULL
-              THEN teams_conversations.installed_at ELSE now() END`,
-              removed_at: null,
-              updated_at: sql<Date>`now()`,
-            })
-            // A conversation id belongs to one tenant: an install naming another changes nothing.
-            .where('teams_conversations.tenant_id', '=', install.tenantId),
-        )
-        // installed_at is now() only for a fresh row or a re-install; a live repeat keeps its date.
-        .returning([
-          sql<boolean>`teams_conversations.installed_at = now()`.as('fresh'),
-          // A sub-select here reads the statement's snapshot, so it sees the row before the update.
-          sql<string | null>`(SELECT prior.service_url FROM teams_conversations AS prior
-            WHERE prior.workspace_id = ${ws}
-              AND prior.conversation_id = ${install.conversationId})`.as('previous_service_url'),
-        ])
+        .where('workspace_id', '=', ws)
+        .where('conversation_id', '=', install.conversationId)
+        .where('tenant_id', '=', install.tenantId)
         .executeTakeFirst();
-      if (res === undefined) return { outcome: 'refused' };
-      return res.fresh
+      return wasRemoved
         ? { outcome: 'new' }
-        : { outcome: 'repeat', previousServiceUrl: res.previous_service_url };
+        : { outcome: 'repeat', previousServiceUrl: row.service_url };
     },
 
     async removed(tenantId, conversationId) {

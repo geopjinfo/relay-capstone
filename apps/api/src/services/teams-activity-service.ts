@@ -41,8 +41,7 @@ export function createTeamsActivityService(deps: TeamsActivityDeps): TeamsActivi
             if (done.outcome === 'repeat') {
               const before = done.previousServiceUrl;
               // teams_bot endpoints are taken only at the stored URL, and get the bot's token there.
-              if (before === null || before === event.serviceUrl)
-                return { ok: true, recorded: false };
+              if (before === event.serviceUrl) return { ok: true, recorded: false };
               await recordAudit(r.audit, source, {
                 area: 'webhooks',
                 action: 'teams_bot_service_url_changed',

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  createAuditRepository,
   createDb,
   createPool,
   createTeamsConversationRepository,
@@ -38,6 +39,32 @@ function asApi<T>(
   );
 }
 
+function deferred(): { readonly promise: Promise<void>; readonly resolve: () => void } {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+async function waitForBlockedInstall(): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const { rows } = await db.pool.query<{ waiting: string }>(
+      `SELECT 'yes' AS waiting
+         FROM pg_stat_activity
+        WHERE usename = $1
+          AND wait_event_type = 'Lock'
+          AND (query LIKE '%teams_conversations%' OR query LIKE '%pg_advisory_xact_lock%')
+        LIMIT 1`,
+      [API_LOGIN],
+    );
+    if (rows.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('timed out waiting for the concurrent Teams install to block');
+}
+
 beforeAll(async () => {
   db = await createTestDatabase();
   await db.pool.query(
@@ -64,6 +91,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  await db.pool.query("DELETE FROM audit_events WHERE target_type = 'teams_conversation'");
   await db.pool.query('DELETE FROM teams_conversations');
 });
 
@@ -133,6 +161,77 @@ describe('teams conversation repository', () => {
       outcome: 'repeat',
       previousServiceUrl: amer,
     });
+  });
+
+  it('REQ-462: concurrent repeated installs audit one real service URL change only', async () => {
+    const amer = 'https://smba.trafficmanager.net/amer/';
+    const holdFirst = deferred();
+    const firstRecorded = deferred();
+    const secondStarted = deferred();
+    const recordInstall = (
+      next: TeamsInstall,
+      hooks: {
+        readonly onStarted?: () => void;
+        readonly onRecorded?: () => void;
+        readonly holdAfterRecord?: Promise<void>;
+      } = {},
+    ) =>
+      withWorkspace(createDb(apiPool), DEFAULT_WORKSPACE_ID, async (ex) => {
+        hooks.onStarted?.();
+        const conversations = createTeamsConversationRepository(ex, {
+          workspaceId: DEFAULT_WORKSPACE_ID,
+        });
+        const audit = createAuditRepository(ex, { workspaceId: DEFAULT_WORKSPACE_ID });
+        const done = await conversations.installed(next);
+        if (done.outcome === 'repeat' && done.previousServiceUrl !== next.serviceUrl) {
+          await audit.append({
+            actorType: 'system',
+            actorId: null,
+            channel: 'api',
+            area: 'webhooks',
+            action: 'teams_bot_service_url_changed',
+            targetType: 'teams_conversation',
+            targetId: next.conversationId,
+            outcome: 'success',
+            summary: {
+              tenant_id: next.tenantId,
+              service_url: { before: done.previousServiceUrl, after: next.serviceUrl },
+            },
+            requestId: null,
+            traceId: null,
+          });
+        }
+        hooks.onRecorded?.();
+        await hooks.holdAfterRecord;
+      });
+
+    await recordInstall(install());
+    const first = recordInstall(install({ serviceUrl: amer }), {
+      onRecorded: firstRecorded.resolve,
+      holdAfterRecord: holdFirst.promise,
+    });
+    await firstRecorded.promise;
+    const second = recordInstall(install({ serviceUrl: amer }), {
+      onStarted: secondStarted.resolve,
+    });
+    await secondStarted.promise;
+    await waitForBlockedInstall();
+    holdFirst.resolve();
+    await Promise.all([first, second]);
+    await recordInstall(install({ serviceUrl: amer }));
+
+    const changes = await db.pool.query<{
+      summary: { service_url: { before: string; after: string } };
+    }>(
+      `SELECT summary
+         FROM audit_events
+        WHERE target_type = 'teams_conversation'
+          AND action = 'teams_bot_service_url_changed'
+        ORDER BY id`,
+    );
+    expect(changes.rows.map((r) => r.summary.service_url)).toEqual([
+      { before: install().serviceUrl, after: amer },
+    ]);
   });
 
   it('REQ-462: a conversation is found while the bot is installed in it, not after removal', async () => {
