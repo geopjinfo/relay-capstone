@@ -146,6 +146,41 @@ describe('prompt capture store', () => {
     }
   });
 
+  it('REQ-419: an update that leaves updated_at out still moves it, and a stale one is not kept', async () => {
+    // Microseconds, read in SQL: a Date would round two quick updates to the same millisecond.
+    const at = async () =>
+      BigInt(
+        (
+          await db.pool.query<{ at: string }>(
+            `SELECT (extract(epoch FROM updated_at) * 1000000)::bigint::text AS at
+             FROM prism.capture_settings WHERE workspace_id = 'ws_default'`,
+          )
+        ).rows[0]?.at ?? '0',
+      );
+    const start = await at();
+    await db.pool.query(
+      `UPDATE prism.capture_settings SET updated_at = now() - interval '1 day' WHERE workspace_id = 'ws_default'`,
+    );
+    const before = await at();
+    expect(before).toBeGreaterThan(start);
+    await turnOn('ws_default', 30);
+    const after = await at();
+    expect(after).toBeGreaterThan(before);
+    // The gateway's own login updates the row too; its change moves the time the same way.
+    const url = new URL(db.url);
+    url.searchParams.set('options', '-c role=prism_gateway');
+    const gateway = new pg.Pool({ connectionString: url.toString(), max: 1 });
+    gateway.on('error', () => undefined);
+    try {
+      await gateway.query(
+        `UPDATE prism.capture_settings SET enabled = false WHERE workspace_id = 'ws_default'`,
+      );
+    } finally {
+      await gateway.end();
+    }
+    expect(await at()).toBeGreaterThan(after);
+  });
+
   it('REQ-419: retention outside 1 to 90 days, a second row for a workspace and a malformed workspace id are refused', async () => {
     await expect(
       db.pool.query('UPDATE prism.capture_settings SET retention_days = 91'),
