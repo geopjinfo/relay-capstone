@@ -7,6 +7,7 @@ import { ALIAS_NAME, MODEL_NAME, type PackData } from '../domain/pack-data.js';
 import type { Price } from '../domain/prices.js';
 import type { Catalog } from '../domain/ports.js';
 import { createKeyRepository } from './key-repository.js';
+import { rollbackAfter } from './rollback.js';
 
 const UPSERT_PRICE = `
 INSERT INTO prism.model_prices (model, provider, input_per_million, output_per_million)
@@ -65,6 +66,7 @@ export async function seedPack(
   policy: KeyPolicy,
 ): Promise<SeedResult> {
   const client = await pool.connect();
+  let broken: Error | undefined;
   try {
     await client.query('BEGIN');
     // Two migrate runs at once would both try the same next version; one waits instead.
@@ -102,10 +104,10 @@ export async function seedPack(
     await client.query('COMMIT');
     return { keys: pack.keys.length, pricesChanged, routesAdded };
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
+    broken = await rollbackAfter(client, err);
     throw err;
   } finally {
-    client.release();
+    client.release(broken);
   }
 }
 
@@ -117,6 +119,7 @@ export async function loadCatalog(pool: pg.Pool): Promise<Catalog | undefined> {
   const client = await pool.connect();
   let routeRes: pg.QueryResult;
   let priceRes: pg.QueryResult;
+  let broken: Error | undefined;
   try {
     // One snapshot, so a seed committing between the two reads can't pair new routes with old prices.
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -124,10 +127,10 @@ export async function loadCatalog(pool: pg.Pool): Promise<Catalog | undefined> {
     priceRes = await client.query(PRICES);
     await client.query('COMMIT');
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
+    broken = await rollbackAfter(client, err);
     throw err;
   } finally {
-    client.release();
+    client.release(broken);
   }
   if (routeRes.rows.length === 0) return undefined;
   const prices: Record<string, Price> = {};
