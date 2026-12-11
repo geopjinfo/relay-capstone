@@ -244,7 +244,7 @@ describe('initial migration', () => {
       '0205_workspace_settings_checks',
       '0206_validate_workspace_settings_checks',
       '0207_support_grant_page',
-      '0299_approval_votes_workspace_idx',
+      '0208_approval_votes_workspace_idx',
     ]);
   });
 
