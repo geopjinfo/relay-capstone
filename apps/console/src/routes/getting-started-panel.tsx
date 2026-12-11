@@ -9,6 +9,7 @@ import {
   type GettingStartedItem,
 } from '../getting-started/checklist.js';
 import { useGettingStarted, type ItemState } from '../hooks/use-getting-started.js';
+import { CARD } from '../components/card.js';
 
 const COPY: Readonly<Record<GettingStartedItem, { label: string; hint: string; href: string }>> = {
   open_builder: {
@@ -53,10 +54,7 @@ function Checklist(props: { onHidden: () => void }): JSX.Element {
   const { items, done, total } = useGettingStarted();
   const announce = useAnnounce();
   return (
-    <section
-      aria-labelledby="getting-started-title"
-      className="grid gap-2 rounded-control border border-border bg-surface p-3"
-    >
+    <section aria-labelledby="getting-started-title" className={`grid gap-2 ${CARD}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="getting-started-title" className="m-0 text-base">
           Getting started

@@ -86,3 +86,75 @@ describe('field classes (REQ-795)', () => {
     }
   });
 });
+
+const FRAME = /rounded-control border border-border(?:-strong)? bg-surface/g;
+/**
+ * Hand-written box class lists left on main (REQ-795). Lower it when a change moves boxes onto
+ * components/card.ts or Panel; it may never rise.
+ */
+const FRAME_CEILING = 68;
+
+// Settings and system screens another change is restyling; they move to CARD as they land.
+const CARD_WAIVED = new Set(['routes/runtime-settings-page.tsx', 'routes/system-health.tsx']);
+
+describe('card classes (REQ-795)', () => {
+  it('REQ-795: hand-written box class lists only go down', () => {
+    const count = files
+      .filter((f) => f.path !== 'components/card.ts' && f.path !== 'components/field.ts')
+      .reduce((n, f) => n + (f.text.match(FRAME) ?? []).length, 0);
+    expect(count, 'use CARD, MENU_POPUP, POPOVER or Panel').toBeLessThanOrEqual(FRAME_CEILING);
+  });
+
+  it('REQ-795: no file outside components/ keeps its own card or box constant', () => {
+    const local = files
+      .filter((f) => !f.path.startsWith('components/') && f.path !== 'routes/settings-controls.tsx')
+      .filter((f) => !CARD_WAIVED.has(f.path))
+      .filter((f) =>
+        /\bconst\s+[A-Z_]*(?:CARD|PANEL|BOX|FRAME|TILE)\s*=\s*['"`][^'"`]*\bborder\b/.test(f.text),
+      )
+      .map((f) => f.path);
+    expect(local).toEqual([]);
+  });
+});
+
+const ARBITRARY_SIZE = /\btext-\[[0-9.]+(?:px|rem|em)\]/g;
+/** Arbitrary font sizes left on main (REQ-795): use the scale (`text-2xs` is 11 px). Only falls. */
+const ARBITRARY_SIZE_CEILING = 7;
+
+describe('type scale (REQ-795)', () => {
+  it('REQ-795: arbitrary font sizes only go down', () => {
+    const count = files.reduce((n, f) => n + (f.text.match(ARBITRARY_SIZE) ?? []).length, 0);
+    expect(count, 'use text-2xs, text-xs or another step').toBeLessThanOrEqual(
+      ARBITRARY_SIZE_CEILING,
+    );
+  });
+});
+
+const MAX_LINES = 700;
+/** Files already past the cap (REQ-795): split them when next touched, then drop them here. */
+const LONG_FILES = new Set([
+  'api/endpoints.ts',
+  'app/route-tree.tsx',
+  'builder/builder-editor.tsx',
+  'builder/canvas.tsx',
+  'routes/ai-routes.tsx',
+  'routes/org/org-sso-page.tsx',
+  'routes/overview-page.tsx',
+  'simulator/test-panel.tsx',
+]);
+
+describe('file size (REQ-795)', () => {
+  it('REQ-795: a console source file stays under 700 lines unless it is listed as debt', () => {
+    const long = files
+      .filter((f) => !LONG_FILES.has(f.path) && f.text.split('\n').length > MAX_LINES)
+      .map((f) => f.path);
+    expect(long, 'split by concern (CODING_STANDARDS: one module, one concern)').toEqual([]);
+  });
+
+  it('REQ-795: the debt list only names files still over the cap', () => {
+    for (const path of LONG_FILES) {
+      const file = files.find((f) => f.path === path);
+      expect(file?.text.split('\n').length ?? 0, path).toBeGreaterThan(MAX_LINES);
+    }
+  });
+});

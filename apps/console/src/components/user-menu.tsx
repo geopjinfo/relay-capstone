@@ -8,6 +8,7 @@ import {
   subscribePreferences,
 } from '../app/settings.js';
 import { buttonClass } from './button.js';
+import { MENU_POPUP } from './card.js';
 import {
   Check,
   ICON,
@@ -67,7 +68,7 @@ export function initials(name: string): string {
  * The button already says the name, so the square is hidden from screen readers.
  */
 export function Avatar(props: { name: string; size?: 'md' | 'lg' }): JSX.Element {
-  const size = props.size === 'lg' ? 'size-8 text-xs' : 'size-6 text-[11px]';
+  const size = props.size === 'lg' ? 'size-8 text-xs' : 'size-6 text-2xs';
   return (
     <span
       data-avatar=""
@@ -103,7 +104,7 @@ export function UserMenu(props: {
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4} className="z-20">
-          <Menu.Popup className="w-64 max-w-[calc(100vw-2rem)] rounded-control border border-border-strong bg-surface p-1 text-sm shadow-popover">
+          <Menu.Popup className={`w-64 ${MENU_POPUP}`}>
             <div data-account-head="" className="flex items-center gap-2.5 px-2 py-2">
               <Avatar name={props.name} size="lg" />
               <span className="grid min-w-0">

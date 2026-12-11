@@ -81,20 +81,24 @@ function usable(orgs: MyOrgs, workspaceId: string): boolean {
  * so the header the api gets matches the workspace the menu shows. Either way, if what the api
  * serves changes, every page is re-read.
  */
-export function useSettleWorkspace(orgs: MyOrgs | null | undefined): void {
+export function useSettleWorkspace(
+  orgs: MyOrgs | null | undefined,
+  preferredWorkspaceId: string | null = null,
+): void {
   const { workspace } = useApi();
   const cache = useQueryClient();
   const active = useActiveWorkspace();
   useEffect(() => {
     if (workspace === undefined || orgs === undefined || orgs === null) return;
     if (active !== null && usable(orgs, active)) return;
-    const shown = currentSpace(orgs)?.workspace?.id;
+    const preferred = preferredWorkspaceId !== null && usable(orgs, preferredWorkspaceId);
+    const shown = preferred ? preferredWorkspaceId : currentSpace(orgs)?.workspace?.id;
     if (shown === undefined) workspace.clear();
     else workspace.set(shown);
     // With no pick the api served its last used workspace, so pinning that one changes nothing.
     if (active !== null || shown !== orgs.last_used?.workspace_id)
       moveCacheToWorkspace(cache, shown ?? null);
-  }, [workspace, cache, orgs, active]);
+  }, [workspace, cache, orgs, active, preferredWorkspaceId]);
 }
 
 /**
