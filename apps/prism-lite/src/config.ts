@@ -37,7 +37,8 @@ export const PRISM_ENV_SCHEMA = z.object({
   PRISM_ATTEMPT_TIMEOUT_MS: int().default(30_000),
   PRISM_MIN_ATTEMPT_MS: int().default(100),
   PRISM_DEFAULT_MAX_TOKENS: int().default(1_024),
-  PRISM_HOLD_GRACE_MS: int().default(30_000),
+  // Must stay above twice PRISM_STREAM_IDLE_MS, which loadPrismConfig checks.
+  PRISM_HOLD_GRACE_MS: int().default(45_000),
   PRISM_SWEEP_MS: int().default(30_000),
   // REQ-522: full-jitter backoff between a showcase key's retries on one target.
   PRISM_RETRY_BASE_MS: int(1, 60_000).default(200),
@@ -138,6 +139,14 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
   }
   if (e.PRISM_RETRY_CAP_MS < e.PRISM_RETRY_BASE_MS) {
     throw new ConfigError(['PRISM_RETRY_CAP_MS'], 'must be at least PRISM_RETRY_BASE_MS');
+  }
+  // A stalled write can take two idle windows (the event, then its error event) before the stream
+  // settles, and the hold must outlive that.
+  if (2 * e.PRISM_STREAM_IDLE_MS >= e.PRISM_HOLD_GRACE_MS) {
+    throw new ConfigError(
+      ['PRISM_STREAM_IDLE_MS', 'PRISM_HOLD_GRACE_MS'],
+      'PRISM_HOLD_GRACE_MS must be more than twice PRISM_STREAM_IDLE_MS',
+    );
   }
   const providerConnections =
     e.PRISM_PROVIDER_CONNECTIONS === 'true' ? connectionConfig(e) : undefined;

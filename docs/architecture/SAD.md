@@ -1815,7 +1815,7 @@ Not in the schema:
 | `PRISM_ATTEMPT_TIMEOUT_MS` | int, positive. Per target, also bounded by `x-prism-timeout-ms` | 30000 | no | default |
 | `PRISM_MIN_ATTEMPT_MS` | int, positive. An attempt with less time left isn't started (REQ-128) | 100 | no | default |
 | `PRISM_DEFAULT_MAX_TOKENS` | int, positive. Used for the hold when a call sends no `max_tokens` | 1024 | no | default |
-| `PRISM_HOLD_GRACE_MS` | int, positive. How long a hold outlives the call's deadline | 30000 | no | default |
+| `PRISM_HOLD_GRACE_MS` | int, positive, more than twice `PRISM_STREAM_IDLE_MS`. How long a hold outlives the call's deadline | 45000 | no | default |
 | `PRISM_SWEEP_MS` | int, positive | 30000 | no | default |
 | `PRISM_RETRY_BASE_MS` | int, 1 to 60000. Base of the full-jitter backoff between a showcase key's retries (REQ-522) | 200 | no | default |
 | `PRISM_RETRY_CAP_MS` | int, 1 to 60000, at least the base. Longest wait between retries | 2000 | no | default |

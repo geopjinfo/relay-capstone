@@ -8525,3 +8525,9 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Trade-off:** after `gone` the transaction is aborted, so the service must return at once; it does. Large installs should prebuild the index concurrently first (RUNBOOK).
 - **SQL sign-off:** SQL/lock sign-off on George's behalf, cold review 2026-12-11 by two reviewers, no blockers. 0208 takes only a SHARE lock on `approval_votes` for the build, capped by the 5 s lock timeout, and touches no other table, so the jobs → approvals → runs order is unchanged. The migration keeps the plain session `SET lock_timeout` every Relay migration uses, since each one sets its own.
 
+## D-2685 A stream usage event can be an estimate, and the hold grace must outlast two idle windows
+- **Date:** 2026-12-11
+- **Context:** #334, REQ-523. D-1131 says the usage event gives the client "the real figure". It does not always: the event carries `estimated`, and when the provider sends no usage the gateway counts tokens from what streamed, capped at the hold. D-1131 is left as written.
+- **Decision:** the `prism.usage` event is the provider's figure when it sent one and an estimate otherwise, and `estimated` says which. Startup also refuses a config where `2 * PRISM_STREAM_IDLE_MS >= PRISM_HOLD_GRACE_MS`, naming both variables. The `PRISM_HOLD_GRACE_MS` default moves from 30 s to 45 s, because the old default sat exactly at twice the 15 s idle default.
+- **Why:** a stream whose client stalls can spend one idle window on the failing write and another on the error event that follows before it settles, so the hold has to outlive both or the sweeper can expire it first. Strictly more than twice leaves room for the settle itself.
+- **Trade-off:** a deployment that set a grace of 30 s or less with the default idle now fails at startup until it raises the grace or lowers the idle limit. Holds on unsettled streams are kept 15 s longer by default.

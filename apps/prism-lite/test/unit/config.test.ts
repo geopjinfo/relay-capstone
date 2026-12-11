@@ -21,7 +21,7 @@ describe('prism-lite config', () => {
       attemptTimeoutMs: 30_000,
       minAttemptMs: 100,
       defaultMaxTokens: 1_024,
-      holdGraceMs: 30_000,
+      holdGraceMs: 45_000,
       cacheTtlMs: 0,
       answerReplay: false,
       streamIdleMs: 15_000,
@@ -138,6 +138,17 @@ describe('prism-lite config', () => {
     for (const bad of [{ PRISM_STREAM_IDLE_MS: '0' }, { PRISM_STREAM_MAX_MS: '3600001' }]) {
       expect(() => loadPrismConfig({ ...BASE, ...bad })).toThrow(ConfigError);
     }
+  });
+
+  it('REQ-523: the hold grace must exceed twice the stream idle limit, and the defaults do', () => {
+    const d = loadPrismConfig(BASE).gateway;
+    expect(2 * d.streamIdleMs).toBeLessThan(d.holdGraceMs);
+    const bad = { ...BASE, PRISM_STREAM_IDLE_MS: '20000', PRISM_HOLD_GRACE_MS: '40000' };
+    expect(() => loadPrismConfig(bad)).toThrow(ConfigError);
+    expect(() => loadPrismConfig(bad)).toThrow(/PRISM_STREAM_IDLE_MS/);
+    expect(loadPrismConfig({ ...bad, PRISM_HOLD_GRACE_MS: '40001' }).gateway.holdGraceMs).toBe(
+      40_001,
+    );
   });
 
   it('REQ-522: showcase retry backoff defaults to 200 ms base and 2 s cap, with the cap at least the base', () => {
