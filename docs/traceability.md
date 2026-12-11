@@ -42,21 +42,21 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 
 126 ids. 53 of 53 Must Haves have a test that names them, which matches `pnpm req:coverage`. `done` means a test file names the id; `manual` means it's proved by a drill or a check in the Demo/verification column; `not built` is a G, S or add-on id with no code yet; `deferred` means a decision sets the remaining work aside for later.
 
-| Area | M | G | S | A | Total | done | manual | not built | deferred |
-|---|---|---|---|---|---|---|---|---|---|
-| Definitions | 4 | 4 | 0 | 0 | 8 | 7 | 0 | 1 | 0 |
-| Triggers | 2 | 0 | 0 | 0 | 2 | 2 | 0 | 0 | 0 |
-| Execution | 13 | 5 | 1 | 0 | 19 | 19 | 0 | 0 | 0 |
-| AI | 4 | 2 | 0 | 0 | 6 | 6 | 0 | 0 | 0 |
-| Approvals & guardrails | 11 | 3 | 0 | 0 | 14 | 13 | 0 | 1 | 0 |
-| Visibility | 3 | 5 | 0 | 0 | 8 | 8 | 0 | 0 | 0 |
-| Console | 13 | 8 | 0 | 0 | 21 | 21 | 0 | 0 | 0 |
-| Platform | 3 | 16 | 0 | 0 | 19 | 17 | 0 | 1 | 1 |
-| Add-on: NL compiler | 0 | 1 | 0 | 3 | 4 | 4 | 0 | 0 | 0 |
-| Add-on: triage | 0 | 0 | 0 | 8 | 8 | 8 | 0 | 0 | 0 |
-| Add-on: Prism-lite | 0 | 0 | 0 | 10 | 10 | 10 | 0 | 0 | 0 |
-| Add-on: MCP server | 0 | 0 | 0 | 7 | 7 | 6 | 0 | 1 | 0 |
-| **Total** | **53** | **44** | **1** | **28** | **126** | **121** | **0** | **4** | **1** |
+| Area | M | G | S | A | Total | done | manual | not built |
+|---|---|---|---|---|---|---|---|---|
+| Definitions | 4 | 4 | 0 | 0 | 8 | 7 | 0 | 1 |
+| Triggers | 2 | 0 | 0 | 0 | 2 | 2 | 0 | 0 |
+| Execution | 13 | 5 | 1 | 0 | 19 | 19 | 0 | 0 |
+| AI | 4 | 2 | 0 | 0 | 6 | 6 | 0 | 0 |
+| Approvals & guardrails | 11 | 3 | 0 | 0 | 14 | 13 | 0 | 1 |
+| Visibility | 3 | 5 | 0 | 0 | 8 | 8 | 0 | 0 |
+| Console | 13 | 8 | 0 | 0 | 21 | 21 | 0 | 0 |
+| Platform | 3 | 16 | 0 | 0 | 19 | 17 | 0 | 2 |
+| Add-on: NL compiler | 0 | 1 | 0 | 3 | 4 | 4 | 0 | 0 |
+| Add-on: triage | 0 | 0 | 0 | 8 | 8 | 8 | 0 | 0 |
+| Add-on: Prism-lite | 0 | 0 | 0 | 10 | 10 | 10 | 0 | 0 |
+| Add-on: MCP server | 0 | 0 | 0 | 7 | 7 | 6 | 0 | 1 |
+| **Total** | **53** | **44** | **1** | **28** | **126** | **121** | **0** | **5** |
 
 ## 3. Matrix
 
