@@ -68,7 +68,7 @@ export function initials(name: string): string {
  * The button already says the name, so the square is hidden from screen readers.
  */
 export function Avatar(props: { name: string; size?: 'md' | 'lg' }): JSX.Element {
-  const size = props.size === 'lg' ? 'size-8 text-xs' : 'size-6 text-[11px]';
+  const size = props.size === 'lg' ? 'size-8 text-xs' : 'size-6 text-2xs';
   return (
     <span
       data-avatar=""

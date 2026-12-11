@@ -324,7 +324,7 @@ Rules for third-party packages, as opposed to imports between our own layers. Th
 - ESM only. With `verbatimModuleSyntax`, type-only imports use `import type`. Relative imports carry the `.js` extension, as `NodeNext` requires.
 - Named exports only. No default exports, including React components, so renames are greppable.
 - Naming: files and folders kebab-case (`step-service.ts`, `use-run.ts`); types, interfaces and components PascalCase (`StepResult`, `StatusChip`); functions and variables camelCase; constants that are true constants UPPER_SNAKE (`MAX_REPAIRS`). Interfaces have no `I` prefix. Layer suffixes in file names: `-routes`, `-controller`, `-service`, `-repository`, `-client`.
-- One module, one concern. If a file needs a section comment to be navigable, split it.
+- One module, one concern. If a file needs a section comment to be navigable, split it. In the console a source file stays under 700 lines; the few already past it are named debt in `apps/console/test/unit/shared-parts.test.ts` (REQ-795).
 - Barrel files: one `src/index.ts` per package, which is its public API. No `index.ts` inside folders; import the file directly. Barrels inside a package hide cycles and slow tests.
 - Workspace package names: `@relay/<dir>` (`@relay/engine`), per [ADR-0001](adr/0001-scaffolding-conventions.md).
 

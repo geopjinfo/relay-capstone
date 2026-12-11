@@ -645,6 +645,13 @@ describe('brand C tokens (REQ-301)', () => {
 });
 
 describe('brand C typography (REQ-302)', () => {
+  it('REQ-795: the smallest step of the type scale is the 11/16 brand caption, as a utility', async () => {
+    const css = await compiled(['text-2xs']);
+    expect(css).toMatch(/\.text-2xs\s*\{[^}]*font-size:\s*(?:11px|var\(--text-2xs\))/);
+    expect(globalCss).toMatch(/--text-2xs:\s*11px;/);
+    expect(globalCss).toMatch(/--text-2xs--line-height:\s*16px;/);
+  });
+
   async function compiled(classes: string[]): Promise<string> {
     const entry = join(consoleDir, 'src/styles/global.css');
     const require = createRequire(join(consoleDir, 'package.json'));

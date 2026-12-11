@@ -116,3 +116,45 @@ describe('card classes (REQ-795)', () => {
     expect(local).toEqual([]);
   });
 });
+
+const ARBITRARY_SIZE = /\btext-\[[0-9.]+(?:px|rem|em)\]/g;
+/** Arbitrary font sizes left on main (REQ-795): use the scale (`text-2xs` is 11 px). Only falls. */
+const ARBITRARY_SIZE_CEILING = 7;
+
+describe('type scale (REQ-795)', () => {
+  it('REQ-795: arbitrary font sizes only go down', () => {
+    const count = files.reduce((n, f) => n + (f.text.match(ARBITRARY_SIZE) ?? []).length, 0);
+    expect(count, 'use text-2xs, text-xs or another step').toBeLessThanOrEqual(
+      ARBITRARY_SIZE_CEILING,
+    );
+  });
+});
+
+const MAX_LINES = 700;
+/** Files already past the cap (REQ-795): split them when next touched, then drop them here. */
+const LONG_FILES = new Set([
+  'api/endpoints.ts',
+  'app/route-tree.tsx',
+  'builder/builder-editor.tsx',
+  'builder/canvas.tsx',
+  'routes/ai-routes.tsx',
+  'routes/org/org-sso-page.tsx',
+  'routes/overview-page.tsx',
+  'simulator/test-panel.tsx',
+]);
+
+describe('file size (REQ-795)', () => {
+  it('REQ-795: a console source file stays under 700 lines unless it is listed as debt', () => {
+    const long = files
+      .filter((f) => !LONG_FILES.has(f.path) && f.text.split('\n').length > MAX_LINES)
+      .map((f) => f.path);
+    expect(long, 'split by concern (CODING_STANDARDS: one module, one concern)').toEqual([]);
+  });
+
+  it('REQ-795: the debt list only names files still over the cap', () => {
+    for (const path of LONG_FILES) {
+      const file = files.find((f) => f.path === path);
+      expect(file?.text.split('\n').length ?? 0, path).toBeGreaterThan(MAX_LINES);
+    }
+  });
+});
