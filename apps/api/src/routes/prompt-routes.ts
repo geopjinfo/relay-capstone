@@ -8,19 +8,13 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { PromptController } from '../controllers/prompt-controller.js';
-import type { Actor } from '../lib/permissions.js';
+import { actorName } from '../lib/actor-name.js';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
 
 const reads = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
 const writes = { ...reads, 413: ErrorBody, 415: ErrorBody };
-
-/** Who saved a version, named as retry policies name theirs (REQ-584). */
-function authorOf(actor: Actor | undefined): string {
-  if (actor === undefined || actor.kind === 'demo_token') return 'demo-approver';
-  return actor.kind === 'session' ? actor.userId : actor.keyId;
-}
 
 /** The prompt registry (REQ-282). Production profile with RELAY_PROMPT_REGISTRY only. */
 export function promptRoutes(controller: PromptController): RouteRegistrar {
@@ -71,7 +65,7 @@ export function promptRoutes(controller: PromptController): RouteRegistrar {
           await controller.save(
             req.params.name,
             req.body,
-            authorOf(actorOf(req)),
+            actorName(actorOf(req)),
             auditSourceFor(req),
           ),
         ),

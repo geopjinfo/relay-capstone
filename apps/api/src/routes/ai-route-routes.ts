@@ -1,8 +1,6 @@
 import { ErrorBody, RouteChangeEvidence, RouteChangeOverride } from '@relay/contract';
-import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { RouteRegistrar } from '../app.js';
 import type { AiRouteController } from '../controllers/ai-route-controller.js';
-import { toErrorResult } from '../controllers/http-result.js';
 import {
   RouteChange,
   RouteHistory,
@@ -13,8 +11,8 @@ import {
   RouteTestResult,
 } from '../lib/gateway-schemas.js';
 import { auditSourceFor } from './audit-source.js';
-import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
+import { sessionWorkspace } from './session-workspace.js';
 
 const errors = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
 const lookupErrors = { ...errors, 404: ErrorBody };
@@ -25,15 +23,6 @@ const RouteSave = RouteInput.extend({
   evidence: RouteChangeEvidence.optional(),
   override: RouteChangeOverride.optional(),
 });
-
-/** The session's workspace, or the 403 already sent: routes belong to signed-in members. */
-function sessionWorkspace(req: FastifyRequest, reply: FastifyReply): string | undefined {
-  void reply.header('cache-control', 'no-store');
-  const actor = actorOf(req);
-  if (actor?.kind === 'session') return actor.workspaceId;
-  void sendResult(reply, toErrorResult({ code: 'forbidden', message: 'A session is required' }));
-  return undefined;
-}
 
 /** A workspace's named routes over its provider connections (REQ-415), proxied to the gateway. */
 export function aiRouteRoutes(
@@ -53,7 +42,7 @@ export function aiRouteRoutes(
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, { noStore: true });
         if (workspaceId === undefined) return reply;
         return sendResult(reply, await controller.list(workspaceId));
       },
@@ -70,7 +59,7 @@ export function aiRouteRoutes(
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, { noStore: true });
         if (workspaceId === undefined) return reply;
         return sendResult(reply, await controller.history(workspaceId, req.params.alias));
       },
@@ -90,7 +79,7 @@ export function aiRouteRoutes(
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, { noStore: true });
         if (workspaceId === undefined) return reply;
         return sendResult(
           reply,
@@ -112,7 +101,7 @@ export function aiRouteRoutes(
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, { noStore: true });
         if (workspaceId === undefined) return reply;
         return sendResult(
           reply,
@@ -134,7 +123,7 @@ export function aiRouteRoutes(
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, { noStore: true });
         if (workspaceId === undefined) return reply;
         return sendResult(
           reply,
