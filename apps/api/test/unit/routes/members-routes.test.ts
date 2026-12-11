@@ -130,6 +130,9 @@ it('REQ-435: invitation acceptance records its auth failures as security events 
     );
     expect((await post(signedIn)).statusCode).toBe(403);
     expect(take()).toEqual([{ event: 'session_forbidden', reason: 'invite_email_unverified' }]);
+    accept.mockResolvedValueOnce(fail('sso_required', 'Use SSO'));
+    expect((await post(signedIn)).statusCode).toBe(403);
+    expect(take()).toEqual([{ event: 'session_forbidden', reason: 'sso_required' }]);
     // An unknown or spent token is not an auth failure.
     accept.mockResolvedValueOnce(fail('not_found', 'Invitation is invalid or expired'));
     expect((await post(signedIn)).statusCode).toBe(404);

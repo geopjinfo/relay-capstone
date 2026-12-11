@@ -144,13 +144,16 @@ export function inviteAcceptanceRoute(
           trail: authTrailFor(req),
         });
         const cookie = req.headers.cookie;
+        const code = 'error' in result.body ? result.body.error.code : undefined;
         // No cookie at all is a plain 401 and no event, as in the platform hook.
-        if (result.status === ERROR_STATUS.unauthorized && sessionCookieSent(cookie)) {
+        if (code === 'unauthorized' && sessionCookieSent(cookie)) {
           opts.events?.record(req, 'session_rejected', {
             reason: sessionTokenFrom(cookie) === null ? 'malformed_cookie' : 'no_active_session',
           });
-        } else if (result.status === ERROR_STATUS.forbidden) {
+        } else if (code === 'forbidden') {
           opts.events?.record(req, 'session_forbidden', { reason: 'invite_email_unverified' });
+        } else if (code !== undefined && ERROR_STATUS[code] === ERROR_STATUS.forbidden) {
+          opts.events?.record(req, 'session_forbidden', { reason: code });
         }
         return sendResult(reply, result);
       },
