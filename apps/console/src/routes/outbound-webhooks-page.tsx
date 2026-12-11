@@ -4,6 +4,7 @@ import { useAnnounce } from '../app/announcer.js';
 import { confirmLeavingDuringWebhookIssuance, WEBHOOK_SECRET_ISSUANCE } from '../app/settings.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../components/confirm-dialog.js';
+import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { useUndoToast } from '../components/undo-toast.js';
 import { VERBS } from '../copy/copy.js';
@@ -15,7 +16,7 @@ import {
   type WebhookIssue,
 } from '../hooks/use-webhooks.js';
 import { Time } from '../components/time.js';
-import { Panel, PANEL_PAD } from '../components/panel.js';
+import { Panel } from '../components/panel.js';
 import {
   isForbidden,
   SETTINGS_INPUT,
@@ -333,7 +334,7 @@ function WebhookManagement({
       {change.isError && <ErrorBanner error={change.error} />}
       <Panel titleId="outbound-webhooks-title" title="Outbound" flush>
         {webhooks.length === 0 ? (
-          <p className={PANEL_PAD}>No outbound webhooks yet.</p>
+          <EmptyState compact title="No outbound webhooks yet." />
         ) : (
           <div className="table-scroll" role="region" aria-label="Outbound table" tabIndex={0}>
             <table className="w-full border-collapse text-left">

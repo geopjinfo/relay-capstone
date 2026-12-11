@@ -11,6 +11,7 @@ import {
 import { hrefFor } from '../app/router.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
+import { Meter } from '../components/meter.js';
 import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
 import { Time } from '../components/time.js';
 import { useAiBudgets } from '../hooks/use-ai-settings.js';
@@ -58,15 +59,7 @@ function BudgetCard(props: {
         </div>
         {share !== null && (
           // A native meter: its high mark at 80% matches the warning, and it needs no inline style.
-          <meter
-            aria-label={`${name} spent`}
-            className="h-1.5 w-full"
-            min={0}
-            max={share.max}
-            high={share.max * 0.8}
-            optimum={0}
-            value={share.value}
-          />
+          <Meter label={`${name} spent`} className="w-full" max={share.max} value={share.value} />
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="m-0 text-sm text-fg-muted">

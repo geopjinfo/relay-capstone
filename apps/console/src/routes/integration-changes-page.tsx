@@ -1,6 +1,7 @@
 import type { Integration, IntegrationDiff, IntegrationDiffWorkflow } from '@relay/contract';
 import { useId, type JSX } from 'react';
 import { hrefFor } from '../app/router.js';
+import { Badge } from '../components/badge.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { useIntegration, useIntegrationDiff } from '../hooks/use-integrations.js';
@@ -15,14 +16,10 @@ const WHERE_LABELS = {
 } as const satisfies Record<Change['changes'][number]['where'], string>;
 
 function BreakingTag(props: { breaking: boolean }): JSX.Element {
-  return props.breaking ? (
-    <span className="rounded-control border border-danger-solid px-2 text-sm text-danger-text">
-      Breaking
-    </span>
-  ) : (
-    <span className="rounded-control border border-border px-2 text-sm text-fg-muted">
-      Not breaking
-    </span>
+  return (
+    <Badge size="none" tone={props.breaking ? 'danger' : 'neutral'} className="px-2 text-sm">
+      {props.breaking ? 'Breaking' : 'Not breaking'}
+    </Badge>
   );
 }
 

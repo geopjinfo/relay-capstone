@@ -14,3 +14,8 @@ export function packCatalogJson(): unknown {
     readFileSync(new URL('../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
   );
 }
+
+/** False here; the bundle, which carries its licence files beside relay.mjs, answers true. */
+export function bundled(): boolean {
+  return false;
+}

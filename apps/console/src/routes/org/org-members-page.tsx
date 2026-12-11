@@ -14,6 +14,7 @@ import { Button } from '../../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../../components/confirm-dialog.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
+import { Meter } from '../../components/meter.js';
 import { Panel } from '../../components/panel.js';
 import { Time } from '../../components/time.js';
 import { Avatar } from '../../components/user-menu.js';
@@ -272,13 +273,11 @@ function InviteLifeMeter(props: { invite: OrgInvite; now: number }): JSX.Element
   const life = inviteLife(props.invite, props.now);
   // Native meter, no inline style: amber once under a quarter of its life is left.
   return (
-    <meter
-      aria-label={`Time left on the invite for ${props.invite.email}`}
-      className="mt-1 block h-1.5 w-32"
-      min={0}
+    <Meter
+      kind="remaining"
+      label={`Time left on the invite for ${props.invite.email}`}
+      className="mt-1 block w-32"
       max={life.total}
-      low={life.total * 0.25}
-      optimum={life.total}
       value={life.left}
     />
   );

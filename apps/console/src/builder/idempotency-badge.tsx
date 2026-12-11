@@ -4,6 +4,7 @@ import {
   type IdempotencySupport,
   type StepIdempotency,
 } from '@relay/contract/idempotency';
+import { Badge } from '../components/badge.js';
 import type { StepBadges } from './use-idempotency.js';
 
 export type { StepBadges };
@@ -13,20 +14,17 @@ export { idempotencyLabel };
 /** A card's badge by node id. Null where nothing provides one, such as a run's graph. */
 export const IdempotencyContext = createContext<StepBadges | null>(null);
 
-const TONE: Readonly<Record<IdempotencySupport, string>> = {
-  honoured: 'border-success-solid text-success-text',
-  not_honoured: 'border-warning-solid text-warning-text',
-  unknown: 'border-border text-fg-muted',
-};
-
 export function IdempotencyBadge(props: { badge: StepIdempotency }): JSX.Element {
+  const { support } = props.badge;
   return (
-    <span
-      className={`justify-self-start rounded-full border px-1.5 text-xs ${TONE[props.badge.support]}`}
+    <Badge
+      tone={support === 'honoured' ? 'ok' : support === 'not_honoured' ? 'warn' : 'neutral'}
+      corner="own"
+      className="justify-self-start rounded-full"
       data-idempotency={props.badge.support}
     >
       {idempotencyLabel(props.badge.support)}
-    </span>
+    </Badge>
   );
 }
 
