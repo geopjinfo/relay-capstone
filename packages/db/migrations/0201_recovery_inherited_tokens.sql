@@ -4,7 +4,7 @@
 -- inherited balance is kept here so stats can subtract it, even after the source is purged.
 -- ADD COLUMN with a constant default doesn't rewrite runs, and there is no CHECK, so this file
 -- holds ACCESS EXCLUSIVE only for a catalog change (#250); stats clamp at 0 instead. The backfill
--- is 0201, so it runs after this lock is released.
+-- is 0202, so it runs after this lock is released.
 SET lock_timeout = '5s';
 
 ALTER TABLE runs ADD COLUMN recovery_inherited_ai_tokens integer NOT NULL DEFAULT 0;

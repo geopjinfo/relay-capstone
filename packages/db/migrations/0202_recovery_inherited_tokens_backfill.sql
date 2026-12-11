@@ -1,6 +1,6 @@
 -- Up Migration
--- REQ-581 follow-up (#279, D-2668). Fills 0200's column for recovery children made before it.
--- runs.recovery_of has no index, so this scans runs, but in its own transaction after 0200 has
+-- REQ-581 follow-up (#279, D-2668). Fills 0201's column for recovery children made before it.
+-- runs.recovery_of has no index, so this scans runs, but in its own transaction after 0201 has
 -- committed: it takes ROW EXCLUSIVE and locks only the child rows it updates, so claims,
 -- checkpoints and reads go on (#250). A child whose source was already purged keeps 0.
 UPDATE runs child
