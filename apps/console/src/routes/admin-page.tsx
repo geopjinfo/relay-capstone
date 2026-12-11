@@ -186,7 +186,7 @@ function AdminNav({
   return (
     <nav
       aria-label="Admin"
-      className="grid content-start grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-x-3 gap-y-4 lg:sticky lg:top-0 lg:grid-cols-1 lg:gap-y-3"
+      className="grid content-start grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-x-3 gap-y-4 lg:grid-cols-1 lg:gap-y-3"
     >
       <div className="col-span-full grid gap-1">
         <label htmlFor={searchId} className="sr-only">
