@@ -8,6 +8,7 @@ import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
   exchange,
+  fetchClientCredentialsToken,
   signApprovalLink,
   signedHeaders,
   signingKey,
@@ -39,7 +40,7 @@ import {
   type WebhookPost,
   type WebhookSender,
 } from '../../src/services/webhook-sender.js';
-import type { TeamsBotTokens } from '../../src/services/teams-bot-token.js';
+import { createTeamsBotTokens, type TeamsBotTokens } from '../../src/services/teams-bot-token.js';
 import { ALL_WORKSPACES } from '../../src/tenancy/worker-scope.js';
 
 // REQ-237 part two, D-340: workers drain due deliveries with a lease, sign them (Standard
@@ -193,7 +194,7 @@ function sender(
     email?: WebhookEmail;
     slackApprovals?: boolean;
     approvalLinks?: ApprovalLinks;
-    teams?: { tokens: TeamsBotTokens };
+    teams?: { tokens: TeamsBotTokens; shutdown?: AbortSignal };
     post?: (req: WebhookPost) => Promise<{ status: number }>;
   } = {},
 ): WebhookSender {
@@ -900,6 +901,47 @@ describe('webhook sender', () => {
     const refused = await once({ post, teams: { tokens: good } });
     expect(refused).toMatchObject({ state: 'pending', attempts: 1, last_status: 401 });
     expect(dropped).toEqual(['bot-token-2']);
+  });
+
+  it('REQ-462: a token fetch cut short by shutdown gives the teams_bot delivery back with no attempt counted', async () => {
+    // The token endpoint holds its answer, so the shutdown lands while the fetch is in flight.
+    hang = true;
+    const posted: WebhookPost[] = [];
+    const abort = new AbortController();
+    const tokens = createTeamsBotTokens({
+      timeoutMs: 5_000,
+      fetchToken: (signal) =>
+        fetchClientCredentialsToken(
+          { token_url: `${base}/token`, client_id: 'bot-app', client_auth: 'body' },
+          'bot-secret',
+          { timeoutMs: 5_000, signal },
+        ),
+    });
+    const id = await delivery({}, 'run.waiting_approval');
+    await asTeamsBot(async () => {
+      const pass = sender({
+        abort,
+        teams: { tokens, shutdown: abort.signal },
+        post: (req) => {
+          posted.push(req);
+          return Promise.resolve({ status: 201 });
+        },
+      }).pass();
+      setTimeout(() => {
+        abort.abort();
+      }, 200);
+      const started = Date.now();
+      await pass;
+      expect(Date.now() - started).toBeLessThan(3_000);
+    });
+    expect(received.map((r) => r.body)).toEqual([expect.stringContaining('client_credentials')]);
+    expect(posted).toHaveLength(0);
+    expect(await row(id)).toMatchObject({
+      state: 'pending',
+      attempts: 0,
+      last_error: null,
+      lease_owner: null,
+    });
   });
 
   it('REQ-237: a failed attempt is retried on the backoff schedule and starts the endpoint failure streak; a success ends it', async () => {
