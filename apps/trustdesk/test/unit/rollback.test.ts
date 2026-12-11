@@ -1,3 +1,6 @@
+import pg from 'pg';
+import type { Dataset } from '../../src/domain/dataset.js';
+import { seedDataset } from '../../src/repositories/seed-repository.js';
 import { describe, expect, it } from 'vitest';
 import { rollbackAfter, type RollbackClient } from '../../src/repositories/rollback.js';
 
@@ -45,4 +48,41 @@ describe('rollbackAfter', () => {
     ).toBe(lost);
     expect(original.cause).toBe(first);
   });
+});
+
+/** A pool whose one client fails the statement after BEGIN, then fails the ROLLBACK too. */
+function failingPool() {
+  const original = new Error('statement failed');
+  const rollback = new Error('connection lost');
+  const released: unknown[] = [];
+  const client = {
+    query: (text: string) =>
+      text.startsWith('BEGIN')
+        ? Promise.resolve({ rows: [] })
+        : Promise.reject(text === 'ROLLBACK' ? rollback : original),
+    release: (err?: unknown) => {
+      released.push(err);
+    },
+  };
+  // A real pool that never dials: only its checkout is replaced.
+  const pool = Object.assign(new pg.Pool(), { connect: () => Promise.resolve(client) });
+  pool.on('error', () => undefined);
+  return { pool, original, rollback, released };
+}
+
+it('REQ-540: a seed whose rollback fails throws its own error and drops the client', async () => {
+  const { pool, original, rollback, released } = failingPool();
+  const empty: Dataset = {
+    customers: [],
+    orders: [],
+    tickets: [],
+    labels: new Map(),
+    tools: [],
+    evalCases: [],
+    kb: [],
+  };
+  const thrown: unknown = await seedDataset(pool, empty, 'test').catch((err: unknown) => err);
+  expect(thrown).toBe(original);
+  expect(original.cause).toBe(rollback);
+  expect(released).toEqual([rollback]);
 });

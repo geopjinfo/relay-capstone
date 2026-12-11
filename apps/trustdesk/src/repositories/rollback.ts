@@ -1,3 +1,4 @@
+// TrustDesk takes no workspace packages, so this is a copy of prism-lite's; change both together.
 /** The part of a pg client a rollback needs. */
 export interface RollbackClient {
   query(text: string): Promise<unknown>;

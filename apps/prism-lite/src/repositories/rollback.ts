@@ -1,3 +1,4 @@
+// TrustDesk keeps its own copy (it takes no workspace packages); change both together.
 /** The part of a pg client a rollback needs. */
 export interface RollbackClient {
   query(text: string): Promise<unknown>;
