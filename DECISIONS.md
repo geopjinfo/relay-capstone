@@ -8300,3 +8300,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** A sign-in is refused when its provider `auth_time` (or SAML AuthnInstant) is older than the strictest of the flow's `max_age`, the operator override and the current absolute lifetime, plus 60 seconds. A separate cold reviewer read 0204's definer function, the scoped deletes, the limit guards and both callbacks and signed them off on George's behalf; the Down-section finding was not taken, as Relay migrations are forward-only.
 - **Why:** `auth_time` comes from the provider's clock and is compared with ours, so a strict compare would refuse a sign-in the provider has just made when the clocks differ by seconds. One minute is the usual allowance and is small against lifetimes counted in hours.
 - **Trade-off:** A sign-in up to a minute past the current lifetime is accepted; the session it opens still expires on the current limits.
+
+## D-2675 Settings rows mirror the public runtime setting boundary
+- **Date:** 2026-12-11
+- **Decision:** `workspace_settings` keeps row-local CHECK constraints for the key's shape (lower-case snake case, at most 64 characters, as the contract's other keys), a 128-character writer id and a 2 KiB JSON text value. The constraints are installed `NOT VALID` and validated in the next migration so the table scan does not happen while the `ALTER TABLE` lock is held.
+- **Why:** the API already accepts only the public numeric setting keys and a 1 KiB write body. Bounding rows in Postgres stops a buggy or direct SQL writer from storing malformed keys, unbounded authors or blob-like values the API cannot serve.
+- **Sign-off:** a separate cold reviewer read 0205 and 0206 and their tests and signed off the SQL and locks on George's behalf, after 0206 gained its own `lock_timeout` and a test that the checks land NOT VALID and validate one migration later.
+- **Trade-off:** the key CHECK is a shape, not the list of registered keys, so a misspelt but well-formed key still stores; a list would make every new runtime setting need a migration, and the api already refuses unknown keys.

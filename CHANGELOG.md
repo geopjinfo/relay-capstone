@@ -32,6 +32,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Settings storage hardening (#252, REQ-430, D-2675): workspace settings now reject malformed keys, oversized values and overlong writers at the database boundary, and RLS refuses moving a setting row into another workspace.
 - The worker's log redaction list now matches the api's (REQ-021, D-2620): http node headers in a logged definition and a visitor's model key are redacted in worker logs too, and a test keeps the two lists equal.
 - One actor name and one session-workspace helper for api routes (REQ-790, D-2621): prompt, approval policy and retry policy versions now name the demo token `demo-token` like Git links, bindings and templates, and the seven copied `sessionWorkspace` and six `authorOf` helpers are one definition each, guarded by a test.
 - Session request limit in multi mode now covers the session-cookie routes outside the platform group (REQ-787, D-2625): org, org access, org SSO settings, account, access and provider linking routes count against the user's `session` bucket, so `/slugs/check` and the like are no longer unlimited for a signed-in user.

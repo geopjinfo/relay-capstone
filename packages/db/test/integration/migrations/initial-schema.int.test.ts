@@ -241,7 +241,28 @@ describe('initial migration', () => {
       '0202_recovery_inherited_tokens',
       '0203_recovery_inherited_tokens_backfill',
       '0204_session_policy_sweep',
+      '0205_workspace_settings_checks',
+      '0206_validate_workspace_settings_checks',
     ]);
+  });
+
+  it('REQ-430: workspace settings constraints reject malformed and oversized rows', async () => {
+    const base = `INSERT INTO workspace_settings (workspace_id, key, value, version, changed_by)
+                  VALUES ('ws_default', $1, $2, 1, $3)`;
+    await expect(db.pool.query(base, ['Not-A-Key', '1', 'usr_owner'])).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'workspace_settings_key_check',
+    });
+    await expect(db.pool.query(base, ['api_key', '1', 'u'.repeat(129)])).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'workspace_settings_changed_by_check',
+    });
+    await expect(
+      db.pool.query(base, ['api_key', JSON.stringify({ payload: 'x'.repeat(2050) }), 'usr_owner']),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'workspace_settings_value_size_check',
+    });
   });
 
   it('REQ-446: the validated API key scope constraint accepts new and original scopes and rejects unknown and empty scopes', async () => {
