@@ -5660,7 +5660,7 @@ apps/worker/test/integration/agent-step.int.test.ts > agent step in the worker >
 apps/worker/test/integration/agent-step.int.test.ts > agent step in the worker > REQ-286: only a worker declaring agent_step claims a run that holds an agent node
 apps/worker/test/integration/ai-cache.int.test.ts > exact-match cache opt-in in the worker (REQ-422 part one) > REQ-422: a worker without the ai_cache feature never claims the run; one with it asks the cache on the first call only, scoped to the workspace
 apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-416: a key service outage fails the attempt as secret_unavailable, transient, and nothing is called
-apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-416: a routed node is still held at AI_MODEL, so a budget below that hold stops it before any call
+apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-416, REQ-417: a routed node is held at least at AI_MODEL, so a budget below that hold stops it before any call
 apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-416: a routed step calls the route with the run key, pins the first version, and later calls send it
 apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-416: a run that already pinned a version keeps sending it, whatever the gateway answers
 apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-416: a sealed key copied in from another generation does not open: ai_run_key_missing
@@ -5668,7 +5668,7 @@ apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 pa
 apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-416: a worker without the run key resolver fails a routed attempt as transient secret_unavailable
 apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-416: node ids and route names like constructor are read as own entries only
 apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-416: with no run key the step fails ai_run_key_missing, permanently, and nothing is called
-apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-416: with per-node models on, a routed node calls its route and an unrouted node its pinned model, each held at what it calls
+apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-416: with per-node models on, a routed node calls its route and an unrouted node its pinned model, each held within budget
 apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-422: a routed call the gateway answers from its cache books cost 0 in the ledger, with its tokens
 apps/worker/test/integration/ai-routes.int.test.ts > routed ai steps (REQ-416 part three) > REQ-422: in an ai_cache workflow a routed first call asks with its workspace, never a repair, and a workflow without ai_cache never asks
 apps/worker/test/integration/airtable-find-update.int.test.ts > airtable find and update through the worker > REQ-473: a connection that doesn't allow api.airtable.com blocks a find too
