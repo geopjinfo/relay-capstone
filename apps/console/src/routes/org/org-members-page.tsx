@@ -27,6 +27,7 @@ import {
   useSlugState,
   type OrgMemberChange,
 } from '../../hooks/use-org-settings.js';
+import { SETTINGS_CARD } from '../settings-controls.js';
 
 const CONTROL = 'min-h-8 rounded-control border border-border-strong bg-surface px-2';
 const GRANTABLE: ReadonlyArray<Exclude<OrgRole, 'owner'>> = ['member', 'admin'];
