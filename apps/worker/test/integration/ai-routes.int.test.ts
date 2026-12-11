@@ -630,4 +630,54 @@ describe('routed ai steps (REQ-416 part three)', () => {
       await db.pool.query(`DELETE FROM ai_prices WHERE model = 'route-dearest'`);
     }
   });
+
+  it('REQ-416, REQ-417: an unrouted pinned node runs before a routed node fails the dearest hold', async () => {
+    await storeRunKey(1);
+    await db.pool.query(
+      `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
+       VALUES ('node-model-a', now() - interval '1 day', 1000000, 1000000, 'test'),
+              ('route-dearest-second', now() - interval '1 day', 1000000000, 1000000000, 'test')`,
+    );
+    seq += 1;
+    const def: WorkflowDefinition = {
+      ...routed(),
+      id: `wf_unrouted_then_routed_dearest_${String(seq)}`,
+      ai_routes: { second: 'smart' },
+    };
+    await db.pool.query(
+      `INSERT INTO ai_budgets (workspace_id, scope, workflow_id, limit_micros)
+       VALUES ('ws_default', 'workflow', $1, 100000)`,
+      [def.id],
+    );
+    try {
+      const nodeModels: NodeModels = {
+        byNode: new Map([[nodeModelKey(def.id, 'first'), 'node-model-a']]),
+        allowed: new Set(['alpha-small', 'node-model-a']),
+      };
+      const gateway = new Gateway('2');
+      const runId = await trigger(def);
+      await service(gateway, createLocalSecretCipher(KEK), true, {
+        nodeModels,
+        aiBudgets: { model: 'alpha-small', maxTokens: 256, timeoutMs: 15_000 },
+      }).runHandler(await claim(runId), ctx());
+      expect(
+        gateway.requests.map((r) => ({ model: r.model, routed: r.route !== undefined })),
+      ).toEqual([{ model: 'node-model-a', routed: false }]);
+      const run = await db.pool.query<{ status: string; error: unknown }>(
+        'SELECT status, error FROM runs WHERE id = $1',
+        [runId],
+      );
+      expect(run.rows[0]).toMatchObject({
+        status: 'failed',
+        error: { code: 'ai_budget_exceeded', node_id: 'second' },
+      });
+    } finally {
+      await db.pool.query('DELETE FROM ai_budgets');
+      await db.pool.query('DELETE FROM ai_budget_holds');
+      await db.pool.query('DELETE FROM ai_cost_ledger WHERE workflow_id = $1', [def.id]);
+      await db.pool.query(
+        `DELETE FROM ai_prices WHERE model IN ('node-model-a', 'route-dearest-second')`,
+      );
+    }
+  });
 });
