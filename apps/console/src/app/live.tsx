@@ -19,6 +19,7 @@ import { useActiveWorkspace } from '../hooks/use-org-settings.js';
 export interface Live {
   paused: boolean;
   feed: RunFeedStatus;
+  safetyPollStartedAt: number;
   setPaused: (paused: boolean) => void;
 }
 
@@ -67,6 +68,7 @@ export function LiveProvider(props: {
 }): JSX.Element {
   const [paused, setPausedState] = useState(false);
   const [feed, setFeed] = useState<RunFeedStatus>('connecting');
+  const [safetyPollStartedAt] = useState(() => Date.now());
   const cursor = useRef({ id: '' });
   const wasPaused = useRef(false);
   const { client } = useApi();
@@ -108,11 +110,24 @@ export function LiveProvider(props: {
       }
       pending.clear();
       if (ready.size > 0) {
-        void queryClient.invalidateQueries(
-          { predicate: (query) => ready.has(query) },
-          { cancelRefetch: false },
-        );
+        const predicate = (query: Query): boolean => ready.has(query);
+        if (document.visibilityState === 'hidden') {
+          void queryClient.invalidateQueries({ predicate, refetchType: 'none' });
+        } else {
+          void queryClient.invalidateQueries({ predicate }, { cancelRefetch: false });
+        }
       }
+    }
+
+    function reconcileVisible(): void {
+      if (document.visibilityState !== 'visible') return;
+      for (const query of cache.findAll({
+        type: 'active',
+        predicate: (query) => query.meta?.['polled'] === true && query.isStale(),
+      })) {
+        pending.add(query);
+      }
+      flush();
     }
 
     function schedule(target?: RunEventTarget): void {
@@ -135,6 +150,8 @@ export function LiveProvider(props: {
       flush();
     }
 
+    document.addEventListener('visibilitychange', reconcileVisible);
+
     if (cursorWorkspace.current !== workspace) {
       // Event ids belong to one workspace's stream, so the new one starts from now.
       cursorWorkspace.current = workspace;
@@ -152,6 +169,7 @@ export function LiveProvider(props: {
       stopped = true;
       stop();
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', reconcileVisible);
       if (pending.size > 0 || waiting.size > 0) {
         void queryClient.invalidateQueries({
           predicate: (query) => pending.has(query) || waiting.has(query),
@@ -165,12 +183,13 @@ export function LiveProvider(props: {
     () => ({
       paused,
       feed,
+      safetyPollStartedAt,
       setPaused: (next) => {
         setPausedState(next);
         if (!next) setFeed('connecting');
       },
     }),
-    [feed, paused],
+    [feed, paused, safetyPollStartedAt],
   );
   return <LiveContext value={live}>{props.children}</LiveContext>;
 }

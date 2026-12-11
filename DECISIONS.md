@@ -8496,3 +8496,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Why:** acceptance needs a session with a verified email (REQ-435), and local sessions never have one, so a local-only server issued tokens that could never be redeemed.
 - **Trade-off:** in multi mode an org with no SSO and no provider sign-in can still issue invitations that only a provider sign-in can accept, since that is known per person, not per server. The console's form doesn't yet explain the prerequisite before submitting; it shows the error message.
 - **Sign-off:** a separate cold reviewer read the owner-count and membership SQL, and the concurrent demotion test, at head 52ca4ff93, and signed off the SQL and locks on George's behalf (re-review: 0 blockers, 0 should-fix, 0 nits).
+
+## D-2680 The event stream opens with a heartbeat
+- **Date:** 2026-12-11
+- **Context:** REQ-253b, #244. The console now counts its SSE feed as healthy only after a recognised heartbeat or a valid event, so a proxy that sends the `200 text/event-stream` headers but buffers the body can't stop the polling. `GET /events` wrote its first heartbeat only after one heartbeat interval (15 s), so a run page on a healthy stream kept adaptive polling for those 15 s, and the console live browser test saw run reads in its quiet window.
+- **Decision:** the event stream service writes one `: ping` heartbeat as soon as a stream starts its timers: after any replay or reset frame and the buffered events, before the interval heartbeats. A write that fails closes the stream, as the interval heartbeat does.
+- **Why:** it keeps #244's rule (trust the feed only once bytes arrive) without the 15 s of extra polling on every healthy connection. A buffering proxy holds this ping back too, so that case still polls, which is the point.
+- **Trade-off:** one extra small write per stream open. Tests that count a stream's writes now count the opening heartbeat as its own write.

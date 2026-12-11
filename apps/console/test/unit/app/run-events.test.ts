@@ -172,6 +172,19 @@ describe('run feed', () => {
     }
   });
 
+  it('REQ-253b: headers alone keep adaptive polling until the stream proves healthy', async () => {
+    const feed = setup(() => stream().response);
+    const stop = feed.start();
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(feed.onStatus).not.toHaveBeenCalledWith('streaming');
+      await vi.advanceTimersByTimeAsync(44_999);
+      expect(feed.onStatus).not.toHaveBeenCalledWith('streaming');
+    } finally {
+      stop();
+    }
+  });
+
   it('REQ-253b: three quick stream failures trigger polling, even with successful headers', async () => {
     const feed = setup(() => {
       const connection = stream('retry: 3000\n\n');
@@ -263,7 +276,8 @@ describe('run feed', () => {
       expect(next.cancel).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(3_000);
       expect(feed.calls).toHaveLength(3);
-      expect(feed.onStatus).toHaveBeenLastCalledWith('streaming');
+      expect(feed.onStatus).toHaveBeenCalledWith('streaming');
+      expect(feed.onStatus).toHaveBeenLastCalledWith('connecting');
     } finally {
       stop();
     }
@@ -350,6 +364,7 @@ describe('run feed ownership', () => {
     unscoped.onmessage = onUnscoped;
     try {
       expect(follower.onStatus).toHaveBeenLastCalledWith('polling');
+      first.send(': ping\n\n');
       await vi.waitFor(() => {
         expect(follower.onStatus).toHaveBeenLastCalledWith('streaming');
       });
