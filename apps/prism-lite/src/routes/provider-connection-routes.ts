@@ -37,7 +37,12 @@ interface ConnectionAdmin {
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
 const Workspace = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/);
-const SqlState = z.object({ code: z.string().regex(/^[0-9A-Z]{5}$/) });
+// pg's DatabaseError shape: a bare five-letter code could be a Node errno such as EPIPE.
+const SqlState = z.object({
+  code: z.string().regex(/^[0-9A-Z]{5}$/),
+  severity: z.string(),
+  routine: z.string(),
+});
 const ClientStatus = z.object({
   statusCode: z.union([z.literal(400), z.literal(413), z.literal(415)]),
 });

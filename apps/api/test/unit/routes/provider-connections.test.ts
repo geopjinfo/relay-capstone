@@ -328,7 +328,9 @@ describe('provider connection permission', () => {
     const lines: string[] = [];
     const connection = vi.fn<
       (workspaceId: string, request: ConnectionRequest) => Promise<ConnectionAnswer>
-    >(() => Promise.resolve(answers.shift() ?? { kind: 'unavailable', reason: 'test_default' }));
+    >(() =>
+      Promise.resolve(answers.shift() ?? { kind: 'unavailable', reason: 'upstream_timeout' }),
+    );
     const app = buildApi(
       loadApiConfig({
         NODE_ENV: 'test',
@@ -361,6 +363,8 @@ describe('provider connection permission', () => {
       const bad: ConnectionAnswer[] = [
         { kind: 'unavailable', reason: 'upstream_network' },
         { kind: 'ok', body: { breaker: 'yes', leaked: 'gateway detail' } },
+        // Any other answer kind is logged as itself, not as a bad shape (#1279).
+        { kind: 'rotation_in_progress' },
       ];
       for (const answer of bad) {
         answers.push(answer);
@@ -375,7 +379,7 @@ describe('provider connection permission', () => {
       );
       expect(
         unavailable.map((l) => z.object({ reason: z.string() }).parse(JSON.parse(l)).reason),
-      ).toEqual(['upstream_network', 'unexpected_shape']);
+      ).toEqual(['upstream_network', 'unexpected_shape', 'rotation_in_progress']);
 
       const calls = connection.mock.calls.length;
       const demo = await read({ authorization: `Bearer ${demoToken}` });
