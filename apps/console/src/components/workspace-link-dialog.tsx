@@ -3,6 +3,7 @@ import type { SwitcherOrg, SwitcherWorkspace } from '@relay/contract';
 import type { JSX } from 'react';
 import type { WorkspaceMatch } from '../app/workspace-address.js';
 import { buttonClass } from './button.js';
+import { DIALOG_BACKDROP, dialogPopup } from './dialog-frame.js';
 
 /** Asks before a link to another workspace moves this tab there (REQ-731, D-2500). */
 export function WorkspaceLinkDialog(props: {
@@ -22,11 +23,8 @@ export function WorkspaceLinkDialog(props: {
       }}
     >
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 scrim scrim-fade" />
-        <AlertDialog.Popup
-          finalFocus={false}
-          className="overlay-spring fixed top-1/2 left-1/2 grid max-h-[calc(100vh-2rem)] w-[32rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-y-auto rounded-dialog border border-border-strong bg-surface p-4 text-fg"
-        >
+        <AlertDialog.Backdrop className={DIALOG_BACKDROP} />
+        <AlertDialog.Popup finalFocus={false} className={dialogPopup({ width: 'md' })}>
           <AlertDialog.Title className="m-0 text-base">Open this workspace?</AlertDialog.Title>
           <AlertDialog.Description className="m-0 text-sm text-fg-muted">
             This link is for {workspaceName} in {orgName}. You're in {props.current.workspace.name}.
