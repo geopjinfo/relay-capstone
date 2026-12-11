@@ -409,6 +409,62 @@ describe('org import refuses a bundle that reaches outside its org (REQ-769)', (
     }
   });
 
+  it("REQ-769: a row keyed to another org beside this org's workspace is refused", async () => {
+    const db = await createTestDatabase();
+    try {
+      const seeded = await seedTwoTenants(db.pool, { a: 'fresh' });
+      await db.pool.query(
+        `INSERT INTO jobs (run_id, workspace_id, state) VALUES ($1, $2, 'ready')
+         ON CONFLICT (run_id) DO NOTHING`,
+        [seeded.a.runId, seeded.a.workspaceId],
+      );
+      const saved = await bundleOf(db, seeded.a.orgId);
+      await db.pool.query(
+        `INSERT INTO org_suspensions (org_id, reason, suspended_by) VALUES ($1, 'restore', 'test')`,
+        [seeded.a.orgId],
+      );
+      const otherB = await contentOf(db, seeded.b.orgId);
+      const rekeyed = withRows(saved, 'jobs', (rows) =>
+        rows.map((r) => ({ ...r, org_id: seeded.b.orgId, workspace_id: seeded.a.workspaceId })),
+      );
+      expect(rekeyed.some((l) => l.startsWith('{"t":"jobs",'))).toBe(true);
+      await expect(load(db, rekeyed, 'replace')).rejects.toThrow(/another org/);
+      expect(await contentOf(db, seeded.b.orgId)).toEqual(otherB);
+    } finally {
+      await db.drop();
+    }
+  });
+
+  it("REQ-769: an org redirect holding another org's live redirect is refused", async () => {
+    const db = await createTestDatabase();
+    try {
+      const seeded = await seedTwoTenants(db.pool, { a: 'fresh' });
+      const saved = await bundleOf(db, seeded.a.orgId);
+      await db.pool.query(
+        `INSERT INTO org_suspensions (org_id, reason, suspended_by) VALUES ($1, 'restore', 'test')`,
+        [seeded.a.orgId],
+      );
+      await db.pool.query(
+        `INSERT INTO slug_redirects (org_id, kind, old_slug, expires_at)
+         VALUES ($1, 'org', 'b-old-name', now() + interval '30 days')`,
+        [seeded.b.orgId],
+      );
+      const redirect = withRows(saved, 'slug_redirects', (rows) => [
+        ...rows,
+        {
+          org_id: seeded.a.orgId,
+          kind: 'org',
+          old_slug: 'b-old-name',
+          target_workspace: null,
+          expires_at: '2999-01-01T00:00:00+00:00',
+        },
+      ]);
+      await expect(load(db, redirect, 'replace')).rejects.toThrow(/another org's address/);
+    } finally {
+      await db.drop();
+    }
+  });
+
   it('REQ-769: a step mid-dispatch that claims evidence is refused', async () => {
     const other = await createTestDatabase();
     try {
@@ -531,6 +587,93 @@ describe('org import checks the stream itself (REQ-769)', () => {
         ),
       ).toBe(0);
     } finally {
+      await db.drop();
+    }
+  });
+});
+
+/** A copy of the bundle's first project, under a new id and parent, never the default. */
+function projectLike(
+  rows: readonly Record<string, unknown>[],
+  id: string,
+  parentId: string | null,
+): Record<string, unknown> {
+  return { ...rows[0], id, name: id, parent_id: parentId, is_default: false };
+}
+
+describe('org import checks what the triggers would have (REQ-769)', () => {
+  it('REQ-769: a project tree that loops is refused', async () => {
+    const other = await createTestDatabase();
+    try {
+      const looped = withRows(lines, 'projects', (rows) => [
+        ...rows,
+        projectLike(rows, 'prj_loop_a', 'prj_loop_b'),
+        projectLike(rows, 'prj_loop_b', 'prj_loop_a'),
+      ]);
+      await expect(load(other, looped)).rejects.toThrow(/loop or nest/);
+      expect(
+        await count(other, 'SELECT count(*) FROM organizations WHERE id = $1', [tenants.a.orgId]),
+      ).toBe(0);
+    } finally {
+      await other.drop();
+    }
+  });
+
+  it('REQ-769: projects nested six deep are refused', async () => {
+    const other = await createTestDatabase();
+    try {
+      const deep = withRows(lines, 'projects', (rows) => [
+        ...rows,
+        ...Array.from({ length: 6 }, (_, i) =>
+          projectLike(rows, `prj_deep_${String(i + 1)}`, i === 0 ? null : `prj_deep_${String(i)}`),
+        ),
+      ]);
+      await expect(load(other, deep)).rejects.toThrow(/loop or nest/);
+      expect(
+        await count(other, 'SELECT count(*) FROM organizations WHERE id = $1', [tenants.a.orgId]),
+      ).toBe(0);
+    } finally {
+      await other.drop();
+    }
+  });
+
+  it("REQ-769: each org_imported row names the source's last seal for its workspace", async () => {
+    const db = await createTestDatabase();
+    const other = await createTestDatabase();
+    try {
+      const seeded = await seedTwoTenants(db.pool, { a: 'fresh' });
+      await db.pool.query(
+        `INSERT INTO audit_seals (workspace_id, seq, tx_from, tx_to, event_count, first_id, last_id,
+                                  prev_hash, hash)
+         VALUES ($1, 1, '1', '2', 1, 1, 1, NULL, decode(repeat('ab', 32), 'hex')),
+                ($1, 2, '2', '3', 1, 2, 2, decode(repeat('ab', 32), 'hex'),
+                 decode(repeat('cd', 32), 'hex'))`,
+        [seeded.a.workspaceId],
+      );
+      const saved = await bundleOf(db, seeded.a.orgId);
+      const header = z
+        .looseObject({
+          audit_heads: z.array(
+            z.object({ workspace_id: z.string(), seq: z.number(), hash: z.string() }),
+          ),
+        })
+        .parse(JSON.parse(saved[0] ?? '{}'));
+      const head = header.audit_heads.find((h) => h.workspace_id === seeded.a.workspaceId);
+      expect(head).toEqual({
+        workspace_id: seeded.a.workspaceId,
+        seq: 2,
+        hash: 'cd'.repeat(32),
+      });
+      await load(other, saved);
+      const imported = await other.pool.query<{ summary: Record<string, unknown> }>(
+        `SELECT summary FROM audit_events
+          WHERE action = 'org_imported' AND target_id = $1 AND workspace_id = $2`,
+        [seeded.a.orgId, seeded.a.workspaceId],
+      );
+      expect(imported.rows).toHaveLength(1);
+      expect(imported.rows[0]?.summary.source_seal).toEqual({ seq: 2, hash: 'cd'.repeat(32) });
+    } finally {
+      await other.drop();
       await db.drop();
     }
   });

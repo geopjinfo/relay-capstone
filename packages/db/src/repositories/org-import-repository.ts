@@ -244,8 +244,6 @@ async function loadRows(
   );
 }
 
-// The export never writes a blank line, and every line counts toward the checksum, so a blank
-// one means the file was edited.
 /**
  * Refuses a row that belongs to another org: its org key must be the bundle's org, and each
  * workspace it names is noted and checked against the org's workspaces once all rows are in.
@@ -279,16 +277,14 @@ async function checkConfined(
   }
   if (table.hasOrgId) {
     // Where a row has both keys, a null org key is allowed only beside a workspace key.
-    const orphan = table.hasWorkspaceId ? ' AND r.workspace_id IS NULL' : '';
+    const keyed = table.hasWorkspaceId
+      ? ' AND (r.org_id IS NOT NULL OR r.workspace_id IS NULL)'
+      : '';
     const other = await db.query(
-      `SELECT 1 FROM ${from}
-        WHERE r.org_id IS DISTINCT FROM $2 AND (r.org_id IS NOT NULL${orphan}) LIMIT 1`,
+      `SELECT 1 FROM ${from} WHERE r.org_id IS DISTINCT FROM $2${keyed} LIMIT 1`,
       [rows, orgId],
     );
-    const nulls = table.hasWorkspaceId
-      ? { rowCount: 0 }
-      : await db.query(`SELECT 1 FROM ${from} WHERE r.org_id IS NULL LIMIT 1`, [rows]);
-    if ((other.rowCount ?? 0) > 0 || (nulls.rowCount ?? 0) > 0) {
+    if ((other.rowCount ?? 0) > 0) {
       throw new OrgImportError(`bundle has a ${table.name} row of another org`);
     }
   }
@@ -305,8 +301,8 @@ async function checkConfined(
 /**
  * The checks the triggers that were off would have made on a row-by-row load, and that a hand
  * edited bundle could break: every workspace a row names is the org's own, the project tree
- * has no loop and nests at most five deep, every workflow has its project and slug, and no
- * step mid-dispatch carries evidence.
+ * has no loop and nests at most five deep, and no step mid-dispatch carries evidence. (A
+ * workflow's project and slug are NOT NULL columns, which hold with triggers off.)
  */
 async function checkInvariants(db: pg.ClientBase, orgId: string): Promise<void> {
   const stray = await db.query<{ id: string }>(
@@ -333,14 +329,6 @@ async function checkInvariants(db: pg.ClientBase, orgId: string): Promise<void> 
   );
   if ((tree.rowCount ?? 0) > 0) {
     throw new OrgImportError('bundle projects loop or nest more than five deep');
-  }
-  const workflows = await db.query(
-    `SELECT 1 FROM workflows f JOIN workspaces w ON w.id = f.workspace_id AND w.org_id = $1
-      WHERE f.project_id IS NULL OR f.slug IS NULL LIMIT 1`,
-    [orgId],
-  );
-  if ((workflows.rowCount ?? 0) > 0) {
-    throw new OrgImportError('bundle has a workflow without its project or slug');
   }
   // A step mid-dispatch can't arrive already proven to have had no effect: that evidence is
   // only ever recorded by the worker that dispatched it.
@@ -373,6 +361,8 @@ async function checkInvariants(db: pg.ClientBase, orgId: string): Promise<void> 
   }
 }
 
+// The export never writes a blank line, and every line counts toward the checksum, so a blank
+// one means the file was edited.
 async function* bundleLines(lines: AsyncIterable<string>): AsyncGenerator<string> {
   for await (const line of lines) {
     if (line === '') throw new OrgImportError('bundle has a blank line');
