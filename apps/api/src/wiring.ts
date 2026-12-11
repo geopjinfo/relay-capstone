@@ -273,8 +273,7 @@ import {
 import { createTeamsActivityService } from './services/teams-activity-service.js';
 import { createTeamsPressService, type TeamsPress } from './services/teams-press-service.js';
 import { inDefaultWorkspace, inWorkspaceOf } from './tenancy/inbound.js';
-import { fail } from './services/result.js';
-import type { AuthTrail } from './lib/audit-source.js';
+import { inboundInvites } from './tenancy/inbound-invites.js';
 import { createTeamsLinkService } from './services/teams-link-service.js';
 import { createDemoController } from './controllers/demo-controller.js';
 import { createTeamsLinkController } from './controllers/teams-link-controller.js';
@@ -459,7 +458,7 @@ import { createMembersController } from './controllers/members-controller.js';
 import { createOrgController } from './controllers/org-controller.js';
 import { createOrgSsoController } from './controllers/org-sso-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
-import { createMembersService, type MembersService } from './services/members-service.js';
+import { createMembersService } from './services/members-service.js';
 import { createOrgService } from './services/org-service.js';
 import { createOrgSsoService } from './services/org-sso-service.js';
 import { createTxtResolver, type TxtLookup } from './lib/dns-txt.js';
@@ -3567,7 +3566,9 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ]
         : []),
-      ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
+      ...(membersController === undefined
+        ? []
+        : [inviteAcceptanceRoute(membersController, eventsDep)]),
       ...slack.open,
       ...teams.open,
       // Stripe's webhook (REQ-771): the database function owns every write it makes.
@@ -4280,23 +4281,5 @@ function guardDatabase<T extends object>(target: T, message: string): T {
 }
 
 const sha256 = (token: string): Buffer => createHash('sha256').update(token).digest();
-
-/**
- * Multi mode (REQ-713 part two): an invitation's token names its workspace. The person accepting
- * isn't a member yet, so the route can't take the workspace from their session.
- */
-function inboundInvites(service: MembersService, db: Kysely<Database>): MembersService {
-  if (tenancyMode() !== 'multi') return service;
-  const lookup = createTenantLookupRepository(db);
-  return {
-    ...service,
-    accept: inWorkspaceOf(
-      ([, token]) => lookup.workspaceOfInvite(sha256(token)),
-      (session: string, token: string, trail: AuthTrail) => service.accept(session, token, trail),
-      // A token found in no workspace, or in two, names neither: refuse it rather than guess.
-      () => fail('not_found', 'Invitation is invalid or expired'),
-    ),
-  };
-}
 
 type SignupCaptcha = NonNullable<SignupGuardDeps['captcha']>;

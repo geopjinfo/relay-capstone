@@ -12,8 +12,11 @@ import {
   WorkspaceMembers,
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
+import { ERROR_STATUS } from '../controllers/error-map.js';
 import { toErrorResult } from '../controllers/http-result.js';
 import type { createMembersController } from '../controllers/members-controller.js';
+import { sessionCookieSent, sessionTokenFrom } from '../lib/session-token.js';
+import type { SecurityEventSink } from '../observability/security-events.js';
 import { actorOf, csrfHeaderOk } from './auth-prehandler.js';
 import { auditSourceFor, authTrailFor } from './audit-source.js';
 import { SMALL_BODY_BYTES } from './body-limits.js';
@@ -100,8 +103,14 @@ export function membersRoutes(controller: MembersController): RouteRegistrar {
   };
 }
 
-/** Acceptance verifies a session directly because its user may have no workspace role yet. */
-export function inviteAcceptanceRoute(controller: MembersController): RouteRegistrar {
+/**
+ * Acceptance verifies a session directly because its user may have no workspace role yet, so it
+ * records its own auth failures as the platform hook does for other routes (REQ-216).
+ */
+export function inviteAcceptanceRoute(
+  controller: MembersController,
+  opts: { readonly events?: SecurityEventSink } = {},
+): RouteRegistrar {
   return (app) => {
     app.post(
       '/workspace/invites/accept',
@@ -109,7 +118,13 @@ export function inviteAcceptanceRoute(controller: MembersController): RouteRegis
         bodyLimit: SMALL_BODY_BYTES,
         onRequest(req, reply, done) {
           void reply.header('cache-control', 'private, no-store');
-          if (req.headers.authorization !== undefined || !csrfHeaderOk(req)) {
+          if (req.headers.authorization !== undefined) {
+            opts.events?.record(req, 'bearer_rejected', { reason: 'invite_accept' });
+            sendResult(reply, acceptDenied);
+            return;
+          }
+          if (!csrfHeaderOk(req)) {
+            opts.events?.record(req, 'csrf_rejected', { reason: 'invite_accept' });
             sendResult(reply, acceptDenied);
             return;
           }
@@ -123,14 +138,21 @@ export function inviteAcceptanceRoute(controller: MembersController): RouteRegis
         },
       },
       async (req, reply) => {
-        return sendResult(
-          reply,
-          await controller.accept({
-            cookie: req.headers.cookie,
-            token: req.body.token,
-            trail: authTrailFor(req),
-          }),
-        );
+        const result = await controller.accept({
+          cookie: req.headers.cookie,
+          token: req.body.token,
+          trail: authTrailFor(req),
+        });
+        const cookie = req.headers.cookie;
+        // No cookie at all is a plain 401 and no event, as in the platform hook.
+        if (result.status === ERROR_STATUS.unauthorized && sessionCookieSent(cookie)) {
+          opts.events?.record(req, 'session_rejected', {
+            reason: sessionTokenFrom(cookie) === null ? 'malformed_cookie' : 'no_active_session',
+          });
+        } else if (result.status === ERROR_STATUS.forbidden) {
+          opts.events?.record(req, 'session_forbidden', { reason: 'invite_email_unverified' });
+        }
+        return sendResult(reply, result);
       },
     );
   };

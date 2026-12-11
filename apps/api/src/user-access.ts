@@ -57,13 +57,15 @@ async function run(): Promise<number> {
     { onIdleClientError: () => undefined },
   );
   const db = createDb(pool);
+  // One workspace for every repository: a removal and its invitation revoke must match.
+  const scope = DEFAULT_SCOPE;
   try {
     const service = createAccessAdminService({
       uow: createUnitOfWork(db, (ex) => ({
         users: createUserRepository(ex),
-        access: createAccessRepository(ex, DEFAULT_SCOPE),
-        members: createMembersRepository(ex, DEFAULT_SCOPE),
-        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        access: createAccessRepository(ex, scope),
+        members: createMembersRepository(ex, scope),
+        audit: createAuditRepository(ex, scope),
       })),
     });
     const res =
