@@ -177,7 +177,7 @@ export {
   type TemplateError,
   type TemplateScope,
 } from './templates/resolve.js';
-export { DEFAULT_REDACTION } from './templates/redaction.js';
+export { DEFAULT_REDACTION, REDACTION_PATTERNS, scrubText } from './templates/redaction.js';
 export { concurrencyKeyText } from './queue/concurrency-key.js';
 export {
   assertRunTransition,

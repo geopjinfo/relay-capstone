@@ -168,6 +168,8 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
   it('REQ-287: a 2-of-M gate records the first approve as a vote and decides on the second', async () => {
     const [a, b] = [await member(h, 'approver'), await member(h, 'approver')];
     const policy = await putPolicy(2);
+    // REQ-790: a demo-token write names its author the way every other version does (D-2621).
+    expect(policy.created_by).toBe('demo-token');
     const { approvalId } = await pendingApproval(h);
 
     const first = await decide(a.headers, approvalId, 'approve', { comment: 'looks fine' });

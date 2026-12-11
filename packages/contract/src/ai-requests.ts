@@ -119,7 +119,8 @@ export type AiCapture = z.infer<typeof AiCapture>;
 export const AiCaptureUpdate = z
   .strictObject({
     enabled: z.boolean().optional(),
-    retention_days: z.int().min(1).max(90).optional().describe('1 to 90'),
+    // The gateway keeps up to 90; Relay's policy is at most 30 (REQ-424).
+    retention_days: z.int().min(1).max(30).optional().describe('1 to 30'),
   })
   .refine((b) => b.enabled !== undefined || b.retention_days !== undefined, {
     error: 'give enabled, retention_days or both',
