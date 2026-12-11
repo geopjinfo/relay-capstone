@@ -79,13 +79,14 @@ export function workflowStatsRoutes(controller: StatsController): RouteRegistrar
         },
       },
       async (req, reply) => {
-        const { from, to, workflowId } = req.query;
+        const { from, to, workflowId, hourly } = req.query;
         return sendResult(
           reply,
           await controller.byWorkflow({
             ...(from === undefined ? {} : { from }),
             ...(to === undefined ? {} : { to }),
             ...(workflowId === undefined ? {} : { workflowId }),
+            ...(hourly === 'true' ? { hourly: true } : {}),
           }),
         );
       },

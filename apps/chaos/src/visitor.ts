@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Logger } from 'pino';
-import { killOutcome, type GateClient, type Queryable } from './controller.js';
+import { killOutcome, type GateClient, type LeaseHolder, type Queryable } from './controller.js';
 import type { EmailRelay } from './email-outage.js';
 import { send } from './http.js';
 
@@ -105,6 +105,7 @@ export interface VisitorOptions {
   /** Whether this token belongs to a live visitor. */
   readonly isVisitor: (tokenHash: Buffer) => Promise<boolean>;
   readonly leaseOwnerOf: (runId: string) => Promise<string | null>;
+  readonly leaseHolders: () => Promise<LeaseHolder[]>;
   /** The kill switch; without one (a host with no Docker socket) there is no kill route. */
   readonly gate?: GateClient;
   readonly ledger: () => Promise<LedgerCounts>;
@@ -125,6 +126,14 @@ const tokenHashOf = (header: string | undefined): Buffer | null => {
   return VISITOR_TOKEN.test(token) ? createHash('sha256').update(token).digest() : null;
 };
 
+type LastKill = {
+  readonly run_id: string;
+  readonly worker: string;
+  readonly at: string;
+};
+
+const shortWorker = (owner: string): string => owner.split(':')[0] ?? '';
+
 /**
  * The chaos demo's visitor routes (REQ-490), behind the demo edge at `/chaos/demo/*`: a trial
  * visitor kills the worker holding its own run, and reads the demo's counters. Kills are counted
@@ -132,6 +141,7 @@ const tokenHashOf = (header: string | undefined): Buffer | null => {
  */
 export function createVisitorRoutes(opts: VisitorOptions) {
   let kills = 0;
+  const lastKills = new Map<string, LastKill>();
   const allow = opts.allow ?? visitorLimiter();
   return async function handle(
     req: IncomingMessage,
@@ -174,12 +184,36 @@ export function createVisitorRoutes(opts: VisitorOptions) {
           : { email_down_until: down == null ? null : new Date(down).toISOString() };
       const resetting =
         opts.ordersResetting === undefined ? {} : { orders_resetting: opts.ordersResetting() };
-      // Said only when there is no switch, so the page can leave its button out (D-1714).
-      const kill = opts.gate === undefined ? { kill_available: false } : {};
+      let workers: { readonly workers: LeaseHolder[] } | object = {};
+      let killStats: object;
+      if (opts.gate === undefined) {
+        // Said only when there is no switch, so the page can leave its button out (D-1714).
+        killStats = { kill_available: false };
+      } else {
+        try {
+          workers = { workers: await opts.leaseHolders() };
+        } catch (err) {
+          opts.log.warn({ err }, 'worker lease holders unreadable');
+        }
+        const killed = lastKills.get(hash.toString('hex')) ?? null;
+        if (killed === null) {
+          killStats = { last_kill: null };
+        } else {
+          let taken: string | null = null;
+          try {
+            const owner = await opts.leaseOwnerOf(killed.run_id);
+            const current = owner === null ? null : shortWorker(owner);
+            taken = current !== null && current !== killed.worker ? current : null;
+          } catch (err) {
+            opts.log.warn({ err, run_id: killed.run_id }, 'last killed run lease unreadable');
+          }
+          killStats = { last_kill: { ...killed, taken_over_by: taken } };
+        }
+      }
       send(
         res,
         200,
-        { kills, ...counts, ...email, ...resetting, ...kill },
+        { kills, ...counts, ...email, ...resetting, ...workers, ...killStats },
         { 'cache-control': 'no-store' },
       );
       return;
@@ -232,10 +266,15 @@ export function createVisitorRoutes(opts: VisitorOptions) {
       return;
     }
     // WORKER_ID defaults to hostname:pid:random, and a container's hostname is its short id.
-    const result = await gate.kill(owner.split(':')[0] ?? '');
+    const worker = shortWorker(owner);
+    const result = await gate.kill(worker);
     const outcome = killOutcome(result);
     if (outcome === 'killed') {
       kills += 1;
+      const key = hash.toString('hex');
+      lastKills.delete(key);
+      lastKills.set(key, { run_id: runId, worker, at: new Date().toISOString() });
+      if (lastKills.size > 1000) lastKills.delete(lastKills.keys().next().value ?? '');
       opts.log.warn({ run_id: runId }, 'a visitor killed the worker holding its run');
       send(res, 202, { run_id: runId });
     } else if (outcome === 'too_soon') {

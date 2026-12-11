@@ -1234,6 +1234,7 @@ Depends on REQ-237. Decision D-1140.
 - Publish and Roll back each open a confirm naming the workflow, what will serve and that started runs keep their version; a rollback while the draft has changed says the draft is replaced and is styled destructive. Nothing is sent until the confirm's button is pressed, and Cancel or Escape returns focus to the button that opened it. On success the page announces what serves now, reads the history and diff again and moves focus to the Versions heading; a refusal (such as a viewer's 403) shows the api's error and leaves focus on the button. If the history then fails to read again, its error shows and Roll back waits for a good read. The audit history (REQ-257) stays below.
 - The workflows list and workflow page follow the app preview (D-2354). The list's eyebrow counts the loaded workflows and how many are published (after the project's name in a project), From a template and New workflow are buttons, the project tree stands in a column beside the list from 64rem of page width (a row above it narrower), and the filter, the table and Load more sit in one "Matching workflows" panel with the shown count; each row leads with a workflow tile and its name in medium weight. The signed-in workflow page frames the graph (with Open in builder and the description under it) and the nodes table as titled panels.
 - The signed-in workflow page reads as the app preview's overview (D-2357): a section strip under the fact strip (Overview, Runs to the filtered runs list, then Versions and Audit history, which move focus to their sections further down), and under the graph a Recent runs panel (the six newest runs: status, run, started, duration, and a link to all of them) beside a Trigger panel (the webhook URL to copy and the X-Relay-Secret header, or the trigger API call, with an example request that reads the secret from `$RELAY_SECRET`).
+- `GET /stats/workflows?hourly=true` adds `hourly: { total, failed }` to each row: runs created and runs failed in each started hour of the window, oldest first, zeros included, read in the same statement as the row's other numbers. With `hourly` the window is at most 48 hours, else a 400 `invalid_request`; without it the rows are unchanged (D-2362).
 
 ### REQ-248 Overview (v2 Should, G4b)
 - For a signed-in session only (D-412): its home `#/` is the overview, linked first in the nav as "Overview", and sign-in lands there. A token tab's `#/` stays v1's workflows list and its nav stays v1's, markup and calls unchanged.
@@ -3331,6 +3332,7 @@ Depends on REQ-430 and REQ-435. Decision D-930.
 - The owner can pick a showcase or blank workflow to finish setup.
 - The owner can skip setup and resume from the last saved step. Completion suppresses the first-run prompt for the workspace.
 - The wizard shows a four-step strip (Workspace name, Check sign-in, Invite teammates, Choose a workflow) as an ordered list with the current step marked; done steps are filled and the current one fills as it opens. Each step slides 16 px in from the right. Reduced motion shows both at once.
+- After the first step the wizard offers Back. `PUT /workspace/setup` takes `{action: "back"}` and moves setup one step back, keeping the saved name; it is refused with 409 on the first step, while setup is paused and once it is complete. A step reached by Back slides in from the left.
 
 ### REQ-432 Admin shell and navigation (v2 Must, G9, size M)
 
@@ -5345,6 +5347,7 @@ Part one (D-1600) is the kill switch a trial visitor can reach; part two puts it
 Part two (D-1601) is the panel on the Try page.
 - `#/try` asks `GET /chaos/demo/stats` once with the visitor token. A 404 means the server has no chaos demo: the page asks no more and shows nothing new. Otherwise it shows a "Crash test" section with the four counters and a plain-words account of what a kill does, refreshed every 5 s.
 - A selected run gets a Kill worker button, enabled only while the run is `running`. A kill says the other worker takes over in about 10 s; each refusal (`not_leased`, `too_soon` with its wait, `rate_limited`, `worker_not_killable`) gets its own sentence, and anything else the usual error banner.
+- The crash test shows each worker holding runs, marks the worker a visitor killed, and names the worker that took their run over.
 - The visitor routes answer errors in the api's `{ error: { code, message } }` shape, so the console reads them like any api answer, and a lapsed token's 401 ends the visit as it does on the trial api.
 - The counters are KPI tiles (label over a large mono number). A tile whose number changes flashes once (none under reduced motion); the duplicates tile is green at 0 and red above it, and its label and number say the same without the colour.
 

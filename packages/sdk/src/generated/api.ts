@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 9c34597e3a2a11a432433aa9c09e5c1f45dcf5eb9cad6d8facabd40fdc65c9dc, body cba1c336f0e7de7122d655c53908930703010863ff4e978db00fbc79280d3ad2.
+// Stamp: source d1af8701e539a20906cc0056094f9ccf9b5c55013c144beec520cd6eb2e69bda, body d9dbfa9af9c20cfb3dc8eaf6121c9d3ac4a44ff7424d6807ad84879c8a302e3a.
 
 export interface paths {
   '/account': {
@@ -304953,6 +304953,8 @@ export interface paths {
         query?: {
           /** @description Window start, inclusive; default 24 hours before to */
           from?: string & (unknown & unknown);
+          /** @description Add each row's runs per hour of the window; the window is then at most 48 hours */
+          hourly?: 'true';
           /** @description Window end, exclusive; default now */
           to?: string & (unknown & unknown);
           /** @description Only this workflow; default every workflow with a run in the window */
@@ -304979,6 +304981,13 @@ export interface paths {
                 duration_ms: {
                   p50: number | null;
                   p95: number | null;
+                };
+                /** @description With hourly=true: one entry per started hour of the window, from `from` (REQ-250) */
+                hourly?: {
+                  /** @description Of those, the ones that failed */
+                  failed: number[];
+                  /** @description Runs created in each hour, oldest first */
+                  total: number[];
                 };
                 /** Format: date-time */
                 last_run_at: string;
@@ -441220,6 +441229,11 @@ export interface paths {
             | {
                 /** @enum {string} */
                 action: 'continue';
+                version: number;
+              }
+            | {
+                /** @enum {string} */
+                action: 'back';
                 version: number;
               }
             | {

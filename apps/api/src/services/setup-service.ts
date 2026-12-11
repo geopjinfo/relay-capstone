@@ -70,6 +70,13 @@ function starter(choice: WorkflowChoice): WorkflowDefinition {
   };
 }
 
+// Back keeps the saved name, so the first step shows what was typed (D-2389).
+const PREVIOUS: Partial<Record<SetupState['step'], SetupState['step']>> = {
+  sign_in: 'name',
+  invite: 'sign_in',
+  workflow: 'invite',
+};
+
 function advance(state: SetupState, write: SetupWrite): SetupState | null {
   if (state.step === 'complete') return null;
   if (state.paused) return write.action === 'resume' ? { ...state, paused: false } : null;
@@ -86,6 +93,10 @@ function advance(state: SetupState, write: SetupWrite): SetupState | null {
       return state.step === 'invite' ? { ...state, step: 'workflow' } : null;
     case 'finish':
       return state.step === 'workflow' ? { ...state, step: 'complete' } : null;
+    case 'back': {
+      const step = PREVIOUS[state.step];
+      return step === undefined ? null : { ...state, step };
+    }
   }
 }
 

@@ -59,6 +59,8 @@ export function EnabledSetup({
   children: ReactNode;
 }): JSX.Element {
   const router = useRouter();
+  // Which way the last move went, so the next step slides in from that side.
+  const [back, setBack] = useState(false);
   const { status, change } = useWorkspaceSetup(session.user.id, (workflowId) => {
     void router.navigate({ to: '/workflows/$workflowId/builder', params: { workflowId } });
   });
@@ -79,6 +81,7 @@ export function EnabledSetup({
   }
 
   const submit = (command: Command) => {
+    setBack(command.action === 'back');
     change.mutate({ ...command, version: progress.version });
   };
   if (!progress.paused && progress.step !== 'complete') {
@@ -91,6 +94,7 @@ export function EnabledSetup({
         oidc={methods.oidc}
         pending={change.isPending}
         error={change.error}
+        back={back}
         submit={submit}
       />
     );
@@ -126,6 +130,7 @@ function Wizard({
   oidc,
   pending,
   error,
+  back,
   submit,
 }: {
   progress: Progress;
@@ -134,6 +139,7 @@ function Wizard({
   oidc: boolean;
   pending: boolean;
   error: Error | null;
+  back: boolean;
   submit: (command: Command) => void;
 }): JSX.Element {
   const title = useRef<HTMLHeadingElement>(null);
@@ -152,7 +158,11 @@ function Wizard({
       {progress.step !== 'complete' && <StepStrip step={progress.step} />}
       {error !== null && <ErrorBanner error={error} />}
       {/* Keyed by step, as the wizard itself is, so each step slides in on its own. */}
-      <div key={progress.step} className="step-slide grid gap-4">
+      <div
+        key={progress.step}
+        className="step-slide grid gap-4"
+        {...(back ? { 'data-direction': 'back' } : {})}
+      >
         {progress.step === 'name' && (
           <form
             className="grid gap-3"
@@ -243,7 +253,18 @@ function Wizard({
           </>
         )}
       </div>
-      <div>
+      <div className="flex flex-wrap gap-2">
+        {progress.step !== 'name' && (
+          <Button
+            variant="secondary"
+            disabled={pending || issuing}
+            onClick={() => {
+              submit({ action: 'back' });
+            }}
+          >
+            Back
+          </Button>
+        )}
         <Button
           variant="ghost"
           disabled={pending || issuing}

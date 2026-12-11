@@ -7911,6 +7911,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** App Preview audit (members row, P1): removing the last person who can pass a gate should never be a surprise, and a wrong removal should be one click to take back. The impact read is fresh per confirm, so the counts match the moment it opens.
 - **Trade-off:** the Undo is held in console memory per org, not a toast: the api keeps it for 15 minutes, far longer than a toast. It survives leaving the page (the delete's success records it even after an unmount), the window starts when the delete succeeds rather than when the confirm opened, and a session end clears it. A reload drops it even though the api would still restore. The api keeps one undo per org, so a second removal replaces the first offer; a restore that answers 404 or `already_member` ends it.
 
+## D-2359 Production run rows count their steps, and the list filters by duration
+- **Date:** 2026-12-10
+- **Decision:** under the production profile, `GET /runs` rows gain `steps: { total, succeeded }`, counted from the page's step rows in one grouped read on `steps_run_seq_key`, and the list takes `minDurationMs`, which keeps finished runs whose `finished_at - started_at` is at least that long. Running runs are left out: they have no duration yet, as `duration_ms` already says. The graded schemas and `openapi.json` are untouched.
+- **Why:** the app preview's Runs list shows a Steps progress column and a "Slower than 1 min" view. The console could only get either by reading every run's trace, one request per row.
+- **Trade-off:** `total` counts the step rows written so far, not the steps a run will take, so a running run's bar grows as it goes and a branch never taken never counts. The duration filter has no index of its own: it rides the `created_at` keyset walk, so with no time range a page of slow runs can scan many fast ones; the console picks a 24 hour window when the view is chosen without one. A rare slow-run search over a whole workspace stays a seq-scan risk worth an expression index if it shows up in `pg_stat_statements`.
+
 ## D-2356 Builder cards and Steps rows lead with a category tile
 - **Date:** 2026-12-10
 - **Decision:** in the builder (where the catalog gives each type a category) a step or trigger card's head is a 28 px tile with the category's icon on its hue, then a line with the category's words in the category's ink plus the type (and the id for a named step) in muted mono, over the step's name (sans) or id (mono). Steps rows use the same tile with the name or id over "category · type", borderless until hovered or selected. Read-only graphs, which read no catalog, keep their current cards (REQ-510).
@@ -7952,6 +7958,18 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** The audit found that rows named the object but not what to do next, and range switches could replace the chart with a loading skeleton.
 - **Trade-off:** During a range switch, the previous chart stays visible under the new range control until the new stats arrive, so the chart label follows the data rather than the selected control for that short interval.
 
+## D-2389 Setup wizard Back step
+- **Date:** 2026-12-10
+- **Context:** D-2386 left the wizard without Back because `PUT /workspace/setup` only moved forward. The App Preview audit asks for Back with the typed values kept.
+- **Decision:** add a `back` write action that moves setup one step back (workflow to invite to sign-in to name) under the same version check as every other write, and refuse it with 409 on the first step, while paused and once complete. The name is stored in the setup state, so going back to the first step shows the saved name. The console shows Back after the first step and slides the step in from the left; the direction lives in the setup gate, since the wizard remounts per step.
+- **Trade-off:** going back to sign-in or invite asks the owner to confirm that step again; nothing done on it (an invitation already issued) is undone.
+
+## D-2388 Chaos demo worker tiles and takeover mark
+- **Date:** 2026-12-10
+- **Context:** The trial chaos demo counters showed only totals, so a visitor could kill a worker but not see which workers currently held leases or when another worker took their killed run over.
+- **Decision:** When the kill gate is enabled, `/demo/stats` adds the current worker lease holders from one read-only jobs query and the calling visitor's own most recent successful kill, keyed by token hash and capped in memory. The Try page renders worker tiles, marks a killed worker that no longer holds a lease, and calls out the worker that took the run over.
+- **Trade-off:** The last-kill memory is per controller process and resets with it, which keeps visitor run ids out of shared storage but means the mark is transient.
+
 ## D-2383 Fade eval confusion counts by value
 - **Date:** 2026-12-10
 - **Decision:** REQ-283's eval run confusion cells fade in by value rank within each matrix: non-zero cells get a capped rank, the largest count starts first, ties keep the earliest rank, and zero cells stay unanimated. Reduced-motion settings cut the animation.
@@ -7981,7 +7999,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** a budget that is reached or projected to be, on the usage page and the overview, gets a line saying that AI steps under it stop before calling the model with `ai_budget_exceeded` and their runs fail, and a workflow budget links to its workflow. Budgets within their limit get neither.
 - **Trade-off:** no "change budget" link: only owners and admins can change one, and a link the reader can't use would mislead; the Admin AI page stays one click away in the nav.
 
-## D-2359 Production run rows count their steps, and the list filters by duration
+## D-2362 Per-workflow stats can count runs per hour
 - **Date:** 2026-12-10
 - **Decision:** under the production profile, `GET /runs` rows gain `steps: { total, succeeded }`, counted from the page's step rows in one grouped read on `steps_run_seq_key`, and the list takes `minDurationMs`, which keeps finished runs whose `finished_at - started_at` is at least that long. Running runs are left out: they have no duration yet, as `duration_ms` already says. The graded schemas and `openapi.json` are untouched.
 - **Why:** the app preview's Runs list shows a Steps progress column and a "Slower than 1 min" view. The console could only get either by reading every run's trace, one request per row.
@@ -7992,3 +8010,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the run page's h1 shows the id through `middleTruncate` (the list's IdCell rule), with the whole id visually hidden beside it and in the title attribute, so the accessible name stays "Run <id>". The waterfall's Timeline column header draws an SVG axis: `timelineTicks(from, to)` picks the first step from 0.2 s up to 2 h that gives at most six gaps (whole hours past that), labels the marks in s, m or h by the step, and places them as percentages of the window; the first mark anchors left and one at the end anchors right so neither is clipped.
 - **Why:** the port re-score named these two as the run page's gaps: a 26-character id pushed the status chip onto its own line, and the bars had no scale, so 4 s and 4 min looked the same.
 - **Trade-off:** sighted users read the full id in the tooltip or the Details list, not the title. The marks sit in the header row only, with no grid lines through the rows, to keep the table light.
+
+- **Decision:** `GET /stats/workflows` takes `hourly=true`, which adds `hourly: { total: int[], failed: int[] }` to each row, one entry per started hour from `from`. The counts come from the same statement and snapshot as the row's totals (a grouped CTE folded with `json_agg`), so the bars always add up to `runs.total`. With the flag the window is at most 48 hours. `/stats/failures` and the AI spend reads keep the window-only query, so they don't accept the flag.
+- **Why:** the app preview's Workflows list draws a 24 hour bar strip per workflow, with failure hours marked. Without per-hour counts the console would need one `/stats` call per row.
+- **Trade-off:** hours are UTC offsets from `from`, not wall-clock hours, so a window that doesn't start on the hour has bars that straddle hours. That is fine for a sparkline. The 48 hour cap bounds each row (at most 96 numbers); the response still grows with the number of workflows that ran in the window, as the route already did, so a workspace with thousands of active workflows gets a large body every 30 s poll. Longer trends belong to `/stats` with `bucket=day`. The slot count comes from Postgres at the bounds' microsecond precision, so it always matches the hour buckets.
+
