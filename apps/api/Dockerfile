@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build from the repo root: docker build -f apps/api/Dockerfile .
 # Base pinned by version and digest so every build starts from the same bytes (D-172).
-ARG NODE_IMAGE=node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
+ARG NODE_IMAGE=node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 
 FROM ${NODE_IMAGE} AS build
 ENV CI=true
@@ -31,7 +31,7 @@ ENV NODE_ENV=production
 # libc6 and libc-bin move. Behind a TLS-intercepting proxy (extra_ca set) apt fetches over https with
 # that CA, since the proxy refuses plain http and the slim base has no CA store of its own. apt reads
 # it as the unprivileged _apt user, so the secret is mounted world-readable.
-# TODO: drop this step once a node:26.14.x-slim digest ships glibc 2.41-12+deb13u6 or later.
+# TODO: drop this step once a node:26.15.x-slim digest ships glibc 2.41-12+deb13u6 or later.
 RUN --mount=type=secret,id=extra_ca,required=false,mode=0444 \
     set -e; opts=''; \
     if [ -f /run/secrets/extra_ca ]; then \

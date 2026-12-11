@@ -2,7 +2,7 @@
 # The hosted trial's stand-ins (REQ-486): the pack's mock world and mock model in one small
 # service, since a trial runs on sample data and the simulated AI only. Build from the repo root.
 # Same base, version and digest as the compose mock services.
-FROM python:3.12.16-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 WORKDIR /pack/scripts
 # Only the two servers; the pack's data and tests stay out of the image.
 COPY pack/scripts/mock_world.py pack/scripts/mock_provider.py ./

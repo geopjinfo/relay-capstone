@@ -15,6 +15,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Base images move to Node 26.15.0 (bundled OpenSSL 3.5.10) and the rebuilt `python:3.12.16-slim` digest, clearing the OpenSSL HIGH findings from the 2026-12-09 image scan (#899, D-2665).
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed

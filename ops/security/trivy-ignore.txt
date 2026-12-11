@@ -1,14 +1,7 @@
 # Accepted image findings for scripts/scan-images.sh (REQ-271): one CVE id per line, each under a
 # comment giving the reason and a date to look again. Empty means nothing is accepted.
 
-# zstd uninitialised buffer read. Fixed in Debian, not yet in node:26.14.0-slim (pinned digest,
+# zstd uninitialised buffer read. Fixed in Debian, not yet in node:26.15.0-slim (pinned digest,
 # D-172, D-1707); node uses its own bundled zstd, not libzstd1.
 # Look again 2027-01-08, or when the node base digest moves.
 CVE-2026-124851
-# OpenSSL QUIC denial of service (unbounded frame queueing). Fixed in Debian 3.5.10, not yet in
-# node:26.14.0-slim. node links its own OpenSSL, not libssl3t64, and nothing in Relay turns on
-# QUIC (node:quic is experimental and off). Look again 2027-01-08, or when the node base digest moves.
-CVE-2026-107494
-# OpenSSL QUIC denial of service (stream memory leak). Same package, same reasons as above.
-# Look again 2027-01-08, or when the node base digest moves.
-CVE-2026-124709

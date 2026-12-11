@@ -537,7 +537,7 @@ Goal: a clone that commits with the right identity and runs the same checks as C
 5. Check the pack is intact: `pnpm verify:pack`.
 6. Install and start: `pnpm install --frozen-lockfile`, then `docker compose up -d --build --wait` (the one-shot `migrate` service applies migrations and seeds, D-214). For a host database, `pnpm db:migrate` and `pnpm db:seed`. A one-step `pnpm run setup` isn't built. Write `pnpm run setup`, not `pnpm setup`, because `pnpm setup` is a built-in pnpm command.
 
-`.node-version` pins Node 26.14.0 (D-038, D-1707). Node 26 ships without Corepack, so run `npm install --global --ignore-scripts corepack@0.37.0 && corepack enable` once; pnpm then comes from `packageManager`.
+`.node-version` pins Node 26.15.0 (D-038, D-1707, D-2665). Node 26 ships without Corepack, so run `npm install --global --ignore-scripts corepack@0.37.0 && corepack enable` once; pnpm then comes from `packageManager`.
 
 Designed, not built (each needs George's OK because it adds a file or changes setup):
 - `scripts/doctor.sh` would check Node 26, pnpm, Docker, Python 3.9+, and that ports 5432, 8080, 9001 and 9210 are free.

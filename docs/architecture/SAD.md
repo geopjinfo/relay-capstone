@@ -2441,7 +2441,7 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 
 | Package or tool | Version | Purpose | Status |
 |---|---|---|---|
-| Node.js | 26.14.0 (26 LTS) | Runtime | approved; `.node-version` and `engines` in package.json pin it exactly (D-038); moved from 22.23.5 by REQ-277 (D-1707) |
+| Node.js | 26.15.0 (26 LTS) | Runtime | approved; `.node-version` and `engines` in package.json pin it exactly (D-038); moved from 22.23.5 by REQ-277 (D-1707), then to 26.15.0 for OpenSSL 3.5.10 (D-2665) |
 | pnpm | 9.15.0 | Workspaces | provided (`packageManager`) |
 | typescript | 6.0.3 | Compiler | approved |
 | @types/node | 26.6.11 | Node types | approved; follows the runtime major (D-1707) |
@@ -2618,7 +2618,7 @@ Proposal: pin each action to its full commit SHA with the tag in a comment (sect
 | mock-world, mock-llm | python:3.12.16-slim pinned by digest + `pack/scripts` (D-173) | in use |
 | jaeger (addons) | jaegertracing/jaeger:2.23.0 pinned by digest (D-173); v1 reached end of support on 2025-12-31 | in use |
 | mailpit (email) | axllent/mailpit:v1.33.1 pinned by digest (D-1203) | in use |
-| api, worker | node:26.14.0-slim pinned by digest, `apps/<app>/Dockerfile` (D-172, D-1707) | images built; compose services in T-REPO-07 |
+| api, worker | node:26.15.0-slim pinned by digest, `apps/<app>/Dockerfile` (D-172, D-1707, D-2665) | images built; compose services in T-REPO-07 |
 | console static (if separate) | TBD | open decision (5.9) |
 | prism-lite, mock-llm-beta (addons) | TBD | not yet written |
 
@@ -2777,7 +2777,7 @@ Not graded. Each has a lean or is waiting on George.
 | List bounds | No cap, or a hard maximum page size on `GET /runs` | Maximum 200, a 400 above it; `GET /approvals?status=pending` stays a plain list (13.1.5, REQ-077) | Runs API work | built | - |
 | Index for unfiltered run history | None, or `runs (created_at desc, id)` | `runs (created_at desc, id desc)` (D-171) | Runs API work | decided | - |
 | Readiness endpoint | `/health` only, or also `/ready` checking the database | Decided: `/ready` runs `select 1` within 1 s: 200, 503 `database_unavailable`, or 503 `draining` once the drain starts; no auth. `/health` stays liveness (REQ-069) | Api scaffolding | decided ([D-092](../../DECISIONS.md)) | - |
-| Node base image | `node:22` variant (slim, alpine) and tag-vs-digest pinning | `node:26.14.0-slim` pinned by digest (D-172, D-1707); compose adds `read_only`, `cap_drop: [ALL]`, `init: true` (13.1.6, REQ-091) | Before api/worker go in compose | decided | - |
+| Node base image | `node:22` variant (slim, alpine) and tag-vs-digest pinning | `node:26.15.0-slim` pinned by digest (D-172, D-1707, D-2665); compose adds `read_only`, `cap_drop: [ALL]`, `init: true` (13.1.6, REQ-091) | Before api/worker go in compose | decided | - |
 | Security headers | Hand-set in an `onSend` hook, or `@fastify/helmet` (needs George's OK); CSP for `/console/` | Decided: hand-set; `nosniff` and `no-referrer` on every response, the REQ-083 CSP on `/console/`, a policy of its own on `/docs` (5.9, REQ-083) | Console serving work | decided ([D-136](../../DECISIONS.md)) | - |
 | Rate limiting | None, `@fastify/rate-limit` on `/hooks` only (needs George's OK), or on every route | Decided: a Postgres fixed-window limiter, `/hooks` per IP and per workflow, platform routes per API key, 429 `rate_limited`, off under graded (REQ-260) | Webhook work | decided | D-302 |
 | Dependency policy | Lockfile + frozen install only, or also `save-exact`, `pnpm audit --prod` in CI, Renovate or Dependabot, `pnpm.onlyBuiltDependencies` | `save-exact` is set and installs are frozen. `pnpm.onlyBuiltDependencies` allows only `esbuild` (REQ-205). CI runs `pnpm audit:prod` (high and above fails) and Dependabot opens monthly grouped update PRs (13.1.7, REQ-090, D-1734) | Scaffolding PR | decided ([D-1734](../../DECISIONS.md)) | - |
