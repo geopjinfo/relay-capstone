@@ -44,4 +44,16 @@ describe('Meter (REQ-795, D-2606)', () => {
     expect(meter).toHaveAttribute('optimum', '100');
     expect(meter).not.toHaveAttribute('high');
   });
+
+  it('REQ-795: thresholds are measured across the range from min', () => {
+    render(
+      <>
+        <Meter label="Used" min={50} value={90} max={100} />
+        <Meter kind="remaining" label="Left" min={50} value={55} max={100} />
+      </>,
+    );
+    expect(screen.getByRole('meter', { name: 'Used' })).toHaveAttribute('high', '90');
+    expect(screen.getByRole('meter', { name: 'Used' })).toHaveAttribute('optimum', '50');
+    expect(screen.getByRole('meter', { name: 'Left' })).toHaveAttribute('low', '62.5');
+  });
 });

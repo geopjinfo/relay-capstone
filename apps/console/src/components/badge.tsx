@@ -21,8 +21,8 @@ const SOFT: Readonly<Record<BadgeTone, string>> = {
 /**
  * A small tone label (REQ-795, D-2607): the one home of the tone-to-class maps. `tone="none"` leaves
  * the colours to `className`, and `size="none"` leaves padding and type to it (label-caps).
- * Corners are the brand's 2 px; the builder's round pills pass `corner="own"` and their own class,
- * since the canvas is the one place pills are allowed (REQ-303).
+ * Corners are the brand's 2 px. `corner="own"` keeps the builder's existing round pills as they
+ * were; squaring them is the builder restyle's call, not this move's (D-2607).
  */
 export function Badge(
   props: {

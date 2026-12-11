@@ -21,10 +21,11 @@ export function Meter({
   const value = Math.min(props.max, Math.max(min, props.value));
   const size = props.size === 'md' ? 'h-2' : 'h-1.5';
   const className = [size, props.className].filter((c) => c !== undefined).join(' ');
+  const range = props.max - min;
   const thresholds =
     props.kind === 'remaining'
-      ? { low: props.max * 0.25, optimum: props.max }
-      : { high: props.max * 0.8, optimum: 0 };
+      ? { low: min + range * 0.25, optimum: props.max }
+      : { high: min + range * 0.8, optimum: min };
   return (
     <meter
       ref={ref}
