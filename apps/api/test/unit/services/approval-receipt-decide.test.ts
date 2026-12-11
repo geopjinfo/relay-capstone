@@ -281,9 +281,9 @@ describe('approval receipts in the decision (REQ-383)', () => {
           pinnedFor: () => Promise.resolve(policy),
           castVote: (_id, vote) => {
             w.calls.push('vote');
-            if (votes.includes(vote.userId)) return Promise.resolve(false);
+            if (votes.includes(vote.userId)) return Promise.resolve('repeat' as const);
             votes.push(vote.userId);
-            return Promise.resolve(true);
+            return Promise.resolve('counted' as const);
           },
           listVotes: () =>
             Promise.resolve(
