@@ -3,18 +3,18 @@ import type { JSX } from 'react';
 type TraceStep = {
   type: string;
   name: string;
-  start: number;
-  end: number;
+  /** Literal classes, so Tailwind sees them: where the bar starts and how long it runs. */
+  bar: string;
   tone: 'trigger' | 'ai' | 'condition' | 'approval' | 'stripe' | 'email';
 };
 
 const STEPS: readonly TraceStep[] = [
-  { type: 'TRIGGER', name: 'New refund request', start: 0, end: 2, tone: 'trigger' },
-  { type: 'AI', name: 'Check refund policy', start: 2, end: 7, tone: 'ai' },
-  { type: 'CONDITION', name: 'Is it over $200?', start: 7, end: 8, tone: 'condition' },
-  { type: 'APPROVAL', name: 'Ask finance to approve', start: 8, end: 62, tone: 'approval' },
-  { type: 'STRIPE', name: 'Refund in Stripe', start: 62, end: 93, tone: 'stripe' },
-  { type: 'EMAIL', name: 'Email the customer', start: 94, end: 100, tone: 'email' },
+  { type: 'TRIGGER', name: 'New refund request', bar: 'left-0 w-[2%]', tone: 'trigger' },
+  { type: 'AI', name: 'Check refund policy', bar: 'left-[2%] w-[5%]', tone: 'ai' },
+  { type: 'CONDITION', name: 'Is it over $200?', bar: 'left-[7%] w-[1%]', tone: 'condition' },
+  { type: 'APPROVAL', name: 'Ask finance to approve', bar: 'left-[8%] w-[54%]', tone: 'approval' },
+  { type: 'STRIPE', name: 'Refund in Stripe', bar: 'left-[62%] w-[31%]', tone: 'stripe' },
+  { type: 'EMAIL', name: 'Email the customer', bar: 'left-[94%] w-[6%]', tone: 'email' },
 ];
 
 function tileClass(tone: TraceStep['tone']): string {
@@ -35,10 +35,7 @@ function tileClass(tone: TraceStep['tone']): string {
 }
 
 function barClass(tone: TraceStep['tone']): string {
-  if (tone === 'approval') {
-    return 'border border-warning-solid bg-[repeating-linear-gradient(135deg,var(--warning-solid)_0_4px,transparent_4px_8px)]';
-  }
-  return 'bg-accent';
+  return tone === 'approval' ? 'bg-warning-solid' : 'bg-accent';
 }
 
 export function AuthArt(props: { signup?: boolean }): JSX.Element {
@@ -75,12 +72,7 @@ export function AuthArt(props: { signup?: boolean }): JSX.Element {
               </div>
               <div className="relative h-8 min-w-0 border-b border-dashed border-border">
                 <span
-                  className={`absolute top-3 h-2 rounded-control ${barClass(step.tone)} left-[var(--start)] w-[calc(var(--end)-var(--start))]`}
-                  ref={(node) => {
-                    if (node === null) return;
-                    node.style.setProperty('--start', `${String(step.start)}%`);
-                    node.style.setProperty('--end', `${String(step.end)}%`);
-                  }}
+                  className={`absolute top-3 h-2 rounded-control ${barClass(step.tone)} ${step.bar}`}
                 />
               </div>
             </div>

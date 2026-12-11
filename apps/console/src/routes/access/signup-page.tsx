@@ -135,7 +135,7 @@ export function SignupPage(props: {
       <FailureLine text={props.providerFailure ?? null} />
       {providerSignup && (
         <ul
-          className="m-0 grid list-none grid-cols-2 gap-2 p-0"
+          className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2"
           aria-label="Sign up with a provider"
         >
           {options.providers.map((provider) => (

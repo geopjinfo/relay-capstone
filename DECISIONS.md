@@ -8062,7 +8062,5 @@ Appearance gets a page head and one panel of rows. The preview draws each choice
 The setup wizard becomes a centred card whose top row is the numbered step list, as in the preview. Each step still reads "Step N of 4: name" to screen readers; the number is visible and the rest of that phrase is visually hidden.
 
 ## D-2484 Signed-out pages take the app preview's split frame
-- **Date:** 2026-12-11
-- **Decision:** Sign-in, sign-up, verify, reset and invite use the preview auth frame: a Relay brand and centred form column on the left, and a hidden-below-lg decorative live-trace refund run on the right. The shared access layout keeps the existing headings, labels and focus handoff; reset keeps its step strip.
-- **Why:** George asked for every console screen to be ported to the app preview.
-- **Trade-off:** the art is static and hidden on phones, so the small-screen pages stay focused on the form instead of adding a 300 px decorative band.
+
+Sign-in, sign-up, verify, reset and invite share one AuthFrame: the brand and a narrow form column on the left and, from `lg` up, a decorative trace of a refund run on a dot grid on the right (aria-hidden, static, bars placed with literal classes rather than inline styles). Headings, labels, the reset step strip and the move of focus to a new heading on a step swap stay as they were. Sign-in gains the preview's one-line tagline under its heading. The art is hidden on phones, so small screens stay on the form.

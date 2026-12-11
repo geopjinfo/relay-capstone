@@ -5,8 +5,7 @@ import { markFreshSignIn } from '../app/fresh-sign-in.js';
 import { pendingInvite, rememberInvite } from '../app/pending-invite.js';
 import { Button, buttonClass } from '../components/button.js';
 import { ProviderLink } from '../components/provider-link.js';
-import { AuthArt } from './access/auth-art.js';
-import { AuthBrand } from './access/access-shared.js';
+import { AuthFrame, AuthTitle } from './access/access-shared.js';
 import { useSignInExtras } from '../hooks/use-access.js';
 import { useSignIn } from '../hooks/use-sign-in.js';
 
@@ -124,145 +123,134 @@ export function SignInPage(props: {
   });
 
   return (
-    <main
-      data-auth-shell="sign-in"
-      className="grid min-h-dvh bg-bg text-fg lg:grid-cols-[minmax(360px,1fr)_minmax(0,1.25fr)]"
-    >
-      <section className="flex min-h-dvh flex-col bg-surface px-8 py-8 sm:px-[clamp(1.5rem,5vw,4.5rem)]">
-        <AuthBrand />
-        <div data-auth-content className="my-auto grid w-full max-w-[23.75rem] gap-[18px] py-8">
-          <div className="grid gap-1.5">
-            <h1 className="m-0 text-[28px] leading-[34px] font-semibold tracking-tight">
-              Sign in to Relay
-            </h1>
-            <p className="m-0 text-fg-muted">
-              Runs that finish once, with a person in the loop where it matters.
-            </p>
-          </div>
-          {notice !== null && <p role="alert">{notice}</p>}
-          {invite !== null && <p>Your invite opens once you&apos;re signed in.</p>}
-          {extra !== null && extra.providers.length > 0 && (
-            <ul
-              className="m-0 grid list-none grid-cols-2 gap-2 p-0"
-              aria-label="Sign in with a provider"
+    <AuthFrame shell="sign-in">
+      <div className="grid gap-1.5">
+        <AuthTitle>Sign in to Relay</AuthTitle>
+        <p className="m-0 text-fg-muted">
+          Runs that finish once, with a person in the loop where it matters.
+        </p>
+      </div>
+      {notice !== null && <p role="alert">{notice}</p>}
+      {invite !== null && <p>Your invite opens once you&apos;re signed in.</p>}
+      {extra !== null && extra.providers.length > 0 && (
+        <ul
+          className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2"
+          aria-label="Sign in with a provider"
+        >
+          {extra.providers.map((provider) => (
+            <li key={provider}>
+              <ProviderLink
+                provider={provider === 'google' ? 'Google' : 'GitHub'}
+                href={
+                  invite === null
+                    ? `/auth/${provider}/start`
+                    : `/auth/${provider}/start?invite=${encodeURIComponent(invite)}`
+                }
+                label={`Continue with ${provider === 'google' ? 'Google' : 'GitHub'}`}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {(props.methods.oidc || props.methods.saml === true) && (
+        <div className="grid gap-2">
+          {props.methods.oidc && (
+            <a
+              className={buttonClass('secondary', 'w-full')}
+              href={OIDC_START_PATH}
+              onClick={() => {
+                markFreshSignIn(true);
+              }}
             >
-              {extra.providers.map((provider) => (
-                <li key={provider}>
-                  <ProviderLink
-                    provider={provider === 'google' ? 'Google' : 'GitHub'}
-                    href={
-                      invite === null
-                        ? `/auth/${provider}/start`
-                        : `/auth/${provider}/start?invite=${encodeURIComponent(invite)}`
-                    }
-                    label={`Continue with ${provider === 'google' ? 'Google' : 'GitHub'}`}
-                  />
-                </li>
-              ))}
-            </ul>
+              Sign in with SSO
+            </a>
           )}
-          {(props.methods.oidc || props.methods.saml === true) && (
-            <div className="grid gap-2">
-              {props.methods.oidc && (
-                <a
-                  className={buttonClass('secondary', 'w-full')}
-                  href={OIDC_START_PATH}
-                  onClick={() => {
-                    markFreshSignIn(true);
-                  }}
-                >
-                  Sign in with SSO
-                </a>
-              )}
-              {props.methods.saml === true && (
-                <a className={buttonClass('secondary', 'w-full')} href={SAML_START_PATH}>
-                  Sign in with SAML
+          {props.methods.saml === true && (
+            <a className={buttonClass('secondary', 'w-full')} href={SAML_START_PATH}>
+              Sign in with SAML
+            </a>
+          )}
+        </div>
+      )}
+      {props.methods.local && (
+        <>
+          {(props.methods.oidc ||
+            props.methods.saml === true ||
+            (extra !== null && extra.providers.length > 0)) && (
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm text-fg-muted">
+              <span className="border-t border-border" aria-hidden="true" />
+              <span>or with email</span>
+              <span className="border-t border-border" aria-hidden="true" />
+            </div>
+          )}
+          <form className="grid gap-3" onSubmit={submit} aria-label="Sign in with email">
+            {failure !== null && <p role="alert">{failure}</p>}
+            {demoEmail !== undefined && (
+              <p>
+                Demo account: <strong>{demoEmail}</strong>. It signs in with its password alone, and
+                its workflows and runs are reset every night.
+              </p>
+            )}
+            <label htmlFor={ids.email}>Email</label>
+            <input
+              id={ids.email}
+              className="w-full"
+              name="email"
+              type="email"
+              autoComplete="username"
+              required
+              {...field('email')}
+            />
+            <div className="flex items-baseline justify-between gap-3">
+              <label htmlFor={ids.password}>Password</label>
+              {extra?.password_reset === true && (
+                <a className="text-sm" href="#/reset">
+                  Forgot your password?
                 </a>
               )}
             </div>
-          )}
-          {props.methods.local && (
-            <>
-              {(props.methods.oidc ||
-                props.methods.saml === true ||
-                (extra !== null && extra.providers.length > 0)) && (
-                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm text-fg-muted">
-                  <span className="border-t border-border" aria-hidden="true" />
-                  <span>or with email</span>
-                  <span className="border-t border-border" aria-hidden="true" />
-                </div>
-              )}
-              <form className="grid gap-3" onSubmit={submit} aria-label="Sign in with email">
-                {failure !== null && <p role="alert">{failure}</p>}
-                {demoEmail !== undefined && (
-                  <p>
-                    Demo account: <strong>{demoEmail}</strong>. It signs in with its password alone,
-                    and its workflows and runs are reset every night.
-                  </p>
-                )}
-                <label htmlFor={ids.email}>Email</label>
+            <input
+              id={ids.password}
+              className="w-full"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              {...field('password')}
+            />
+            {!demo && (
+              <>
+                <label htmlFor={ids.code}>Authenticator code</label>
                 <input
-                  id={ids.email}
+                  id={ids.code}
                   className="w-full"
-                  name="email"
-                  type="email"
-                  autoComplete="username"
+                  name="code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
                   required
-                  {...field('email')}
+                  {...field('code')}
                 />
-                <div className="flex items-baseline justify-between gap-3">
-                  <label htmlFor={ids.password}>Password</label>
-                  {extra?.password_reset === true && (
-                    <a className="text-sm" href="#/reset">
-                      Forgot your password?
-                    </a>
-                  )}
-                </div>
-                <input
-                  id={ids.password}
-                  className="w-full"
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  {...field('password')}
-                />
-                {!demo && (
-                  <>
-                    <label htmlFor={ids.code}>Authenticator code</label>
-                    <input
-                      id={ids.code}
-                      className="w-full"
-                      name="code"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      pattern="[0-9]{6}"
-                      maxLength={6}
-                      required
-                      {...field('code')}
-                    />
-                  </>
-                )}
-                <Button variant="primary" type="submit" disabled={busy}>
-                  {busy ? 'Signing in...' : 'Sign in'}
-                </Button>
-              </form>
-            </>
-          )}
-          {extra?.signup === true && (
-            <p>
-              New to Relay? <a href="#/signup">Create an account</a>
-            </p>
-          )}
-          <p>
-            <Button variant="link" onClick={props.onUseToken}>
-              Use an API token instead
+              </>
+            )}
+            <Button variant="primary" type="submit" disabled={busy}>
+              {busy ? 'Signing in...' : 'Sign in'}
             </Button>
-          </p>
-        </div>
-      </section>
-      <AuthArt />
-    </main>
+          </form>
+        </>
+      )}
+      {extra?.signup === true && (
+        <p>
+          New to Relay? <a href="#/signup">Create an account</a>
+        </p>
+      )}
+      <p>
+        <Button variant="link" onClick={props.onUseToken}>
+          Use an API token instead
+        </Button>
+      </p>
+    </AuthFrame>
   );
 }
