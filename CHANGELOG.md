@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Traceability rows can be `deferred` when a decision sets the rest of a requirement aside, and `docs:check` requires the row to cite it. REQ-719's scripted model and mock GitHub on the multi stack are deferred (D-2505).
 - Backend source files are capped at 800 lines (REQ-790, D-2623): the 14 files already over it are baselined with a ceiling that can only go down, and `CODING_STANDARDS.md` says so.
 - Tenancy docs match `main` (REQ-786): README, SAD and RUNBOOK no longer list sign-up, org routes, the platform operator, support access, plan limits or the fair claim as unmerged, and the traceability rows for REQ-730, REQ-733, REQ-736, REQ-780 and REQ-781 read done.
 - Prompt capture safeguards (REQ-424, D-2470): the AI gateway masks emails, phone numbers and card numbers in captured prompt and answer text before storing it, for every call, and `PUT /ai/capture` now takes a retention of 1 to 30 days.

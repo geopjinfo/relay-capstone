@@ -32,8 +32,16 @@ function tree(files: Record<string, string>): string {
   return root;
 }
 
+const rowWithSource = (
+  id: string,
+  source: string,
+  tests: string,
+  evidence: string,
+  status: string,
+): string =>
+  `| ${id} | t | v2 Must | A | ${source} | SAD 6 | m | unit | ${tests} | ${evidence} | ${status} |`;
 const row = (id: string, tests: string, evidence: string, status: string): string =>
-  `| ${id} | t | v2 Must | A | v2 G0 | SAD 6 | m | unit | ${tests} | ${evidence} | ${status} |`;
+  rowWithSource(id, 'v2 G0', tests, evidence, status);
 
 describe('docs:check on this repo', () => {
   it('REQ-577: the repo passes every check except the CHANGELOG one, which needs a base', () => {
@@ -101,6 +109,28 @@ describe('traceability', () => {
       'REQ-301: done, but lists no test file',
       'REQ-301: manual, but names no drill or check',
     ]);
+  });
+
+  it('REQ-577: a deferred row with a decision id passes', () => {
+    const root = tree({
+      'specs/requirements.md': spec,
+      'docs/traceability.md': [
+        rowWithSource('REQ-300', 'v2 G0, D-2195', 'none', 'none', 'deferred'),
+        row('REQ-301', 'none', 'none', 'not built'),
+      ].join('\n'),
+    });
+    expect(checkTraceability(root)).toEqual([]);
+  });
+
+  it('REQ-577: a deferred row without a decision id is reported', () => {
+    const root = tree({
+      'specs/requirements.md': spec,
+      'docs/traceability.md': [
+        rowWithSource('REQ-300', 'v2 G0', 'none', 'none', 'deferred'),
+        row('REQ-301', 'none', 'none', 'not built'),
+      ].join('\n'),
+    });
+    expect(checkTraceability(root)).toEqual(['REQ-300: deferred, but cites no D-entry']);
   });
 });
 
