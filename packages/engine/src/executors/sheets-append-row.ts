@@ -7,10 +7,10 @@ import {
   authorization,
   badName,
   FIRST_PARTY_ORIGINS,
-  isRecord,
   refused,
   scalarText as text,
 } from './first-party.js';
+import { isJsonObject } from '../json-object.js';
 
 /** Where every sheets_append_row goes; the connection in `auth` must allow this origin (REQ-487). */
 export const SHEETS_API_ORIGIN = FIRST_PARTY_ORIGINS.sheets_append_row;
@@ -55,7 +55,7 @@ type Cell = string | number | boolean;
 export function rowFrom(
   columns: unknown,
 ): { ok: true; row: Cell[] } | { ok: false; message: string } {
-  if (!isRecord(columns)) return { ok: false, message: 'columns is not an object' };
+  if (!isJsonObject(columns)) return { ok: false, message: 'columns is not an object' };
   const entries = Object.entries(columns);
   if (entries.length === 0) return { ok: false, message: 'columns is empty' };
   if (entries.length > SHEETS_COLUMNS_MAX)
@@ -125,7 +125,7 @@ export function sheetsAppendRowExecutor(deps: { client: SideEffectClient }): Nod
           ctx.signal,
         );
         const body = response.body;
-        const updates = isRecord(body) && isRecord(body['updates']) ? body['updates'] : null;
+        const updates = isJsonObject(body) && isJsonObject(body['updates']) ? body['updates'] : null;
         const updatedRange = updates?.['updatedRange'];
         if (updates === null || typeof updatedRange !== 'string' || updatedRange === '')
           return {

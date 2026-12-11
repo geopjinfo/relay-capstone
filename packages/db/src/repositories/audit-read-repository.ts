@@ -1,3 +1,4 @@
+import { isJsonObject } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
 import type {
   AuditActorTypeColumn,
@@ -146,10 +147,6 @@ export function toAuditPageKey(occurredAt: string, id: string): AuditPageKey | n
 
 const OCCURRED_KEY = sql<string>`to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
-function isObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
 /**
  * The api's audit reader (REQ-215b). Row-level security already holds the api to its workspace;
  * every query also names it, so the owner's connection in a tool reads the same rows.
@@ -207,7 +204,7 @@ export function createAuditReadRepository(
 
   type Row = Awaited<ReturnType<ReturnType<typeof filtered>['execute']>>[number];
   const toRecord = (r: Row): AuditEventRecord => {
-    if (!isObject(r.summary)) throw new Error(`audit event ${r.id} has a non-object summary`);
+    if (!isJsonObject(r.summary)) throw new Error(`audit event ${r.id} has a non-object summary`);
     return {
       id: r.id,
       occurredAt: r.occurred_key,

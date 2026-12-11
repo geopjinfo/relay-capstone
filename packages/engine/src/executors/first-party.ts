@@ -1,3 +1,4 @@
+import { isJsonObject } from '../json-object.js';
 import type { StepErrorCode, StepResult } from '../types.js';
 
 /**
@@ -28,13 +29,9 @@ export function refused(code: StepErrorCode, message: string): Failed {
   return { kind: 'failed', class: 'permanent', error: { code, message } };
 }
 
-export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** The opened credential: the worker swaps the reference for its header value before running. */
 export function authorization(auth: unknown): string | null {
-  if (!isRecord(auth)) return null;
+  if (!isJsonObject(auth)) return null;
   for (const [name, value] of Object.entries(auth))
     if (name.toLowerCase() === 'authorization' && typeof value === 'string' && value !== '')
       return value;

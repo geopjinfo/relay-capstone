@@ -24,7 +24,7 @@ export function strictCanonicalJson(value: unknown, nested = false): string {
   if (value === null || typeof value === 'string' || typeof value === 'boolean')
     return JSON.stringify(value);
   if (typeof value === 'number' && Number.isSafeInteger(value)) return JSON.stringify(value);
-  if (!nested && isPlainObject(value)) {
+  if (!nested && isLiteralObject(value)) {
     const entries = Object.keys(value)
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
       .map((k) => `${JSON.stringify(k)}:${strictCanonicalJson(value[k], true)}`);
@@ -33,7 +33,7 @@ export function strictCanonicalJson(value: unknown, nested = false): string {
   throw new TypeError('only a flat object of strings, safe integers, booleans and null is hashed');
 }
 
-function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
+function isLiteralObject(value: unknown): value is Readonly<Record<string, unknown>> {
   return (
     typeof value === 'object' &&
     value !== null &&
