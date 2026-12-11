@@ -110,8 +110,8 @@ Multi mode only (REQ-785, D-2232). Not yet run against a live multi-mode stack: 
 **Do.**
 - Short burst that is draining: wait. A 10,000-run flood drained in 1 to 3.5 minutes in E-034; the 10-minute `for` keeps those from ticketing.
 - Find out why the org is flooding (a webhook loop, a schedule set too tight, a bulk re-run) and ask its owner to stop it; cancel unwanted runs ([Bulk cancel and re-run](#bulk-cancel-and-re-run)).
-- Platform operator (REQ-780, `RELAY_OPERATOR_USER_IDS`): `PUT /operator/orgs/{orgId}/limits` lowers the org's limits, and `POST /operator/orgs/{orgId}/suspend` with a reason refuses its new triggers, webhooks and scheduled fires. Suspending does not stop the claim of jobs already queued (REQ-780 part two), so the backlog still drains in front of everyone else. **Not on main yet:** the operator api is on branch `feature/platform-operator`, unmerged.
-- Fair claim (REQ-742, `RELAY_FAIR_CLAIM=true` on every worker, with `RELAY_FAIR_ORG_CAP` for a per-org running cap): round robin across orgs with due work, so a neighbour waits about one claim cycle instead of the whole backlog. **Not on main yet:** it is on branch `feature/fair-claim-worker`, unmerged, and off by default until its drill passes. With it on, expect the alert to keep firing while the big org's own jobs wait; use the Check query to confirm the others are served.
+- Platform operator (REQ-780, `RELAY_OPERATOR_USER_IDS`): `PUT /operator/orgs/{orgId}/limits` lowers the org's limits, and `POST /operator/orgs/{orgId}/suspend` with a reason refuses its new triggers, webhooks and scheduled fires. In multi mode no worker claim takes a suspended org's jobs, expired leases included (REQ-780 part two), so its backlog waits while everyone else runs.
+- Fair claim (REQ-742, `RELAY_FAIR_CLAIM=true` on every worker, with `RELAY_FAIR_ORG_CAP` for a per-org running cap): round robin across orgs with due work, so a neighbour waits about one claim cycle instead of the whole backlog. It is off by default; E-037 has its drill numbers. With it on, expect the alert to keep firing while the big org's own jobs wait; use the Check query to confirm the others are served.
 - Adding workers (Workers saturated) shortens everyone's wait only as fast as the flood drains; it doesn't make the claim fair.
 
 **Tuning.** Compose: the thresholds sit in `ops/observability/prometheus/rules/relay-alerts.rules.yml`; change them there and in the matching `tests/relay-rules.test.yml` case, then `pnpm obs:check`. Helm: `noisyNeighbourRule.enabled=true` renders an opt-in PrometheusRule (Prometheus Operator) for the release's workers, with `dueShare` (0.5), `queueWaitP95Seconds` (30) and `for` (10m, a Prometheus duration; anything else refuses to render); it refuses to render unless `worker.env.RELAY_TENANCY` is `multi` (it checks `worker.env` only, not the worker Secret). A `dueShare` under 0.5 can fire for several orgs at once. The 10,000 cap branch is fixed, not a value, because it mirrors the worker's count. The rule selects `namespace` and `deployment` labels, so the worker scrape must carry them, matching the worker Deployment, such as `default` and `relay-worker`, as for KEDA's Prometheus trigger ([Kubernetes (Helm)](#kubernetes-helm)); without them the rule reads nothing and never fires.
@@ -1317,6 +1317,32 @@ Sign-up verification, password reset and invitations (REQ-728, D-2052) go throug
 - **Bodies aren't kept.** A sent or failed row has no subject or body, because the body carried a live link. Settled rows are deleted after 7 days.
 - **Duplicate over SMTP.** A worker killed between the server accepting the email and the row settling sends it again on the retry. Both carry the outbox id in the Message-ID. A duplicate link is harmless: only the newest verify or reset link for a person works.
 
+## Data exports
+
+A signed-in person can export their data from the account page (REQ-726, D-2407). The api builds the JSON file in the request, keeps it 7 days in `account_exports`, and in multi mode emails a `data_export` notice through the outbox above.
+
+- **Someone asks how big exports get.** `SELECT count(*), sum(bytes) FROM account_exports`. The approval decisions are capped at 5,000 per file, so a file stays in the low megabytes.
+- **Lapsed files.** The api's account sweep deletes them every 10 minutes (with the TOTP set-up sweep), and each new export deletes up to 100. A sweep failure logs `could not sweep lapsed TOTP set-ups or data exports`; lapsed files are already hidden from the list and download.
+- **429 on export.** One per person per hour, by design; the answer's `Retry-After` says when.
+
+### Undoing 0200
+
+Forward-only like the others, and the previous release ignores the table. If it must go, stop the apis first (a running one would still serve the routes), then run this as the schema owner. Queued `data_export` emails are dropped, since the older check can't hold them.
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+DROP FUNCTION relay_create_account_export(text, text);
+DROP FUNCTION relay_purge_account_exports(integer);
+DROP FUNCTION relay_account_exports(text);
+DROP FUNCTION relay_account_export_document(text, text);
+DROP TABLE account_exports;
+DELETE FROM email_outbox WHERE template = 'data_export';
+ALTER TABLE email_outbox DROP CONSTRAINT email_outbox_template_check;
+ALTER TABLE email_outbox ADD CONSTRAINT email_outbox_template_check CHECK (template IN ('verify_email', 'reset_password', 'invite'));
+DELETE FROM pgmigrations WHERE name = '0200_account_exports';
+COMMIT;
+```
+
 ## Inbound email
 
 With `RELAY_INBOUND_EMAIL=true` on the api (production only), a workflow with a webhook trigger can be started by email through Postmark (REQ-468, D-1498).
@@ -2271,24 +2297,17 @@ Drill on 2026-12-01 (E-014): a 5 MB base (51 MB before compression) restored to 
 
 Running an install with `RELAY_TENANCY=multi` (REQ-701). "Multi mode" above starts one with the compose override or the Helm values; this section covers what to set, who can do what, backups, limits, what to do when something looks wrong, and upgrading. How it is built (org > workspace > project > workflow, tenant resolution, RLS, the worker) is in [SAD, Tenancy in multi mode](architecture/SAD.md#tenancy-in-multi-mode-v3-adr-0012).
 
-**What multi mode does on `main` today.** It serves every org and workspace already in the database: an API key acts in its own workspace, a signed-in person names one per request, webhooks find their workflow's workspace, the api's background jobs run per workspace, and the api is held by RLS. Nothing on `main` creates an org or workspace yet, and the operator's command-line tools act on `org_default` and `ws_default` only, so a fresh multi install serves `org_default` until the routes below land. Don't create orgs in SQL on a live install: an org needs memberships, a default project and workspace keys that the routes will create together.
+**What multi mode does on `main` today.** It serves every org and workspace in the database: an API key acts in its own workspace, a signed-in person names one per request, webhooks find their workflow's workspace, the api's background jobs and the worker act per workspace, and RLS holds both. People sign up into a personal org or join from an invite; org owners and admins add workspaces, invite and manage members, and can bring their own SSO; plan limits apply per org; a platform operator listed in `RELAY_OPERATOR_USER_IDS` can override an org's limits, suspend it, and read it under a support grant. Don't create orgs in SQL on a live install: an org needs memberships, a default project and workspace keys that the routes create together.
 
 **In progress.** Each item lands with its REQ; until then it isn't on `main`, whatever the console or the plan describes.
 
 | Item | REQ | State |
 |---|---|---|
-| Platform operator role: orgs list, usage, limits override, suspend and unsuspend | REQ-780 | In review |
-| Support access granted by an org owner, read-only and time-boxed | REQ-781 | In review |
-| Plan limits enforced on runs and workflows | REQ-752 | In review |
-| Request limits per org and per key from the plan | REQ-756 | In review |
-| The operator's AI key for a tenant only when its plan grants it | REQ-754 | In review |
-| Single to multi upgrade drill, and a single-mode api that refuses to start once a second org exists | REQ-783 | In review |
-| Fair claim across orgs behind `RELAY_FAIR_CLAIM` | REQ-742 | In review |
-| Sign-up, email verification and password reset routes | REQ-720, REQ-721, REQ-723 | Planned |
-| Org, workspace, invite and membership routes, and `GET /me/orgs` for the console's switcher | REQ-730 to REQ-733 | Planned |
-| Restrictive worker policies, so the worker role is held by RLS too | REQ-714 part two | Planned |
-| Per-org queue admission, fair-share metrics and the noisy-neighbour alert | REQ-743, REQ-745, REQ-785 | Planned |
-| Org export and import, and restoring one org from its export | REQ-769, REQ-782 part two | Planned |
+| Org export and import | REQ-769 | Planned |
+| Restore one org from its export into a running install | REQ-782 part two | Planned |
+| Turn a personal org into a team | REQ-734 | Planned |
+| The workspace in the console's address, and a prompt before a link switches workspace | REQ-731 part three | Planned |
+| The hosted trial's model and GitHub showcase steps on the shared stack | REQ-719 | Planned |
 
 ### Settings and startup checks
 

@@ -289,7 +289,7 @@ describe('runs list v2', () => {
       routes: {
         'GET /runs': () => json(200, page([])),
         'GET /workflows?limit=50': () => json(200, { workflows: [], next_cursor: null }),
-        'GET /stats/workflows': () =>
+        'GET /stats/workflows?hourly=true': () =>
           json(200, { from: DAY_AGO, to: NOW.toISOString(), workflows: [] }),
       },
     });
