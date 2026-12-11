@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
-import { delta, percent, runTarget } from '../../src/routes/ai-evals-page.js';
+import { delta, heatLevel } from '../../src/routes/ai-eval-run.js';
+import { percent, runTarget } from '../../src/routes/ai-evals-parts.js';
 
 // REQ-283 part three: #/ai/evals lists a workspace's eval suites, a suite's runs, and one run's
 // scores, starts and cancels runs, and reads an unfinished run again until it ends.
@@ -390,6 +391,19 @@ describe('REQ-283: AI evals page', () => {
     expect(largestCell).toHaveClass('cell-fade');
     expect(largestCell).toHaveAttribute('data-fade-rank', '0');
     expect(zeroCell).not.toHaveClass('cell-fade');
+    // The heat map (D-2491): right answers on the diagonal, each cell tinted by its row share.
+    expect(largestCell).toHaveAttribute('data-diag');
+    expect(largestCell).toHaveAttribute('data-heat');
+    expect(zeroCell).not.toHaveAttribute('data-heat');
+  });
+
+  it('REQ-283: a confusion cell takes one of four tints by its share of the row', () => {
+    expect(heatLevel(0, 10)).toBe(0);
+    expect(heatLevel(1, 0)).toBe(0);
+    expect(heatLevel(1, 100)).toBe(1);
+    expect(heatLevel(10, 100)).toBe(2);
+    expect(heatLevel(40, 100)).toBe(3);
+    expect(heatLevel(70, 100)).toBe(4);
   });
 
   it('REQ-283: an unfinished run is read again until it ends, and can be cancelled', async () => {

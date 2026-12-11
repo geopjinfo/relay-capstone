@@ -26,6 +26,7 @@ import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
+import { PageHeader } from '../components/page-header.js';
 import { FeatureOff } from '../components/feature-off.js';
 import { byokEnabled, useCachedBootFlags } from '../hooks/use-profile.js';
 import { markBuilderOpened } from '../getting-started/checklist.js';
@@ -845,8 +846,12 @@ const aiAddonsRoute = createRoute({
     const boot = useCachedBootFlags();
     const offHere = boot !== undefined && !byokEnabled(boot);
     return (
-      <section aria-labelledby="ai-addons-title" className="flex flex-col gap-4">
-        <h1 id="ai-addons-title">AI add-ons</h1>
+      <section aria-labelledby="ai-addons-title" className="grid min-w-0 content-start gap-4">
+        <PageHeader
+          titleId="ai-addons-title"
+          title="AI add-ons"
+          eyebrow="AI · Your own model key"
+        />
         {signedIn && offHere ? (
           <FeatureOff
             name="AI add-ons"
