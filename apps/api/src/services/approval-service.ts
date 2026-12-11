@@ -423,7 +423,8 @@ export function createApprovalService(deps: {
             });
           }
           if (decision === 'approved' && policy.requiredApprovals > 1 && decider.userId) {
-            // deciderFor sets a role with every user id; a vote without one would be miscounted.
+            // deciderFor sets a role with every user id; without one the vote would be stored under
+            // a role the decider doesn't hold.
             if (decider.role === undefined)
               throw new ApprovalInvariantError(`decider ${decider.userId} has no role on ${id}`);
             const cast = await repos.policies.castVote(id, {

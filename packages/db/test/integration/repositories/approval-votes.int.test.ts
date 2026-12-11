@@ -140,4 +140,18 @@ describe('approval votes', () => {
     expect((await votesOf(first)).votes).toHaveLength(1);
     expect((await votesOf(second)).votes).toHaveLength(1);
   });
+
+  it('REQ-287: a foreign-key failure on anything but the approval is thrown, not read as gone', async () => {
+    const { approvalId } = await pendingGate();
+    const elsewhere = createUnitOfWork(createDb(pool), (ex) => ({
+      ...createRepositories(ex),
+      policies: createApprovalPolicyRepository(ex, { workspaceId: 'ws_missing' }),
+    }));
+    await expect(
+      elsewhere.transaction(async (r) => ({
+        ok: true,
+        outcome: await r.policies.castVote(approvalId, vote('usr_a')),
+      })),
+    ).rejects.toMatchObject({ code: '23503' });
+  });
 });

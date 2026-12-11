@@ -93,8 +93,8 @@ interface World {
   readonly roles: string[];
 }
 
-/** A 2-of-M gate read as `status`, whose vote insert answers `outcome`. */
-function repos(w: World, status: ListedApproval['status'], outcome: VoteOutcome) {
+/** The service over a 2-of-M gate read as `status`, whose vote insert answers `outcome`. */
+function serviceFor(w: World, status: ListedApproval['status'], outcome: VoteOutcome) {
   const r: ApprovalRepositories = {
     approvals: {
       list: () => Promise.resolve([]),
@@ -145,7 +145,8 @@ function repos(w: World, status: ListedApproval['status'], outcome: VoteOutcome)
 
 describe('approval votes', () => {
   it('REQ-287: a vote whose approval was deleted after the job lock is the same 409 as a closed gate', async () => {
-    const closed = await repos({ calls: [], roles: [] }, 'approved', 'counted').decide(
+    // A gate that reads as decided returns before any vote, so its outcome here is never used.
+    const closed = await serviceFor({ calls: [], roles: [] }, 'approved', 'counted').decide(
       'apr_1',
       'approved',
       { actor: person },
@@ -153,7 +154,7 @@ describe('approval votes', () => {
       TEST_SOURCE,
     );
     const w: World = { calls: [], roles: [] };
-    const gone = await repos(w, 'pending', 'gone').decide(
+    const gone = await serviceFor(w, 'pending', 'gone').decide(
       'apr_1',
       'approved',
       { actor: person },
@@ -167,10 +168,12 @@ describe('approval votes', () => {
     expect(gone.error).toEqual(closed.error);
     // Nothing runs after the failed insert, whose transaction is already aborted.
     expect(w.calls).toEqual(['vote']);
+    // The vote carries the role the person holds on this workflow, from its grant, not a default.
+    expect(w.roles).toEqual(['approver']);
   });
 
   it('REQ-287: a repeat vote by the same person stays a 409 that says so', async () => {
-    const res = await repos({ calls: [], roles: [] }, 'pending', 'repeat').decide(
+    const res = await serviceFor({ calls: [], roles: [] }, 'pending', 'repeat').decide(
       'apr_1',
       'approved',
       { actor: person },
