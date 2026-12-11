@@ -47,7 +47,8 @@ describe('v3 account settings (REQ-726)', () => {
   it('REQ-726: shows the email, sign-in methods and a two-step requirement', async () => {
     open();
     await pageHeading('Account');
-    expect((await screen.findAllByText(/ops@example.com/))[0]).toBeInTheDocument();
+    expect(await screen.findByText('Account · ops@example.com')).toBeInTheDocument();
+    expect(screen.getByText(/^ops@example.com/, { selector: 'span' })).toBeInTheDocument();
     expect(screen.getByText('(verified)')).toBeInTheDocument();
     expect(screen.getByText('GitHub: ops@users.example.com')).toBeInTheDocument();
     expect(
@@ -66,7 +67,7 @@ describe('v3 account settings (REQ-726)', () => {
       'data-panel',
       '',
     );
-    expect(screen.getByRole('region', { name: 'Linked accounts' })).toHaveAttribute(
+    expect(screen.getByRole('region', { name: 'Sign-in methods' })).toHaveAttribute(
       'data-panel',
       '',
     );

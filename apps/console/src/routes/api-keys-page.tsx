@@ -148,16 +148,8 @@ export function ApiKeysPage(): JSX.Element {
         </section>
       )}
       {issued === null && (
-        <Panel
-          titleId="create-api-key-title"
-          title="Create an API key"
-          actions={
-            <Button type="submit" form="create-api-key-form" disabled={create.isPending}>
-              Create API key
-            </Button>
-          }
-        >
-          <form id="create-api-key-form" onSubmit={submit} className="grid gap-3">
+        <Panel titleId="create-api-key-title" title="Create an API key">
+          <form onSubmit={submit} className="grid gap-3">
             <div className="flex flex-wrap items-end gap-3">
               <label className={SETTINGS_LABEL}>
                 Key name
@@ -190,6 +182,11 @@ export function ApiKeysPage(): JSX.Element {
             </fieldset>
             {invalid !== null && <p role="alert">{invalid}</p>}
             {create.isError && <ErrorBanner error={create.error} />}
+            <div>
+              <Button type="submit" disabled={create.isPending}>
+                Create API key
+              </Button>
+            </div>
           </form>
         </Panel>
       )}

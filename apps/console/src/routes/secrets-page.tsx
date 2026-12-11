@@ -180,7 +180,9 @@ export function SecretsPage(): JSX.Element {
                     <th scope="row" className="py-2.5 pr-3 font-mono font-medium">
                       {secret.name}
                     </th>
-                    <td className="py-2.5 pr-3 font-mono text-sm text-fg-muted">•••• write-only</td>
+                    <td className="py-2.5 pr-3 font-mono text-sm text-fg-muted">
+                      <span aria-hidden="true">•••• </span>write-only
+                    </td>
                     <td className="py-2.5 pr-3">
                       {secret.current_version === null
                         ? 'No active version'
@@ -210,13 +212,12 @@ export function SecretsPage(): JSX.Element {
         )}
       </Panel>
       <p className="m-0 flex items-start gap-2 rounded-control border border-border bg-subtle p-3 text-sm text-fg-muted">
-        <span aria-hidden="true">🔒</span>
         <span>
           Values can be replaced but never read back, here or through the API. Runs resolve them at
           the step that needs them.
         </span>
       </p>
-      {expanded !== null && <SecretVersions name={expanded} onChanged={refresh} />}
+      {expanded !== null && <SecretVersions key={expanded} name={expanded} onChanged={refresh} />}
     </>
   );
 }
@@ -245,10 +246,15 @@ function SecretVersions({
       />
     );
   return (
-    <Panel titleId={`secret-versions-${name}`} title="Version history">
-      <h3 ref={heading} tabIndex={-1} className="sr-only">
-        Version history
-      </h3>
+    <Panel
+      titleId={`secret-versions-${name}`}
+      titleRef={heading}
+      title={
+        <>
+          Version history <span className="font-mono font-normal text-fg-muted">{name}</span>
+        </>
+      }
+    >
       {detail.isError && <SettingsReadState query={detail} />}
       {revoke.isError && <ErrorBanner error={revoke.error} />}
       <ul className="m-0 grid gap-2 p-0" role="list">
