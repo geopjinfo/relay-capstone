@@ -289,6 +289,7 @@ import { integrationRoutes } from './routes/integration-routes.js';
 import { createIntegrationController } from './controllers/integration-controller.js';
 import { createIntegrationService, type SpecFetcher } from './services/integration-service.js';
 import { createSpecFetcher } from './spec-fetcher.js';
+import { shutdownSignal } from './shutdown-signal.js';
 import {
   createSpecImporter,
   IMPORT_WORKER_LIMITS,
@@ -967,6 +968,7 @@ export function wireUsageRollupJob(w: {
             gateway: createStripeClient({
               secretKey: w.meters.secretKey,
               timeoutMs: STRIPE_TIMEOUT_MS,
+              signal: shutdownSignal,
             }),
             events: w.meters.events,
             log: w.logger,
@@ -1148,7 +1150,7 @@ export function createConnectionProbe(
         {
           timeoutMs,
           maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
-          signal: new AbortController().signal,
+          signal: shutdownSignal,
           dispatcher,
         },
       );
@@ -1170,7 +1172,7 @@ export function createMcpToolsProbe(
       const tools = await listMcpTools(server, {
         timeoutMs,
         maxResponseBytes: MCP_CHECK_MAX_BYTES,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       });
       return { kind: 'tools', names: tools.map((t) => t.name) };
@@ -1215,7 +1217,7 @@ export function createConnectionTokenProbe(
     try {
       const issued = await fetchClientCredentialsToken(config, clientSecret, {
         timeoutMs,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       });
       return { kind: 'token', token: issued.accessToken };
@@ -1323,7 +1325,7 @@ export function createConnectionCodeExchange(
     try {
       const issued = await exchangeAuthorizationCode(config, clientSecret, grant, {
         timeoutMs,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       });
       return {
@@ -3155,6 +3157,7 @@ export function wireApi(w: Wiring): WiredApi {
                         createStripeClient({
                           secretKey: w.billing.checkout.secretKey,
                           timeoutMs: STRIPE_TIMEOUT_MS,
+                          signal: shutdownSignal,
                         }),
                       prices: {
                         team: w.billing.checkout.teamPriceId,
@@ -3885,7 +3888,7 @@ export function createSlackResponder(dispatcher: ExchangeOptions['dispatcher']):
       {
         timeoutMs: SLACK_REPLY_TIMEOUT_MS,
         maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       },
     );

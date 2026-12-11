@@ -1257,6 +1257,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   ): Promise<ChatReply> {
     const streamer = deps.streamer;
     if (streamer === undefined) throw new PrismError('invalid_request', 'streaming is off');
+    // The chat route always passes its disconnect signal; only a direct service call omits it.
     const signal = req.signal ?? new AbortController().signal;
     let last: PrismError = new PrismError('deadline_exceeded', 'no time left for an attempt');
     // A showcase key retries a target before the first byte as a plain call would (REQ-522);

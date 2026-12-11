@@ -76,6 +76,8 @@ export async function composeGateway(
       : { catalog: 'pack', aliases: Object.keys(catalog.routes).sort() },
     'alias chains loaded',
   );
+  // Fires in stop(), so a provider call still open then ends with the process.
+  const stopping = new AbortController();
   const connectionSettings = config.providerConnections;
   // The byok allowlist calls out through the same guarded client as workspace connections.
   const connectionClient =
@@ -84,6 +86,7 @@ export async function composeGateway(
       : createConnectionClient({
           timeoutMs: config.gateway.attemptTimeoutMs,
           maxResponseBytes: config.upstream.maxResponseBytes,
+          signal: stopping.signal,
           ...(options.connectionAllow === undefined ? {} : { allow: options.connectionAllow }),
         });
   const byok =
@@ -267,6 +270,7 @@ export async function composeGateway(
       await cachePurge.stop();
       await semanticPurge.stop();
       await capturePurge.stop();
+      stopping.abort();
       await connectionClient?.close();
     },
   };

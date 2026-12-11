@@ -2,6 +2,7 @@ import { fetchText, type ExchangeOptions } from '@relay/clients';
 import { UpstreamError } from '@relay/engine';
 import { OPENAPI_IMPORT_LIMITS } from '@relay/openapi-import';
 import type { SpecFetcher } from './services/integration-service.js';
+import { shutdownSignal } from './shutdown-signal.js';
 
 /** How long one spec fetch may take, connect to last byte. */
 export const SPEC_FETCH_TIMEOUT_MS = 15_000;
@@ -24,7 +25,7 @@ export function createSpecFetcher(
       const res = await fetchText(url, ACCEPT, {
         timeoutMs,
         maxResponseBytes: OPENAPI_IMPORT_LIMITS.maxBytes,
-        signal: new AbortController().signal,
+        signal: shutdownSignal,
         dispatcher,
       });
       if (res.status >= 300 && res.status < 400)

@@ -10,6 +10,7 @@ import { isIP } from 'node:net';
 import type { GatewayKeyInput } from '@relay/contract';
 import { UpstreamError } from '@relay/engine';
 import { z } from 'zod';
+import { shutdownSignal } from '../shutdown-signal.js';
 
 export interface GatewayAdminSettings {
   readonly adminUrl: string;
@@ -210,7 +211,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         {
           timeoutMs: s.timeoutMs,
           maxResponseBytes: MAX_RESPONSE_BYTES,
-          signal: new AbortController().signal,
+          signal: shutdownSignal,
         },
       );
     } catch (err) {
@@ -294,7 +295,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
           {
             timeoutMs: s.timeoutMs,
             maxResponseBytes: MAX_RESPONSE_BYTES,
-            signal: new AbortController().signal,
+            signal: shutdownSignal,
           },
         );
         // A health read takes no input, so a 400 there is the gateway's fault, not the caller's.
@@ -347,7 +348,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
           {
             timeoutMs: s.timeoutMs,
             maxResponseBytes: MAX_RESPONSE_BYTES,
-            signal: new AbortController().signal,
+            signal: shutdownSignal,
           },
         );
       } catch (err) {
@@ -387,7 +388,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
           {
             timeoutMs: s.timeoutMs,
             maxResponseBytes: MAX_RESPONSE_BYTES,
-            signal: new AbortController().signal,
+            signal: shutdownSignal,
           },
         );
       } catch (err) {
@@ -451,7 +452,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
             timeoutMs: calls ? ROUTE_TEST_TIMEOUT_MS : s.timeoutMs,
             maxResponseBytes:
               request.operation === 'history' ? MAX_ROUTE_HISTORY_BYTES : MAX_RESPONSE_BYTES,
-            signal: new AbortController().signal,
+            signal: shutdownSignal,
           },
         );
         if (response.tooLarge) return { kind: 'unavailable', reason: 'response_too_large' };
