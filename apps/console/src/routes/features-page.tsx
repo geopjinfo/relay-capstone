@@ -79,7 +79,7 @@ function OnOff({ on }: { on: boolean }): JSX.Element {
     <span className="inline-flex items-center gap-1.5 rounded-control border border-border bg-subtle px-1.5 text-xs">
       <span
         aria-hidden="true"
-        className={`size-1.5 rounded-full ${on ? 'bg-success-solid' : 'bg-fg-subtle'}`}
+        className={`size-1.5 rounded-control ${on ? 'bg-success-solid' : 'bg-fg-subtle'}`}
       />
       {flagValue(on)}
     </span>
