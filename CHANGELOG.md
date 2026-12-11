@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Console shared parts (REQ-795, D-2606..D-2608): `Meter` wraps the native meter for quota and time-left bars, `Badge` holds the tone labels, and `EmptyState` gains a `compact` form for in-panel empties; guards keep `<meter>` and tone maps in one place.
 - Backend source files are capped at 800 lines (REQ-790, D-2623): the 14 files already over it are baselined with a ceiling that can only go down, and `CODING_STANDARDS.md` says so.
 - The remaining object-guard copies in the api, worker, engine, db, contract and clients use the shared `isJsonObject` (REQ-790, D-2627); no change in behaviour.
 - One object guard, one canonical JSON and one internal-error message in the backend (REQ-790, D-2622): `isJsonObject` from the engine replaces the per-file copies, the eval services use `canonicalJson`, and four ai key and route services share `INTERNAL_ERROR_MESSAGE`; no change in behaviour.

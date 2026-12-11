@@ -8462,3 +8462,21 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** Chips (branch and group) are not selectable. Their Collapse and Expand buttons set `pointer-events: all` on themselves through `element.style.setProperty`, as the version diff's Restore button already did, through one `takePointer` ref in `step-card.tsx`. The suggested `.graph-chip .nodrag { pointer-events: all }` rule in `canvas.css` was not used. The branch button names stay "Collapse Yes branch of route, 3 steps" and "Expand Yes branch of route". They already start with the visible "Collapse Yes" and "Expand", so a test now pins that and the wording is unchanged. A duplicated condition id's later copies get no copy number in button names, because every link into an id goes to its first card, so a copy is never on a path a branch can fold and has no Collapse button. A unit test pins that.
 - **Why:** CSSOM is allowed under `default-src 'self'` (REQ-249) and is the pattern the canvas already uses for the same problem. The component tests run in jsdom, which doesn't load `canvas.css`, so with a stylesheet rule user-event would refuse every click on Expand. The tests would then need their pointer check loosened. Keeping the names avoids churn in five test files that find these buttons by name.
 - **Trade-off:** the rule lives in a ref callback rather than the stylesheet, so a reader of `canvas.css` doesn't see it. The comment at `takePointer` says why.
+
+## D-2606 One Meter over the native element
+- **Date:** 2026-12-11
+- **Decision:** `components/meter.tsx` wraps the native `<meter>` and the four quota and time-left bars use it. A usage bar turns warning at 80% of its limit and a remaining bar at 25% left. The operator meter now flags at `limit * 0.8` instead of a floored value. `MonthMeter` stays an SVG because it draws a projection a `<meter>` cannot show. A guard in `shared-parts.test.ts` fails on a `<meter>` anywhere else.
+- **Why:** four sites each had their own bar markup and thresholds, so the same quota could look fine on one screen and low on another. The native element gives the value, minimum and maximum to assistive tech for free.
+- **Trade-off:** the operator meter's flag point is no longer rounded down, so it can sit a fraction of a unit higher for a limit that is not a multiple of five. The SVG month meter remains a second drawing.
+
+## D-2607 One Badge for tone labels
+- **Date:** 2026-12-11
+- **Decision:** `components/badge.tsx` holds the tone-to-class maps (props `tone` neutral, info, warn, danger, ok or none; `look` outline or soft; `corner` control or own; `size` xs or none) and six sites use it. Corners are 2 px by default. The builder's pills keep `rounded-full` through `corner="own"`, since REQ-303 allows pills only on the canvas. `StatusChip` stays separate because it carries the run-status colours and dot. A guard fails on a `const TONE` outside the Badge, with three named waivers for maps that colour metric text, callout rules and result boxes.
+- **Why:** six labels repeated the same colour pairs with small drifts in border and corner.
+- **Trade-off:** any label that had its own corner radius now takes the 2 px default unless it opts out. The `none` options let a site pass its own class, which a stricter API would not allow.
+
+## D-2608 Compact EmptyState for in-panel empties
+- **Date:** 2026-12-11
+- **Decision:** `EmptyState` takes `compact`: the same labelled section without the border box, background, dot grid or art, with `px-3 py-4 text-center`. The bare "nothing yet" lines in a Panel moved to it in `ai-insights-panel`, `secrets-page`, `knowledge-bases`, `knowledge-base-page`, `api-keys-page`, `outbound-webhooks-page`, `inbound-webhooks-page` and `run-inspector`. The rest (for example `gateway-keys`, `workflows-page`, `runs-page`) move with their screens' restyles.
+- **Why:** a full empty box inside a panel is a box in a box; the bare paragraph had no caption style and no region name.
+- **Trade-off:** the title is now the whole phrase in `label-caps`, so its look changes slightly, and the section adds a named region to each of these screens.
