@@ -251,6 +251,14 @@ describe('db:pitr (REQ-272)', () => {
     ]);
     // The old data is kept, the WAL archive is never dropped, and a new base starts the timeline.
     expect(ok.calls.some((c) => c.includes('down -v'))).toBe(false);
+    const up = ok.calls.findIndex((c) => c === 'docker compose up -d --wait');
+    const defaults = ok.calls.findIndex(
+      (c, index) =>
+        index > up &&
+        c === 'docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -q',
+    );
+    expect(defaults).toBeGreaterThan(up);
+    expect(readFileSync(SCRIPT, 'utf8')).toContain('relay_db_role_defaults_sql');
     expect(ok.out).toMatch(/previous data kept in volume relay-pitr-old-/);
     expect(files(dir).filter((f) => f.endsWith('.tar.enc'))).toHaveLength(2);
     expect(ok.leftovers).toEqual([]);

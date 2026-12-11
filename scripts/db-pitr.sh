@@ -18,6 +18,10 @@
 # only once Postgres has promoted there; the old data is kept in a volume it names.
 set -euo pipefail
 
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=scripts/db-role-defaults.sh
+source "$script_dir/db-role-defaults.sh"
+
 PROG=db:pitr
 die() {
   echo "$PROG: $*" >&2
@@ -136,6 +140,13 @@ pg() {
   else
     docker compose run --rm --no-deps -T --entrypoint env postgres "$@"
   fi
+}
+
+apply_role_defaults() {
+  docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -q <<SQL
+$(relay_db_role_defaults_sql)
+$(relay_db_role_defaults_check_sql)
+SQL
 }
 
 # A segment name's position (log and segment), the same on every timeline.
@@ -409,6 +420,7 @@ restore() {
   local ok_msg="the restore itself succeeded (previous data kept in volume $old), but"
   docker compose up -d --wait ||
     die "$ok_msg the stack didn't become healthy: check docker compose ps and logs. Don't run restore again"
+  apply_role_defaults
   pg_up=""
   echo "$PROG: restored from $dir; previous data kept in volume $old (docker volume rm $old when sure)"
   # The restored database is on a new timeline: later restores need a base taken on it.
