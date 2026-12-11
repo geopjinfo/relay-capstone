@@ -8223,3 +8223,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the billing plan block becomes a `Panel` titled with the plan's name, "Current plan" in its bar. The access policy's three join choices stack as in the preview, and "Domains not proved yet" and "Single sign-on" become panels. Support access puts the grant form and Active grants in panels; the panel is the "Active grants" region, so the grants table's scroll region is renamed "Active grants table" to keep one region per name. Page gaps grow to 20 px.
 - **Why:** George asked for every console screen to be ported to the app preview.
 - **Trade-off:** the preview's plan comparison cards and invoice table need prices for every plan and an invoices read that the billing api doesn't serve (Stripe's Portal holds invoices), so they stay out. The SSO page already used panels and is unchanged.
+
+## D-2487 Audit events sit in one panel, exports in the page head
+- **Date:** 2026-12-11
+- **Decision:** the workspace audit log and the org audit put the loading, error, empty, table and Load more states in a flush `Panel` titled "Events", with "N loaded" in its bar; Load more sits on a hairline at the panel's foot. The workspace log moves Export CSV and Export JSONL from the search form to the `PageHeader` actions; the export-limit hint stays under the form. The facet bar and the dense table (REQ-257) are unchanged.
+- **Why:** George asked for every console screen to be ported to the app preview.
+- **Trade-off:** the preview draws the org audit as a day-grouped timeline with avatars. The table stays: it carries the target links, channel and outcome columns the audit's tests and exports rely on, and events have no display names to put beside an avatar.

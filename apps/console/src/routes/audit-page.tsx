@@ -18,6 +18,7 @@ import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { auditExportHref, useAuditHistory, useAuditVerify } from '../hooks/use-audit.js';
+import { Panel, PANEL_PAD } from '../components/panel.js';
 import { PageHeader } from '../components/page-header.js';
 
 /** How far the page reads on its own to find an event a link names (10 pages of 50). */
@@ -133,7 +134,21 @@ export function AuditPage(props: {
 
   return (
     <section aria-labelledby="audit-title">
-      <PageHeader titleId="audit-title" title="Audit log" eyebrow="Admin · newest first" />
+      <PageHeader
+        titleId="audit-title"
+        title="Audit log"
+        eyebrow="Admin · newest first"
+        actions={
+          <>
+            <a className={buttonClass('secondary')} href={auditExportHref(query, 'csv')} download>
+              Export CSV
+            </a>
+            <a className={buttonClass('secondary')} href={auditExportHref(query, 'jsonl')} download>
+              Export JSONL
+            </a>
+          </>
+        }
+      />
       <p aria-live="polite" className={`m-0 mb-3 text-sm ${line.tone}`}>
         {line.text}
       </p>
@@ -196,18 +211,6 @@ export function AuditPage(props: {
                 Clear filters
               </Button>
             )}
-            <span className="ml-auto flex gap-2">
-              <a className={buttonClass('secondary')} href={auditExportHref(query, 'csv')} download>
-                Export CSV
-              </a>
-              <a
-                className={buttonClass('secondary')}
-                href={auditExportHref(query, 'jsonl')}
-                download
-              >
-                Export JSONL
-              </a>
-            </span>
             {filter.range === null && (
               <p className="m-0 w-full text-xs text-fg-muted">
                 Without a time range, an export of more than{' '}
@@ -220,17 +223,38 @@ export function AuditPage(props: {
             <div
               className={`grid gap-3 ${filter.event === null ? '' : '@5xl:grid-cols-[minmax(0,1fr)_24rem]'}`}
             >
-              <div className="grid min-w-0 content-start gap-3">
-                {history.isPending && <Loading />}
-                {history.error !== null && <ErrorBanner error={history.error} />}
+              <Panel
+                titleId="audit-events"
+                title="Events"
+                flush
+                actions={
+                  history.events.length > 0 && (
+                    <span className="text-sm text-fg-subtle">
+                      {history.events.length.toLocaleString('en-US')} loaded
+                    </span>
+                  )
+                }
+              >
+                {history.isPending && (
+                  <div className={PANEL_PAD}>
+                    <Loading />
+                  </div>
+                )}
+                {history.error !== null && (
+                  <div className={PANEL_PAD}>
+                    <ErrorBanner error={history.error} />
+                  </div>
+                )}
                 {history.isSuccess && history.events.length === 0 && (
-                  <EmptyState
-                    title={isAuditFiltered(filter) ? 'No matching events' : 'No events yet'}
-                  >
-                    {isAuditFiltered(filter)
-                      ? 'No audit event matches these filters.'
-                      : 'Sign-ins, changes and exports will be recorded here.'}
-                  </EmptyState>
+                  <div className={PANEL_PAD}>
+                    <EmptyState
+                      title={isAuditFiltered(filter) ? 'No matching events' : 'No events yet'}
+                    >
+                      {isAuditFiltered(filter)
+                        ? 'No audit event matches these filters.'
+                        : 'Sign-ins, changes and exports will be recorded here.'}
+                    </EmptyState>
+                  </div>
                 )}
                 {history.events.length > 0 && (
                   <AuditTable
@@ -240,18 +264,23 @@ export function AuditPage(props: {
                     detailHref={(event) => pageHref({ ...filter, event: event.id })}
                   />
                 )}
-                {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
-                {history.hasMore && (
-                  <Button
-                    variant="secondary"
-                    className="justify-self-start"
-                    onClick={history.loadMore}
-                    disabled={history.loadingMore}
-                  >
-                    {history.loadingMore ? 'Loading more...' : 'Load more'}
-                  </Button>
+                {history.loadMoreError !== null && (
+                  <div className={PANEL_PAD}>
+                    <ErrorBanner error={history.loadMoreError} />
+                  </div>
                 )}
-              </div>
+                {history.hasMore && (
+                  <div className={`border-t border-border ${PANEL_PAD}`}>
+                    <Button
+                      variant="secondary"
+                      onClick={history.loadMore}
+                      disabled={history.loadingMore}
+                    >
+                      {history.loadingMore ? 'Loading more...' : 'Load more'}
+                    </Button>
+                  </div>
+                )}
+              </Panel>
               {filter.event !== null &&
                 (selected === undefined || selected === null ? (
                   history.isSuccess && (
