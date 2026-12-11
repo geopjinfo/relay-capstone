@@ -1,5 +1,7 @@
 import { rangeStart, toTimeRange, type TimeRange } from './run-filter.js';
 import { parseStepSeq } from './run-step.js';
+import { hrefFor } from './router.js';
+import { stringifySearch } from './search.js';
 
 /*
  * The AI request log's filters as they sit in the URL (REQ-419 part five): `#/ai/requests?
@@ -85,6 +87,29 @@ export function aiRequestFilterSearch(filter: AiRequestFilter): AiRequestsSearch
     step: filter.run === null || filter.step === null ? undefined : String(filter.step),
     trace: filter.trace ?? undefined,
   };
+}
+
+/** No filter: the whole log. */
+export const NO_AI_REQUEST_FILTER: AiRequestFilter = {
+  route: null,
+  connection: null,
+  model: null,
+  status: null,
+  fallback: null,
+  range: null,
+  run: null,
+  step: null,
+  trace: null,
+};
+
+/** The log's address with a filter, as its own URL parser reads it back. */
+export function aiRequestsHref(filter: AiRequestFilter): string {
+  return `${hrefFor({ name: 'ai_requests' })}${stringifySearch({ ...aiRequestFilterSearch(filter) })}`;
+}
+
+/** The gateway calls one run step made, the way back from the log's step link. */
+export function stepAiRequestsHref(runId: string, stepSeq: number): string {
+  return aiRequestsHref({ ...NO_AI_REQUEST_FILTER, run: runId, step: stepSeq });
 }
 
 export function isAiRequestFiltered(filter: AiRequestFilter): boolean {

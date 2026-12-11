@@ -4702,6 +4702,7 @@ Part five, the console page (D-1187):
 - Load more follows `next_cursor` with the same filters and the same window start. A failed page says so and keeps the loaded rows.
 - The page says that the log holds no prompt or answer text, and that a step's messages are on its attempts in the run, kept as long as the run is. The call never sends a stored bearer token.
 - A 403 says the sign-in can't read the log; any other failure shows the api's error.
+- The run page's open `ai` step links to the log filtered to its run and step (`#/ai/requests?run={run_id}&step={step_seq}`), so a step's gateway calls are one click away. The link shows only where the log's nav link is on (a signed-in session, production, `RELAY_AI_GATEWAY` on) and never on another step type.
 
 The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
 
