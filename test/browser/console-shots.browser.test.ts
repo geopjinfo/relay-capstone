@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -103,16 +104,40 @@ async function startModel(): Promise<Stub> {
 
 type World = Stub & { mode(mode: 'ok' | 'down'): Promise<void> };
 
-/** Stops a child process and waits for it, also when it has already gone. */
-function stopChild(child: ChildProcess): Promise<void> {
+// Long enough for python or node to shut down on a busy machine, well inside the test's limit.
+const STOP_WAIT_MS = 10_000;
+
+/** The part of a ChildProcess that stopping it needs, so a test can stand in a stuck one. */
+interface Stoppable {
+  readonly exitCode: number | null;
+  readonly signalCode: NodeJS.Signals | null;
+  readonly pid?: number | undefined;
+  kill(signal: NodeJS.Signals): boolean;
+  once(event: 'exit', listener: () => void): unknown;
+}
+
+/**
+ * Stops a child process and waits for it, also when it has already gone. One that outlives
+ * SIGTERM gets SIGKILL and fails the stop, so a stuck child can't hang the suite (#554).
+ */
+function stopChild(child: Stoppable, waitMs = STOP_WAIT_MS): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
-  const exited = new Promise<void>((resolve) => {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      // Rejected before the kill, so the exit SIGKILL brings can't count as a clean stop.
+      reject(
+        new Error(
+          `process ${String(child.pid)} did not exit within ${String(waitMs)} ms of SIGTERM; sent SIGKILL`,
+        ),
+      );
+      child.kill('SIGKILL');
+    }, waitMs);
     child.once('exit', () => {
+      clearTimeout(timer);
       resolve();
     });
+    child.kill('SIGTERM');
   });
-  child.kill('SIGTERM');
-  return exited;
 }
 
 async function startWorldOnce(): Promise<World> {
@@ -208,6 +233,15 @@ async function shoot(page: Page, target: Locator | 'page' | null): Promise<Buffe
   return target.screenshot();
 }
 
+/** How many lines a locator's text is laid out on. */
+function lineCount(target: Locator): Promise<number> {
+  return target.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+  });
+}
+
 /** Opens the screen a shot frames, waits for the facts its caption names, and takes it. */
 async function frame(page: Page, origin: string, id: ShotId, ids: Ids): Promise<Buffer> {
   const run = `${origin}/console/#/runs/${ids.runId}`;
@@ -237,6 +271,12 @@ async function frame(page: Page, origin: string, id: ShotId, ids: Ids): Promise<
       await page.getByText('refund_gate, step 3').waitFor();
       await page.getByRole('button', { name: 'Approve' }).waitFor();
       await page.getByRole('button', { name: 'Reject' }).waitFor();
+      // The header's queue position and Inbox link stay whole at phone width (#554).
+      for (const part of [
+        page.getByText(/of \d+ waiting/),
+        page.getByRole('link', { name: 'Inbox' }),
+      ])
+        expect(await lineCount(part), await part.innerText()).toBe(1);
       return shoot(page, 'page');
     }
     case 'ai': {
@@ -469,3 +509,23 @@ it('REQ-398: the landing screenshots come from the seeded console, in light and 
   // failed still fails it.
   expect(stopFailures).toEqual([]);
 }, 240_000);
+
+it('REQ-398: stopping a child that ignores SIGTERM kills it and fails instead of hanging', async () => {
+  const signals: string[] = [];
+  const events = new EventEmitter();
+  const stuck: Stoppable = {
+    exitCode: null,
+    signalCode: null,
+    pid: 4242,
+    kill: (signal) => {
+      signals.push(signal);
+      if (signal === 'SIGKILL') events.emit('exit', null, 'SIGKILL');
+      return true;
+    },
+    once: (event, listener) => events.once(event, listener),
+  };
+  await expect(stopChild(stuck, 50)).rejects.toThrow(
+    'process 4242 did not exit within 50 ms of SIGTERM; sent SIGKILL',
+  );
+  expect(signals).toEqual(['SIGTERM', 'SIGKILL']);
+});
