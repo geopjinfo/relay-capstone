@@ -7,7 +7,8 @@ import type pg from 'pg';
  * answer: a repeat waits for the first to commit, then gets the stored answer. A crash before the
  * commit leaves nothing, so the retry runs once; a crash after it leaves the answer to replay.
  * Migration 0209 makes the demo-only schema and the relay_demo_mock role that can use it, so the
- * controller connects as a login that owns nothing and can't reach Relay's tables (#1274).
+ * controller connects as a login that owns nothing and can't reach Relay's tables (#1274); 0210
+ * lets that role delete only rows past the 24-hour key lifetime, so an answer is never rewritten.
  */
 export interface LedgerEntry {
   readonly idempotencyKey: string | undefined;
@@ -32,12 +33,22 @@ type Queryable = Pick<pg.Pool, 'query'>;
 
 /** Stops the controller at start when the ledger is missing or its login can't use it. */
 export async function checkMockLedger(pool: Queryable): Promise<void> {
-  const res = await pool.query<{ found: boolean; usable: boolean | null }>(
-    `SELECT t IS NOT NULL AS found,
-            has_table_privilege(t, 'SELECT') AND has_table_privilege(t, 'INSERT')
-              AND has_table_privilege(t, 'DELETE') AS usable
-       FROM (SELECT to_regclass('demo_mock.github_calls') AS t) AS ledger`,
-  );
+  const res = await pool
+    .query<{ found: boolean; usable: boolean | null }>(
+      `SELECT t IS NOT NULL AS found,
+              has_table_privilege(t, 'SELECT') AND has_table_privilege(t, 'INSERT')
+                AND has_table_privilege(t, 'DELETE') AS usable
+         FROM (SELECT to_regclass('demo_mock.github_calls') AS t) AS ledger`,
+    )
+    .catch((err: unknown) => {
+      // A login without schema USAGE fails inside to_regclass; say which role fixes it.
+      if (err instanceof Error && 'code' in err && err.code === '42501')
+        throw new Error(
+          `the ledger login can't use schema demo_mock (${err.message}): make it a member of relay_demo_mock`,
+          { cause: err },
+        );
+      throw err;
+    });
   const row = res.rows[0];
   if (row?.found !== true)
     throw new Error(

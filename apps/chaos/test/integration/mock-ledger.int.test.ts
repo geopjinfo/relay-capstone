@@ -287,14 +287,51 @@ describe('REQ-719: the ledger login is least privilege (#1274)', () => {
     expect(await rowsFor(key)).toBe(1);
   });
 
-  it('REQ-719: a login outside relay_demo_mock is refused at start, loudly', async () => {
+  it('REQ-719: the ledger login can not delete an unexpired answer to record another for its key', async () => {
+    const key = `run_${randomUUID()}:4`;
+    const ledger = pgMockLedger(pool);
+    await ledger.record(entry(key, '812'));
+    const del = await pool.query('DELETE FROM demo_mock.github_calls WHERE idempotency_key = $1', [
+      key,
+    ]);
+    expect(del.rowCount).toBe(0);
+    expect(await ledger.record(entry(key, '790'))).toEqual({ kind: 'key_reused' });
+    expect(await ledger.record(entry(key, '812'))).toMatchObject({ kind: 'replayed', status: 201 });
+    expect(await rowsFor(key)).toBe(1);
+  });
+
+  it('REQ-719: the ledger login can not back-date a row into the prune window', async () => {
+    await expect(
+      pool.query(
+        `INSERT INTO demo_mock.github_calls (idempotency_key, method, path, request_hash, status, sample, created_at)
+         VALUES ($1, 'POST', '/x', 'h', 201, 's', now() - interval '25 hours')`,
+        [`run_${randomUUID()}:4`],
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('REQ-719: a login outside relay_demo_mock is refused at start, naming the role to join', async () => {
     const stranger = open(await createLogin(undefined));
     try {
       await expect(checkMockLedger(stranger)).rejects.toThrow(
-        'permission denied for schema demo_mock',
+        "the ledger login can't use schema demo_mock (permission denied for schema demo_mock): make it a member of relay_demo_mock",
       );
     } finally {
       await stranger.end();
+    }
+  });
+
+  it('REQ-719: a login that can reach the schema but lacks the table grants is refused at start', async () => {
+    const url = await createLogin(undefined);
+    await db.pool.query(`GRANT USAGE ON SCHEMA demo_mock TO ${new URL(url).username}`);
+    const partial = open(url);
+    try {
+      await expect(checkMockLedger(partial)).rejects.toThrow(
+        'the ledger login lacks SELECT, INSERT or DELETE on demo_mock.github_calls: make it a member of relay_demo_mock',
+      );
+    } finally {
+      await partial.end();
+      await db.pool.query(`REVOKE USAGE ON SCHEMA demo_mock FROM ${new URL(url).username}`);
     }
   });
 });

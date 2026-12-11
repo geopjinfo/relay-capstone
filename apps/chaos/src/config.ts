@@ -5,6 +5,11 @@ const int = (min: number, max: number) => z.coerce.number().int().min(min).max(m
 // Long and without whitespace, so a placeholder or a pasted line break can't pass for one.
 const token = z.string().min(32).regex(/^\S+$/, 'no whitespace');
 const postgresUrl = z.url().refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL');
+// Compose puts the ledger login's password into its URL raw, so only hex is safe there (#1292).
+const ledgerUrl = postgresUrl.refine(
+  (v) => URL.canParse(v) && /^[0-9a-f]{32,}$/i.test(new URL(v).password),
+  'its password (RELAY_DEMO_LEDGER_DB_PASSWORD) must be 32 or more hex characters',
+);
 const level = z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info');
 
 export class ConfigError extends Error {
@@ -66,7 +71,7 @@ export const CONTROLLER_ENV_SCHEMA = z.object({
   CHAOS_PORT: int(1, 65_535).default(8_096),
   DATABASE_URL: postgresUrl,
   // The mock GitHub ledger's own login, a member of relay_demo_mock (#1274); unset, DATABASE_URL.
-  RELAY_DEMO_LEDGER_DATABASE_URL: postgresUrl.optional(),
+  RELAY_DEMO_LEDGER_DATABASE_URL: ledgerUrl.optional(),
   // The demo's counters read its ledger (REQ-490).
   MOCK_WORLD_URL: z.url({ protocol: /^https?$/ }).default('http://mock-world:9210'),
   // How slowly the mock world answers, so a visitor can catch a step holding its lease. Below
