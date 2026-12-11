@@ -447,6 +447,97 @@ describe('builder test playback, pins and samples', () => {
     });
   });
 
+  it("REQ-335: a pin saved while another pin's read is in flight stays on the page", async () => {
+    let releaseLoad: () => void = () => undefined;
+    const loadHeld = new Promise<void>((resolve) => {
+      releaseLoad = resolve;
+    });
+    let firstReadStarted: () => void = () => undefined;
+    const firstRead = new Promise<void>((resolve) => {
+      firstReadStarted = resolve;
+    });
+    let secondReadStarted: () => void = () => undefined;
+    const secondRead = new Promise<void>((resolve) => {
+      secondReadStarted = resolve;
+    });
+    const server: unknown[] = [];
+    let reads = 0;
+    let lastReadFailed = false;
+    const sent: unknown[] = [];
+    const classifyPin = summary({ id: 'smp_classify', kind: 'pin', node_id: 'classify' });
+    const { panel, calls, user } = await openBuilder({
+      routes: {
+        'POST /sandbox/simulate': (call) => {
+          sent.push(JSON.parse(call.body ?? 'null'));
+          return ndjson([
+            stepEvent(1, 'classify', 'ai', CLASSIFIED),
+            stepEvent(2, 'issue_refund', 'action', { result: false }),
+            {
+              type: 'end',
+              status: 'succeeded',
+              node_id: 'issue_refund',
+              steps_executed: 2,
+              at_ms: 3,
+            },
+          ]);
+        },
+        [`GET /workflows/${WF}/samples`]: async () => {
+          reads += 1;
+          if (reads === 1) {
+            await loadHeld;
+            return json(200, { samples: [] });
+          }
+          if (reads === 2) {
+            // classify's read sees the server before issue_refund's write lands, and is still
+            // open when issue_refund's own read starts.
+            const snapshot = [...server];
+            firstReadStarted();
+            await secondRead;
+            return json(200, { samples: snapshot });
+          }
+          secondReadStarted();
+          // Fails only after classify's read has settled, cut short by this newer one.
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          lastReadFailed = true;
+          return json(500, {});
+        },
+        [`GET /workflows/${WF}/samples/smp_classify`]: () =>
+          json(200, { ...classifyPin, data: CLASSIFIED }),
+        [`PUT /workflows/${WF}/pins/classify`]: () => {
+          server.push(classifyPin);
+          return json(200, {});
+        },
+        [`PUT /workflows/${WF}/pins/issue_refund`]: async () => {
+          await firstRead;
+          server.push(summary({ id: 'smp_refund', kind: 'pin', node_id: 'issue_refund' }));
+          return json(200, {});
+        },
+      },
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await user.click(await within(panel).findByRole('button', { name: "Pin classify's output" }));
+    await user.click(
+      await within(panel).findByRole('button', { name: "Pin issue_refund's output" }),
+    );
+    releaseLoad();
+    await waitFor(() => {
+      expect(lastReadFailed).toBe(true);
+    });
+    expect(reads).toBe(3);
+    expect(calledWith(calls, 'PUT', `/workflows/${WF}/pins/classify`)).toHaveLength(1);
+    expect(calledWith(calls, 'PUT', `/workflows/${WF}/pins/issue_refund`)).toHaveLength(1);
+    const pins = await within(panel).findByRole('region', { name: 'Pinned outputs' });
+    expect(within(pins).getByRole('button', { name: 'Unpin classify' })).toBeInTheDocument();
+    expect(within(pins).getByRole('button', { name: 'Unpin issue_refund' })).toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]).toMatchObject({
+      pins: { classify: CLASSIFIED, issue_refund: { result: false } },
+    });
+  });
+
   it('REQ-335: a slow pin write cannot land after, and undo, a later unpin', async () => {
     let releaseLoad: () => void = () => undefined;
     const loadHeld = new Promise<void>((resolve) => {
