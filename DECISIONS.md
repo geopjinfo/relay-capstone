@@ -8239,3 +8239,9 @@ Limits, sign-in and security, features, system health, data retention, organizat
 API keys, secrets, inbound webhooks, outbound webhooks and schedules list their items as flush table panels, with create forms in their own panels, one-time credentials in strong bordered blocks and the write-only and inbound notes as callouts. Expanded outbound delivery and edit details reuse their existing views inside the row, so labels and flows stay the same.
 
 Schedules keep the workflow picker and show the picked schedule as a panel named by its workflow, with its state in the bar. The preview's one table of every schedule would read each workflow's schedule separately (no list endpoint), so it waits for one.
+
+## D-2485 Account and Operator pages take the app preview's panels
+
+Account gets a page head with the email in the eyebrow, Profile beside one "Password and two-step sign-in" panel, then Sign-in methods as a panel of rows and Delete account. Each row keeps its old wording ("GitHub: ops@…", "Email and password: on") so labels read the same to screen readers. The preview's "Your data" export is left out: there is no export for one account yet, and a button that never works would mislead.
+
+Operator orgs get a KPI strip and a flush table. The table keeps every column REQ-780 lists (AI spend, workspaces, members) and adds a meter against the runs limit; suspended orgs still say since when. Org detail puts each part (limits, the active grant, grant history, support reads, run steps) in its own panel; inner table regions are named "… table" so each panel name stays unique.

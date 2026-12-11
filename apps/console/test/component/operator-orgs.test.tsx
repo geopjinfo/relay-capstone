@@ -48,6 +48,22 @@ describe('operator orgs list (REQ-780)', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  it('REQ-780: frames the operator orgs list in the preview structure', async () => {
+    open();
+    await pageHeading('Organizations');
+    expect(screen.getByText('Operator · all orgs · every action is audited')).toBeInTheDocument();
+    expect(await screen.findByText('Orgs')).toBeInTheDocument();
+    expect(screen.getByText('Runs this period')).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole('region', { name: 'Organizations' })
+        .some((region) => region.hasAttribute('data-panel')),
+    ).toBe(true);
+    const table = within(screen.getByRole('region', { name: 'Organization list' }));
+    expect(table.getByRole('columnheader', { name: 'Runs this month' })).toBeInTheDocument();
+    expect(table.getAllByLabelText('Runs vs limit')[0]).toHaveAttribute('value');
+  });
+
   it('REQ-780: the Operator link shows only for an operator on a multi-mode install', async () => {
     const operator = open({}, '#/settings/admin');
     expect(await screen.findByRole('link', { name: 'Operator' })).toHaveAttribute(

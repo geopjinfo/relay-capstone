@@ -12,10 +12,10 @@ import {
 } from '../../app/operator-limits.js';
 import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
+import { Panel } from '../../components/panel.js';
 import { useToast } from '../../components/toaster.js';
 import { useOperatorChange } from '../../hooks/use-operator.js';
-
-const CONTROL = 'min-h-8 rounded-control border border-border-strong bg-surface px-2';
+import { SETTINGS_INPUT } from '../settings-controls.js';
 
 const MODES: Record<LimitMode, string> = {
   plan: 'Plan’s limit',
@@ -107,10 +107,7 @@ export function LimitsSection(props: { org: OperatorOrg }): JSX.Element {
   };
 
   return (
-    <section aria-labelledby={`${baseId}-title`} className="grid gap-2">
-      <h2 id={`${baseId}-title`} className="m-0 text-base">
-        Limits
-      </h2>
+    <Panel titleId={`${baseId}-title`} title="Limits">
       <LimitsTable org={org} />
       {org.plan_key === null ? (
         <p className="m-0 text-fg-muted">
@@ -152,7 +149,7 @@ export function LimitsSection(props: { org: OperatorOrg }): JSX.Element {
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     aria-label={`${spec.label}: source`}
-                    className={CONTROL}
+                    className={SETTINGS_INPUT}
                     value={entry.mode}
                     onChange={(e) => {
                       const mode = e.currentTarget.value;
@@ -171,7 +168,7 @@ export function LimitsSection(props: { org: OperatorOrg }): JSX.Element {
                       id={id}
                       aria-label={`${spec.label}: value`}
                       inputMode="numeric"
-                      className={CONTROL}
+                      className={SETTINGS_INPUT}
                       value={entry.value}
                       aria-invalid={error !== undefined}
                       aria-describedby={error === undefined ? undefined : `${id}-error`}
@@ -221,6 +218,6 @@ export function LimitsSection(props: { org: OperatorOrg }): JSX.Element {
           </div>
         </form>
       )}
-    </section>
+    </Panel>
   );
 }
