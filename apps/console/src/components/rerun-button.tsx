@@ -54,13 +54,23 @@ function EffectList(props: {
   );
 }
 
+const SENT = (n: number): string => plural(n, 'message or request', 'messages or requests');
+
 /**
  * The preview's lead, agreeing with the acknowledgement below it: recorded sends when there are
  * some, else the side effects that could still happen, else that nothing would repeat.
  */
-export function impactHeadline(preview: RerunPreview): string {
+export function impactHeadline(preview: RerunPreview, simple = false): string {
   const sends = preview.may_repeat_up_to;
   const listed = preview.effects?.length ?? 0;
+  // The Simple view says what a send is instead of "side effect" and "recorded send" (#786).
+  if (simple) {
+    if (sends > 0) return `This run already sent ${SENT(sends)}. A re-run may send them again.`;
+    if (listed > 0) {
+      return `This run sent nothing yet. ${plural(listed, 'step')} listed below could still send something or make a change on a re-run.`;
+    }
+    return 'Nothing this run did would happen again.';
+  }
   if (sends > 0) return `May repeat up to ${plural(sends, 'recorded send', 'recorded sends')}.`;
   if (listed > 0) {
     return `This run recorded no sends yet. ${plural(listed, 'side effect', 'side effects')} listed below could still happen on a re-run.`;
@@ -73,7 +83,7 @@ function ImpactPreview({ preview }: { preview: RerunPreview }): JSX.Element {
   const simple = useView() === 'simple';
   return (
     <section className="grid gap-2 text-sm" aria-label="Re-run impact preview">
-      <p className="m-0 font-medium">{impactHeadline(preview)}</p>
+      <p className="m-0 font-medium">{impactHeadline(preview, simple)}</p>
       <EffectList label="Already happened" entries={preview.already_happened} effects={effects} />
       <EffectList label="May have happened" entries={preview.may_have_happened} effects={effects} />
       <EffectList label="Could happen" entries={preview.could_happen} effects={effects} />
@@ -112,9 +122,13 @@ function ImpactPreview({ preview }: { preview: RerunPreview }): JSX.Element {
 }
 
 /** Names how many listed side effects may repeat, and how many of them were recorded sends. */
-function ackLabel(preview: RerunPreview): string {
+function ackLabel(preview: RerunPreview, simple: boolean): string {
   const listed = preview.effects?.length ?? 0;
   const sends = preview.may_repeat_up_to;
+  if (simple) {
+    const sent = sends > 0 ? `, including ${SENT(sends)} already sent` : '';
+    return `Re-run anyway: ${plural(listed, 'step')} listed above may send something or make a change again${sent}.`;
+  }
   const effects = `${String(listed)} side ${listed === 1 ? 'effect' : 'effects'}`;
   const recorded =
     sends > 0 ? `, up to ${String(sends)} recorded ${sends === 1 ? 'send' : 'sends'}` : '';
@@ -129,6 +143,7 @@ function ackLabel(preview: RerunPreview): string {
 export function RerunButton(props: { run: Run }): JSX.Element {
   const { run } = props;
   const rerun = useRerun(run.run_id);
+  const simple = useView() === 'simple';
   const [open, setOpen] = useState(false);
   const preview = useRerunPreview(run.run_id, open);
   const previewSettled = preview.fetchStatus === 'idle';
@@ -202,13 +217,22 @@ export function RerunButton(props: { run: Run }): JSX.Element {
       >
         {rerun.isPending ? 'Starting...' : 'Re-run'}
       </Button>
-      <RunStarted runId={started} text="Re-run queued." ref={status} />
+      <RunStarted
+        runId={started}
+        text="Re-run started as a new run. This page still shows the original run."
+        ref={status}
+        prominent
+      />
       {rerun.isError && <ErrorBanner error={rerun.error} />}
       <FormDialog
         open={open}
         returnFocus={!submitted}
-        title={`Re-run ${run.run_id}?`}
-        description="Starts a new run with its own id. Side effects this run made may happen again."
+        title={simple ? 'Re-run this run?' : `Re-run ${run.run_id}?`}
+        description={
+          simple
+            ? 'Starts a new run. Messages and requests this run sent may be sent again.'
+            : 'Starts a new run with its own id. Side effects this run made may happen again.'
+        }
         submitDisabled={!canConfirm || (needsAck && !acknowledged)}
         submitHint={
           needsAck && !acknowledged ? 'Tick "Re-run anyway" above to turn on Re-run.' : undefined
@@ -231,7 +255,7 @@ export function RerunButton(props: { run: Run }): JSX.Element {
                 setAcknowledged(e.currentTarget.checked);
               }}
             />
-            {ackLabel(preview.data)}
+            {ackLabel(preview.data, simple)}
           </label>
         )}
         <fieldset className="m-0 grid gap-1 border-0 p-0 text-sm">

@@ -1494,7 +1494,9 @@ export function BuilderEditor(props: {
           setPublishing(false);
           // The handler as saved is now the starting point; the query reads it back.
           setUndoEdits(null);
-          setStatus('Published. Triggers and hooks now run this definition.');
+          setStatus(
+            'Published. New runs from triggers and hooks use this version; runs already started keep the one they began with.',
+          );
         }}
       />
       <BuilderPalette
