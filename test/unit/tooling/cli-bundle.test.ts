@@ -1,8 +1,18 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bundledPackages, missingNotices } from '../../../scripts/cli-bundle.mjs';
 
 const repo = new URL('../../../', import.meta.url);
 const seeds: unknown = JSON.parse(
@@ -90,6 +100,9 @@ describe('relay CLI bundle', () => {
       0,
       expect.stringMatching(/^relay \d+\.\d+\.\d+ \(Apache-2\.0\)$/),
     ]);
+    // The bundle carries its licence files, so it points at them, not at the repo (#264).
+    expect(version.stdout).toContain('LICENSE, NOTICE and THIRD_PARTY_NOTICES.md beside relay.mjs');
+    expect(version.stdout).not.toContain('github.com');
     const dir = tempDir('relay-def-');
     writeFileSync(join(dir, 'wf.json'), JSON.stringify(runaway));
     const simulated = relay(['test', join(dir, 'wf.json')]);
@@ -130,5 +143,38 @@ describe('relay CLI bundle', () => {
     writeFileSync(file, 'mine');
     expect(bundle(file).stderr).toMatch(/exists and is not a folder/);
     expect(readFileSync(file, 'utf8')).toBe('mine');
+  });
+
+  it('REQ-502: a folder with only a manifest or licence files is not an earlier bundle', () => {
+    const lookalike = tempDir('relay-lookalike-');
+    writeFileSync(join(lookalike, 'package.json'), '{"name":"mine"}');
+    writeFileSync(join(lookalike, 'LICENSE'), 'mine');
+    const refused = bundle(lookalike);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/isn't an earlier relay bundle \(no relay\.mjs\)/);
+    expect(readFileSync(join(lookalike, 'package.json'), 'utf8')).toBe('{"name":"mine"}');
+  });
+
+  it('REQ-502: refuses a folder inside the checkout unless it is under a dist folder', () => {
+    const inside = join(fileURLToPath(repo), 'tmp-cli-bundle-test');
+    const refused = bundle(inside);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/inside the checkout but not under a dist folder/);
+    expect(existsSync(inside)).toBe(false);
+  });
+
+  it('REQ-485, REQ-502: every package the bundle inlines must have a third-party notice', () => {
+    const metafile = {
+      inputs: {
+        'apps/cli/src/main.ts': {},
+        'packages/contract/src/index.ts': {},
+        'node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/index.js': {},
+        'node_modules/.pnpm/@scope+pkg@1.0.0/node_modules/@scope/pkg/lib/a.js': {},
+        'node_modules/.pnpm/@scope+pkg@1.0.0/node_modules/@scope/pkg/lib/b.js': {},
+      },
+    };
+    expect(bundledPackages(metafile)).toEqual(['@scope/pkg', 'yaml']);
+    const notices = '# Third-party notices\n\n## yaml 2.9.1\n\nLicence: ISC\n';
+    expect(missingNotices(['@scope/pkg', 'yaml'], notices)).toEqual(['@scope/pkg']);
   });
 });
