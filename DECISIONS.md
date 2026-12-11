@@ -8054,3 +8054,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** George asked where the profile, theme switch and sign-out were. They lived in the avatar menu as three plain words (Account, Appearance, Sign out), so the theme took two clicks and a page change, and nothing in the menu said who was signed in.
 - **Decision:** The menu opens with an initials, name, email and role header, then a Base UI radio group for the theme that calls savePreference and stays open, then Account and Appearance links, then Sign out last, split by hairlines and each with a lucide icon, as in the preview. The radio reads the theme from `<html>` because preference listeners fire before the choice is stored.
 - **Trade-offs:** Motion, contrast and the Simple/Developer view stay on Appearance; the preview's single motion toggle can't express the three motion choices. The preview's Organization and workspace links stay in the sidebar nav, which already lists them for every role.
+
+## D-2620 The api and worker keep equal log redaction lists, held by a parity test
+- **Date:** 2026-12-11
+- **Context:** The 2026-12-11 backend audit found the worker's pino redact paths behind the api's: no http node headers (`nodes[*].params.headers` at three depths) and no visitor model key paths. The worker is the process that holds definitions with those headers.
+- **Decision:** The worker takes the same paths, and `test/unit/tooling/log-redaction-parity.test.ts` fails when the two lists differ. A shared package for the observability module was considered and left for later: the lists are the only part that is a security control, and a parity test closes that drift without a new workspace.
+- **Trade-offs:** Two copies still exist; adding a path means editing both files, which the test enforces.

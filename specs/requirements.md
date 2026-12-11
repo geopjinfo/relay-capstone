@@ -128,6 +128,7 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 ### REQ-021 Secret hygiene (M, EG)
 - Webhook secrets and model keys never appear in traces, logs, console views or error bodies.
 - A test logs each seed definition at debug, nested at least two levels deep (for example `{run: {definition}}`), and the output contains none of the seed secrets (SAD §11 redact paths).
+- The api and the worker redact the same log paths, http node headers and a visitor's model key included; a test fails when the two lists differ (D-2620).
 
 ## Visibility and verification
 
