@@ -1676,6 +1676,7 @@ Decision D-1310. Follows the 2026-12-05 standards audit.
 - In the console (D-1315), only the data layer imports `src/api/` by value: `src/api/`, `src/hooks/`, any `use-*.ts` hook file, the app shell in `src/app/` and `main.tsx`. Pages, components, the builder and the simulator reach the api through a hook; they may still import `ApiError` and types from `src/api/`, and components may call hooks.
 - The console imports the contract's index by type only, and may import its browser entry points (`@relay/contract/<entry>`, Zod Mini or plain TypeScript) by value with no inline lint disable (D-1316). Any other contract subpath fails lint.
 - Routes, controllers and services take an `adapters/` file as a type only; `main.ts` and the wiring build adapters (D-1720). `LAYER_BASELINE` is empty and capped at zero, so every file meets every row (D-1720).
+- A backend source file in api, worker, engine, db, contract or clients is at most 800 lines. The 14 files over it on 2026-12-11 are baselined with a ceiling each; a test fails when a new file passes 800, a baselined file passes its ceiling, or a baselined file drops under 800 and is still listed (D-2623).
 
 ### REQ-651 Comment rules checked on every lint run (v2 Should, G14)
 Decision D-1311. Follows the 2026-12-05 standards audit.
