@@ -283,10 +283,13 @@ describe('REQ-418: AI usage page', () => {
       routes: { ...ON, [MONTH]: () => json(200, spend), [WEEK]: () => json(200, empty) },
     });
     await pageHeading('AI usage');
-    const select = await screen.findByRole('combobox', { name: 'Window' });
-    expect(select).toHaveValue('30d');
+    const picker = await screen.findByRole('group', { name: 'Window' });
+    expect(within(picker).getByRole('button', { name: '30d' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await screen.findByRole('table', { name: 'Dearest runs' });
-    await user.selectOptions(select, '7d');
+    await user.click(within(picker).getByRole('button', { name: '7d' }));
     await waitFor(() => {
       expect(window.location.hash).toBe('#/ai/usage?range=7d');
     });
@@ -300,7 +303,11 @@ describe('REQ-418: AI usage page', () => {
       hash: '#/ai/usage?range=90d',
       routes: { ...ON, [MONTH]: () => json(200, spend) },
     });
-    expect(await screen.findByRole('combobox', { name: 'Window' })).toHaveValue('30d');
+    const picker = await screen.findByRole('group', { name: 'Window' });
+    expect(within(picker).getByRole('button', { name: '30d' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await screen.findByRole('table', { name: 'Dearest runs' });
     expect(spendCalls(calls)).toEqual([MONTH.slice(4)]);
   });
@@ -445,6 +452,11 @@ describe('REQ-418: AI usage page', () => {
     );
     expect(within(bySteps).getByText('classify').closest('tr')).toHaveTextContent('$2.00');
     expect(calls.map((c) => c.path)).toContain(SPLIT_MONTH.slice(4));
+    // Every KPI tile, unpriced calls included, gets its day trend once the split is in.
+    for (const label of ['Spend', 'Model calls', 'Tokens in / out', 'Unpriced calls'])
+      expect(
+        screen.getByText(label, { selector: 'dt' }).parentElement?.querySelector('svg'),
+      ).not.toBeNull();
   });
 
   it('REQ-418: a failed split read shows its own error and retry and keeps the totals', async () => {
@@ -465,6 +477,9 @@ describe('REQ-418: AI usage page', () => {
     });
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Split failed');
+    // Shown once, in the day panel; the model and step panels wait for the retry.
+    expect(screen.getByRole('region', { name: 'Spend by day, UTC' })).toContainElement(alert);
+    expect(screen.queryByRole('table', { name: 'Spend by step, dearest first' })).toBeNull();
     expect(screen.getByText('Spend').closest('div')).toHaveTextContent('$3.00');
     expect(screen.getByRole('table', { name: 'Dearest runs' })).toBeInTheDocument();
     await user.click(within(alert).getByRole('button'));

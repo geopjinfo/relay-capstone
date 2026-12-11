@@ -7808,7 +7808,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the multi-mode policy api (#1126) answers 400 for `anyone` on an org and only lets verified domains admit people. The App Preview audit asked for domain chips with their verification state and the DNS step.
 - **Trade-off:** verifying happens on the Single sign-on page (D-2440), not here, so a pending domain names the page rather than offering a Verify button. That keeps one place that writes domain claims.
 
-
 ## D-2463 The approval SLA read names each gate's pinned policy
 - **Date:** 2026-12-10
 - **Decision:** REQ-489 addition. `GET /approvals/sla` gives each pending gate a `policy` object from the version it is already pinned to: approvals needed and counted so far, the named approvers with their email while they are a member of this workspace, the assignee input path and the reminder interval. No new table or migration. The repository adds the version's columns to the existing pin lateral, then two laterals after the `LIMIT`: one turns `approver_user_ids` into `{user_id, email}` in policy order through `workspace_memberships` and `users`, and one counts `approval_votes` on its primary key. Production document and SDK regenerated; the graded document is unchanged.
@@ -7887,7 +7886,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
 - **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
 - **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
-
 
 ## D-2406 Billing interval changes go through Relay's preview, prorated at the previewed second and invoiced at once
 - **Date:** 2026-12-10
@@ -8014,6 +8012,12 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the run page's h1 shows the id through `middleTruncate` (the list's IdCell rule), with the whole id visually hidden beside it and in the title attribute, so the accessible name stays "Run <id>". The waterfall's Timeline column header draws an SVG axis: `timelineTicks(from, to)` picks the first step from 0.2 s up to 2 h that gives at most six gaps (whole hours past that), labels the marks in s, m or h by the step, and places them as percentages of the window; the first mark anchors left and one at the end anchors right so neither is clipped.
 - **Why:** the port re-score named these two as the run page's gaps: a 26-character id pushed the status chip onto its own line, and the bars had no scale, so 4 s and 4 min looked the same.
 - **Trade-off:** sighted users read the full id in the tooltip or the Details list, not the title. The marks sit in the header row only, with no grid lines through the rows, to keep the table light.
+
+## D-2490 AI usage in the app preview's layout
+- **Date:** 2026-12-11
+- **Context:** the AI usage page was a long column of plain tables under a select, while the app preview shows a headline sentence, a KPI strip with sparklines, a spend chart beside insights and framed tables.
+- **Decision:** port it with the shared parts: `PageHeader`, `Panel`, `Spark` and a new `components/kpi-strip.tsx` (`KpiStrip`, `Kpi`), the joined tiles the overview draws, now reusable. The headline comes from the month's forecast (`leadText` in `app/ai-forecast.ts`). Spend by day becomes an SVG column chart drawn at two widths (a viewBox scales its text, so the phone gets its own); the day table stays as visually hidden text so every figure is still read out. The window select becomes a segmented button group like the overview's range picker. The forecast, flags and insights keep their region titles inside panels, so links and tests that name them still work.
+- **Trade-off:** the preview's cumulative month chart, fallback and schema repair tiles need data the ledger doesn't hold (no fallbacks or repairs, and the daily split covers the window, not the month), so the page charts daily spend for the window instead. Model and step tables sit side by side only on very wide screens; at 1440 px seven columns in half the width wrapped every number.
 
 - **Decision:** `GET /stats/workflows` takes `hourly=true`, which adds `hourly: { total: int[], failed: int[] }` to each row, one entry per started hour from `from`. The counts come from the same statement and snapshot as the row's totals (a grouped CTE folded with `json_agg`), so the bars always add up to `runs.total`. With the flag the window is at most 48 hours. `/stats/failures` and the AI spend reads keep the window-only query, so they don't accept the flag.
 - **Why:** the app preview's Workflows list draws a 24 hour bar strip per workflow, with failure hours marked. Without per-hour counts the console would need one `/stats` call per row.

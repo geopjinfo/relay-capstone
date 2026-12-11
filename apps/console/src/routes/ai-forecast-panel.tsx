@@ -12,7 +12,9 @@ import {
 import { formatMicros } from '../app/ai-request-filter.js';
 import { hrefFor } from '../app/router.js';
 import { Button } from '../components/button.js';
+import { Kpi, KpiStrip } from '../components/kpi-strip.js';
 import { Loading } from '../components/loading.js';
+import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
 import { useAiSpendForecast } from '../hooks/use-ai-spend.js';
 import { MonthMeter } from './month-meter.js';
 
@@ -40,34 +42,59 @@ function Totals(props: { forecast: AiSpendForecast }): JSX.Element {
   const { forecast } = props;
   const band = bandText(forecast.total);
   return (
-    <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-2">
-      <div className="grid content-start gap-1 rounded-control border border-border bg-surface p-3">
-        <dt className="text-sm text-fg-muted">Spent this month</dt>
-        <dd className="m-0 text-2xl font-medium tabular-nums">
-          {formatMicros(forecast.total.month_to_date_micros)}
-        </dd>
-      </div>
-      <div className="grid content-start gap-1 rounded-control border border-border bg-surface p-3">
-        <dt className="text-sm text-fg-muted">Projected by {formatDay(forecast.month_end)}</dt>
-        <dd className="m-0 text-2xl font-medium tabular-nums">{projectedText(forecast.total)}</dd>
-        <dd className="m-0 text-xs text-fg-muted">
-          {band === null
+    <KpiStrip>
+      <Kpi label="Spent this month">{formatMicros(forecast.total.month_to_date_micros)}</Kpi>
+      <Kpi
+        label={`Projected by ${formatDay(forecast.month_end)}`}
+        detail={
+          band === null
             ? `${String(forecast.history_days)} of 7 days of history so far.`
-            : `Likely ${band}.`}
-        </dd>
-      </div>
-    </dl>
+            : `Likely ${band}.`
+        }
+      >
+        {projectedText(forecast.total)}
+      </Kpi>
+    </KpiStrip>
+  );
+}
+
+/** A budget's month so far as a thin bar, red once reached; the sentence beside says it. */
+function BudgetBar(props: { budget: AiSpendForecast['budgets'][number] }): JSX.Element {
+  const { budget } = props;
+  const limit = BigInt(budget.limit_micros);
+  const spent = BigInt(budget.spent_micros);
+  const width = limit === 0n ? 100 : Math.min(100, Number((spent * 1000n) / limit) / 10);
+  return (
+    <svg
+      aria-hidden="true"
+      className="mt-1.5 block h-1.5 w-full max-w-md"
+      viewBox="0 0 100 2"
+      preserveAspectRatio="none"
+    >
+      <rect width="100" height="2" className="fill-subtle" />
+      <rect
+        width={width}
+        height="2"
+        className={
+          budget.status === 'hit'
+            ? 'fill-danger-solid'
+            : budget.status === 'will_hit'
+              ? 'fill-status-waiting-approval-dot'
+              : 'fill-accent'
+        }
+      />
+    </svg>
   );
 }
 
 function Budgets(props: { budgets: AiSpendForecast['budgets'] }): JSX.Element | null {
   if (props.budgets.length === 0) return null;
   return (
-    <ul className="m-0 grid list-none gap-1 p-0 text-sm" aria-label="Budgets this month">
+    <ul className={`${PANEL_LIST} text-sm`} aria-label="Budgets this month">
       {budgetsByUrgency(props.budgets).map((b) => {
         const consequence = budgetConsequenceText(b);
         return (
-          <li key={`${b.scope}:${b.workflow_id}`}>
+          <li key={`${b.scope}:${b.workflow_id}`} className={PANEL_ROW}>
             <span className="font-medium">{budgetName(b)}</span> ({formatMicros(b.spent_micros)} of{' '}
             {formatMicros(b.limit_micros)}): {budgetOutlookText(b)}
             {consequence !== null && (
@@ -87,6 +114,7 @@ function Budgets(props: { budgets: AiSpendForecast['budgets'] }): JSX.Element | 
                 </span>
               </>
             )}
+            <BudgetBar budget={b} />
           </li>
         );
       })}
@@ -101,9 +129,11 @@ function ForecastTable(props: {
 }): JSX.Element | null {
   if (props.rows.length === 0) return null;
   return (
-    <div className="overflow-x-auto">
-      <table role="table">
-        <caption className="text-left label-caps text-fg-muted">{props.caption}</caption>
+    <div className="min-w-0 overflow-x-auto">
+      <table role="table" className="w-full">
+        <caption className="px-4 pt-3 pb-1 text-left label-caps text-fg-muted">
+          {props.caption}
+        </caption>
         <thead role="rowgroup">
           <tr role="row">
             {[props.label, 'Spent so far', 'Projected', 'Likely range'].map((h) => (
@@ -140,40 +170,55 @@ function ForecastTable(props: {
 export function SpendForecast(): JSX.Element {
   const q = useAiSpendForecast();
   let body: JSX.Element;
-  if (q.isPending) body = <Loading />;
-  else if (q.isError) body = <Unavailable onRetry={() => void q.refetch()} />;
+  if (q.isPending)
+    body = (
+      <div className={PANEL_PAD}>
+        <Loading />
+      </div>
+    );
+  else if (q.isError)
+    body = (
+      <div className={PANEL_PAD}>
+        <Unavailable onRetry={() => void q.refetch()} />
+      </div>
+    );
   else {
     const f = q.data;
     body = (
       <>
-        <p className="m-0 max-w-prose text-sm text-fg-muted">{methodText(f.history_days)}</p>
-        <Totals forecast={f} />
-        <MonthMeter forecast={f} />
-        <Budgets budgets={f.budgets} />
-        <ForecastTable
-          caption={`Month-end forecast by workflow, top ${String(FORECAST_ROWS)}`}
-          label="Workflow"
-          rows={f.workflows.map((w) => ({
-            ...w,
-            key: w.workflow_id,
-            href: hrefFor({ name: 'workflow', workflowId: w.workflow_id }),
-          }))}
-        />
-        <ForecastTable
-          caption={`Month-end forecast by model that answered, top ${String(FORECAST_ROWS)}`}
-          label="Model"
-          rows={f.models.map((m) => ({ ...m, key: m.model }))}
-        />
+        <div className={`grid gap-3 ${PANEL_PAD}`}>
+          <p className="m-0 max-w-prose text-sm text-fg-muted">{methodText(f.history_days)}</p>
+          <Totals forecast={f} />
+          <MonthMeter forecast={f} />
+        </div>
+        {f.budgets.length > 0 && (
+          <div className="border-t border-border">
+            <Budgets budgets={f.budgets} />
+          </div>
+        )}
+        <div className="grid border-t border-border 2xl:grid-cols-2 2xl:divide-x 2xl:divide-border">
+          <ForecastTable
+            caption={`Month-end forecast by workflow, top ${String(FORECAST_ROWS)}`}
+            label="Workflow"
+            rows={f.workflows.map((w) => ({
+              ...w,
+              key: w.workflow_id,
+              href: hrefFor({ name: 'workflow', workflowId: w.workflow_id }),
+            }))}
+          />
+          <ForecastTable
+            caption={`Month-end forecast by model that answered, top ${String(FORECAST_ROWS)}`}
+            label="Model"
+            rows={f.models.map((m) => ({ ...m, key: m.model }))}
+          />
+        </div>
       </>
     );
   }
   return (
-    <section aria-labelledby="ai-forecast-title" className="grid content-start gap-2">
-      <h2 id="ai-forecast-title" className="m-0 text-base">
-        This month, UTC
-      </h2>
+    <Panel titleId="ai-forecast-title" title="This month, UTC" flush>
       {body}
-    </section>
+    </Panel>
   );
 }
 
@@ -182,23 +227,36 @@ export function ForecastSummary(): JSX.Element {
   const q = useAiSpendForecast();
   const urgent = q.data?.budgets.filter((b) => b.status === 'hit' || b.status === 'will_hit');
   return (
-    <section aria-labelledby="forecast-summary-title" className="grid content-start gap-2">
-      <h2 id="forecast-summary-title" className="m-0 text-base">
-        AI spend this month
-      </h2>
+    <Panel
+      titleId="forecast-summary-title"
+      title="AI spend this month"
+      flush
+      actions={
+        <a href={hrefFor({ name: 'ai_usage' })} className="text-sm">
+          See AI usage
+        </a>
+      }
+    >
       {q.isPending ? (
-        <Loading />
+        <div className={PANEL_PAD}>
+          <Loading />
+        </div>
       ) : q.isError ? (
-        <Unavailable onRetry={() => void q.refetch()} />
+        <div className={PANEL_PAD}>
+          <Unavailable onRetry={() => void q.refetch()} />
+        </div>
       ) : (
         <>
-          <Totals forecast={q.data} />
-          <Budgets budgets={urgent ?? []} />
+          <div className={PANEL_PAD}>
+            <Totals forecast={q.data} />
+          </div>
+          {urgent !== undefined && urgent.length > 0 && (
+            <div className="border-t border-border">
+              <Budgets budgets={urgent} />
+            </div>
+          )}
         </>
       )}
-      <a href={hrefFor({ name: 'ai_usage' })} className="text-sm">
-        See AI usage
-      </a>
-    </section>
+    </Panel>
   );
 }
