@@ -14,6 +14,7 @@ import {
   type WebhookChange,
   type WebhookIssue,
 } from '../hooks/use-webhooks.js';
+import { Time } from '../components/time.js';
 import { Panel, PANEL_PAD } from '../components/panel.js';
 import {
   isForbidden,
@@ -50,7 +51,7 @@ function WebhookStateChip({ webhook }: { webhook: Webhook }): JSX.Element {
   const dot = webhook.enabled ? 'bg-success-solid' : 'bg-warning-solid';
   return (
     <span className="inline-flex items-center gap-1.5 rounded-control border border-border bg-subtle px-1.5 text-xs">
-      <span className={`size-1.5 rounded-full ${dot}`} aria-hidden="true" />
+      <span className={`size-1.5 rounded-control ${dot}`} aria-hidden="true" />
       {label}
     </span>
   );
@@ -341,7 +342,7 @@ function WebhookManagement({
                   <th scope="col">Endpoint</th>
                   <th scope="col">Events</th>
                   <th scope="col">Status</th>
-                  <th scope="col">Last</th>
+                  <th scope="col">Updated</th>
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
@@ -372,7 +373,9 @@ function WebhookManagement({
                       </td>
                       <td className="py-2.5 pr-3">
                         <span className="text-sm text-fg-muted">Updated</span>{' '}
-                        <span className="whitespace-nowrap">{webhook.updated_at.slice(0, 10)}</span>
+                        <span className="whitespace-nowrap">
+                          <Time value={webhook.updated_at} />
+                        </span>
                       </td>
                       <td className="py-2.5 pr-3">
                         <div className="flex flex-wrap justify-end gap-2">

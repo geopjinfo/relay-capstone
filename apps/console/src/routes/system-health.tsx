@@ -251,9 +251,9 @@ function Report({ health }: { health: SystemHealth }): JSX.Element {
           return (
             <li
               key={check.name}
-              className="grid gap-1 py-2.5 sm:grid-cols-[12rem_6rem_minmax(0,1fr)] sm:items-baseline sm:gap-3"
+              className="grid gap-1 py-2.5 sm:grid-cols-[18rem_minmax(0,1fr)] sm:items-baseline sm:gap-3"
             >
-              <p className="m-0 contents">
+              <p className="m-0 flex flex-wrap items-baseline gap-x-3">
                 <span className="font-semibold">{meta.label}</span>{' '}
                 <span className={`text-sm ${status.tone}`}>{status.label}</span>
               </p>
@@ -263,7 +263,7 @@ function Report({ health }: { health: SystemHealth }): JSX.Element {
                   href={`${RUNBOOK}#${meta.fix}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-sm sm:col-start-3"
+                  className="text-sm sm:col-start-2"
                 >
                   How to fix {meta.label.toLowerCase()}
                 </a>

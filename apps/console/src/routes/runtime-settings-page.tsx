@@ -247,15 +247,8 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
         </div>
       </Panel>
       {section === 'limits' && (
-        <Panel
-          titleId="boot-limits-title"
-          title="Boot settings"
-          actions={
-            <span className="text-sm text-fg-subtle">
-              Read-only. Changes require an API restart.
-            </span>
-          }
-        >
+        <Panel titleId="boot-limits-title" title="Boot settings">
+          <p className="m-0 text-sm text-fg-muted">Read-only. Changes require an API restart.</p>
           <dl className="m-0 grid gap-2">
             {settings.data
               .filter((setting) => setting.scope === 'boot')

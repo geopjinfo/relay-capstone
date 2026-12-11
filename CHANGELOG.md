@@ -6,12 +6,12 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Appearance and the setup wizard in the app preview's frame (REQ-252, REQ-431, D-2488): Appearance is one panel of rows under a page head, and the wizard is a centred card with numbered step tabs.
 - Limits, sign-in, features, system health, data retention, organization and projects settings in the app preview's panels (REQ-434, REQ-433, REQ-441, REQ-451, REQ-437, D-2483).
 - Audit log and org audit in the app preview's frame (REQ-257, REQ-767, D-2487): events in one titled panel with the loaded count, exports in the page head.
 - Org billing, sign-in and access, and support access in the app preview's panels (REQ-771, REQ-729, REQ-781, D-2486).
 - Members, workspaces and usage in the app preview's panels (REQ-733, REQ-755, D-2481): both member rosters sit in titled panels with head counts and initials, invites get their own panels, org workspaces get New workspace in the panel bar, and org usage is a grid of metric tiles with share, amount, plan limit and meter.
-- Appearance and the setup wizard in the app preview's frame (REQ-252, REQ-431, D-2488): Appearance is one panel of rows under a page head, and the wizard is a centred card with numbered step tabs.
-- Admin automation sections in the app preview's panels (REQ-437, D-2482): API keys, secrets, inbound and outbound webhooks, and schedules now use flush table panels with separate create forms and callouts.
+- Admin automation sections in the app preview's panels (REQ-437, D-2482): API keys, secrets, inbound and outbound webhooks, and schedules now use flush table panels with separate create forms and callouts; the picked schedule is a panel with its state in the bar.
 - Account and Operator pages in the app preview's frame (REQ-725, REQ-726, REQ-780, D-2485): account sections now use the preview header and panels, and operator org lists and details use KPI, fact and table panels.
 - Settings in the app preview's frame (REQ-437, D-2480): a page head with an eyebrow naming the org and workspace (or the org on org-wide pages), an unboxed section nav with an accent mark on the current section, and full-width content with the workspace overview in a panel.
 - Token prompt in the app preview's frame (REQ-038, D-2380): the logo over one panel on the dot grid, and a pasted token is checked at once, so the prompt says the api accepts it, or that it was refused under the field (with a short glow or shake, none under reduced motion), before Continue.

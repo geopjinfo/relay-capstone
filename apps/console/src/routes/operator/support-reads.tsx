@@ -45,7 +45,7 @@ function Workflows(props: { list: SupportWorkflowList }): JSX.Element {
       </EmptyState>
     );
   return (
-    <div className="table-scroll" role="region" aria-label="Workflows" tabIndex={0}>
+    <div className="table-scroll" role="region" aria-label="Workflows table" tabIndex={0}>
       <table className="w-full border-collapse text-left">
         <thead>
           <tr>
@@ -87,7 +87,7 @@ function Runs(props: { orgId: string; list: SupportRunList }): JSX.Element {
       </EmptyState>
     );
   return (
-    <div className="table-scroll" role="region" aria-label="Recent runs" tabIndex={0}>
+    <div className="table-scroll" role="region" aria-label="Recent runs table" tabIndex={0}>
       <table className="w-full border-collapse text-left">
         <thead>
           <tr>
@@ -243,10 +243,10 @@ export function SupportSection(props: { orgId: string; run: OpenRun | null }): J
           Support access until <Time value={runs.data.expires_at} />. Metadata only; each read is
           recorded in the org&apos;s audit log.
         </p>
-        <Panel titleId="operator-support-workflows-title" title="Support workflows">
+        <Panel titleId="operator-support-workflows-title" title="Workflows">
           <Workflows list={workflows.data} />
         </Panel>
-        <Panel titleId="operator-support-runs-title" title="Support recent runs">
+        <Panel titleId="operator-support-runs-title" title="Recent runs">
           <Runs orgId={props.orgId} list={runs.data} />
         </Panel>
         {props.run !== null && <OpenRunSteps orgId={props.orgId} open={props.run} />}

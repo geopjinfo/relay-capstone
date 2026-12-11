@@ -54,18 +54,6 @@ function unlinkFailure(error: unknown): string {
   return "Couldn't unlink. Check your connection and try again.";
 }
 
-function linkedChip(linked: boolean): JSX.Element {
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-control border border-border bg-subtle px-1.5 text-xs">
-      <span
-        aria-hidden="true"
-        className={`size-1.5 rounded-full ${linked ? 'bg-success-solid' : 'bg-fg-subtle'}`}
-      />
-      {linked ? 'On' : 'Off'}
-    </span>
-  );
-}
-
 /**
  * Sign-in methods on the Account page (REQ-722, REQ-726): password and two-step state, each
  * provider the install offers, linked with its email and Unlink, or a Link button that starts
@@ -87,108 +75,89 @@ export function SignInCard(props: { account: Account; returned: LinkReturn }): J
   const failure = unlink.isError ? unlinkFailure(unlink.error) : null;
 
   return (
-    <Panel titleId={`${id}-h`} title="Linked accounts" flush>
-      <section aria-label="Sign-in methods" className="contents">
-        {returned !== null && (
-          <p role={returned.failed ? 'alert' : 'status'} className="m-0 px-4 py-3">
-            {returned.text}
-          </p>
-        )}
-        <ul className={PANEL_LIST}>
-          <li className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}>
-            <span className="min-w-0">
-              <span className="block font-medium">Email and password</span>
-              <span className="block text-sm text-fg-muted">
-                {account.has_password ? 'Available for sign-in' : 'Not set'}
-              </span>
-            </span>
-            {linkedChip(account.has_password)}
-          </li>
-          {[...offered].map((provider) => {
-            const identity = account.identities.find((i) => i.provider === provider);
-            const name = PROVIDERS[provider];
-            if (identity === undefined) {
-              return (
-                <li
-                  key={provider}
-                  className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}
-                >
-                  <span className="min-w-0">
-                    <span className="block font-medium">{name}</span>
-                    <span className="block text-sm text-fg-muted">Not linked</span>
-                    <span className="sr-only">{name}: not linked</span>
-                  </span>
-                  <span className="w-44">
-                    <ProviderLink
-                      provider={name}
-                      href={`/auth/${provider}/start?intent=link`}
-                      label={`Link ${name}`}
-                      signsIn={false}
-                    />
-                  </span>
-                </li>
-              );
-            }
-            const last = methods <= 1;
+    <Panel titleId={`${id}-h`} title="Sign-in methods" flush>
+      {returned !== null && (
+        <p role={returned.failed ? 'alert' : 'status'} className="m-0 px-4 py-3">
+          {returned.text}
+        </p>
+      )}
+      <ul className={PANEL_LIST}>
+        <li className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}>
+          <span className="min-w-0">Email and password: {account.has_password ? 'on' : 'off'}</span>
+        </li>
+        {[...offered].map((provider) => {
+          const identity = account.identities.find((i) => i.provider === provider);
+          const name = PROVIDERS[provider];
+          if (identity === undefined) {
             return (
               <li
                 key={provider}
                 className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}
               >
-                <span className="min-w-0">
-                  <span className="block font-medium">{name}</span>
-                  <span className="block text-sm text-fg-muted">{identity.email}</span>
-                  <span className="sr-only">
-                    {name}: {identity.email}
-                  </span>
-                  {last && (
-                    <span id={`${id}-last`} className="block text-sm text-fg-muted">
-                      The only way to sign in. Set a password first.
-                    </span>
-                  )}
+                <span className="min-w-0">{name}: not linked</span>
+                <span className="w-44">
+                  <ProviderLink
+                    provider={name}
+                    href={`/auth/${provider}/start?intent=link`}
+                    label={`Link ${name}`}
+                    signsIn={false}
+                  />
                 </span>
-                <Button
-                  variant="ghost"
-                  aria-disabled={last || unlink.isPending}
-                  aria-describedby={last ? `${id}-last` : undefined}
-                  onClick={() => {
-                    if (last || unlink.isPending) return;
-                    unlink.reset();
-                    setAsking(provider);
-                  }}
-                >
-                  Unlink {name}
-                </Button>
               </li>
             );
-          })}
-          <li className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}>
-            <span className="min-w-0">
-              <span className="block font-medium">Authenticator (two-step)</span>
-              <span className="block text-sm text-fg-muted">
-                {account.totp_enabled ? 'Asked for password sign-in' : 'Not set up'}
+          }
+          const last = methods <= 1;
+          return (
+            <li
+              key={provider}
+              className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}
+            >
+              <span className="min-w-0">
+                <span className="block">
+                  {name}: {identity.email}
+                </span>
+                {last && (
+                  <span id={`${id}-last`} className="block text-sm text-fg-muted">
+                    The only way to sign in. Set a password first.
+                  </span>
+                )}
               </span>
-            </span>
-            {linkedChip(account.totp_enabled)}
-          </li>
-        </ul>
-        {offered.size > account.identities.length && (
-          <p className="m-0 px-4 py-3 text-sm text-fg-muted">
-            Linking needs a sign-in from the last 10 minutes.
-          </p>
-        )}
-        {unlink.isSuccess && isProvider(unlink.variables) && (
-          <p role="status" className="m-0 px-4 py-3">
-            {PROVIDERS[unlink.variables]} is unlinked. Other sessions of this account were signed
-            out.
-          </p>
-        )}
-        {failure !== null && (
-          <p role="alert" className="m-0 px-4 py-3">
-            {failure}
-          </p>
-        )}
-      </section>
+              <Button
+                variant="ghost"
+                aria-disabled={last || unlink.isPending}
+                aria-describedby={last ? `${id}-last` : undefined}
+                onClick={() => {
+                  if (last || unlink.isPending) return;
+                  unlink.reset();
+                  setAsking(provider);
+                }}
+              >
+                Unlink {name}
+              </Button>
+            </li>
+          );
+        })}
+        <li className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}>
+          <span className="min-w-0">
+            Authenticator (two-step): {account.totp_enabled ? 'on' : 'off'}
+          </span>
+        </li>
+      </ul>
+      {offered.size > account.identities.length && (
+        <p className="m-0 px-4 py-3 text-sm text-fg-muted">
+          Linking needs a sign-in from the last 10 minutes.
+        </p>
+      )}
+      {unlink.isSuccess && isProvider(unlink.variables) && (
+        <p role="status" className="m-0 px-4 py-3">
+          {PROVIDERS[unlink.variables]} is unlinked. Other sessions of this account were signed out.
+        </p>
+      )}
+      {failure !== null && (
+        <p role="alert" className="m-0 px-4 py-3">
+          {failure}
+        </p>
+      )}
       <ConfirmDialog
         copy={
           asking === null

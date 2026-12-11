@@ -36,7 +36,7 @@ function stateChip(org: OperatorOrgListItem): JSX.Element {
   const tone = org.suspended ? 'bg-danger-solid' : 'bg-success-solid';
   return (
     <span className="inline-flex items-center gap-1.5 rounded-control border border-border bg-subtle px-1.5 text-xs">
-      <span aria-hidden="true" className={`size-1.5 rounded-full ${tone}`} />
+      <span aria-hidden="true" className={`size-1.5 rounded-control ${tone}`} />
       {org.suspended ? 'Suspended' : 'Active'}
     </span>
   );
@@ -49,6 +49,11 @@ function State(props: { org: OperatorOrgListItem }): JSX.Element {
     <span className="grid justify-items-start gap-1">
       {stateChip(org)}
       {badge}
+      {org.suspended && (
+        <span className="text-sm">
+          since <Time value={org.suspended_at} />
+        </span>
+      )}
       {org.suspended_reason !== null && (
         <span className="text-sm text-fg-muted">{org.suspended_reason}</span>
       )}
@@ -66,9 +71,7 @@ function RunMeter(props: { org: OperatorOrgListItem }): JSX.Element {
   const runs = props.org.usage.runs;
   return (
     <div className="grid min-w-36 gap-1">
-      {limit === null ? (
-        <meter className="h-1.5 w-full" min={0} max={1} value={0} aria-label="Runs vs limit" />
-      ) : (
+      {limit !== null && (
         <meter
           className="h-1.5 w-full"
           min={0}
@@ -79,12 +82,11 @@ function RunMeter(props: { org: OperatorOrgListItem }): JSX.Element {
           aria-label="Runs vs limit"
         />
       )}
-      <span className="font-mono text-sm text-fg-muted">
-        {runs.toLocaleString('en-US')} /{' '}
-        {limit === null ? 'No limit' : limit.toLocaleString('en-US')}
-      </span>
-      <span className="text-sm text-fg-muted">
-        {formatUsage('ai_spend_micros', props.org.usage.ai_spend_micros)} AI spend
+      <span className="text-sm">
+        <span className="font-mono">{formatUsage('runs', runs)}</span>{' '}
+        <span className="text-fg-muted">
+          {limit === null ? '(no limit)' : `of ${limit.toLocaleString('en-US')}`}
+        </span>
       </span>
     </div>
   );
@@ -159,9 +161,11 @@ export function OperatorOrgsPage(props: { cursor: string | null }): JSX.Element 
                 <tr>
                   <th scope="col">Org</th>
                   <th scope="col">Plan</th>
-                  <th scope="col">Runs vs limit</th>
+                  <th scope="col">Runs this month</th>
+                  <th scope="col">AI spend this month</th>
+                  <th scope="col">Workspaces</th>
+                  <th scope="col">Members</th>
                   <th scope="col">State</th>
-                  <th scope="col">Since</th>
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
@@ -194,10 +198,12 @@ export function OperatorOrgsPage(props: { cursor: string | null }): JSX.Element 
                       <RunMeter org={org} />
                     </td>
                     <td className="py-2.5 pr-3">
-                      <State org={org} />
+                      {formatUsage('ai_spend_micros', org.usage.ai_spend_micros)}
                     </td>
-                    <td className="py-2.5 pr-3 text-sm text-fg-muted">
-                      <Time value={org.suspended ? org.suspended_at : org.created_at} />
+                    <td className="py-2.5 pr-3">{org.workspaces.toLocaleString('en-US')}</td>
+                    <td className="py-2.5 pr-3">{org.members.toLocaleString('en-US')}</td>
+                    <td className="py-2.5 pr-3">
+                      <State org={org} />
                     </td>
                     <td className="py-2.5">
                       <SuspendControl org={org} />
