@@ -9,7 +9,7 @@ import {
   secretFindings,
   sortFindings,
   type PostureFinding,
-} from '../../../src/services/security-posture.js';
+} from '../../../src/lib/security-posture.js';
 
 const read = (file: string): unknown =>
   JSON.parse(readFileSync(new URL(`../../../../../pack/data/${file}`, import.meta.url), 'utf8'));

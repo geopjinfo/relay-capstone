@@ -4,7 +4,7 @@ import {
   jobConcurrency,
   jobQueueRules,
   jobThrottle,
-} from '../../../src/services/concurrency-key.js';
+} from '../../../src/lib/concurrency-key.js';
 
 describe('jobConcurrency', () => {
   it('REQ-264: a keyed trigger gives the job its key and limit, an unkeyed one nothing', () => {

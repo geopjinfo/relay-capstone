@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { parseDefinition, type WorkflowDefinition } from '@relay/engine';
 import { describe, expect, it } from 'vitest';
-import { riskOf, type RiskContext } from '../../../src/services/workflow-risk.js';
+import { riskOf, type RiskContext } from '../../../src/lib/workflow-risk.js';
 import { budgetedFor } from '../../../src/services/workflow-risk-service.js';
 
 const root = new URL('../../../../../', import.meta.url);

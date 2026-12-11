@@ -55,7 +55,7 @@ import type { SecurityEventSink } from '../observability/security-events.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 import { planAdmits, type PlanRepositories, type PlanWarning } from './plan-gate.js';
-import { scheduleSpec } from './schedule-spec.js';
+import { scheduleSpec } from '../lib/schedule-spec.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 import { workflowFacts, type WorkflowFacts } from '../lib/workflow-facts.js';
 import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';

@@ -21,7 +21,7 @@ import type {
 import type { Catalog } from '@relay/engine';
 import { ok, type Result } from './result.js';
 import { budgetedFor } from './workflow-risk-service.js';
-import { riskOf } from './workflow-risk.js';
+import { riskOf } from '../lib/workflow-risk.js';
 import {
   adminFindings,
   definitionFindings,
@@ -32,7 +32,7 @@ import {
   isPostureCode,
   subjectOf,
   type PostureFinding,
-} from './security-posture.js';
+} from '../lib/security-posture.js';
 
 export interface SecurityPostureRepositories {
   readonly workflows: Pick<WorkflowRepository, 'listServingPage'>;
