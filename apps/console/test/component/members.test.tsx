@@ -203,3 +203,23 @@ it('REQ-435: a Members 401 ends the session and clears the roster cache', async 
   expect(queryClient.getQueryCache().getAll()).toEqual([]);
   expect(calls.find((call) => call.method === 'PATCH')?.headers.get('authorization')).toBeNull();
 });
+
+it('REQ-435: the roster sits in a Members panel that counts people and marks you', async () => {
+  renderSignedIn({
+    hash: '#/settings/admin/members',
+    routes: {
+      [`GET ${path}`]: () =>
+        json(200, { current_user_id: owner.user_id, members: [owner, viewer] }),
+    },
+  });
+  const roster = await screen.findByRole('region', { name: 'Workspace roster' });
+  const panel = roster.closest('[data-panel]');
+  expect(panel).toHaveAccessibleName('Members');
+  expect(within(panel as HTMLElement).getByText('2 people')).toBeInTheDocument();
+  expect(
+    within(screen.getByRole('row', { name: /owner@example/ })).getByText('you'),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText('Invite email').closest('[data-panel]')).toHaveAccessibleName(
+    'Invite a member',
+  );
+});
