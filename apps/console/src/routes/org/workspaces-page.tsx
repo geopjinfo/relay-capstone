@@ -4,6 +4,7 @@ import { ApiError } from '../../api/api-fetch.js';
 import { Button } from '../../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../../components/confirm-dialog.js';
 import { ErrorBanner } from '../../components/error-banner.js';
+import { Panel } from '../../components/panel.js';
 import { Loading } from '../../components/loading.js';
 import { CountUp } from '../../motion/count-up.js';
 import {
@@ -124,102 +125,113 @@ export function WorkspacesPage(): JSX.Element {
 
   return (
     <div className="grid gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {/* Always mounted, so the text that arrives in it is announced. */}
-        <p role="status" className="m-0">
-          {notice}
-        </p>
-        <Button
-          variant="primary"
-          disabled={change.isPending}
-          onClick={() => {
-            change.reset();
-            setDialogKey((k) => k + 1);
-            setCreating(true);
-          }}
-        >
-          New workspace
-        </Button>
-      </div>
+      {/* Always mounted, so the text that arrives in it is announced. */}
+      <p role="status" className="m-0 empty:hidden">
+        {notice}
+      </p>
       {/* A failed create shows in its dialog, which stays open over the page. */}
       {change.error !== null && lastKind !== 'create' && <ErrorBanner error={change.error} />}
-      <div
-        className="table-scroll"
-        role="region"
-        aria-label="Workspaces in this organization"
-        tabIndex={0}
+      <Panel
+        titleId="org-workspaces"
+        title="All workspaces"
+        flush
+        actions={
+          <>
+            <span className="text-sm text-fg-subtle">
+              {workspaces.data.workspaces.filter((w) => !w.archived).length} active
+            </span>
+            <Button
+              variant="primary"
+              disabled={change.isPending}
+              onClick={() => {
+                change.reset();
+                setDialogKey((k) => k + 1);
+                setCreating(true);
+              }}
+            >
+              New workspace
+            </Button>
+          </>
+        }
       >
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr>
-              <th scope="col">Workspace</th>
-              <th scope="col">Members</th>
-              <th scope="col">Runs this period</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {workspaces.data.workspaces.map((ws) => (
-              <tr key={ws.id} className="border-t border-border">
-                <th scope="row" className="py-2 pr-3 font-normal">
-                  <span className="block font-medium">
-                    {ws.name}
-                    {ws.archived && ' (archived)'}
-                  </span>
-                  <span className="block font-mono text-sm text-fg-muted">{ws.slug}</span>
-                </th>
-                <td className="py-2 pr-3">
-                  <WorkspaceCount value={ws.members} />
-                </td>
-                <td className="py-2 pr-3">
-                  <WorkspaceCount value={ws.runs_this_period} />
-                </td>
-                <td className="py-2">
-                  <div className="flex flex-wrap gap-2">
-                    <RenameCell
-                      ws={ws}
-                      busy={change.isPending}
-                      onRename={(name) => {
-                        run({ kind: 'rename', slug: ws.slug, name });
-                      }}
-                    />
-                    {ws.archived ? (
-                      <Button
-                        variant="secondary"
-                        disabled={change.isPending}
-                        onClick={() => {
-                          run({ kind: 'archive', slug: ws.slug, archived: false });
-                        }}
-                      >
-                        Restore<span className="sr-only"> {ws.name}</span>
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="secondary"
-                        disabled={change.isPending}
-                        onClick={() => {
-                          setConfirm({
-                            copy: {
-                              title: `Archive ${ws.name}?`,
-                              description:
-                                'Its triggers stop and no new runs start. Runs, history and members stay, and you can restore it.',
-                              confirm: 'Archive workspace',
-                              destructive: true,
-                            },
-                            change: { kind: 'archive', slug: ws.slug, archived: true },
-                          });
-                        }}
-                      >
-                        Archive<span className="sr-only"> {ws.name}</span>
-                      </Button>
-                    )}
-                  </div>
-                </td>
+        <div
+          className="table-scroll"
+          role="region"
+          aria-label="Workspaces in this organization"
+          tabIndex={0}
+        >
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr>
+                <th scope="col">Workspace</th>
+                <th scope="col">Members</th>
+                <th scope="col">Runs this period</th>
+                <th scope="col">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {workspaces.data.workspaces.map((ws) => (
+                <tr key={ws.id} className="border-t border-border">
+                  <th scope="row" className="py-2.5 pr-3 font-normal">
+                    <span className="block font-medium">
+                      {ws.name}
+                      {ws.archived && ' (archived)'}
+                    </span>
+                    <span className="block font-mono text-sm text-fg-muted">{ws.slug}</span>
+                  </th>
+                  <td className="py-2 pr-3">
+                    <WorkspaceCount value={ws.members} />
+                  </td>
+                  <td className="py-2 pr-3">
+                    <WorkspaceCount value={ws.runs_this_period} />
+                  </td>
+                  <td className="py-2">
+                    <div className="flex flex-wrap gap-2">
+                      <RenameCell
+                        ws={ws}
+                        busy={change.isPending}
+                        onRename={(name) => {
+                          run({ kind: 'rename', slug: ws.slug, name });
+                        }}
+                      />
+                      {ws.archived ? (
+                        <Button
+                          variant="secondary"
+                          disabled={change.isPending}
+                          onClick={() => {
+                            run({ kind: 'archive', slug: ws.slug, archived: false });
+                          }}
+                        >
+                          Restore<span className="sr-only"> {ws.name}</span>
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          disabled={change.isPending}
+                          onClick={() => {
+                            setConfirm({
+                              copy: {
+                                title: `Archive ${ws.name}?`,
+                                description:
+                                  'Its triggers stop and no new runs start. Runs, history and members stay, and you can restore it.',
+                                confirm: 'Archive workspace',
+                                destructive: true,
+                              },
+                              change: { kind: 'archive', slug: ws.slug, archived: true },
+                            });
+                          }}
+                        >
+                          Archive<span className="sr-only"> {ws.name}</span>
+                        </Button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
       <CreateSpaceDialog
         key={dialogKey}
         error={lastKind === 'create' ? change.error : null}
