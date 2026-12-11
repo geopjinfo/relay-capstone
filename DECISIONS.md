@@ -8614,3 +8614,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** wait 10 s after SIGTERM; past that, fail the stop with the child's pid, then send SIGKILL and don't wait again. The failure joins the test's other stop failures, so a passing run still fails on it.
 - **Why:** python and node stop in well under a second, so 10 s only trips on a real hang, and it leaves room inside the test's limit for the other cleanups. Failing, rather than quietly killing, keeps a child that won't stop visible.
 - **Trade-off:** a machine slow enough to need more than 10 s to stop the mock world fails the run. The approval screenshot was re-recorded alone with `shots:record`; the other eight images and their sizes were left as shipped.
+
+## D-2716 The scale drill stops in-flight calls on a signal through async twins of the shared helpers
+- **Date:** 2026-12-11
+- **Context:** #1271, REQ-641. The drill ran docker, psql and Python through `execFileSync`, so SIGINT or SIGTERM waited for the call in flight (up to the 180 s Docker timeout) before cleanup could start, and `api()` took no abort signal.
+- **Decision:** `drill-helpers.mjs` gains `execAsync`, `dockerAsync`, `composeAsync` and `sqlAsync`, which take an abort signal and a timeout, and `api()` takes an optional signal. The scale drill passes its cancel signal to every call in the run and none to the cleanup calls. Once cancelled, the run's error reads `cancelled by <signal>` and a failed cleanup step reads `cleanup after <signal>: ...`. The unit test runs the drill with a copy of node named `docker` on PATH whose preload logs and blocks; on Windows, which has no catchable SIGTERM, the test replays the signal over IPC as the same process event.
+- **Why:** the other drills keep the sync helpers unchanged, so only the drill that promises a clean interrupt takes on async calls. Cleanup without a signal means a second Ctrl-C cannot leave the stack at ten workers.
+- **Trade-off:** two helper sets live side by side until the other drills need the same interrupt; the Windows path of the test exercises the handler, not real signal delivery, which CI on Linux covers.

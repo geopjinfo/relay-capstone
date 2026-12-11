@@ -1,12 +1,19 @@
 // REQ-641: run on a dedicated, running core compose stack from the repository root.
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { api, compose, docker, DOCKER_TIMEOUT_MS, lit, sql } from './drill-helpers.mjs';
+import {
+  api,
+  composeAsync as compose,
+  dockerAsync as docker,
+  DOCKER_TIMEOUT_MS,
+  execAsync,
+  lit,
+  sqlAsync as sql,
+} from './drill-helpers.mjs';
 import {
   activeComposeFiles,
   composeFlags,
@@ -27,6 +34,8 @@ const DRAIN_MS = 500;
 const DISPATCH_WAIT_MS = 30_000;
 // Aborted by SIGINT/SIGTERM so the drill unwinds through the same cleanup as any other failure.
 const cancel = new AbortController();
+// Passed to every call the drill makes, so a signal also kills an HTTP, docker or psql call in flight.
+const live = { signal: cancel.signal };
 const cancelled = () => {
   if (cancel.signal.aborted) throw new Error(`cancelled by ${String(cancel.signal.reason)}`);
 };
@@ -131,65 +140,75 @@ async function submit(inputs, secret) {
   const ids = [];
   for (const body of inputs) {
     cancelled();
-    const response = await api('POST', `/hooks/${WORKFLOW}`, body, { 'x-relay-secret': secret });
+    const response = await api(
+      'POST',
+      `/hooks/${WORKFLOW}`,
+      body,
+      { 'x-relay-secret': secret },
+      undefined,
+      live,
+    );
     ids.push(z.object({ run_id: runId }).parse(response).run_id);
   }
   return ids;
 }
 
-async function world(path, body) {
+async function world(path, body, { signal } = {}) {
   const response = await fetch(`${WORLD}/admin/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     ...(body === undefined
       ? {}
       : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.any([AbortSignal.timeout(10_000), ...(signal ? [signal] : [])]),
   });
   if (!response.ok) throw new Error(`mock world ${path} returned ${response.status}`);
   return response.json();
 }
 
 async function resetWorld() {
-  await world('reset', {});
-  await world('config', { latency_ms: LATENCY_MS });
+  await world('reset', {}, live);
+  await world('config', { latency_ms: LATENCY_MS }, live);
 }
 
-function scale(count, files) {
-  compose(
-    ...composeFlags(files),
-    'up',
-    '-d',
-    '--no-build',
-    '--no-deps',
-    '--wait',
-    '--scale',
-    `worker=${count}`,
-    'worker',
+function scale(count, files, options) {
+  return compose(
+    [
+      ...composeFlags(files),
+      'up',
+      '-d',
+      '--no-build',
+      '--no-deps',
+      '--wait',
+      '--scale',
+      `worker=${count}`,
+      'worker',
+    ],
+    options,
   );
 }
 
-function inspect(ids) {
-  return containers.parse(JSON.parse(docker('inspect', ...ids)));
+async function inspect(ids) {
+  return containers.parse(JSON.parse(await docker(['inspect', ...ids], live)));
 }
 
-function workers(count, files) {
-  const ids = compose(...composeFlags(files), 'ps', '-q', 'worker')
+async function workers(count, files) {
+  const ids = (await compose([...composeFlags(files), 'ps', '-q', 'worker'], live))
     .trim()
     .split(/\s+/)
     .filter(Boolean);
   if (ids.length !== count)
     throw new Error(`expected ${count} running workers, found ${ids.length}`);
-  return inspect(ids).sort(
+  return (await inspect(ids)).sort(
     (a, b) =>
       Number(a.Config.Labels['com.docker.compose.container-number']) -
       Number(b.Config.Labels['com.docker.compose.container-number']),
   );
 }
 
-function jobs(ids, timeoutMs) {
+async function jobs(ids, timeoutMs) {
   return jobRows.parse(
     JSON.parse(
-      sql(
+      await sql(
         `SELECT coalesce(json_agg(q), '[]') FROM (
              SELECT j.run_id, j.state, j.lease_owner, r.status, r.reclaim_count,
                     EXISTS (SELECT 1 FROM steps s WHERE s.run_id = j.run_id
@@ -197,7 +216,7 @@ function jobs(ids, timeoutMs) {
                FROM jobs j JOIN runs r ON r.id = j.run_id
               WHERE j.run_id IN (${ids.map(lit).join(',')})
            ) q`,
-        timeoutMs,
+        { ...live, timeoutMs },
       ),
     ),
   );
@@ -213,9 +232,11 @@ async function waitFor(description, check, timeoutMs = DISPATCH_WAIT_MS) {
     if (left === 0) throw timedOut();
     let value;
     try {
-      value = check(left);
+      value = await check(left);
     } catch (error) {
-      if (error?.code === 'ETIMEDOUT' && Date.now() >= deadline)
+      cancelled();
+      // execFile marks a child it killed for running past its timeout.
+      if (error?.killed && Date.now() >= deadline)
         throw new Error(timedOut().message, { cause: error });
       throw error;
     }
@@ -229,8 +250,8 @@ async function waitFor(description, check, timeoutMs = DISPATCH_WAIT_MS) {
 function waitSucceeded(ids, timeoutMs) {
   return waitFor(
     `${ids.length} runs to succeed`,
-    (left) => {
-      const rows = jobs(ids, left);
+    async (left) => {
+      const rows = await jobs(ids, left);
       const failed = rows.find(({ status }) => status === 'failed' || status === 'cancelled');
       if (failed) throw new Error(`${failed.run_id} ended ${failed.status}`);
       if (rows.length === ids.length && rows.every(({ status }) => status === 'succeeded'))
@@ -242,34 +263,38 @@ function waitSucceeded(ids, timeoutMs) {
 }
 
 function waitDispatching(ids, replicas) {
-  return waitFor(`a dispatching lease on each of ${replicas.length} target worker(s)`, (left) => {
-    const leased = jobs(ids, left).filter(
-      ({ state, dispatching }) => state === 'leased' && dispatching,
-    );
-    const held = replicas.map(({ Config }) =>
-      leased.find(({ lease_owner }) => lease_owner?.startsWith(`${Config.Hostname}:`)),
-    );
-    return held.every((job) => job !== undefined) ? held : undefined;
-  });
+  return waitFor(
+    `a dispatching lease on each of ${replicas.length} target worker(s)`,
+    async (left) => {
+      const leased = (await jobs(ids, left)).filter(
+        ({ state, dispatching }) => state === 'leased' && dispatching,
+      );
+      const held = replicas.map(({ Config }) =>
+        leased.find(({ lease_owner }) => lease_owner?.startsWith(`${Config.Hostname}:`)),
+      );
+      return held.every((job) => job !== undefined) ? held : undefined;
+    },
+  );
 }
 
 async function hashOf(ids) {
-  const { entries } = ledger.parse(await world('ledger'));
+  const { entries } = ledger.parse(await world('ledger', undefined, live));
   const executed = entries.filter(
     ({ replayed, status }) => !replayed && status >= 200 && status < 300,
   );
   if (executed.length !== ids.length) {
     throw new Error(`expected ${ids.length} executed effects, found ${executed.length}`);
   }
-  const check = spawnSync('python3', ['pack/scripts/duplication_check.py', '--url', WORLD], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    timeout: 60_000,
-  });
-  if (check.error) throw check.error;
-  if (check.status !== 0) {
+  try {
+    await execAsync('python3', ['pack/scripts/duplication_check.py', '--url', WORLD], {
+      ...live,
+      timeoutMs: 60_000,
+    });
+  } catch (error) {
+    cancelled();
     throw new Error(
-      `duplication_check exited ${check.status ?? check.signal}: ${check.stdout}${check.stderr}`,
+      `duplication_check exited ${error.code ?? error.signal}: ${error.stdout ?? ''}${error.stderr ?? ''}`,
+      { cause: error },
     );
   }
   return ledgerHash(entries, ids);
@@ -280,8 +305,7 @@ async function compareRuns(options, files) {
   const { killRuns, killIndex, drainIndex } = scaleSchedule(seed, runs);
   const { inputs, secret } = workload(seed, runs);
 
-  scale(1, files);
-  cancelled();
+  await scale(1, files, live);
   await resetWorld();
   const baseline = await submit(inputs, secret);
   await waitSucceeded(baseline, timeoutMs);
@@ -289,23 +313,22 @@ async function compareRuns(options, files) {
 
   await resetWorld();
   const initial = await submit(inputs.slice(0, 3), secret);
-  await waitDispatching(initial, workers(1, files));
-  cancelled();
-  scale(3, files);
+  await waitDispatching(initial, await workers(1, files));
+  await scale(3, files, live);
 
-  const victim = workers(3, files)[killIndex];
+  const victim = (await workers(3, files))[killIndex];
   const killCandidates = await submit(inputs.slice(initial.length, killRuns), secret);
   const crashWave = [...initial, ...killCandidates];
   await waitDispatching(killCandidates, [victim]);
-  docker('kill', '--signal', 'SIGKILL', victim.Id);
+  await docker(['kill', '--signal', 'SIGKILL', victim.Id], live);
   // Read what the dead worker really held before any replacement can reclaim it.
-  const atKill = killExpectation(jobs(crashWave), victim.Config.Hostname);
+  const atKill = killExpectation(await jobs(crashWave), victim.Config.Hostname);
   if (atKill.missedInjection)
     throw new Error(
       `missed injection: worker ${victim.Config.Hostname} held no lease when killed (not a reclaim regression)`,
     );
   const killed = new Set(atKill.reclaimed);
-  scale(10, files);
+  await scale(10, files, live);
   const recovered = await waitSucceeded(crashWave, timeoutMs);
   for (const row of recovered) {
     const expectedReclaims = Number(killed.has(row.run_id));
@@ -317,17 +340,20 @@ async function compareRuns(options, files) {
 
   // The crash wave has settled, so any reclaim in this wave belongs to the drain experiment.
   const drainWave = await submit(inputs.slice(killRuns), secret);
-  const ten = workers(10, files);
+  const ten = await workers(10, files);
   const held = await waitDispatching(drainWave, ten);
   // Compose stop targets the entire service. Stop one seeded replica with the same SIGTERM
   // and grace period first, then use Compose to drain the rest together.
-  cancelled();
-  docker('stop', '--time', '40', ten[drainIndex].Id);
-  compose(...composeFlags(files), 'stop', 'worker');
-  if (inspect(ten.map(({ Id }) => Id)).some(({ State }) => State.Running || State.ExitCode !== 0))
+  await docker(['stop', '--time', '40', ten[drainIndex].Id], live);
+  await compose([...composeFlags(files), 'stop', 'worker'], live);
+  if (
+    (await inspect(ten.map(({ Id }) => Id))).some(
+      ({ State }) => State.Running || State.ExitCode !== 0,
+    )
+  )
     throw new Error('a drained worker did not exit cleanly');
 
-  const released = jobs(drainWave);
+  const released = await jobs(drainWave);
   if (released.some(({ state }) => state === 'leased'))
     throw new Error('a drained worker left a lease held after stopping');
   const heldIds = new Set(held.map(({ run_id }) => run_id));
@@ -338,8 +364,7 @@ async function compareRuns(options, files) {
 
   // Let the mock finish handling any HTTP requests whose callers were aborted by the drain.
   await pause(LATENCY_MS);
-  cancelled();
-  scale(1, files);
+  await scale(1, files, live);
   const drained = await waitSucceeded(drainWave, timeoutMs);
   if (drained.some(({ reclaim_count }) => reclaim_count !== 0))
     throw new Error('a run in the drain wave was reclaimed');
@@ -353,7 +378,7 @@ const errorText = (error) => (error instanceof Error ? error.message : String(er
 
 async function run(options) {
   if (!process.env.RELAY_DEMO_TOKEN) throw new Error('set RELAY_DEMO_TOKEN');
-  const config = worldConfig.parse(await world('config'));
+  const config = worldConfig.parse(await world('config', undefined, live));
   const temp = mkdtempSync(join(tmpdir(), 'relay-scale-drill-'));
   const overlay = join(temp, 'compose.yaml');
   // Never edit compose.yaml: the override is appended to whatever file list is already active.
@@ -376,8 +401,13 @@ async function run(options) {
     );
     summary = await compareRuns(options, files);
   } catch (error) {
-    errors.push(errorText(error));
+    // Once cancelled, whatever the abort broke is reported as the cancellation itself.
+    errors.push(
+      cancel.signal.aborted ? `cancelled by ${String(cancel.signal.reason)}` : errorText(error),
+    );
   }
+  // Cleanup takes no signal: a second Ctrl-C must not cut the restore short.
+  const label = cancel.signal.aborted ? `cleanup after ${String(cancel.signal.reason)}` : 'cleanup';
   for (const cleanup of [
     () => scale(1, active),
     () => world('config', config),
@@ -386,7 +416,7 @@ async function run(options) {
     try {
       await cleanup();
     } catch (error) {
-      errors.push(`cleanup: ${errorText(error)}`);
+      errors.push(`${label}: ${errorText(error)}`);
     }
   }
   for (const [name, handler] of handlers) process.off(name, handler);
