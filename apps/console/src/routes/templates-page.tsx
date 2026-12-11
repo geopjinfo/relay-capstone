@@ -304,7 +304,8 @@ function Card(props: {
             className="mx-auto h-auto max-h-36 w-full object-contain"
           />
         </div>
-        <div className="grid content-start gap-2 p-3.5">
+        {/* A flex column, so mt-auto pushes the actions to the card's last row. */}
+        <div className="flex h-full flex-col gap-2 p-3.5">
           <h3 id={`${id}-name`} className="m-0 text-sm font-semibold">
             {t.name}
           </h3>

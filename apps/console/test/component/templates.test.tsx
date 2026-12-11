@@ -433,7 +433,12 @@ describe('REQ-342: template gallery', () => {
       name: `Use this template ${TRIAGE.definition.name}`,
     }).parentElement;
     if (actions === null) throw new Error('no action row');
-    expect(actions).toHaveClass('mt-auto');
+    // The actions are the body's last row, whatever the text above them runs to.
+    expect(actions.parentElement?.lastElementChild).toBe(actions);
+    expect(actions.parentElement).toHaveClass('flex-col');
+    expect(within(triage).getByText(TRIAGE.definition.description ?? '')).toHaveClass(
+      'line-clamp-3',
+    );
     expect(
       within(actions).getByRole('button', {
         name: `Preview ${TRIAGE.definition.name}`,
