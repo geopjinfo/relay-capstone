@@ -571,7 +571,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       let retried = false;
       try {
         settled = await deps.meter.settle(reservationId, charged, fullCost);
-      } catch {
+      } catch (err) {
+        deps.log.warn({ err, reservation_id: reservationId }, 'settle failed; retrying once');
         retried = true;
         settled = await deps.meter.settle(reservationId, charged, fullCost);
       }
