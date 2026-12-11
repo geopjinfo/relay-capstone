@@ -17,8 +17,8 @@ describe('actor name', () => {
         caps: new Map(),
       }),
     ).toBe('usr_1');
-    expect(
-      actorName({ kind: 'api_key', keyId: 'key_1', workspaceId: 'ws_1', scopes: [] }),
-    ).toBe('key_1');
+    expect(actorName({ kind: 'api_key', keyId: 'key_1', workspaceId: 'ws_1', scopes: [] })).toBe(
+      'key_1',
+    );
   });
 });
