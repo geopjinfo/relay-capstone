@@ -18,14 +18,20 @@ export function traceabilityRows(text) {
         .slice(1, -1)
         .map((c) => c.trim()),
     )
-    .map((c) => ({ id: c[0], tests: c[8] ?? '', evidence: c[9] ?? '', status: c[10] ?? '' }));
+    .map((c) => ({
+      id: c[0],
+      decisions: c[4] ?? '',
+      tests: c[8] ?? '',
+      evidence: c[9] ?? '',
+      status: c[10] ?? '',
+    }));
 }
 
 /** Test-file paths in a Test files cell; `none`, `none yet` and `none (...)` mean there are none. */
 const testPaths = (cell) =>
   cell === '' || cell.startsWith('none') ? [] : cell.split(',').map((s) => s.trim());
 
-const STATUSES = ['done', 'manual', 'not built'];
+const STATUSES = ['done', 'manual', 'not built', 'deferred'];
 
 /** Every spec id has one row; a done row lists tests that exist and name the id; a manual row names its proof. */
 export function checkTraceability(root) {
@@ -55,6 +61,8 @@ export function checkTraceability(root) {
       problems.push(`${r.id}: done, but lists no test file`);
     if (r.status === 'manual' && (r.evidence === '' || r.evidence === 'none'))
       problems.push(`${r.id}: manual, but names no drill or check`);
+    if (r.status === 'deferred' && !/D-\d+/.test(r.decisions))
+      problems.push(`${r.id}: deferred, but cites no D-entry`);
   }
   return problems;
 }

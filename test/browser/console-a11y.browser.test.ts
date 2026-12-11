@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SESSION_COOKIE, TriggerResponse } from '@relay/contract';
-import { AUTH, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
+import { AUTH, TOKEN, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
 import { adminSession } from './support/console-session.js';
 
 const CONSOLE_DIR = fileURLToPath(new URL('../../apps/console/dist/', import.meta.url));
@@ -23,6 +23,8 @@ const workflow = 'wf_expense_approval';
 const approval = 'apr_browser_a11y';
 const schedule = 'browser-a11y-schedule';
 const scheduleName = 'Browser accessibility schedule';
+const httpWorkflow = 'wf_browser_a11y_http';
+const importedIntegration = 'Shop';
 let harness: ApiHarness | undefined;
 let browser: Browser | undefined;
 let zoomBrowser: BrowserContext | undefined;
@@ -30,13 +32,15 @@ let extension: string | undefined;
 let origin = '';
 let session = '';
 let runId = '';
+let httpRunId = '';
 
 interface Screen {
   path: string;
   heading: string | RegExp;
   ready?: string | ((page: Page) => Locator);
   reveal?: { trigger: string; content: string }[];
-  auth?: 'sign-in' | 'token';
+  // 'token' is the token prompt; 'pasted-token' is a token tab after Continue (no session).
+  auth?: 'sign-in' | 'token' | 'pasted-token';
 }
 
 const screens: Screen[] = [
@@ -104,13 +108,134 @@ const screens: Screen[] = [
   { path: '/settings/admin/limits', heading: 'Runtime limits', ready: '#boot-limits-title' },
   { path: '/settings/admin/system', heading: 'System', ready: 'main dl' },
   { path: '/settings/admin/features', heading: 'Features', ready: 'main article h2' },
+  // Signed-in pages that were not in the first pass (REQ-256, issue #297).
+  // Not yet here: template use, /describe, /ai/usage, /ai/requests, the signed-in sample run and
+  // org members never reach their loaded state in this harness (flags or data it doesn't set up).
+  // TODO(REQ-256): seed the flags and data they need and add them, see #1226.
+  { path: '/templates', heading: 'Templates', ready: 'main article' },
+  { path: '/integrations', heading: 'Integrations', ready: '#integrations-catalog' },
+  {
+    path: `/integrations/${importedIntegration}/changes`,
+    heading: `What changed in ${importedIntegration}`,
+    ready: 'main select',
+  },
+  { path: '/new', heading: 'New workflow', ready: 'main a' },
+  { path: '/ai/evals', heading: 'AI evals', ready: 'main section' },
+  { path: '/ai/addons', heading: 'AI add-ons', ready: 'main section' },
+  { path: '/settings/account', heading: 'Account', ready: 'main form, main dl' },
+  { path: `/workflows/${workflow}/tests`, heading: 'Tests', ready: 'main section' },
+  // /billing redirects to Plan and billing (REQ-771).
+  { path: '/billing', heading: 'Plan and billing', ready: 'main section' },
+  { path: '/settings/admin/projects', heading: 'Projects', ready: 'main section' },
+  { path: '/settings/admin/organization', heading: 'Organization', ready: 'main section' },
+  { path: '/settings/admin/security', heading: 'Security', ready: 'main section' },
+  { path: '/settings/admin/ai', heading: 'AI providers and budgets', ready: 'main section' },
+  { path: '/settings/admin/usage', heading: 'Usage and limits', ready: 'main section' },
+  { path: '/settings/admin/billing', heading: 'Plan and billing', ready: '#billing-plan, main p' },
+  {
+    path: '/settings/admin/workspaces',
+    heading: 'Workspaces',
+    ready: '[aria-label="Workspaces in this organization"]',
+  },
+  { path: '/settings/admin/access', heading: 'Sign-in and access', ready: 'main section' },
+  { path: '/settings/admin/sso', heading: 'Single sign-on', ready: 'main section' },
+  { path: '/settings/admin/support-access', heading: 'Support access', ready: 'main p' },
+  { path: '/settings/admin/org-audit', heading: 'Org audit', ready: 'main p' },
+  // /operator/orgs is multi-tenant only behind RELAY_OPERATOR_USER_IDS.
+  // The HTTP step with retries: the run's step panel and the builder's settings form.
+  {
+    path: '/runs/:httpRun?step=1',
+    heading: /^Run /,
+    ready: 'section[aria-labelledby=retries-1] ol',
+  },
+  {
+    path: `/workflows/${httpWorkflow}/builder`,
+    heading: /^Builder:/,
+    ready: '[data-step-row]',
+    reveal: [{ trigger: '[data-step-row]', content: 'h3:text-matches("^Settings")' }],
+  },
+  // Token tab (issue #297): v1's pages, after a token is pasted and accepted.
+  { path: '/', heading: 'Workflows', auth: 'pasted-token', ready: 'tbody a' },
+  { path: `/workflows/${workflow}`, heading: /expense/i, auth: 'pasted-token', ready: 'main h2' },
+  { path: '/runs', heading: 'Runs', auth: 'pasted-token', ready: 'tbody a' },
+  { path: '/runs/:run', heading: /^Run /, auth: 'pasted-token', ready: 'main table, main ol' },
+  { path: '/approvals', heading: 'Approvals', auth: 'pasted-token', ready: 'main table, main ul' },
+  { path: '/settings/audit', heading: 'Audit log', auth: 'pasted-token' },
+  { path: '/getting-started/sample-run', heading: 'Page not found', auth: 'pasted-token' },
   { path: '/sign-in', heading: 'Sign in to Relay', auth: 'sign-in', ready: 'form' },
   { path: '/', heading: 'Relay console', auth: 'token', ready: 'form' },
   { path: '/page-that-does-not-exist', heading: 'Page not found' },
 ];
 
+const orderSchema = {
+  type: 'object',
+  required: ['id', 'status'],
+  properties: {
+    id: { type: 'string' },
+    status: { type: 'string', enum: ['open', 'paid'] },
+  },
+} as const;
+const jsonResponse = (schema: unknown) => ({ 'application/json': { schema } });
+
+function shopSpec(order: unknown, extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    openapi: '3.1.0',
+    info: { title: importedIntegration, version: '1' },
+    paths: {
+      '/orders/{id}': {
+        get: {
+          operationId: 'getOrder',
+          summary: 'Get an order',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': {
+              description: 'ok',
+              content: jsonResponse({ $ref: '#/components/schemas/Order' }),
+            },
+          },
+        },
+      },
+      '/ping': { get: { operationId: 'ping', responses: { '204': { description: 'up' } } } },
+      ...extra,
+    },
+    components: { schemas: { Order: order } },
+  });
+}
+
+async function importSpec(h: ApiHarness, spec: string): Promise<void> {
+  const res = await h.app.inject({
+    method: 'PUT',
+    url: `/integrations/${importedIntegration}`,
+    headers: { ...AUTH, 'content-type': 'application/json' },
+    payload: JSON.stringify({ spec }),
+  });
+  expect(res.statusCode, res.body).toBe(201);
+}
+
 async function seed(h: ApiHarness): Promise<void> {
   await h.seed();
+  await importSpec(
+    h,
+    shopSpec(orderSchema, {
+      '/refunds': {
+        post: {
+          operationId: 'refund',
+          requestBody: { required: true, content: jsonResponse({ type: 'object' }) },
+          responses: { '200': { description: 'ok' } },
+        },
+      },
+    }),
+  );
+  await importSpec(
+    h,
+    shopSpec({
+      ...orderSchema,
+      properties: {
+        ...orderSchema.properties,
+        status: { type: 'string', enum: ['open', 'paid', 'void'] },
+      },
+    }),
+  );
   const scheduled = await h.app.inject({
     method: 'POST',
     url: '/workflows',
@@ -138,6 +263,75 @@ async function seed(h: ApiHarness): Promise<void> {
     headers: AUTH,
   });
   expect(published.statusCode, published.body).toBe(200);
+
+  const http = await h.app.inject({
+    method: 'POST',
+    url: '/workflows',
+    headers: AUTH,
+    payload: {
+      id: httpWorkflow,
+      name: 'Browser accessibility HTTP call',
+      trigger: { type: 'manual' },
+      entry: 'fetch',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        {
+          id: 'fetch',
+          type: 'http_request',
+          params: { method: 'GET', url: 'https://example.com/status' },
+          next: null,
+        },
+      ],
+    },
+  });
+  expect(http.statusCode, http.body).toBe(201);
+  const httpPublished = await h.app.inject({
+    method: 'POST',
+    url: `/workflows/${httpWorkflow}/publish`,
+    headers: AUTH,
+  });
+  expect(httpPublished.statusCode, httpPublished.body).toBe(200);
+  const httpTriggered = await h.app.inject({
+    method: 'POST',
+    url: `/workflows/${httpWorkflow}/trigger`,
+    headers: AUTH,
+    payload: { input: {} },
+  });
+  expect(httpTriggered.statusCode, httpTriggered.body).toBe(202);
+  httpRunId = TriggerResponse.parse(httpTriggered.json()).run_id;
+  // A run whose HTTP step used its third attempt on a 503: the step panel explains the retries.
+  await h.db.transaction().execute(async (db) => {
+    await db
+      .updateTable('runs')
+      .set({
+        status: 'failed',
+        current_node_id: 'fetch',
+        started_at: new Date(),
+        finished_at: new Date(),
+        steps_executed: 1,
+      })
+      .where('id', '=', httpRunId)
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('steps')
+      .values({
+        run_id: httpRunId,
+        node_id: 'fetch',
+        node_type: 'http_request',
+        step_seq: 1,
+        status: 'failed',
+        attempt: 3,
+        resolved_input: JSON.stringify({ method: 'GET', url: 'https://example.com/status' }),
+        error: JSON.stringify({
+          code: 'upstream_http',
+          message: 'The upstream answered 503.',
+          status: 503,
+        }),
+        finished_at: new Date(),
+        duration_ms: 120,
+      })
+      .executeTakeFirstOrThrow();
+  });
 
   const response = await h.app.inject({
     method: 'POST',
@@ -200,6 +394,9 @@ beforeAll(async () => {
       RELAY_WEBHOOKS: 'true',
       RELAY_SCHEDULES: 'true',
       RELAY_RETENTION: 'true',
+      RELAY_TEMPLATES: 'true',
+      RELAY_OPENAPI_IMPORT: 'true',
+      RELAY_WORKSPACE_PROJECTS: 'true',
     },
   });
   await seed(harness);
@@ -226,6 +423,8 @@ async function open(page: Page, screen: Screen, theme: (typeof themes)[number]):
   await page.context().clearCookies();
   if (screen.auth === 'token') {
     await page.route('**/auth/methods', (route) => route.fulfill({ status: 404 }));
+  } else if (screen.auth === 'pasted-token') {
+    await page.route('**/auth/methods', (route) => route.fulfill({ status: 404 }));
   } else if (screen.auth === undefined) {
     await page.context().addCookies([
       {
@@ -237,8 +436,19 @@ async function open(page: Page, screen: Screen, theme: (typeof themes)[number]):
       },
     ]);
   }
-  const path = screen.path.replace(':run', runId);
-  await page.goto(`${origin}/console/#${path}`);
+  const path = screen.path.replace(':httpRun', httpRunId).replace(':run', runId);
+  if (screen.auth === 'pasted-token') {
+    await page.goto(`${origin}/console/#/`);
+    await page.getByLabel(/token/i).fill(TOKEN);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Workflows' }).waitFor();
+    // The token lives in memory, so moving on by hash keeps it.
+    await page.evaluate((hash) => {
+      window.location.hash = hash;
+    }, `#${path}`);
+  } else {
+    await page.goto(`${origin}/console/#${path}`);
+  }
   await page.getByRole('heading', { level: 1, name: screen.heading }).waitFor();
   if (screen.ready !== undefined) {
     const ready =

@@ -423,6 +423,7 @@ Fourth add-on, built last and cut first (D-043). Design: [addons.md §4](../docs
 - Two `start_run` calls with the same input create two runs, matching REQ-006; no dedupe is added to the manual trigger (the deferred `Idempotency-Key` in SAD 13.1.3 stays deferred).
 
 ### REQ-136 Run-scoped API token (A, D-043, D-046, REQ-025, addons.md §4)
+Superseded by REQ-471 (D-1591) and not built: the MCP server authenticates with a REQ-212 API key scoped to `workflows:read`, `runs:read` and `runs:write`, so the graded auth path never gained a second token. The bullets below record the original design.
 - When `RELAY_RUN_TOKEN` is set, the api also accepts it as the Bearer token on `GET /workflows`, `POST /workflows/{id}/trigger`, `GET /runs/{id}` and `POST /runs/{id}/cancel`, and answers 403 with `error.code` `forbidden_route` on every other platform route, including approve and reject.
 - It's compared with the same constant-time helper as the demo token, must differ from it (config refuses to start otherwise), and is redacted like it.
 - Unset, auth behaves exactly as REQ-025 says.
@@ -6065,7 +6066,7 @@ Part two (D-2324, D-2325): the demo org's mock-backed steps on the shared stack.
 - It is refused in single mode (which keeps `RELAY_SSRF_ALLOWLIST`) and under graded, and when a listed host is one REQ-764 protects: the hosts of `DATABASE_URL`, `DATABASE_LISTEN_URL`, `AI_BASE_URL`, `AI_TENANT_MOCK_URL`, `RELAY_SMTP_URL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `METRICS_HOST` and the forwarder, a metadata name or address, or a `RELAY_SSRF_DENY` name or range. The mock world and `NOTIFY_EMAIL_URL` may be listed.
 - A call reaches a listed pair only when it is made under a lease whose run belongs to that org; the claim returns the job's org with its workspace in the same transaction, and nothing in the checkpoint path changes. Every other org, and any call outside a lease, gets the normal guard and fails `destination_blocked`. The port must match exactly. The guard resolves a listed name itself and refuses it if any answer is a metadata or link-local address or in a `RELAY_SSRF_DENY` range. The excepted org's connections are pooled apart, so none is reused for another org.
 - The worker logs the exception at start as `ssrf_org_egress`. `compose.trial-org.yaml` sets it to `org_trial=mock-world:9210`, so the showcases' `notify` and `order_action` steps work on the shared stack.
-- Not built: the multi stack runs no scripted model or mock GitHub, so the showcases' model and GitHub steps still differ from the account stack's (model calls never go through the guard); and deleting the account stack after the cut-over, a later operator step.
+- Deferred (D-2505): the multi stack runs no scripted model or mock GitHub, so the showcases' model and GitHub steps still differ from the account stack's (model calls never go through the guard); that needs per-org model routing. Deleting the account stack after the cut-over is a later operator step.
 
 ### REQ-784 Legal pages and abuse address (v3 Should, T8)
 Decision D-2104.
