@@ -213,9 +213,9 @@ it('REQ-435: the roster sits in a Members panel that counts people and marks you
     },
   });
   const roster = await screen.findByRole('region', { name: 'Workspace roster' });
-  const panel = roster.closest('[data-panel]');
+  const panel = roster.closest<HTMLElement>('[data-panel]');
   expect(panel).toHaveAccessibleName('Members');
-  expect(within(panel as HTMLElement).getByText('2 people')).toBeInTheDocument();
+  expect(within(panel ?? document.createElement('div')).getByText('2 people')).toBeInTheDocument();
   expect(
     within(screen.getByRole('row', { name: /owner@example/ })).getByText('you'),
   ).toBeInTheDocument();
