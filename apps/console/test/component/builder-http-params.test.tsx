@@ -92,9 +92,11 @@ async function openBuilder(connectionsOn: boolean, extra: Record<string, unknown
 }
 
 async function definitionParams(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(
-    within(screen.getByRole('toolbar', { name: 'Edit' })).getByRole('button', { name: 'JSON' }),
-  );
+  const toggle = within(screen.getByRole('toolbar', { name: 'Edit' })).getByRole('button', {
+    name: 'JSON',
+  });
+  // The JSON view is a remembered preference, so an earlier test may have left it open.
+  if (toggle.getAttribute('aria-pressed') !== 'true') await user.click(toggle);
   const box = screen.getByRole('textbox', { name: 'Definition JSON' });
   const { nodes } = WorkflowDefinition.parse(
     JSON.parse(box instanceof HTMLTextAreaElement ? box.value : ''),
@@ -173,5 +175,30 @@ describe('builder http_request production-only params', () => {
         "Publish refuses settings the catalog doesn't list for this step: max_response_bytes.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it('REQ-465: a query holding templates still gets the engine rule inline', async () => {
+    const { form } = await openBuilder(true);
+    const query = within(form).getByRole('textbox', { name: 'Query' });
+    fireEvent.change(query, { target: { value: '{"": "{{trigger.body.page}}"}' } });
+    expect(query).toHaveAttribute('aria-invalid', 'true');
+    expect(within(form).getByText('a query name can’t be empty')).toBeVisible();
+    fireEvent.change(query, { target: { value: '{"page": ["{{trigger.body.page}}"]}' } });
+    expect(query).toHaveAttribute('aria-invalid', 'true');
+    expect(within(form).getByText(/^a query value is a string, number or boolean/)).toBeVisible();
+    fireEvent.change(query, { target: { value: '{"page": "{{trigger.body.page}}"}' } });
+    expect(query).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('REQ-465: a size cap that is not a number is refused inline and never stored', async () => {
+    const { form, user } = await openBuilder(true);
+    const cap = within(form).getByRole('textbox', { name: 'Largest response (bytes)' });
+    for (const bad of ['abc', '2kb', '1,024']) {
+      // Whole text at once: typed key by key, a leading digit is a valid cap on its own.
+      fireEvent.change(cap, { target: { value: bad } });
+      expect(cap).toHaveAttribute('aria-invalid', 'true');
+      expect(within(form).getByText('Largest response (bytes) must be a number.')).toBeVisible();
+    }
+    expect(await definitionParams(user)).not.toHaveProperty('max_response_bytes');
   });
 });

@@ -8564,3 +8564,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Why:** a stream whose client stalls can spend one idle window on the failing write and another on the error event that follows before it settles, so the hold has to outlive both or the sweeper can expire it first. Strictly more than twice leaves room for the settle itself.
 - **Trade-off:** a deployment that set a grace of 30 s or less with the default idle now fails at startup until it raises the grace or lowers the idle limit. Holds on unsettled streams are kept 15 s longer by default.
 
+## D-2714 The http fields lint names at most 10 mapped keys, and a fields read with no mapping stays a warning
+- **Date:** 2026-12-11
+- **Context:** REQ-465, #1271. The `template_unknown_field` warning for a read of an unmapped `response` key listed every mapped key, up to 50. The review also asked whether the catalog's `http_request` output fields (`status`, `body`) could make the lint warn wrongly about `fields`.
+- **Decision:** the warning names the first 10 keys in mapping order and then says how many more there are ("and 40 more"). The `fields` check is unchanged: a step with a mapping may read `fields`, and a read of a mapped key is clean; a step with no mapping that reads `fields` still warns, because the worker leaves `fields` out of that step's output, so the read is missing at run time. Tests pin both with the catalog's output fields, as the api lints.
+- **Why:** 10 is enough to spot a typo against the keys an author usually maps, and the warning stays one line in the builder's issue list. The no-mapping warning is a true finding, not a false positive.
+- **Trade-off:** an author with a long mapping sees only part of it in the warning and reads the rest from the step itself.
+

@@ -284,6 +284,54 @@ describe('lint for the builder (REQ-312, D-532)', () => {
     it('REQ-465: with the feature off nothing is flagged', () => {
       expect(run(flow(mapped, '{{nodes.a.output.fields.ordr_id}}'), false)).toEqual([]);
     });
+
+    describe('with the catalog output fields, as the api lints (#1271)', () => {
+      const outputFields = new Map([['http_request', ['status', 'body']]]);
+      const messages = (d: WorkflowDefinition) =>
+        lintDefinition(d, { catalog, outputFields, httpRequestParams: true }).map((f) => [
+          f.code,
+          f.message,
+        ]);
+
+      it('REQ-465: a mapped key read is clean, so the catalog list never hides `fields`', () => {
+        expect(messages(flow(mapped, '{{nodes.a.output.fields.order_id}}'))).toEqual([]);
+      });
+
+      it('REQ-465: an unmapped key read warns once, about the mapping', () => {
+        expect(messages(flow(mapped, '{{nodes.a.output.fields.ordr_id}}'))).toEqual([
+          [
+            'template_unknown_field',
+            '{{nodes.a.output.fields.ordr_id}} reads response field "ordr_id", but the response mapping of "a" maps "order_id", "total"',
+          ],
+        ]);
+      });
+
+      it('REQ-465: with no mapping a fields read warns, since the output then has no fields', () => {
+        expect(messages(flow({}, '{{nodes.a.output.fields.anything}}'))).toEqual([
+          [
+            'template_unknown_field',
+            '{{nodes.a.output.fields.anything}} reads output field "fields", but "a" answers with "status", "body"',
+          ],
+        ]);
+      });
+    });
+
+    it('REQ-465: a long mapping names its first 10 keys and counts the rest', () => {
+      const keys = Array.from({ length: 50 }, (_, i) => `k${String(i)}`);
+      const [finding] = lintDefinition(
+        flow(
+          { response: Object.fromEntries(keys.map((k) => [k, '/x'])) },
+          '{{nodes.a.output.fields.nope}}',
+        ),
+        { catalog, httpRequestParams: true },
+      );
+      expect(finding?.message).toBe(
+        `{{nodes.a.output.fields.nope}} reads response field "nope", but the response mapping of "a" maps ${keys
+          .slice(0, 10)
+          .map((k) => `"${k}"`)
+          .join(', ')} and 40 more`,
+      );
+    });
   });
 
   it('REQ-312: approval_context_missing when the sensitive step uses data the approver never sees', () => {

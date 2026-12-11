@@ -6,10 +6,10 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- HTTP fields lint and builder follow-ups (REQ-465, #1271, D-2714): the warning for an unmapped `response` key names at most 10 mapped keys and counts the rest; tests now pin the validate route with and without `RELAY_CONNECTIONS`, the lint with the catalog's output fields, templated `query` values and a non-numeric size cap in the builder, and the builder's decimals against the engine's, with the parity list taken from the engine's param table.
 - Console shared parts (REQ-795, D-2606..D-2608): `Meter` wraps the native meter for quota and time-left bars, `Badge` holds the tone labels, and `EmptyState` gains a `compact` form for in-panel empties; guards keep `<meter>` and tone maps in one place.
 
 - Failed-run recovery (#428, REQ-582, D-2683): a send that may have landed is cleared only by a checked-first lookup (REQ-481); there is no acknowledgement path. Recorded as a decision, no behaviour change.
-- Lint warns when a step reads `nodes.<id>.output.fields.<name>` of an `http_request` whose `response` mapping doesn't map `<name>` (REQ-465, #413), as `template_unknown_field`; a step with no mapping, or a deployment without the authenticated HTTP step, is not checked.
 - Prism 0008/0009 follow-ups (REQ-419, D-2678, #283): gateway migration 0027 replaces the step key and trace id search indexes with partial ones that skip rows without a value, migration 0028 moves a capture settings row's `updated_at` on every update, and under production `prism-migrate` refuses to run 0008 or 0027 on an existing request log until the needed indexes are prebuilt and valid.
 - Backend source files are capped at 800 lines (REQ-790, D-2623): the 14 files already over it are baselined with a ceiling that can only go down, and `CODING_STANDARDS.md` says so.
 - The remaining object-guard copies in the api, worker, engine, db, contract and clients use the shared `isJsonObject` (REQ-790, D-2627); no change in behaviour.
@@ -103,6 +103,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Evals confusion matrices now fade non-zero counts in largest first, while zero cells and reduced-motion views show at once (REQ-283, D-2383).
 
 ### Added
+- Lint warns when a step reads `nodes.<id>.output.fields.<name>` of an `http_request` whose `response` mapping doesn't map `<name>` (REQ-465, #413), as `template_unknown_field`; a deployment without the authenticated HTTP step doesn't check it.
 - Personal org to team (REQ-734, D-2501): `PATCH /orgs/{slug}` takes `personal: false` from the owner, with or without a new name and address, and an org's first invite clears the flag too, audited as `org_made_team`. Admin > Organization members shows a personal org's owner a Make this a team card before the invite form. Migration 0201 replaces `relay_update_org` and `relay_create_org_invite`.
 - `pnpm --filter @relay/api org:import -- --in <file> [--replace]` loads an org's bundle as a new org or over itself in one transaction, checks every key and the checksum before commit, and lands the org suspended (REQ-769 part two, D-2503).
 - `pnpm --filter @relay/api org:export -- --org <id> --out <file>` writes one org's data to a checked JSON Lines bundle from one snapshot, with no passwords, sessions or unsealed secrets (REQ-769 part one, D-2502).

@@ -63,6 +63,19 @@ function mappedKeys(node: NodeDef): readonly string[] | null {
   return isJsonObject(response) ? Object.keys(response) : null;
 }
 
+// A mapping holds up to 50 keys; a warning naming them all would bury the one it is about.
+const KEYS_SHOWN = 10;
+
+function keyList(keys: readonly string[]): string {
+  if (keys.length === 0) return 'no fields';
+  const shown = keys
+    .slice(0, KEYS_SHOWN)
+    .map((k) => `"${k}"`)
+    .join(', ');
+  const rest = keys.length - KEYS_SHOWN;
+  return rest > 0 ? `${shown} and ${String(rest)} more` : shown;
+}
+
 function usesResponseFields(node: NodeDef): boolean {
   return Object.hasOwn(node.params ?? {}, 'response');
 }
@@ -214,7 +227,7 @@ function lintTemplates(
       if (name !== undefined && keys !== null && !keys.includes(name)) {
         once(
           'template_unknown_field',
-          `${ref.raw} reads response field "${name}", but the response mapping of "${from.id}" maps ${keys.length === 0 ? 'no fields' : keys.map((k) => `"${k}"`).join(', ')}`,
+          `${ref.raw} reads response field "${name}", but the response mapping of "${from.id}" maps ${keyList(keys)}`,
         );
       }
     }
