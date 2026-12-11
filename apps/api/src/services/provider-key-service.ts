@@ -75,8 +75,9 @@ export function createProviderKeyService(deps: {
       case 'refused':
         return fail('invalid_request', 'The gateway refused the key request');
       case 'connection_limit':
-      case 'unavailable':
         return unavailable(request, answer.kind);
+      case 'unavailable':
+        return unavailable(request, answer.reason);
     }
   }
 

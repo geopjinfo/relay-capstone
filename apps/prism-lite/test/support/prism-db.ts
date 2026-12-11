@@ -83,8 +83,10 @@ export const UNDO_0024 = `ALTER TABLE prism.workspace_routes DROP COLUMN require
 /** Takes 0025 back out, before UNDO_0024, so a test can re-run an earlier migration. */
 export const UNDO_0025 = `ALTER TABLE prism.workspace_routes DROP COLUMN cache; DELETE FROM prism.pgmigrations WHERE name = '0025_route_cache';`;
 
-/** Takes 0028 back out, first of the undos, so a test can re-run an earlier migration. */
+/** Takes 0029 and 0028 back out, first of the undos, so a test can re-run an earlier migration. */
 export const UNDO_0028 = `
+  DROP FUNCTION prism.purge_retention_batch(text, integer, integer);
+  DELETE FROM prism.pgmigrations WHERE name = '0029_workspace_retention';
   DROP TRIGGER capture_settings_updated_at ON prism.capture_settings;
   DROP FUNCTION prism.touch_capture_settings();
   DELETE FROM prism.pgmigrations WHERE name = '0028_capture_settings_updated_at';

@@ -37,6 +37,7 @@ interface ConnectionAdmin {
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
 const Workspace = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/);
+const SqlState = z.object({ code: z.string().regex(/^[0-9A-Z]{5}$/) });
 const ClientStatus = z.object({
   statusCode: z.union([z.literal(400), z.literal(413), z.literal(415)]),
 });
@@ -66,7 +67,14 @@ export function providerConnectionRoutes(
           .code(parsed.data.statusCode)
           .send(error('invalid_request', 'invalid connection request'));
       }
-      req.log.error('provider connection request failed');
+      const state = SqlState.safeParse(err);
+      // The class or SQLSTATE says why; a message could quote a row, a host or the key.
+      req.log.error(
+        state.success
+          ? { sqlstate: state.data.code }
+          : { error: err instanceof Error ? err.name : typeof err },
+        'provider connection request failed',
+      );
       return reply.code(500).send(error('internal', 'internal error'));
     });
 
