@@ -445,3 +445,31 @@ it('REQ-448: a delete racing an uncommitted assignment waits and then reports th
     await deleter.destroy();
   }
 });
+
+it('REQ-430: the settings checks are added NOT VALID and validated in the next migration', async () => {
+  const old = await createTestDatabase({ empty: true });
+  try {
+    const files = (await readdir(new URL('../../../migrations/', import.meta.url))).sort();
+    await migrate({
+      databaseUrl: old.url,
+      count: files.indexOf('0204_workspace_settings_checks.sql') + 1,
+    });
+    const names = [
+      'workspace_settings_changed_by_check',
+      'workspace_settings_key_check',
+      'workspace_settings_value_size_check',
+    ];
+    const checks = `SELECT conname, convalidated FROM pg_constraint
+      WHERE conrelid = 'workspace_settings'::regclass AND conname = ANY('{${names.join(',')}}')
+      ORDER BY conname`;
+    expect((await old.pool.query(checks)).rows).toEqual(
+      names.map((conname) => ({ conname, convalidated: false })),
+    );
+    await migrate({ databaseUrl: old.url, count: 1 });
+    expect((await old.pool.query(checks)).rows).toEqual(
+      names.map((conname) => ({ conname, convalidated: true })),
+    );
+  } finally {
+    await old.drop();
+  }
+});
