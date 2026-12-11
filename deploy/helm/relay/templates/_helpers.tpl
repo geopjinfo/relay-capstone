@@ -124,6 +124,9 @@ a pod never carries one variable twice. Call with (dict "env" <map> "owned" <lis
 {{- $apiPool := include "relay.apiPoolMax" . | atoi -}}
 {{- $apiReplicas := include "relay.replicas" (dict "setting" "api.replicas" "value" .Values.api.replicas) | default "1" | atoi -}}
 {{- $connections := add (mul $replicas $workerConnections) (mul $apiReplicas $apiPool) -}}
+{{- /* The gateway login's CONNECTION LIMIT holds every replica to 10 together (REQ-597). */ -}}
+{{- $gatewayConnections := ternary 10 0 (dig "enabled" false (.Values.gateway | default dict)) -}}
+{{- $connections = add $connections $gatewayConnections -}}
 {{- $maxConnections := dig "maxConnections" 100 (.Values.postgres | default dict) | int64 -}}
 {{- if gt $connections $maxConnections -}}
 {{- fail (printf "Postgres connection budget exceeded: relay requires %d connections, but postgres.maxConnections is %d. Reduce %s, api.replicas or the pool sizes, or increase the server budget and update postgres.maxConnections" $connections $maxConnections $replicaSetting) -}}
