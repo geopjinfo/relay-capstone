@@ -7808,6 +7808,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the multi-mode policy api (#1126) answers 400 for `anyone` on an org and only lets verified domains admit people. The App Preview audit asked for domain chips with their verification state and the DNS step.
 - **Trade-off:** verifying happens on the Single sign-on page (D-2440), not here, so a pending domain names the page rather than offering a Verify button. That keeps one place that writes domain claims.
 
+
 ## D-2463 The approval SLA read names each gate's pinned policy
 - **Date:** 2026-12-10
 - **Decision:** REQ-489 addition. `GET /approvals/sla` gives each pending gate a `policy` object from the version it is already pinned to: approvals needed and counted so far, the named approvers with their email while they are a member of this workspace, the assignee input path and the reminder interval. No new table or migration. The repository adds the version's columns to the existing pin lateral, then two laterals after the `LIMIT`: one turns `approver_user_ids` into `{user_id, email}` in policy order through `workspace_memberships` and `users`, and one counts `approval_votes` on its primary key. Production document and SDK regenerated; the graded document is unchanged.
@@ -7857,6 +7858,18 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** reuse the Runs port's parts: a container query switches the project folders to a column at 64rem of page, and Panel holds the filter, table and Load more with an "N shown" count. The eyebrow counts loaded workflows and published ones, with "+" while pages remain. From a template links the templates page whatever its flag, since the nav rule (D-2350) gives an off feature a page that says how to turn it on. On the workflow page the graph and nodes move into Panels; v1's token page keeps its bare markup through a split NodesTable/NodesGrid.
 - **Trade-off:** the preview's per-workflow 24-hour bars, p95, owner avatars, version numbers and the Recent runs and Trigger panels need data the list and detail reads do not return, so they are left out. The count covers loaded pages only, which the "+" says.
 
+## D-2357 The workflow page gets the preview's section strip, Recent runs and Trigger panels
+- **Date:** 2026-12-10
+- **Decision:** under the fact strip, a nav strip styled as the preview's tabs: Overview is the page itself (aria-current), Runs links to the runs list filtered to the workflow, and Versions and Audit history move focus to their headings further down (a section still loading says so through the announcer). They are not real tabs: every section stays mounted on one page. Under the graph, a Recent runs panel (one `GET /runs?workflowId=` read under its own `runs` query key, polled like the lists, the first six of the api's newest-first page; Started is `started_at`, "not started" until then) sits beside a Trigger panel built from the definition alone: the webhook URL with a copy button and the header name, or the API call for manual and schedule triggers, plus an example curl whose secret is `$RELAY_SECRET`. `curlExample` moves from the builder's trigger setup to app/curl-example.ts, so the page doesn't pull croner out of the builder chunk.
+- **Why:** the re-score after the port put this page lowest (3.5 of 5). The preview's overview has tabs and shows recent runs and how to start a run side by side; the console showed neither.
+- **Trade-off:** real tabs would hide the versions, changes and history sections. Deep links (`?compare=`) and many tests reach those sections directly, so the strip jumps to them instead. The page makes one more read. The wide left-to-right graph comes in its own change.
+
+## D-2358 The workflow page's graph reads left to right
+- **Date:** 2026-12-10
+- **Decision:** the read-only canvas takes a `direction`; the workflow page passes `LR`. dagre lays it out with `rankdir: LR` (72 px between ranks). The Yes-left pass runs on the boxes with their axes swapped, so Yes sits above No. Cards take their handles from a direction context (in on the left, out on the right, loops out and in at the bottom). A loop's lane is a `laneY` under every card, drawn down, across and back up. The builder ignores the prop, since its saved positions, arrow keys and insert buttons assume top to bottom, and run graphs and version diffs keep top to bottom.
+- **Why:** the re-score after the port put the workflow page lowest. The preview's "How it runs" is a wide left-to-right flow that fits a page-width panel; a top-to-bottom graph left most of that panel empty and shrank the cards.
+- **Trade-off:** the same workflow reads one way on its page and the other in the builder and on runs. A long linear flow gets wide rather than tall; Fit and the zoom buttons handle it as they did height. A loop's out and in handles share the card's bottom, as they share its right side top to bottom, so a step that loops to itself draws a stub there too.
+
 ## D-2445 The org access policy stays with owners and admins, one org at a time
 - **Date:** 2026-12-10
 - **Decision:** in multi mode, Admin > Sign-in and access answers an org member with the reason and never reads `/orgs/{slug}/access`. The policy view is keyed on the org id. An org whose stored mode is `anyone` starts on invite only, with a note, so Save sends a mode the api accepts.
@@ -7868,6 +7881,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
 - **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
 - **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
+
 
 ## D-2406 Billing interval changes go through Relay's preview, prorated at the previewed second and invoiced at once
 - **Date:** 2026-12-10
@@ -7949,12 +7963,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** App Preview audit (billing row, P1) and REQ-771 part four (D-2406): nobody should switch interval without seeing what it charges now, and the charge applied must be the one shown.
 - **Trade-off:** the preview is read on every pick of the other interval, a Stripe call each time; a past-due plan gets no toggle, since the api refuses both calls until it is paid. Checkout stays disabled until the prices read answers (a failed read shows its error instead), so a fast click can't skip the pick; only an api without the route sends the old body. The Switch click latches in a ref before the mutation starts, so a double click sends one change, and a change re-reads the prices, whose `current_interval` it moved.
 
-## D-2357 The workflow page gets the preview's section strip, Recent runs and Trigger panels
-- **Date:** 2026-12-10
-- **Decision:** under the fact strip, a nav strip styled as the preview's tabs: Overview is the page itself (aria-current), Runs links to the runs list filtered to the workflow, and Versions and Audit history move focus to their headings further down (a section still loading says so through the announcer). They are not real tabs: every section stays mounted on one page. Under the graph, a Recent runs panel (one `GET /runs?workflowId=` read under its own `runs` query key, polled like the lists, the first six of the api's newest-first page; Started is `started_at`, "not started" until then) sits beside a Trigger panel built from the definition alone: the webhook URL with a copy button and the header name, or the API call for manual and schedule triggers, plus an example curl whose secret is `$RELAY_SECRET`. `curlExample` moves from the builder's trigger setup to app/curl-example.ts, so the page doesn't pull croner out of the builder chunk.
-- **Why:** the re-score after the port put this page lowest (3.5 of 5). The preview's overview has tabs and shows recent runs and how to start a run side by side; the console showed neither.
-- **Trade-off:** real tabs would hide the versions, changes and history sections. Deep links (`?compare=`) and many tests reach those sections directly, so the strip jumps to them instead. The page makes one more read. The wide left-to-right graph comes in its own change.
-
 ## D-2390 Run timeline Replay at 4x
 - **Date:** 2026-12-10
 - **Context:** the App Preview audit asks for a Replay button that plays a run's waterfall again at 4x, so the story of a run can be shown in a demo.
@@ -7966,3 +7974,4 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** the App Preview audit asks budget alerts to link to the route that is over and show its fallback. Relay's budgets are per workspace and per workflow, not per AI route, and a budget has no fallback model: the worker stops an AI step whose held cost doesn't fit (REQ-417 part two).
 - **Decision:** a budget that is reached or projected to be, on the usage page and the overview, gets a line saying that AI steps under it stop before calling the model with `ai_budget_exceeded` and their runs fail, and a workflow budget links to its workflow. Budgets within their limit get neither.
 - **Trade-off:** no "change budget" link: only owners and admins can change one, and a link the reader can't use would mislead; the Admin AI page stays one click away in the nav.
+
