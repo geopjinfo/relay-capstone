@@ -67,7 +67,19 @@ function fallbackText(row: AiRequestEntry): string {
   return row.fallback ? `yes${attempts}` : 'no';
 }
 
-const COLUMNS = 11;
+const HEADERS = [
+  'Time',
+  'Route',
+  'Connection',
+  'Model',
+  'Status',
+  'Tokens',
+  'Cost',
+  'Fallback',
+  'Cache',
+  'Latency',
+  'Run step',
+] as const;
 
 /** One call, and below it, once asked for, the text capture stored for it (REQ-424). */
 function AiRequestRow(props: {
@@ -158,7 +170,7 @@ function AiRequestRow(props: {
       </tr>
       {content.state !== null && (
         <tr role="row" className="max-md:block">
-          <td role="cell" colSpan={COLUMNS + 1} className="max-md:block">
+          <td role="cell" colSpan={HEADERS.length + 1} className="max-md:block">
             <CallContent state={content.state} id={panelId} />
           </td>
         </tr>
@@ -179,20 +191,7 @@ export function AiRequestTable(props: {
       <caption className="visually-hidden">AI gateway calls, newest first</caption>
       <thead role="rowgroup" className="max-md:sr-only">
         <tr role="row">
-          {[
-            'Time',
-            'Route',
-            'Connection',
-            'Model',
-            'Status',
-            'Tokens',
-            'Cost',
-            'Fallback',
-            'Cache',
-            'Latency',
-            'Run step',
-            ...(props.canReadContent === true ? ['Prompt'] : []),
-          ].map((h) => (
+          {[...HEADERS, ...(props.canReadContent === true ? ['Prompt'] : [])].map((h) => (
             <th key={h} role="columnheader" scope="col">
               {h}
             </th>
@@ -225,7 +224,10 @@ export function AiRequestLog(props: {
   const [params] = useState(() => aiRequestParams(filter, Date.now()));
   const history = useAiRequests(params);
   const role = useWorkspaceRole();
-  const capture = useAiCapture(role === 'owner' || role === 'admin');
+  const isAdmin = role === 'owner' || role === 'admin';
+  const capture = useAiCapture(isAdmin);
+  // Only an answer read for this page and this role counts, never one left in the cache.
+  const captureRead = isAdmin && capture.isFetchedAfterMount;
   const [fields, setFields] = useState({
     route: filter.route ?? '',
     connection: filter.connection ?? '',
@@ -294,7 +296,15 @@ export function AiRequestLog(props: {
 
   return (
     <>
-      {(role === 'owner' || role === 'admin') && <CapturePanel capture={capture} />}
+      {isAdmin && (
+        <CapturePanel
+          capture={{
+            data: captureRead ? capture.data : undefined,
+            error: captureRead ? capture.error : null,
+            isPending: !captureRead,
+          }}
+        />
+      )}
       <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
         <aside aria-label="Filters" className="grid content-start gap-5">
           <FacetGroup
@@ -416,7 +426,7 @@ export function AiRequestLog(props: {
               <AiRequestTable
                 requests={history.requests}
                 filter={filter}
-                canReadContent={capture.data !== undefined}
+                canReadContent={captureRead && capture.isSuccess}
               />
             </div>
           )}

@@ -6,7 +6,6 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
-- Prompt capture in the console (REQ-424, D-2472): owners and admins can turn prompt capture on (after a confirm) or off on the AI request log and choose 7, 14 or 30 days. Each call row gets Show prompt, which reads that call's stored text on click and is audited by the api.
 - Prompt capture safeguards (REQ-424, D-2470): the AI gateway masks emails, phone numbers and card numbers in captured prompt and answer text before storing it, for every call, and `PUT /ai/capture` now takes a retention of 1 to 30 days.
 - Token prompt in the app preview's frame (REQ-038, D-2380): the logo over one panel on the dot grid, and a pasted token is checked at once, so the prompt says the api accepts it, or that it was refused under the field (with a short glow or shake, none under reduced motion), before Continue.
 - The Integrations page now groups ready integrations first under Connected with a count, followed by the remaining Catalog items (REQ-476, D-2382).
@@ -23,6 +22,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Evals confusion matrices now fade non-zero counts in largest first, while zero cells and reduced-motion views show at once (REQ-283, D-2383).
 
 ### Added
+- Prompt capture in the console (REQ-424, D-2472): owners and admins can turn prompt capture on (after a confirm) or off on the AI request log and choose 7, 14 or 30 days. Each call row gets Show prompt, which reads that call's stored text on click and is audited by the api.
 - `GET /stats/workflows?hourly=true` adds each workflow's runs and failures per hour of the window, for the workflows list's 24 hour bars (REQ-250).
 - Approval SLA read names each gate's policy (REQ-489, D-2463): `GET /approvals/sla` adds `policy` with approvals needed and given, the named approvers by email, the assignee input path and the reminder interval, from the version the gate is pinned to.
 - Production run list rows say how far each run got (`steps.total`, `steps.succeeded`), and `GET /runs?minDurationMs=` lists only finished runs that took at least that long (REQ-227).

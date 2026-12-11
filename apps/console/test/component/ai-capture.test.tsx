@@ -126,6 +126,8 @@ describe('REQ-424: prompt capture on the AI request log', () => {
   it('REQ-424: backing out of the confirm changes nothing', async () => {
     const user = userEvent.setup();
     const { calls } = render('owner', { 'GET /ai/capture': () => json(200, OFF) });
+    await user.selectOptions(await screen.findByLabelText('Keep text for'), '30');
+    expect(screen.getByText('Applies when capture turns on.')).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Turn on capture...' }));
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -133,6 +135,8 @@ describe('REQ-424: prompt capture on the AI request log', () => {
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     });
     expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
+    // The abandoned choice goes back to what the gateway holds.
+    expect(screen.getByLabelText('Keep text for')).toHaveValue('7');
   });
 
   it('REQ-424: with capture on, a retention change and turning it off each send one change', async () => {
@@ -168,6 +172,46 @@ describe('REQ-424: prompt capture on the AI request log', () => {
     await user.click(await within(panel).findByRole('button', { name: 'Turn off capture' }));
     expect(await within(panel).findByRole('alert')).toHaveTextContent('Internal error');
     expect(within(panel).getByRole('status')).toHaveTextContent(/^On\./);
+  });
+
+  it('REQ-424: a stored retention above 30 is never sent back when capture turns on', async () => {
+    const user = userEvent.setup();
+    const puts: unknown[] = [];
+    render('admin', {
+      'GET /ai/capture': () => json(200, { ...OFF, retention_days: 60 }),
+      'PUT /ai/capture': (c) => {
+        puts.push(JSON.parse(c.body ?? 'null'));
+        return json(200, { before: { ...OFF, retention_days: 60 }, after: on(7) });
+      },
+    });
+    const select = await screen.findByLabelText('Keep text for');
+    expect(select).toHaveValue('7');
+    expect(within(select).getAllByRole('option')).toHaveLength(3);
+    await user.click(screen.getByRole('button', { name: 'Turn on capture...' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('for 7 days');
+    await user.click(within(dialog).getByRole('button', { name: 'Turn on capture' }));
+    await waitFor(() => {
+      expect(puts).toEqual([{ enabled: true, retention_days: 7 }]);
+    });
+  });
+
+  it('REQ-424: a capture answer left in the cache never shows the panel or the prompt column', async () => {
+    // A viewer's cache holding an admin's answer, and an admin whose fresh read is a 404.
+    const viewer = render('viewer');
+    viewer.queryClient.setQueryData(['ai', 'capture'], on(7));
+    const table = await screen.findByRole('table', { name: 'AI gateway calls, newest first' });
+    expect(within(table).queryByRole('columnheader', { name: 'Prompt' })).not.toBeInTheDocument();
+    expect(captureCalls(viewer.calls)).toEqual([]);
+    viewer.unmount();
+    const admin = render('admin');
+    admin.queryClient.setQueryData(['ai', 'capture'], on(7));
+    const again = await screen.findByRole('table', { name: 'AI gateway calls, newest first' });
+    await waitFor(() => {
+      expect(admin.calls.some((c) => c.path === '/ai/capture')).toBe(true);
+    });
+    expect(within(again).queryByRole('columnheader', { name: 'Prompt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Prompt capture' })).not.toBeInTheDocument();
   });
 
   it('REQ-424: a setting above the choices, made before the cap, still shows as itself', async () => {

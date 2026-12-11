@@ -51,11 +51,18 @@ export function CapturePanel(props: {
   if (isPending) return <Loading />;
   if (data === undefined) return <ErrorBanner error={error} />;
 
-  const chosen = retention ?? data.retention_days;
-  // A setting above the choices (made before the 30-day cap) still shows as itself.
-  const choices = RETENTION_CHOICES.some((c) => c === data.retention_days)
-    ? RETENTION_CHOICES
-    : [...RETENTION_CHOICES, data.retention_days].sort((a, b) => a - b);
+  const allowed = RETENTION_CHOICES.some((c) => c === data.retention_days);
+  // While on, a setting above the choices (made before the 30-day cap) still shows as itself.
+  // While off, it is never offered: turning on sends the retention, and the api takes 30 at most.
+  const stored = allowed || data.enabled ? data.retention_days : RETENTION_CHOICES[0];
+  const chosen = retention ?? stored;
+  const choices = allowed || !data.enabled ? RETENTION_CHOICES : [...RETENTION_CHOICES, stored];
+  // A refused or abandoned choice goes back to what the gateway holds.
+  const forget = {
+    onError: () => {
+      setRetention(null);
+    },
+  };
 
   return (
     <section
@@ -81,7 +88,7 @@ export function CapturePanel(props: {
               const next = Number(e.currentTarget.value);
               setRetention(next);
               // While off, the choice is sent with the turn-on, so nothing changes until then.
-              if (data.enabled) set.mutate({ retention_days: next });
+              if (data.enabled) set.mutate({ retention_days: next }, forget);
             }}
           >
             {choices.map((c) => (
@@ -91,12 +98,15 @@ export function CapturePanel(props: {
             ))}
           </select>
         </label>
+        {!data.enabled && (
+          <p className="m-0 self-center text-sm text-fg-muted">Applies when capture turns on.</p>
+        )}
         {data.enabled ? (
           <Button
             variant="secondary"
             disabled={set.isPending}
             onClick={() => {
-              set.mutate({ enabled: false });
+              set.mutate({ enabled: false }, forget);
             }}
           >
             Turn off capture
@@ -121,11 +131,12 @@ export function CapturePanel(props: {
             copy={turnOnCopy(chosen)}
             onCancel={() => {
               setAsking(false);
+              setRetention(null);
               turnOnRef.current?.focus();
             }}
             onConfirm={() => {
               setAsking(false);
-              set.mutate({ enabled: true, retention_days: chosen });
+              set.mutate({ enabled: true, retention_days: chosen }, forget);
             }}
           />
         </Suspense>

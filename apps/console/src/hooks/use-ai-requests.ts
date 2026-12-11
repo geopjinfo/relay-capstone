@@ -59,7 +59,7 @@ export function useAiRequests(params: URLSearchParams): AiRequestHistory {
 
 /**
  * The gateway's capture setting (REQ-424), read only for owners and admins: anyone else gets a
- * 403, and a workspace other than the default a 404, so neither is retried.
+ * 403, and a workspace other than the default a 404. The default retry never repeats a 4xx.
  */
 export function useAiCapture(enabled: boolean) {
   const { client } = useApi();
@@ -67,7 +67,8 @@ export function useAiCapture(enabled: boolean) {
     queryKey: queryKeys.aiCapture(),
     queryFn: ({ signal }) => getAiCapture(client, signal),
     enabled,
-    retry: false,
+    // Read again on every visit, so the panel never stands on another page's answer.
+    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
   });
 }
