@@ -1462,6 +1462,10 @@ apps/api/test/unit/lib/catalog-schema.test.ts > catalog derived for the builder 
 apps/api/test/unit/lib/catalog-schema.test.ts > catalog derived for the builder > REQ-311: the response the controller builds passes the contract
 apps/api/test/unit/lib/catalog-ui.test.ts > catalog UI overlay > REQ-311: labels every pack node param and trigger config key, and nothing else
 apps/api/test/unit/lib/catalog-ui.test.ts > catalog UI overlay > REQ-311: plain words only, with no claim the copy rules forbid
+apps/api/test/unit/lib/concurrency-key.test.ts > jobConcurrency > REQ-264: a key past 200 characters is stored as its SHA-256, so long keys still group apart
+apps/api/test/unit/lib/concurrency-key.test.ts > jobConcurrency > REQ-264: a keyed trigger gives the job its key and limit, an unkeyed one nothing
+apps/api/test/unit/lib/concurrency-key.test.ts > jobThrottle and jobQueueRules > REQ-266: a throttled trigger gives the job its key, limit and period in ms, by the concurrency key rules
+apps/api/test/unit/lib/concurrency-key.test.ts > jobThrottle and jobQueueRules > REQ-266: each rule is read only under its own flag
 apps/api/test/unit/lib/definition-diff.test.ts > definition diff > REQ-221, REQ-045: a changed secret or credential header shows as changed, never its value
 apps/api/test/unit/lib/definition-diff.test.ts > definition diff > REQ-221: added, removed and changed values are listed by path with nodes keyed by id
 apps/api/test/unit/lib/definition-diff.test.ts > definition diff > REQ-221: equal definitions, and a reordered node list, have no changes
@@ -1527,6 +1531,11 @@ apps/api/test/unit/lib/rate-limiter.test.ts > rate limiter > REQ-430: checks the
 apps/api/test/unit/lib/rate-limiter.test.ts > the hooks route under a limiter > REQ-260: a lost database in the check answers 503 database_unavailable, not 500
 apps/api/test/unit/lib/rate-limiter.test.ts > the hooks route under a limiter > REQ-260: the address check runs before the body is read, so a refused request is 429 whatever it sends
 apps/api/test/unit/lib/raw-body.test.ts > inbound email URLs (REQ-468) > REQ-468: only /hooks/{id}/email/{provider} skips the raw copy and the NUL refusal
+apps/api/test/unit/lib/recovery-impact.test.ts > REQ-481: impact of a checked-first restart > REQ-481: the lookup, the check and the send run again, and the send is marked checked first
+apps/api/test/unit/lib/recovery-impact.test.ts > recovery impact > REQ-582: a send carried from an earlier recovery stays listed as carried
+apps/api/test/unit/lib/recovery-impact.test.ts > recovery impact > REQ-582: a step whose send may have landed is blocked even when its target honours the key
+apps/api/test/unit/lib/recovery-impact.test.ts > recovery impact > REQ-582: an undeclared connection and a read that runs again show no overstated badge
+apps/api/test/unit/lib/recovery-impact.test.ts > recovery impact > REQ-582: lists carried sends, the step that runs again and the gate asked again, each with its badge
 apps/api/test/unit/lib/redact-call-operation.test.ts > call_operation header redaction (REQ-494) > REQ-494: a PUT of the redacted value keeps the stored one only for the same pinned operation
 apps/api/test/unit/lib/redact-call-operation.test.ts > call_operation header redaction (REQ-494) > REQ-494: a served definition hides credential header params and keeps the rest
 apps/api/test/unit/lib/redact-draft.test.ts > builder draft redaction > REQ-314: a draft reads back with its trigger secret and credential headers redacted
@@ -1538,6 +1547,15 @@ apps/api/test/unit/lib/redact-nested.test.ts > nested credential headers (REQ-04
 apps/api/test/unit/lib/redact-nested.test.ts > nested credential headers (REQ-045, D-1656) > REQ-045: a nested header can't follow an edited node URL, even when its own object has no URL
 apps/api/test/unit/lib/redact-nested.test.ts > nested credential headers (REQ-045, D-1656) > REQ-045: credential headers are redacted at any depth, whatever the node type, and nothing else changes
 apps/api/test/unit/lib/secret-compare.test.ts > secretEquals > REQ-005: compares by value, whatever the lengths
+apps/api/test/unit/lib/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: API keys unused for 90 days, or over a year old with no expiry, are low warnings
+apps/api/test/unit/lib/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: a second side effect after one approval is approval_already_used, sorted by node index
+apps/api/test/unit/lib/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: a secret never rotated in 180 days warns; rotated, young or fully revoked ones do not
+apps/api/test/unit/lib/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: a side effect no approval covers is a high warning at its node
+apps/api/test/unit/lib/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: a workflow input guard, a signed webhook or a literal prompt clears those warnings
+apps/api/test/unit/lib/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: manual seeds with every side effect covered raise nothing
+apps/api/test/unit/lib/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: the list sorts most severe first and is the same for the same input
+apps/api/test/unit/lib/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: the triage seed warns of an unguarded AI step and an unsigned webhook, and no approval gap
+apps/api/test/unit/lib/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: with the guard flag or the secrets store off, the fix is the Features page
 apps/api/test/unit/lib/session-token.test.ts > session tokens and cookies > REQ-211: a minted token is 43 base64url characters and its stored hash is its SHA-256
 apps/api/test/unit/lib/session-token.test.ts > session tokens and cookies > REQ-211: the cookie is Secure, HttpOnly, SameSite=Lax, Path=/ with no Domain
 apps/api/test/unit/lib/session-token.test.ts > session tokens and cookies > REQ-211: the token is read only from the exact __Host- cookie, once, in the minted shape
@@ -1616,6 +1634,12 @@ apps/api/test/unit/lib/totp.test.ts > TOTP (RFC 6238) > REQ-211: secrets are 20 
 apps/api/test/unit/lib/totp.test.ts > TOTP (RFC 6238) > REQ-211: the RFC 6238 SHA-1 test vectors, as their last six digits
 apps/api/test/unit/lib/trigger-keys.test.ts > derived trigger key prefixes > REQ-469: a caller key outside those prefixes is left alone, case included
 apps/api/test/unit/lib/trigger-keys.test.ts > derived trigger key prefixes > REQ-469: every key Relay derives starts with a reserved prefix
+apps/api/test/unit/lib/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: a node id such as __proto__ stays an ordinary key
+apps/api/test/unit/lib/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: an input too big goes as an empty object marked omitted
+apps/api/test/unit/lib/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: an output the database already left out stays omitted, and a non-object input is omitted
+apps/api/test/unit/lib/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: an output too big, or past the total, is marked omitted but its node still counts
+apps/api/test/unit/lib/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: lists every node that succeeded with its latest step and output, and the run input
+apps/api/test/unit/lib/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: the per-output cap is the one the run repository applies before reading
 apps/api/test/unit/lib/usage-caps.test.ts > usage size caps (REQ-620, D-360) > REQ-620: a deeply nested example is refused by the contract without a stack overflow
 apps/api/test/unit/lib/usage-caps.test.ts > usage size caps (REQ-620, D-360) > REQ-620: an example nested past the depth cap is a 400 shape error, inside the byte cap
 apps/api/test/unit/lib/usage-caps.test.ts > usage size caps (REQ-620, D-360) > REQ-620: the contract accepts and refuses at the same byte as the engine
@@ -1635,6 +1659,18 @@ apps/api/test/unit/lib/workflow-facts.test.ts > workflow facts (REQ-621) > REQ-6
 apps/api/test/unit/lib/workflow-facts.test.ts > workflow facts (REQ-621) > REQ-621: derives approval, side effects and AI steps from every seed without throwing
 apps/api/test/unit/lib/workflow-facts.test.ts > workflow facts (REQ-621) > REQ-621: ignores a type outside the catalog instead of throwing
 apps/api/test/unit/lib/workflow-facts.test.ts > workflow facts (REQ-621) > REQ-621: trigger paths are encoded, and a schedule has none
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: a budget covers a workflow when it is workspace-wide, its own, or a run cap for every workflow
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: a loop back to the gate ends the walk, and a message after a spent approval is still covered
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: a money step no approval covers is high whatever the score
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: a writing HTTP step is guarded by an honoured connection badge; a read scores 1
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: an approval counts only when it is on every path to the step
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: an approval on each branch covers the step, as publish reads it; a second money step after one approval does not
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: every seed scores to its fixed level
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: every template scores to its fixed level
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: send_email is a message, a step with no method is a write, a read call_operation is a read, and an agent is never guard-credited
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: steps no run reaches add nothing, and the same input always scores the same
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: the input guard and a budget lower an AI step; record lowers it less
+apps/api/test/unit/lib/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: the triage seed lists each reason with its guards, in step order
 apps/api/test/unit/observability/logger.test.ts > api logger redaction > REQ-021: headers of an http node are redacted when a definition is logged
 apps/api/test/unit/observability/logger.test.ts > api logger redaction > REQ-021: seed definitions logged nested two levels deep carry none of the seed secrets
 apps/api/test/unit/observability/logger.test.ts > error lines to Sentry (REQ-474) > REQ-474: ambient run ids reach the report, and a reporter that throws never costs the line
@@ -1895,10 +1931,6 @@ apps/api/test/unit/services/compile-binding.test.ts > api compiler wiring (REQ-5
 apps/api/test/unit/services/compile-binding.test.ts > recorded compiler answers (REQ-551) > REQ-551: a live answer carries no label, and after a repair the last answer decides
 apps/api/test/unit/services/compile-binding.test.ts > recorded compiler answers (REQ-551) > REQ-551: a replayed answer labels the compile result with its recording
 apps/api/test/unit/services/compile-binding.test.ts > recorded compiler answers (REQ-551) > REQ-551: the bound compiler passes its answers through the label reader
-apps/api/test/unit/services/concurrency-key.test.ts > jobConcurrency > REQ-264: a key past 200 characters is stored as its SHA-256, so long keys still group apart
-apps/api/test/unit/services/concurrency-key.test.ts > jobConcurrency > REQ-264: a keyed trigger gives the job its key and limit, an unkeyed one nothing
-apps/api/test/unit/services/concurrency-key.test.ts > jobThrottle and jobQueueRules > REQ-266: a throttled trigger gives the job its key, limit and period in ms, by the concurrency key rules
-apps/api/test/unit/services/concurrency-key.test.ts > jobThrottle and jobQueueRules > REQ-266: each rule is read only under its own flag
 apps/api/test/unit/services/connection-code-exchange.test.ts > consent code exchange (REQ-466 part two) > REQ-466: a token URL the SSRF guard refuses is never called and records destination_blocked
 apps/api/test/unit/services/connection-code-exchange.test.ts > consent code exchange (REQ-466 part two) > REQ-466: an allowed endpoint gets the code and verifier, and its tokens or status come back
 apps/api/test/unit/services/connection-consent-service.test.ts > connection consent without a public URL (REQ-466 part two) > REQ-466: a callback with no flow cookie is refused before anything is read or sent
@@ -2025,11 +2057,6 @@ apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-
 apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-073: draining wins and skips the database
 apps/api/test/unit/services/readiness-service.test.ts > readiness single flight > REQ-069: concurrent checks share one ping
 apps/api/test/unit/services/readiness-service.test.ts > readiness single flight > REQ-069: probes after a timed-out check reuse the query still running, not a new one
-apps/api/test/unit/services/recovery-impact.test.ts > REQ-481: impact of a checked-first restart > REQ-481: the lookup, the check and the send run again, and the send is marked checked first
-apps/api/test/unit/services/recovery-impact.test.ts > recovery impact > REQ-582: a send carried from an earlier recovery stays listed as carried
-apps/api/test/unit/services/recovery-impact.test.ts > recovery impact > REQ-582: a step whose send may have landed is blocked even when its target honours the key
-apps/api/test/unit/services/recovery-impact.test.ts > recovery impact > REQ-582: an undeclared connection and a read that runs again show no overstated badge
-apps/api/test/unit/services/recovery-impact.test.ts > recovery impact > REQ-582: lists carried sends, the step that runs again and the gate asked again, each with its badge
 apps/api/test/unit/services/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: a run that passed the lookup and check still stays refused when another edge skips them
 apps/api/test/unit/services/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: a send proved not to have landed still restarts at itself
 apps/api/test/unit/services/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: a send that may have landed restarts at the lookup that checks it
@@ -2097,15 +2124,6 @@ apps/api/test/unit/services/security-posture-service.test.ts > security posture 
 apps/api/test/unit/services/security-posture-service.test.ts > security posture service (REQ-600) > REQ-600: no demo token, key, secret or MFA warning, and no reads, when those do not apply
 apps/api/test/unit/services/security-posture-service.test.ts > security posture service (REQ-600) > REQ-600: refused sign-ins and highlights are read over 7 and 30 days, 20 each
 apps/api/test/unit/services/security-posture-service.test.ts > security posture service (REQ-600) > REQ-600: the demo token and an SSO admin with no checked factor warn; required TOTP clears the admin
-apps/api/test/unit/services/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: API keys unused for 90 days, or over a year old with no expiry, are low warnings
-apps/api/test/unit/services/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: a second side effect after one approval is approval_already_used, sorted by node index
-apps/api/test/unit/services/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: a secret never rotated in 180 days warns; rotated, young or fully revoked ones do not
-apps/api/test/unit/services/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: a side effect no approval covers is a high warning at its node
-apps/api/test/unit/services/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: a workflow input guard, a signed webhook or a literal prompt clears those warnings
-apps/api/test/unit/services/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: manual seeds with every side effect covered raise nothing
-apps/api/test/unit/services/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: the list sorts most severe first and is the same for the same input
-apps/api/test/unit/services/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: the triage seed warns of an unguarded AI step and an unsigned webhook, and no approval gap
-apps/api/test/unit/services/security-posture.test.ts > security posture rules (REQ-600) > REQ-600: with the guard flag or the secrets store off, the fix is the Features page
 apps/api/test/unit/services/settings-service.test.ts > runtime settings > REQ-430: bypasses the cache on writes, refreshes after commit and audits the stored diff
 apps/api/test/unit/services/settings-service.test.ts > runtime settings > REQ-430: falls back for an invalid quota and exposes its version for repair
 apps/api/test/unit/services/settings-service.test.ts > runtime settings > REQ-430: forbids boot, graded, demo token, viewer and cross-workspace writes
@@ -2214,29 +2232,11 @@ apps/api/test/unit/services/trigger-service.test.ts > vendor-signed hooks behind
 apps/api/test/unit/services/trigger-service.test.ts > webhook rate limit (REQ-260) > REQ-260: a wrong or missing secret is refused by the pre-read alone; the limit is never asked
 apps/api/test/unit/services/trigger-service.test.ts > webhook rate limit (REQ-260) > REQ-260: the right secret over the limit is 429 with Retry-After and no run; under it, the run starts
 apps/api/test/unit/services/trigger-service.test.ts > webhook rate limit (REQ-260) > REQ-260: without a limiter a hook is one transaction, as in v1
-apps/api/test/unit/services/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: a node id such as __proto__ stays an ordinary key
-apps/api/test/unit/services/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: an input too big goes as an empty object marked omitted
-apps/api/test/unit/services/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: an output the database already left out stays omitted, and a non-object input is omitted
-apps/api/test/unit/services/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: an output too big, or past the total, is marked omitted but its node still counts
-apps/api/test/unit/services/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: lists every node that succeeded with its latest step and output, and the run input
-apps/api/test/unit/services/undo-context.test.ts > undo context for a failure handler (REQ-583) > REQ-583: the per-output cap is the one the run repository applies before reading
 apps/api/test/unit/services/waitpoint-service.test.ts > waitpoint service > REQ-284: a run that settled between the read and its lock is left out, and nothing else is written for it
 apps/api/test/unit/services/waitpoint-service.test.ts > waitpoint service > REQ-284: the audit row names the run, node and event but never the payload
 apps/api/test/unit/services/waitpoint-service.test.ts > waitpoint service > REQ-284: the read asks for one past the cap, so it can say the delivery was cut short
 apps/api/test/unit/services/webhook-deriver.test.ts > REQ-467: a feed position reused on a new timeline after a point-in-time restore gets a new delivery ID
 apps/api/test/unit/services/webhook-deriver.test.ts > REQ-467: derives each subscribed transition with a stable ID per endpoint and feed event
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: a budget covers a workflow when it is workspace-wide, its own, or a run cap for every workflow
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: a loop back to the gate ends the walk, and a message after a spent approval is still covered
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: a money step no approval covers is high whatever the score
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: a writing HTTP step is guarded by an honoured connection badge; a read scores 1
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: an approval counts only when it is on every path to the step
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: an approval on each branch covers the step, as publish reads it; a second money step after one approval does not
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: every seed scores to its fixed level
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: every template scores to its fixed level
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: send_email is a message, a step with no method is a write, a read call_operation is a read, and an agent is never guard-credited
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: steps no run reaches add nothing, and the same input always scores the same
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: the input guard and a budget lower an AI step; record lowers it less
-apps/api/test/unit/services/workflow-risk.test.ts > workflow risk rubric (REQ-601) > REQ-601: the triage seed lists each reason with its guards, in step order
 apps/api/test/unit/services/workflow-service.test.ts > REQ-238: a denied handler binding counts and warns without exposing the handler
 apps/api/test/unit/services/workflow-service.test.ts > REQ-282: validate opens no transaction for a definition that names no prompt, and one when it does
 apps/api/test/unit/services/workflow-service.test.ts > REQ-451: a handler binding to a workflow in a project that caps the editor is refused
