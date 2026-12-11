@@ -10,6 +10,7 @@ import {
   OperatorRequestLimitsOverride,
   OperatorSuspendRequest,
   SupportGrantHistory,
+  SupportGrantHistoryPage,
   SupportGrantHistoryItem,
   SupportGrantHistoryQuery,
 } from '../../src/index.js';
@@ -99,6 +100,20 @@ describe('operator contract (REQ-780)', () => {
       expect(SupportGrantHistoryQuery.safeParse({ limit }).success, limit).toBe(false);
     }
     expect(SupportGrantHistoryQuery.safeParse({ limit: '5', cursor: 'x' }).success).toBe(false);
+  });
+
+  it("REQ-781: the history pages by a grant-id cursor and answers the next page's cursor", () => {
+    expect(SupportGrantHistoryQuery.parse({ cursor: 'sgr_a-1' })).toEqual({
+      limit: 50,
+      cursor: 'sgr_a-1',
+    });
+    for (const cursor of ['', 'org_a', 'sgr_', 'sgr_a b', `sgr_${'a'.repeat(65)}`]) {
+      expect(SupportGrantHistoryQuery.safeParse({ cursor }).success, cursor).toBe(false);
+    }
+    for (const next_cursor of ['sgr_a', null]) {
+      expect(SupportGrantHistoryPage.safeParse({ grants: [], next_cursor }).success).toBe(true);
+    }
+    expect(SupportGrantHistoryPage.safeParse({ grants: [] }).success).toBe(false);
   });
 
   it('REQ-781: each org list row says whether a support grant is active; the detail has the grant itself', () => {

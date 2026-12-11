@@ -41,9 +41,13 @@ function repo(
           .map((o) => ({ ...o, supportActive: o.orgId === 'org_granted' })),
       );
     },
-    grantHistory: (id, limit) => {
+    grantHistory: (id, limit, after) => {
       calls.historyLimits.push(limit);
-      return Promise.resolve(orgs.some((o) => o.orgId === id) ? history : null);
+      if (!orgs.some((o) => o.orgId === id)) return Promise.resolve(null);
+      // Pages after the cursor's grant, as the database places it; an unplaceable cursor is refused.
+      const from = after === null ? 0 : history.findIndex((g) => g.id === after) + 1;
+      if (after !== null && from === 0) return Promise.resolve('unknown_cursor' as const);
+      return Promise.resolve(history.slice(from, from + limit));
     },
     get: (id) => {
       const o = orgs.find((x) => x.orgId === id);
@@ -185,23 +189,56 @@ describe('operator support grant history (REQ-781)', () => {
       grant('sgr_revoked', { revokedAt: at('2026-12-10T11:00:00Z'), state: 'revoked' }),
     ]);
     const svc = createOperatorService({ repo: r, now: () => NOW });
-    const res = await svc.grantHistory('org_a', 20);
-    expect(res.ok && res.value.map((g) => [g.id, g.state])).toEqual([
+    const res = await svc.grantHistory('org_a', null, 20);
+    expect(res.ok && res.value.grants.map((g) => [g.id, g.state])).toEqual([
       ['sgr_active', 'active'],
       ['sgr_db_expired', 'expired'],
       ['sgr_revoked', 'revoked'],
     ]);
-    expect(calls.historyLimits).toEqual([20]);
+    // One more than asked, so the page knows whether another follows.
+    expect(calls.historyLimits).toEqual([21]);
   });
 
   it('REQ-781: an unknown org has no history: not found', async () => {
     const svc = createOperatorService({ repo: repo([org('org_a')]).r });
-    expect(await svc.grantHistory('org_missing', 50)).toMatchObject({
+    expect(await svc.grantHistory('org_missing', null, 50)).toMatchObject({
       ok: false,
       error: { code: 'not_found' },
     });
-    const empty = await svc.grantHistory('org_a', 50);
-    expect(empty.ok && empty.value).toEqual([]);
+    const empty = await svc.grantHistory('org_a', null, 50);
+    expect(empty.ok && empty.value).toEqual({ grants: [], nextCursor: null });
+  });
+
+  it('REQ-781: the history pages in order with no gap or repeat, and the last page has no cursor', async () => {
+    const all = ['sgr_5', 'sgr_4', 'sgr_3', 'sgr_2', 'sgr_1'].map((id) => grant(id));
+    const svc = createOperatorService({ repo: repo([org('org_a')], 'set', all).r });
+    const seen: string[] = [];
+    const cursors: (string | null)[] = [];
+    let cursor: string | null = null;
+    do {
+      const res = await svc.grantHistory('org_a', cursor, 2);
+      if (!res.ok) throw new Error(res.error.message);
+      seen.push(...res.value.grants.map((g) => g.id));
+      cursor = res.value.nextCursor;
+      cursors.push(cursor);
+    } while (cursor !== null);
+    expect(seen).toEqual(all.map((g) => g.id));
+    expect(cursors).toEqual(['sgr_4', 'sgr_2', null]);
+    // A full last page says so instead of sending the operator to an empty one.
+    const exact = await svc.grantHistory('org_a', 'sgr_2', 1);
+    expect(exact.ok && exact.value).toMatchObject({ nextCursor: null });
+  });
+
+  it('REQ-781: a cursor naming no grant of the org is a bad request; an unknown org stays not found', async () => {
+    const svc = createOperatorService({ repo: repo([org('org_a')], 'set', [grant('sgr_1')]).r });
+    expect(await svc.grantHistory('org_a', 'sgr_other', 50)).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    expect(await svc.grantHistory('org_missing', 'sgr_1', 50)).toMatchObject({
+      ok: false,
+      error: { code: 'not_found' },
+    });
   });
 
   it('REQ-781: each list row carries whether the org has a support grant active now', async () => {

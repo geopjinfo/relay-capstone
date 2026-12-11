@@ -7,7 +7,7 @@ import type {
   OperatorOrgList,
   OperatorOrgListItem,
   OperatorOrgListQuery,
-  SupportGrantHistory,
+  SupportGrantHistoryPage,
   SupportGrantHistoryItem,
   SupportGrantHistoryQuery,
 } from '@relay/contract';
@@ -31,7 +31,7 @@ export interface OperatorController {
   grantHistory(
     orgId: string,
     query: SupportGrantHistoryQuery,
-  ): Promise<HttpResult<SupportGrantHistory | ErrorBody>>;
+  ): Promise<HttpResult<SupportGrantHistoryPage | ErrorBody>>;
   setLimits(
     orgId: string,
     body: OperatorLimitsRequest,
@@ -129,11 +129,14 @@ export function createOperatorController(service: OperatorService): OperatorCont
       return one(await service.get(orgId));
     },
     async grantHistory(orgId, query) {
-      const res = await service.grantHistory(orgId, query.limit);
+      const res = await service.grantHistory(orgId, query.cursor ?? null, query.limit);
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.operatorGrantHistory,
-        body: { grants: res.value.map(toGrantHistoryItem) },
+        body: {
+          grants: res.value.grants.map(toGrantHistoryItem),
+          next_cursor: res.value.nextCursor,
+        },
       };
     },
     async setLimits(orgId, body, actor, log) {
