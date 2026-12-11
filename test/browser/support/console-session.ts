@@ -7,6 +7,7 @@ import {
   DEFAULT_ORG_ID,
   DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
+import type { OrgRole } from '@relay/contract';
 import { hashSessionToken, mintSessionToken } from '../../../apps/api/src/lib/session-token.js';
 import { createUserAdminService } from '../../../apps/api/src/services/user-admin-service.js';
 import type { ApiHarness } from '../../../apps/api/test/support/api-harness.js';
@@ -16,12 +17,13 @@ export function adminSession(h: ApiHarness, email: string, displayName?: string)
   return memberSession(h, email, 'admin', displayName);
 }
 
-/** A signed-in member's session token with the given workspace role. */
+/** A signed-in member's session token with the given workspace role (and org role). */
 export async function memberSession(
   h: ApiHarness,
   email: string,
   workspaceRole: 'owner' | 'admin' | 'editor',
   displayName = `Browser test ${workspaceRole}`,
+  orgRole: OrgRole = 'member',
 ): Promise<string> {
   const admin = await createUserAdminService({
     uow: createUnitOfWork(h.db, (ex) => ({
@@ -36,7 +38,7 @@ export async function memberSession(
     email,
     displayName,
     orgId: DEFAULT_ORG_ID,
-    orgRole: 'member',
+    orgRole,
     workspaceId: DEFAULT_WORKSPACE_ID,
     workspaceRole,
   });
