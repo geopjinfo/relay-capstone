@@ -177,5 +177,9 @@ describe('secret-put tool (REQ-509 part three)', () => {
       "SELECT count(*)::text AS n FROM secrets WHERE name = 'GH_NOWHERE'",
     );
     expect(none.rows[0]?.n).toBe('0');
+    const noAudit = await h.tdb.pool.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM audit_events WHERE target_id = 'GH_NOWHERE'",
+    );
+    expect(noAudit.rows[0]?.n).toBe('0');
   }, 60_000);
 });

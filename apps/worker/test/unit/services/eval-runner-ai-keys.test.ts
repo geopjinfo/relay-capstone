@@ -3,7 +3,7 @@ import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import type { ClaimedEvalRun, EvalWorkRepository, NewEvalResult, OperatorUsage } from '@relay/db';
 import { loadCatalog, type AiProvider, type AiResponse } from '@relay/engine';
-import { createAiKeyPolicy } from '../../../src/services/ai-key-policy.js';
+import { createAiKeyPolicy, withOrgRoutes } from '../../../src/services/ai-key-policy.js';
 import { createEvalRunner, type EvalRunnerDeps } from '../../../src/services/eval-runner.js';
 
 // REQ-754 part two (D-2235): in multi mode an unrouted eval run picks its key as a run's ai step
@@ -97,6 +97,8 @@ function setup(opts: {
   failBooking?: boolean;
   /** The worker shuts down while the case's answer comes back. */
   stopOnAnswer?: boolean;
+  /** Org routes on a worker with no other policy, so an unrouted run is answered `install`. */
+  orgRoutesOnly?: boolean;
 }) {
   const shutdown = new AbortController();
   const operator = counting(
@@ -119,6 +121,11 @@ function setup(opts: {
     },
     mock: opts.mock ?? null,
   });
+  const routes = withOrgRoutes({
+    routes: new Map([['org_routed', counting('routed').p]]),
+    orgOf: () => undefined,
+    next: null,
+  });
   const runner = createEvalRunner({
     repo,
     provider: operator.p,
@@ -134,7 +141,7 @@ function setup(opts: {
       ? {}
       : {
           operatorKey: {
-            policy,
+            policy: opts.orgRoutesOnly === true ? routes : policy,
             book: (workspaceId, usage) => {
               if (opts.failBooking === true)
                 return Promise.reject(new Error('new row violates check constraint'));
@@ -212,6 +219,16 @@ describe('eval runs and the operator key (REQ-754 part two)', () => {
     expect(t.operator.calls.n).toBe(1);
     expect(t.asked).toEqual([]);
     expect(t.booked).toEqual([]);
+    expect(t.finished).toEqual([{ state: 'succeeded' }]);
+  });
+
+  it("REQ-719: an unrouted run on a worker that only routes orgs is answered 'install' and runs on the run's provider, booking nothing", async () => {
+    const t = setup({ granted: false, orgRoutesOnly: true });
+    await t.runner.pass();
+    expect(t.operator.calls.n).toBe(1);
+    expect(t.asked).toEqual([]);
+    expect(t.booked).toEqual([]);
+    expect(t.recorded).toEqual([expect.objectContaining({ outcome: 'pass' })]);
     expect(t.finished).toEqual([{ state: 'succeeded' }]);
   });
 

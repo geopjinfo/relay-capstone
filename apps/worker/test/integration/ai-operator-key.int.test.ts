@@ -29,7 +29,7 @@ import {
 import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import type { RunHandlerContext } from '../../src/services/run-handler.js';
-import { createAiKeyPolicy } from '../../src/services/ai-key-policy.js';
+import { createAiKeyPolicy, withOrgRoutes } from '../../src/services/ai-key-policy.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createRunKeyResolver } from '../../src/services/run-key-resolver.js';
 import { createStepService } from '../../src/services/step-service.js';
@@ -100,11 +100,18 @@ async function tinyBudget(workflowId: string): Promise<void> {
   );
 }
 
-/** A multi-mode step service; `multi: false` is single mode, which builds no key policy. */
+/**
+ * A multi-mode step service; `multi: false` is single mode, which builds no key policy. `org`
+ * routes org_default's model steps to it (REQ-719 part three), with the plan's AI spend cap on.
+ */
 function service(
   operator: AiProvider,
-  opts: { multi: boolean; mock?: AiProvider; budgets?: boolean },
+  opts: { multi: boolean; mock?: AiProvider; budgets?: boolean; org?: AiProvider },
 ) {
+  const policy = createAiKeyPolicy({
+    grants: createOperatorAiKeyGrants(kysely),
+    mock: opts.mock ?? null,
+  });
   return createStepService({
     uow,
     catalog,
@@ -128,14 +135,17 @@ function service(
       })),
       cipher: createLocalSecretCipher(KEK),
     }),
-    ...(opts.multi
-      ? {
-          aiKeys: createAiKeyPolicy({
-            grants: createOperatorAiKeyGrants(kysely),
-            mock: opts.mock ?? null,
+    ...(opts.multi && opts.org === undefined ? { aiKeys: policy } : {}),
+    ...(opts.org === undefined
+      ? {}
+      : {
+          planAiSpend: AI_BUDGETS,
+          aiKeys: withOrgRoutes({
+            routes: new Map([['org_default', opts.org]]),
+            orgOf: () => 'org_default',
+            next: policy,
           }),
-        }
-      : {}),
+        }),
   });
 }
 
@@ -368,6 +378,40 @@ describe('multi-mode AI keys (REQ-754)', () => {
     const runId = await trigger(workflow(false));
     await service(operator, { multi: false }).runHandler(await claim(runId), ctx());
     expect(operator.requests).toHaveLength(1);
+    expect(await outcome(runId)).toMatchObject({
+      status: 'succeeded',
+      ledger: [{ operator_key: false }],
+    });
+  });
+
+  it("REQ-719: a routed org's step runs on its own model past the grant, a spent plan cap and a 1-micro budget, holding and booking nothing", async () => {
+    await db.pool.query(`UPDATE org_plans SET limits = $1 WHERE org_id = 'org_default'`, [
+      { operator_ai_key: true, ai_spend_micros_per_month: 0 },
+    ]);
+    const operator = new Model();
+    const org = new Model();
+    const def = workflow(false);
+    await tinyBudget(def.id);
+    const runId = await trigger(def);
+    await service(operator, { multi: true, budgets: true, org }).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect(operator.requests).toEqual([]);
+    expect(org.holdsDuringCall).toEqual([0]);
+    expect(await outcome(runId)).toMatchObject({ status: 'succeeded', ledger: [] });
+    const usage = await db.pool.query('SELECT 1 FROM ai_operator_usage');
+    expect(usage.rowCount).toBe(0);
+  });
+
+  it("REQ-719: a routed org's step on the workspace's own ai_routes key still runs on that key, never on the org's model", async () => {
+    await storeRunKey();
+    const gateway = new Model();
+    const org = new Model();
+    const runId = await trigger(workflow(true));
+    await service(gateway, { multi: true, org }).runHandler(await claim(runId), ctx());
+    expect(gateway.requests.map((r) => r.route?.apiKey)).toEqual([RUN_KEY]);
+    expect(org.requests).toEqual([]);
     expect(await outcome(runId)).toMatchObject({
       status: 'succeeded',
       ledger: [{ operator_key: false }],

@@ -35,6 +35,7 @@ import { createTestDatabase, type TestDatabase } from '../../../../test/harness/
 import type { RunHandlerContext } from '../../src/services/run-handler.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import type { AiBudgetHolds } from '../../src/services/budget-hold.js';
+import { withOrgRoutes, type AiKeyPolicy } from '../../src/services/ai-key-policy.js';
 import { createStepService } from '../../src/services/step-service.js';
 
 const catalogs = loadCatalogs(
@@ -105,7 +106,12 @@ interface ModelOptions {
   readonly aiBudgets?: AiBudgetHolds;
 }
 
-function service(provider: AiProvider, client: SideEffectClient, models?: ModelOptions) {
+function service(
+  provider: AiProvider,
+  client: SideEffectClient,
+  models?: ModelOptions,
+  aiKeys?: AiKeyPolicy,
+) {
   const http = httpRequestExecutor({ client });
   const allowed = models === undefined ? {} : { allowedModels: models.nodeModels.allowed };
   const executors: Record<string, NodeExecutor> = {
@@ -122,6 +128,7 @@ function service(provider: AiProvider, client: SideEffectClient, models?: ModelO
   };
   return createStepService({
     enforceLimits: false,
+    ...(aiKeys === undefined ? {} : { aiKeys }),
     ...(models === undefined
       ? {}
       : {
@@ -260,10 +267,11 @@ async function drive(
   client: SideEffectClient,
   signal?: AbortSignal,
   models?: ModelOptions,
+  aiKeys?: AiKeyPolicy,
 ): Promise<void> {
   const lease = await leases.claim();
   if (lease?.runId !== runId) throw new Error(`claimed ${String(lease?.runId)}, wanted ${runId}`);
-  await service(provider, client, models).runHandler(lease, ctx(signal));
+  await service(provider, client, models, aiKeys).runHandler(lease, ctx(signal));
 }
 
 // Decided through the repositories as the decision api does; the api's own route has its tests.
@@ -456,6 +464,23 @@ describe('agent step in the worker', () => {
     expect(receiver.effects.size).toBe(1);
     // The model was asked for one turn before the call and one after: the reclaim replanned, it didn't re-ask.
     expect(provider.requests).toHaveLength(2);
+  });
+});
+
+describe('agent step of a routed org (REQ-719 part three)', () => {
+  it("REQ-719: every turn of a routed org's agent step runs on the org's model, none on the worker's", async () => {
+    const runId = await start(definition());
+    const worker = new ScriptedProvider([]);
+    const org = new ScriptedProvider([call('lookup_order'), finish]);
+    const keys = withOrgRoutes({
+      routes: new Map([['org_default', org]]),
+      orgOf: () => 'org_default',
+      next: null,
+    });
+    await drive(runId, worker, new Receiver(), undefined, undefined, keys);
+    expect(org.requests).toHaveLength(2);
+    expect(worker.requests).toEqual([]);
+    expect((await run(runId))?.status).toBe('succeeded');
   });
 });
 
