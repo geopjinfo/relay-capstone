@@ -16,7 +16,8 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SESSION_COOKIE, TriggerResponse } from '@relay/contract';
 import { AUTH, TOKEN, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
-import { adminSession } from './support/console-session.js';
+import { adminSession, memberSession } from './support/console-session.js';
+import { fakeAiGateway, type FakeAiGateway } from './support/fake-ai-gateway.js';
 
 const CONSOLE_DIR = fileURLToPath(new URL('../../apps/console/dist/', import.meta.url));
 const consoleRequire = createRequire(new URL('../../apps/console/package.json', import.meta.url));
@@ -32,13 +33,16 @@ const schedule = 'browser-a11y-schedule';
 const scheduleName = 'Browser accessibility schedule';
 const httpWorkflow = 'wf_browser_a11y_http';
 const importedIntegration = 'Shop';
+const template = 'invoice_approval';
 let harness: ApiHarness | undefined;
+let gateway: FakeAiGateway | undefined;
 let browser: Browser | undefined;
 let zoomBrowser: BrowserContext | undefined;
 let extension: string | undefined;
 let extensionId: string | undefined;
 let origin = '';
 let session = '';
+let orgAdmin = '';
 let runId = '';
 let httpRunId = '';
 
@@ -48,7 +52,8 @@ interface Screen {
   ready?: string | ((page: Page) => Locator);
   reveal?: { trigger: string; content: string }[];
   // 'token' is the token prompt; 'pasted-token' is a token tab after Continue (no session).
-  auth?: 'sign-in' | 'token' | 'pasted-token';
+  // 'org-admin' is a session that may manage the organization, not just the workspace.
+  auth?: 'sign-in' | 'token' | 'pasted-token' | 'org-admin';
 }
 
 const screens: Screen[] = [
@@ -121,9 +126,6 @@ const screens: Screen[] = [
   { path: '/settings/admin/system', heading: 'System', ready: 'main dl' },
   { path: '/settings/admin/features', heading: 'Features', ready: 'main article h2' },
   // Signed-in pages that were not in the first pass (REQ-256, issue #297).
-  // Not yet here: template use, /describe, /ai/usage, /ai/requests, the signed-in sample run and
-  // org members never reach their loaded state in this harness (flags or data it doesn't set up).
-  // TODO(REQ-256): seed the flags and data they need and add them, see #1226.
   { path: '/templates', heading: 'Templates', ready: 'main article' },
   { path: '/integrations', heading: 'Integrations', ready: '#integrations-catalog' },
   {
@@ -132,6 +134,22 @@ const screens: Screen[] = [
     ready: 'main select',
   },
   { path: '/new', heading: 'New workflow', ready: 'main a' },
+  // Pages that read flags, ledger rows or an org role seeded above (REQ-256, issue #1226).
+  { path: `/templates/${template}/use`, heading: /^Use /, ready: 'main form fieldset' },
+  { path: '/describe', heading: 'Start from plain English', ready: 'main textarea' },
+  { path: '/ai/usage', heading: 'AI usage', ready: 'main dl, main table' },
+  { path: '/ai/requests', heading: 'AI requests', ready: 'main tbody tr' },
+  {
+    path: '/getting-started/sample-run',
+    heading: 'Sample run',
+    ready: 'ol[aria-label="Steps so far"] li',
+  },
+  {
+    path: '/settings/admin/org-members',
+    heading: 'Organization members',
+    auth: 'org-admin',
+    ready: 'main tbody tr',
+  },
   { path: '/ai/evals', heading: 'AI evals', ready: 'main section' },
   { path: '/ai/addons', heading: 'AI add-ons', ready: 'main section' },
   { path: '/settings/account', heading: 'Account', ready: 'main form, main dl' },
@@ -392,9 +410,46 @@ async function seed(h: ApiHarness): Promise<void> {
       })
       .executeTakeFirstOrThrow();
   });
+  // One AI step's calls on the cost ledger, so AI usage shows spend rather than its empty state.
+  await h.tdb.pool.query(
+    `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
+       node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_micros,
+       cost_source)
+     VALUES ('ws_default', $1, $2, 1, 1, 1, 'finance_gate', 'gpt-x', 'gpt-x', 420, 64, '1830',
+       'provider')`,
+    [workflow, runId],
+  );
 }
 
 beforeAll(async () => {
+  gateway = await fakeAiGateway([
+    {
+      id: 'req_browser_a11y',
+      created_at: new Date().toISOString(),
+      key_id: 'vk_relay',
+      route: 'triage',
+      connection: 'primary',
+      model: 'gpt-x',
+      status: 200,
+      error_code: null,
+      prompt_tokens: 420,
+      completion_tokens: 64,
+      cost_micros: '1830',
+      fallback: false,
+      cache_hit: false,
+      latency_ms: 812,
+      trace_id: 'tr-browser-a11y',
+      otel_trace_id: null,
+      run_id: null,
+      step_seq: null,
+      cache: 'miss',
+      route_reason: null,
+      attempts: 1,
+      charged_micros: '1830',
+      charge_status: 'settled',
+      replayed: false,
+    },
+  ]);
   harness = await startApi({
     consoleDir: CONSOLE_DIR,
     env: {
@@ -409,10 +464,25 @@ beforeAll(async () => {
       RELAY_TEMPLATES: 'true',
       RELAY_OPENAPI_IMPORT: 'true',
       RELAY_WORKSPACE_PROJECTS: 'true',
+      RELAY_COST_LEDGER: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      AI_GATEWAY_ADMIN_URL: gateway.url,
+      AI_GATEWAY_ADMIN_TOKEN: `browser-a11y-${'x'.repeat(32)}`,
+      // /describe only needs the compiler on; nothing here submits a description to a model.
+      NL_COMPILER_ENABLED: 'true',
+      AI_MODEL: 'browser-a11y-model',
+      AI_API_KEY: 'browser-a11y-unused',
     },
   });
   await seed(harness);
   session = await adminSession(harness, 'accessibility@example.com');
+  orgAdmin = await memberSession(
+    harness,
+    'accessibility-org@example.com',
+    'admin',
+    'Browser test org admin',
+    'admin',
+  );
   const bound = await harness.app.listen({ host: '127.0.0.1', port: 0 });
   origin = `http://localhost:${new URL(bound).port}`;
   browser = await chromium.launch();
@@ -425,7 +495,7 @@ afterAll(async () => {
     try {
       if (extension !== undefined) await rm(extension, { recursive: true, force: true });
     } finally {
-      await harness?.close();
+      await Promise.all([harness?.close(), gateway?.close()]);
     }
   }
 });
@@ -437,11 +507,11 @@ async function open(page: Page, screen: Screen, theme: (typeof themes)[number]):
     await page.route('**/auth/methods', (route) => route.fulfill({ status: 404 }));
   } else if (screen.auth === 'pasted-token') {
     await page.route('**/auth/methods', (route) => route.fulfill({ status: 404 }));
-  } else if (screen.auth === undefined) {
+  } else if (screen.auth === undefined || screen.auth === 'org-admin') {
     await page.context().addCookies([
       {
         name: SESSION_COOKIE,
-        value: session,
+        value: screen.auth === 'org-admin' ? orgAdmin : session,
         url: origin.replace('http:', 'https:'),
         secure: true,
         httpOnly: true,
