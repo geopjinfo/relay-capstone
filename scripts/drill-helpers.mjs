@@ -1,5 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { request } from 'node:http';
+import { promisify } from 'node:util';
 import { collectResponse } from './scale-drill-plan.mjs';
 
 const API = process.env.RELAY_API_URL ?? 'http://localhost:8080';
@@ -25,6 +26,25 @@ export const sql = (query, timeoutMs) =>
       timeout: timeoutMs ?? DOCKER_TIMEOUT_MS,
     },
   ).trim();
+
+const execFileAsync = promisify(execFile);
+// Async twins for a drill that must stop on SIGINT/SIGTERM: the signal kills a call in flight.
+export async function execAsync(file, args, { signal, timeoutMs = DOCKER_TIMEOUT_MS } = {}) {
+  const pending = execFileAsync(file, args, { encoding: 'utf8', timeout: timeoutMs, signal });
+  // Closed stdin, as with the sync helpers, so nothing the child runs waits on input.
+  pending.child.stdin?.end();
+  return (await pending).stdout;
+}
+export const dockerAsync = (args, options) => execAsync('docker', args, options);
+export const composeAsync = (args, options) => dockerAsync(['compose', ...args], options);
+export const sqlAsync = async (query, options) =>
+  (
+    await composeAsync(
+      ['exec', '-T', 'postgres', 'psql', '-U', 'relay', '-d', 'relay', '-tAc', query],
+      options,
+    )
+  ).trim();
+
 // Ids come from the api as run_<uuid>; checked so they can go into SQL as literals.
 export const lit = (id) => {
   if (!/^run_[0-9a-f-]+$/.test(id)) throw new Error(`unexpected run id ${id}`);
@@ -33,7 +53,7 @@ export const lit = (id) => {
 
 // node:http with no agent, so each call gets its own socket: fetch's pooled keep-alive socket
 // can be closed by the api while compose rescales, and a retried POST would start a second run.
-export function api(method, path, body, headers = {}, base = API) {
+export function api(method, path, body, headers = {}, base = API, { signal } = {}) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const req = request(
@@ -42,6 +62,7 @@ export function api(method, path, body, headers = {}, base = API) {
         method,
         agent: false,
         timeout: 10_000,
+        signal,
         headers: {
           authorization: `Bearer ${process.env.RELAY_DEMO_TOKEN}`,
           'content-type': 'application/json',
