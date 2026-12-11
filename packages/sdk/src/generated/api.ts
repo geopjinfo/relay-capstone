@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 2f9a8135d6f2965d492bf6a8ef58f94e5353c4858c3d936c29e59bfd9975b618, body 8a7becbbaf1c99f6a54803cc6f2ca093f8b213bd1e6a8f0aae6dbf1e1b6a74ca.
+// Stamp: source e5874285b5a9e5a0fa41f6d8bfd72d6b7b1fbfccfcdaeb4d0e09ec250d0fb60e, body 7aff710f306776717daf99f097c03e8815f7648e88efdd91bbed71f18b8d3544.
 
 export interface paths {
   '/account': {
@@ -19304,6 +19304,8 @@ export interface paths {
         content: {
           'application/json': {
             name?: string;
+            /** @enum {boolean} */
+            personal?: false;
             slug?: string;
           };
         };
