@@ -69,7 +69,9 @@ export function followRunEvents(
         void reader.cancel().catch(() => undefined);
       };
       signal.addEventListener('abort', cancel, { once: true });
+      let recognizedActivity = false;
       function markStreaming(): void {
+        recognizedActivity = true;
         fallback = false;
         callbacks.onStatus('streaming');
       }
@@ -82,7 +84,7 @@ export function followRunEvents(
       function recordActivity(): boolean {
         resetWatchdog();
         failures = 0;
-        if (!fallback) return false;
+        if (recognizedActivity) return false;
         markStreaming();
         return true;
       }
@@ -115,10 +117,6 @@ export function followRunEvents(
         },
       );
       try {
-        if (!fallback) {
-          markStreaming();
-          refreshAtHead();
-        }
         const decoder = new TextDecoder();
         resetWatchdog();
         for (;;) {

@@ -26,7 +26,11 @@ export interface MembersRepository {
    * `limit` rows.
    */
   mightDecide(workflowId: string, limit: number): Promise<MemberStatus[]>;
-  ownerCount(): Promise<number>;
+  /**
+   * Owners whose account is enabled, plus `changing` when it is a disabled owner, so 1 or less
+   * means no enabled owner other than `changing` (REQ-435). A disabled owner can't act.
+   */
+  ownerCount(changing: string): Promise<number>;
   /**
    * Active members in `roles` with no local credentials, so no TOTP from Relay: they sign in
    * only through an identity provider (REQ-600).
@@ -116,12 +120,14 @@ export function createMembersRepository(
         .orderBy('m.user_id')
         .limit(limit)
         .execute(),
-    async ownerCount() {
+    async ownerCount(changing) {
       const count = await db
-        .selectFrom('workspace_memberships')
+        .selectFrom('workspace_memberships as m')
+        .innerJoin('users as u', 'u.id', 'm.user_id')
         .select(({ fn }) => fn.countAll<string>().as('count'))
-        .where('workspace_id', '=', workspaceId)
-        .where('role', '=', 'owner')
+        .where('m.workspace_id', '=', workspaceId)
+        .where('m.role', '=', 'owner')
+        .where((eb) => eb.or([eb('u.disabled_at', 'is', null), eb('m.user_id', '=', changing)]))
         .executeTakeFirstOrThrow();
       return Number(count.count);
     },

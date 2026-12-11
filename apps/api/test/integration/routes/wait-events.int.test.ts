@@ -15,6 +15,7 @@ import {
   createAccessRepository,
   createApiKeyRepository,
   createAuditRepository,
+  createMembersRepository,
   createSessionRepository,
   createUnitOfWork,
   createUserRepository,
@@ -156,6 +157,7 @@ const grantEditor = async (email: string, workflowId: string) => {
     uow: createUnitOfWork(h.db, (ex) => ({
       users: createUserRepository(ex),
       access: createAccessRepository(ex, DEFAULT_SCOPE),
+      members: createMembersRepository(ex, DEFAULT_SCOPE),
       audit: createAuditRepository(ex),
     })),
   }).grant(email, workflowId, 'editor');

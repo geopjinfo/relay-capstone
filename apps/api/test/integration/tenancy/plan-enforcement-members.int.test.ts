@@ -86,6 +86,7 @@ function acceptIn(h: ApiHarness, workspaceId: string) {
   const service = createMembersService({
     workspaceId,
     lifetimesFor: () => Promise.resolve({ idleSeconds: 3_600, absoluteSeconds: 86_400 }),
+    verifiedSignIn: true,
     uow: createUnitOfWork(
       h.db,
       (ex) => ({
@@ -372,7 +373,19 @@ describe('plan limits on workspaces and members in multi mode (REQ-752)', () => 
 describe('plan limits on workspaces and members in single mode (REQ-752)', () => {
   let h: ApiHarness;
   beforeAll(async () => {
-    h = await startApi({ env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' } });
+    h = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        // Single mode issues invitations only with a sign-in that verifies email (REQ-435). The
+        // provider is discovered at the first OIDC sign-in, which this test never starts.
+        RELAY_OIDC_LOGIN: 'true',
+        RELAY_OIDC_ISSUER: 'https://idp.example.test',
+        RELAY_OIDC_CLIENT_ID: 'relay',
+        RELAY_OIDC_CLIENT_SECRET: 'unused',
+        RELAY_OIDC_REDIRECT_URL: 'http://localhost:8080/auth/oidc/callback',
+      },
+    });
     // Even a plan row of zeros on the install's org is never read in single mode.
     await h.tdb.pool.query(
       `UPDATE org_plans SET limits = '{"workspaces": 0, "members": 0}' WHERE org_id = $1`,

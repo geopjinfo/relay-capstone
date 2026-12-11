@@ -37,6 +37,14 @@ export function pollInterval(
   return idle() ? Math.max(base, IDLE_POLL_MS) : base;
 }
 
+const SAFETY_POLL_MS = 60_000;
+
+function safetyPollInterval(startedAt: number, now: number): number {
+  const elapsed = Math.max(0, now - startedAt);
+  const remaining = SAFETY_POLL_MS - (elapsed % SAFETY_POLL_MS);
+  return remaining === 0 ? SAFETY_POLL_MS : remaining;
+}
+
 /** Status comes from the feed. Occasionally reread fields the feed cannot describe. */
 export function runPollInterval(
   base: number,
@@ -44,7 +52,9 @@ export function runPollInterval(
   state: Parameters<typeof pollInterval>[2],
   idle?: () => boolean,
 ): number | false {
-  if (live?.feed === 'streaming') return live.paused ? false : 60_000;
+  if (live?.feed === 'streaming') {
+    return live.paused ? false : safetyPollInterval(live.safetyPollStartedAt, Date.now());
+  }
   return pollInterval(base, live, state, idle);
 }
 
