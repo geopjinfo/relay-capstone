@@ -17,6 +17,7 @@
     "../apps/console/src/builder/composer.ts",
     "../apps/console/src/builder/condition-model.ts",
     "../apps/console/src/builder/data-sources.ts",
+    "../apps/console/src/builder/http-request-params.ts",
     "../apps/console/src/builder/template-parts.ts",
     "../apps/console/src/components/illustration-layers.ts",
     "../apps/console/src/copy/copy.ts",
