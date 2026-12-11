@@ -164,8 +164,10 @@ describe('REQ-419: AI request log page', () => {
       '840 ms',
       '—',
     ]);
-    // The page says where the message text lives, since this log has none.
-    expect(screen.getByText(/This log holds no prompt or answer text\./)).toHaveTextContent(
+    // The page says where the message text lives, since this log has none unless capture is on.
+    expect(
+      screen.getByText(/This log holds no prompt or answer text unless an owner or admin/),
+    ).toHaveTextContent(
       'The messages a step sent and got back are on its attempts in the run, kept as long as the run is.',
     );
     const link = within(mainNav()).getByRole('link', { name: 'Request log' });
