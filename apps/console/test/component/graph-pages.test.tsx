@@ -41,6 +41,29 @@ describe('graph view on pages', () => {
     expect(within(graph).getAllByText('Not reached')).toHaveLength(2);
   });
 
+  it('REQ-249: the workflow page graph runs left to right in a 20rem canvas; a run graph stays top to bottom (D-2358)', async () => {
+    const { unmount } = renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: { [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)) },
+    });
+    const graph = await screen.findByRole('group', { name: 'Workflow graph' });
+    const card = (await within(graph).findByText('finance_gate')).closest('.react-flow__node');
+    expect(graph).toHaveClass('h-80');
+    // Links come in on a card's left and leave on its right.
+    expect(card?.querySelector('.react-flow__handle-left')).not.toBeNull();
+    expect(card?.querySelector('.react-flow__handle-top')).toBeNull();
+    unmount();
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, run) },
+    });
+    const runGraph = await screen.findByRole('group', { name: 'Run graph' });
+    const runCard = (await within(runGraph).findByText('finance_gate')).closest(
+      '.react-flow__node',
+    );
+    expect(runCard?.querySelector('.react-flow__handle-top')).not.toBeNull();
+  });
+
   it("REQ-249: a token tab's workflow page has no graph", async () => {
     renderConsole({
       hash: `#/workflows/${WF}`,

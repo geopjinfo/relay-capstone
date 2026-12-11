@@ -43,9 +43,15 @@ import {
   type GraphEdge,
   type StepNode,
 } from './graph-model.js';
-import { layoutGraph, withLanes } from './layout.js';
+import { layoutGraph, withLanes, type FlowDirection } from './layout.js';
 import { DraftedContext } from './drafted-steps.js';
-import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './step-card.js';
+import {
+  DirectionContext,
+  FoldContext,
+  StepCard,
+  StepHrefContext,
+  type FoldControls,
+} from './step-card.js';
 import { NoteCard } from './note-card.js';
 import { GroupFrame } from './group-frame.js';
 import { groupFrames, groupName, type Group } from './groups.js';
@@ -174,6 +180,8 @@ export interface CanvasProps {
   readonly developer?: boolean;
   /** A height utility for the canvas box. */
   readonly heightClass?: string;
+  /** View mode only: left to right, as the workflow page's overview reads (D-2358). */
+  readonly direction?: FlowDirection;
   /** In edit mode: the selected step ids whenever they change (REQ-316). */
   readonly onSelectionChange?: (ids: readonly string[]) => void;
   /** In edit mode: the steps to show selected when the graph changes after an edit. */
@@ -393,6 +401,8 @@ function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefi
 export function Canvas(props: CanvasProps): JSX.Element {
   const { graph, label, stepHref, mode = 'view', developer = false, onSelectionChange } = props;
   const editing = mode === 'edit';
+  // The builder always reads down the page: its saved positions and keys assume it.
+  const direction: FlowDirection = editing ? 'TB' : (props.direction ?? 'TB');
   // React Flow names its aria descriptions by instance id; two canvases on a page need two.
   const flowId = useId();
   const pressedPointers = useRef(new Set<number>());
@@ -499,7 +509,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
       members,
     );
   }, [branchesFolded, folded]);
-  const laid = useMemo(() => layoutGraph(shown), [shown]);
+  const laid = useMemo(() => layoutGraph(shown, direction), [shown, direction]);
   const categoryOf = useContext(CategoryContext);
   const badges = useContext(IdempotencyContext);
   const testRun = useContext(TestRunContext);
@@ -689,9 +699,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
     const laned = withLanes(
       nodes.filter((n) => n.type !== 'note'),
       laid.edges,
+      direction,
     );
     return editing ? insertable(nodes, laned) : laned;
-  }, [nodes, laid, editing]);
+  }, [nodes, laid, editing, direction]);
   // Its own memo, so the settle starting and ending doesn't rebuild every edge of a large flow.
   const drawnEdges = useMemo(() => {
     if (!settling || newLinks.size === 0) return edges;
@@ -904,146 +915,150 @@ export function Canvas(props: CanvasProps): JSX.Element {
   };
 
   return (
-    <StepHrefContext.Provider value={stepHref ?? null}>
-      <FoldContext.Provider value={editing ? fold : null}>
-        <div
-          ref={box}
-          className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}${
-            settling
-              ? ` canvas-settle${glide ? ` canvas-settle-${settleN % 2 === 0 ? 'a' : 'b'}` : ''}`
-              : ''
-          }`}
-          role="group"
-          aria-label={label}
-          onFocusCapture={
-            editing
-              ? (event) => {
-                  const id = cardOf(event.target)?.dataset['id'];
-                  if (id !== undefined && drawnIds.has(id)) setFocusedCard(id);
-                }
-              : undefined
-          }
-          onKeyDownCapture={editing ? moveByKey : undefined}
-          onBlurCapture={(event) => {
-            const from = event.target;
-            // A card React Flow took out of the page keeps its claim; a real move of focus ends it.
-            queueMicrotask(() => {
-              if (from.isConnected && from.dataset['id'] === held.current) held.current = null;
-            });
-          }}
-          onKeyDown={(event) => {
-            // Bubbling through React, so a control inside the canvas that took the key first wins.
-            if (viewKeys.current?.(event.nativeEvent) === true) {
-              event.preventDefault();
-              return;
-            }
-            if (!editing) return;
-            // A selected card took its arrow key already, as a move (moveByKey).
-            if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-            if (event.shiftKey || !NAV_KEYS.has(event.key)) return;
-            const card = cardOf(event.target);
-            if (card === null || card !== event.target) return;
-            const id = card.dataset['id'];
-            if (id === undefined) return;
-            const to = nextStop(readingOrder(nodes), id, event.key);
-            if (to === undefined || to === id) return;
-            event.preventDefault();
-            const next = cardElement(event.currentTarget, to);
-            // Out of view with visible-only drawing: pan to it, then focus it once drawn.
-            if (next === undefined) goTo(to);
-            else next.focus();
-          }}
-          onPointerDownCapture={
-            editing
-              ? (event) => {
-                  pressedPointers.current.add(event.pointerId);
-                }
-              : undefined
-          }
-        >
-          <ReactFlow
-            id={flowId}
-            nodes={flowNodes}
-            edges={drawnEdges}
-            nodeTypes={NODE_TYPES}
-            edgeTypes={EDGE_TYPES}
-            onNodesChange={onNodesChange}
-            nodesDraggable={editing}
-            nodesConnectable={false}
-            elementsSelectable={editing}
-            selectionKeyCode={null}
-            multiSelectionKeyCode={editing ? MULTI_SELECT : null}
-            deleteKeyCode={null}
-            {...(editing && onSelectionChange !== undefined ? { onSelectionChange: onSelect } : {})}
-            edgesFocusable={false}
-            onlyRenderVisibleElements={visibleOnly}
-            onInit={(instance) => {
-              flow.current = instance;
-            }}
-            zoomOnScroll={false}
-            zoomOnPinch
-            preventScrolling={false}
-            ariaLabelConfig={editing ? EDIT_HELP : READ_ONLY_HELP}
-            fitView
-            // The builder opens readable: a fit below 0.85 shrinks card text under 10 px, so a large flow opens
-            // part-shown instead and the map or Fit shows the rest. Never above 100%, as in the mock.
-            {...(editing ? { fitViewOptions: OPENING_FIT } : {})}
-            attributionPosition="bottom-left"
-            minZoom={0.2}
-            maxZoom={1.5}
-          >
-            {developer && (
-              <Background
-                className="developer-grid"
-                variant={BackgroundVariant.Dots}
-                gap={16}
-                size={1}
-              />
-            )}
-            <CanvasToolbar
-              keysRef={viewKeys}
-              {...(editing
-                ? {
-                    onTidy: () => {
-                      // Notes aren't steps, so the layout has no place for them: they stay put.
-                      const tidied = noteNodes === null ? laidOut : [...laidOut, ...noteNodes];
-                      setState((s) => ({
-                        from: tidied,
-                        nodes: tidied,
-                        sel: selectedIds,
-                        links: laid.edges,
-                        settle: settleAfter(
-                          s.settle,
-                          { nodes: s.nodes, edges: laid.edges },
-                          { nodes: tidied, edges: laid.edges },
-                        ),
-                      }));
-                      if (pinned !== undefined && Object.keys(pinned).length > 0) {
-                        onMove?.({ pinned: {} });
-                      }
-                    },
+    <DirectionContext value={direction}>
+      <StepHrefContext.Provider value={stepHref ?? null}>
+        <FoldContext.Provider value={editing ? fold : null}>
+          <div
+            ref={box}
+            className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}${
+              settling
+                ? ` canvas-settle${glide ? ` canvas-settle-${settleN % 2 === 0 ? 'a' : 'b'}` : ''}`
+                : ''
+            }`}
+            role="group"
+            aria-label={label}
+            onFocusCapture={
+              editing
+                ? (event) => {
+                    const id = cardOf(event.target)?.dataset['id'];
+                    if (id !== undefined && drawnIds.has(id)) setFocusedCard(id);
                   }
+                : undefined
+            }
+            onKeyDownCapture={editing ? moveByKey : undefined}
+            onBlurCapture={(event) => {
+              const from = event.target;
+              // A card React Flow took out of the page keeps its claim; a real move of focus ends it.
+              queueMicrotask(() => {
+                if (from.isConnected && from.dataset['id'] === held.current) held.current = null;
+              });
+            }}
+            onKeyDown={(event) => {
+              // Bubbling through React, so a control inside the canvas that took the key first wins.
+              if (viewKeys.current?.(event.nativeEvent) === true) {
+                event.preventDefault();
+                return;
+              }
+              if (!editing) return;
+              // A selected card took its arrow key already, as a move (moveByKey).
+              if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+              if (event.shiftKey || !NAV_KEYS.has(event.key)) return;
+              const card = cardOf(event.target);
+              if (card === null || card !== event.target) return;
+              const id = card.dataset['id'];
+              if (id === undefined) return;
+              const to = nextStop(readingOrder(nodes), id, event.key);
+              if (to === undefined || to === id) return;
+              event.preventDefault();
+              const next = cardElement(event.currentTarget, to);
+              // Out of view with visible-only drawing: pan to it, then focus it once drawn.
+              if (next === undefined) goTo(to);
+              else next.focus();
+            }}
+            onPointerDownCapture={
+              editing
+                ? (event) => {
+                    pressedPointers.current.add(event.pointerId);
+                  }
+                : undefined
+            }
+          >
+            <ReactFlow
+              id={flowId}
+              nodes={flowNodes}
+              edges={drawnEdges}
+              nodeTypes={NODE_TYPES}
+              edgeTypes={EDGE_TYPES}
+              onNodesChange={onNodesChange}
+              nodesDraggable={editing}
+              nodesConnectable={false}
+              elementsSelectable={editing}
+              selectionKeyCode={null}
+              multiSelectionKeyCode={editing ? MULTI_SELECT : null}
+              deleteKeyCode={null}
+              {...(editing && onSelectionChange !== undefined
+                ? { onSelectionChange: onSelect }
                 : {})}
-            />
-            {(editing || props.onFailure !== undefined) && (
-              <Panel position="top-left" className="grid max-w-[calc(100%-2rem)] gap-2">
-                {editing && <StepSearch steps={findable} onGo={goTo} developer={developer} />}
-                {props.onFailure !== undefined && (
-                  <div
-                    role="note"
-                    aria-label="If the run fails"
-                    className="graph-failure rounded-control border border-dashed px-3 py-2 text-xs"
-                  >
-                    <p className="font-medium">If the run fails</p>
-                    <p>Starts {props.onFailure}</p>
-                  </div>
-                )}
-              </Panel>
-            )}
-            {editing && <CanvasMap />}
-          </ReactFlow>
-        </div>
-      </FoldContext.Provider>
-    </StepHrefContext.Provider>
+              edgesFocusable={false}
+              onlyRenderVisibleElements={visibleOnly}
+              onInit={(instance) => {
+                flow.current = instance;
+              }}
+              zoomOnScroll={false}
+              zoomOnPinch
+              preventScrolling={false}
+              ariaLabelConfig={editing ? EDIT_HELP : READ_ONLY_HELP}
+              fitView
+              // The builder opens readable: a fit below 0.85 shrinks card text under 10 px, so a large flow opens
+              // part-shown instead and the map or Fit shows the rest. Never above 100%, as in the mock.
+              {...(editing ? { fitViewOptions: OPENING_FIT } : {})}
+              attributionPosition="bottom-left"
+              minZoom={0.2}
+              maxZoom={1.5}
+            >
+              {developer && (
+                <Background
+                  className="developer-grid"
+                  variant={BackgroundVariant.Dots}
+                  gap={16}
+                  size={1}
+                />
+              )}
+              <CanvasToolbar
+                keysRef={viewKeys}
+                {...(editing
+                  ? {
+                      onTidy: () => {
+                        // Notes aren't steps, so the layout has no place for them: they stay put.
+                        const tidied = noteNodes === null ? laidOut : [...laidOut, ...noteNodes];
+                        setState((s) => ({
+                          from: tidied,
+                          nodes: tidied,
+                          sel: selectedIds,
+                          links: laid.edges,
+                          settle: settleAfter(
+                            s.settle,
+                            { nodes: s.nodes, edges: laid.edges },
+                            { nodes: tidied, edges: laid.edges },
+                          ),
+                        }));
+                        if (pinned !== undefined && Object.keys(pinned).length > 0) {
+                          onMove?.({ pinned: {} });
+                        }
+                      },
+                    }
+                  : {})}
+              />
+              {(editing || props.onFailure !== undefined) && (
+                <Panel position="top-left" className="grid max-w-[calc(100%-2rem)] gap-2">
+                  {editing && <StepSearch steps={findable} onGo={goTo} developer={developer} />}
+                  {props.onFailure !== undefined && (
+                    <div
+                      role="note"
+                      aria-label="If the run fails"
+                      className="graph-failure rounded-control border border-dashed px-3 py-2 text-xs"
+                    >
+                      <p className="font-medium">If the run fails</p>
+                      <p>Starts {props.onFailure}</p>
+                    </div>
+                  )}
+                </Panel>
+              )}
+              {editing && <CanvasMap />}
+            </ReactFlow>
+          </div>
+        </FoldContext.Provider>
+      </StepHrefContext.Provider>
+    </DirectionContext>
   );
 }
