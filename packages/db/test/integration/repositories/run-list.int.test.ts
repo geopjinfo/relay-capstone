@@ -235,7 +235,7 @@ describe('run list', () => {
          ORDER BY created_at DESC, id DESC LIMIT 51`,
         ['wf_x', '2026-11-05T10:00:00.000000Z', 'run_x'],
       );
-      expect(filtered).toContain('runs_workflow_created_idx');
+      expect(filtered).toContain('runs_workflow_created_id_idx');
       expect(filtered).not.toContain('Seq Scan');
       await client.query('ROLLBACK');
     } finally {
