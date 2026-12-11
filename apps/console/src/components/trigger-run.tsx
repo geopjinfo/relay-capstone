@@ -1,6 +1,6 @@
 import { useRef, useState, type JSX } from 'react';
 import type { SampleSummary, Workflow } from '@relay/contract';
-import { hasUnsafeInteger, parseJsonObject } from '../app/json-input.js';
+import { hasUnsafeInteger, parseJsonObject, rawMember } from '../app/json-input.js';
 import { useFocusRequest } from '../hooks/use-focus-request.js';
 import { useRunNowSamples } from '../hooks/use-run-now-samples.js';
 import { useTriggerRun } from '../hooks/use-run-actions.js';
@@ -59,12 +59,13 @@ export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
     wanted.current = sample.id;
     setReading(sample);
     samples.readData(sample.id).then(
-      ({ text: raw, data }) => {
+      ({ body, data }) => {
         // A newer pick, or typing (which clears `wanted`), wins over a read that comes back late.
         if (wanted.current !== sample.id) return;
         wanted.current = null;
         setReading(null);
         const unsafe = hasUnsafeInteger(data);
+        const raw = unsafe && body !== null ? rawMember(body, 'data') : null;
         if (unsafe && raw === null) {
           // Only the rounded object is left: filling it would change what the sample holds.
           setSkipped(sample);

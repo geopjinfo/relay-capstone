@@ -22,7 +22,7 @@ export function useRunNowSamples(
   list: UseQueryResult<readonly SampleSummary[]>;
   /** The list, from the cache when it's there; empty outside production. */
   fetchList: () => Promise<readonly SampleSummary[]>;
-  readData: (sampleId: string) => Promise<{ text: string | null; data: Record<string, unknown> }>;
+  readData: (sampleId: string) => Promise<{ body: string | null; data: Record<string, unknown> }>;
 } {
   const { client } = useApi();
   const queryClient = useQueryClient();
