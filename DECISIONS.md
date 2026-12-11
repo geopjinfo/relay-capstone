@@ -8048,3 +8048,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
   - The outbox CHECK is re-added `NOT VALID`, so it doesn't scan under the lock.
 - **Why:** every SQL statement and lock change needs a hand read and sign-off before merge.
 - **Trade-off:** the line-by-line read was the reviewer's, not George's. Round 1's two blockers (lapsed exports never swept, downloads not audited) were fixed before sign-off, and the RUNBOOK undo is dry-run by a test.
+
+## D-2365 The account menu holds the theme picker and says who is signed in
+- **Date:** 2026-12-11
+- **Context:** George asked where the profile, theme switch and sign-out were. They lived in the avatar menu as three plain words (Account, Appearance, Sign out), so the theme took two clicks and a page change, and nothing in the menu said who was signed in.
+- **Decision:** The menu opens with an initials, name, email and role header, then a Base UI radio group for the theme that calls savePreference and stays open, then Account and Appearance links, then Sign out last, split by hairlines and each with a lucide icon, as in the preview. The radio reads the theme from `<html>` because preference listeners fire before the choice is stored.
+- **Trade-offs:** Motion, contrast and the Simple/Developer view stay on Appearance; the preview's single motion toggle can't express the three motion choices. The preview's Organization and workspace links stay in the sidebar nav, which already lists them for every role.
