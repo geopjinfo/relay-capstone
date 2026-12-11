@@ -145,6 +145,66 @@ describe('session policy sweep bounds (REQ-436, #373, #376)', () => {
     expect(await remaining()).toEqual([A1, B1, BOTH].sort());
   });
 
+  it('REQ-436: a role outside relay_api may not execute the org sweep function', async () => {
+    const login = `relay_sp_out_${randomBytes(5).toString('hex')}`;
+    const password = randomBytes(16).toString('hex');
+    await db.pool.query(`CREATE ROLE ${login} LOGIN PASSWORD '${password}'`);
+    // Schema usage, so the refusal can only come from the function's own grant.
+    const grant = await db.pool.query<{ stmt: string }>(
+      'SELECT format($$GRANT USAGE ON SCHEMA %I TO %I$$, current_schema(), $1::text) AS stmt',
+      [login],
+    );
+    await db.pool.query(grant.rows[0]?.stmt ?? '');
+    const url = new URL(db.url);
+    url.username = login;
+    url.password = password;
+    const outsider = new pg.Client({ connectionString: url.toString() });
+    await outsider.connect();
+    try {
+      await outsider.query('BEGIN');
+      await outsider.query(`SELECT set_config('relay.workspace_id', 'ws_sp_a1', true)`);
+      await expect(
+        outsider.query('SELECT relay_expire_org_sessions($1, $2, $3)', [
+          'org_sp_a',
+          MAX_IDLE,
+          HOUR,
+        ]),
+      ).rejects.toThrow(/permission denied for function relay_expire_org_sessions/);
+    } finally {
+      await outsider.end();
+      await db.pool.query(`DROP OWNED BY ${login}`);
+      await db.pool.query(`DROP ROLE ${login}`);
+    }
+    expect(await remaining()).toEqual([...USERS].sort());
+  });
+
+  it('REQ-436: the org sweep function refuses a zero or negative limit with SQLSTATE 22023', async () => {
+    for (const [idle, absolute] of [
+      [0, HOUR],
+      [MAX_IDLE, 0],
+      [-1, HOUR],
+      [MAX_IDLE, -HOUR],
+    ]) {
+      const client = await apiPool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SELECT set_config('relay.workspace_id', 'ws_sp_a1', true)`);
+        await expect(
+          client.query('SELECT relay_expire_org_sessions($1, $2, $3)', [
+            'org_sp_a',
+            idle,
+            absolute,
+          ]),
+          `idle ${String(idle)}, absolute ${String(absolute)}`,
+        ).rejects.toMatchObject({ code: '22023' });
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    }
+    expect(await remaining()).toEqual([...USERS].sort());
+  });
+
   it('REQ-436: an install-wide sweep at startup ends every session past the limits', async () => {
     await db.pool.query('UPDATE sessions SET created_at = now() WHERE user_id = $1', [B1]);
     await deleteExpiredSessionsForPolicy(api, { level: 'install' }, MAX_IDLE, HOUR);
