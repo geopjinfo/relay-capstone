@@ -448,6 +448,42 @@ describe.each(screens)('console accessibility at $path ($heading)', (screen) => 
   );
 });
 
+describe('approval card tap targets', () => {
+  it('REQ-363: every decision button is at least 44 by 44 CSS px at 390 px width', async () => {
+    if (browser === undefined) throw new Error('browser not started');
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await open(
+        page,
+        { path: `/approve/${approval}`, heading: `Approval ${approval}`, ready: 'main figure' },
+        'light',
+      );
+      const bar = page.getByRole('group', { name: 'Decision' });
+      const button = (name: string): Locator => bar.getByRole('button', { name, exact: true });
+      const small: string[] = [];
+      const measure = async (names: string[]): Promise<void> => {
+        for (const name of names) {
+          const box = await button(name).boundingBox();
+          if (box === null) throw new Error(`${name} has no box`);
+          if (box.width < 44 || box.height < 44) {
+            small.push(`${name}: ${String(box.width)} x ${String(box.height)}`);
+          }
+        }
+      };
+      await measure(['Approve', 'Reject']);
+      // Opening a confirm sends nothing; the other tests share this approval.
+      await button('Approve').click();
+      await measure(['Back', 'Confirm approve']);
+      await button('Back').click();
+      await button('Reject').click();
+      await measure(['Back', 'Confirm reject']);
+      expect(small).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+});
+
 describe('console runs table at desktop width', () => {
   it.each(themes)(
     'REQ-256: runs table cells break only between words at 1280 CSS px in %s',
