@@ -381,7 +381,8 @@ function ApprovalCard(props: {
         >
           Approval {approval.id}
         </h1>
-        <span className="flex items-baseline gap-3 text-sm">
+        {/* The id wraps instead, so the position and Inbox never break mid-word on a phone (#554). */}
+        <span className="flex shrink-0 items-baseline gap-3 text-sm whitespace-nowrap">
           {props.position !== null && (
             <span className="text-fg-subtle">
               {props.position.index + 1} of {props.position.total} waiting

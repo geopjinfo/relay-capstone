@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Console screenshot follow-ups (REQ-398, D-2722, #554): the approval card's queue position and Inbox link no longer break mid-word on a phone, and the landing page's approval shot is re-recorded from the current card, with no blank band under it. The shots test fails when either header part wraps, and a child that ignores SIGTERM is killed after 10 s and fails the run instead of hanging it.
 - Prism 0008/0009 follow-ups (REQ-419, D-2678, #283): gateway migration 0027 replaces the step key and trace id search indexes with partial ones that skip rows without a value, migration 0028 moves a capture settings row's `updated_at` on every update, and under production `prism-migrate` refuses to run 0008 or 0027 on an existing request log until the needed indexes are prebuilt and valid.
 - Backend source files are capped at 800 lines (REQ-790, D-2623): the 14 files already over it are baselined with a ceiling that can only go down, and `CODING_STANDARDS.md` says so.
 - The remaining object-guard copies in the api, worker, engine, db, contract and clients use the shared `isJsonObject` (REQ-790, D-2627); no change in behaviour.
