@@ -1,9 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { composeWorker } from '../../src/compose.js';
 import { loadWorkerConfig } from '../../src/config.js';
+import type * as LoggerModule from '../../src/observability/logger.js';
 
 // REQ-719 part three: one multi-mode worker, three orgs. RELAY_ORG_AI_BASE_URL sends org_a's and
 // org_b's model steps each to its own scripted model, and org_c's to the install's model, as
@@ -12,6 +13,17 @@ const PASSWORD = randomBytes(12).toString('hex');
 const LOGIN = `relay_worker_mr_${randomBytes(4).toString('hex')}`;
 const OPERATOR_KEY = `operator-${randomBytes(6).toString('hex')}`;
 let db: TestDatabase;
+
+// Every line the worker logs, so the start line's routes can be read back.
+const logged = vi.hoisted((): string[] => []);
+vi.mock('../../src/observability/logger.js', async (importOriginal) => {
+  const real = await importOriginal<typeof LoggerModule>();
+  return {
+    ...real,
+    createLogger: (...[config, , reporter]: Parameters<typeof real.createLogger>) =>
+      real.createLogger(config, { write: (line: string) => void logged.push(line) }, reporter),
+  };
+});
 
 interface Model {
   readonly server: Server;
@@ -120,7 +132,25 @@ function workerUrl(): string {
   return url.toString();
 }
 
-/** A published one-step `ai` workflow and a due run of it, both in `workspaceId`. */
+const sortNode = (id: string, prompt: string, next: string | null) => ({
+  id,
+  type: 'ai',
+  params: {
+    prompt,
+    output_schema: {
+      type: 'object',
+      properties: { label: { type: 'string', enum: ['a', 'b', 'install'] } },
+      required: ['label'],
+      additionalProperties: false,
+    },
+  },
+  next,
+});
+
+/**
+ * A published `ai` workflow and a due run of it, both in `workspaceId`. ws_a's has a second model
+ * step, whose org is chosen after org_b's lease is open (model a's first answer waits for b).
+ */
 async function queuedRun(workspaceId: string): Promise<string> {
   const workflowId = `wf_route_${workspaceId}_${randomBytes(3).toString('hex')}`;
   const runId = `run_${randomUUID()}`;
@@ -130,22 +160,13 @@ async function queuedRun(workspaceId: string): Promise<string> {
     trigger: { type: 'manual' },
     entry: 'sort',
     limits: { max_steps: 3 },
-    nodes: [
-      {
-        id: 'sort',
-        type: 'ai',
-        params: {
-          prompt: `Sort the ticket from ${workspaceId}`,
-          output_schema: {
-            type: 'object',
-            properties: { label: { type: 'string', enum: ['a', 'b', 'install'] } },
-            required: ['label'],
-            additionalProperties: false,
-          },
-        },
-        next: null,
-      },
-    ],
+    nodes:
+      workspaceId === 'ws_a'
+        ? [
+            sortNode('sort', `Sort the ticket from ${workspaceId}`, 'check'),
+            sortNode('check', `Check the ticket from ${workspaceId}`, null),
+          ]
+        : [sortNode('sort', `Sort the ticket from ${workspaceId}`, null)],
   };
   await db.pool.query(
     `WITH w AS (
@@ -188,14 +209,12 @@ async function finished(
   }
 }
 
-it("REQ-719: each routed org's model step is answered by its own model while their leases overlap, an unrouted org's by the install's, and only the install's gets the operator's key or a ledger row", async () => {
-  const a = await queuedRun('ws_a');
-  const b = await queuedRun('ws_b');
-  const c = await queuedRun('ws_c');
-  const worker = composeWorker(
+/** A multi-mode worker as compose.multi.yaml runs it, on `provider`, routing `routes`. */
+function startWorker(provider: 'mock' | 'direct', routes: string) {
+  return composeWorker(
     loadWorkerConfig({
       NODE_ENV: 'test',
-      LOG_LEVEL: 'warn',
+      LOG_LEVEL: 'info',
       DATABASE_URL: workerUrl(),
       WORKER_ID: 'model-route-1',
       WORKER_POLL_MS: '50',
@@ -203,7 +222,6 @@ it("REQ-719: each routed org's model step is answered by its own model while the
       DATABASE_POOL_MAX: '6',
       RELAY_COST_LEDGER: 'true',
       WORKER_DRAIN_MS: '1000',
-      AI_PROVIDER: 'mock',
       AI_BASE_URL: model('install').url,
       AI_MODEL: 'alpha-small',
       AI_API_KEY: OPERATOR_KEY,
@@ -213,9 +231,17 @@ it("REQ-719: each routed org's model step is answered by its own model while the
       RELAY_SMTP_URL: 'smtps://relay@mail.example.com',
       RELAY_EMAIL_FROM: 'Relay <relay@example.com>',
       METRICS_HOST: '0.0.0.0',
-      RELAY_ORG_AI_BASE_URL: `org_a=${model('a').url},org_b=${model('b').url}`,
+      AI_PROVIDER: provider,
+      RELAY_ORG_AI_BASE_URL: routes,
     }),
   );
+}
+
+it("REQ-719: each routed org's model step is answered by its own model while their leases overlap, an unrouted org's by the install's, and only the install's gets the operator's key or a ledger row", async () => {
+  const a = await queuedRun('ws_a');
+  const b = await queuedRun('ws_b');
+  const c = await queuedRun('ws_c');
+  const worker = startWorker('mock', `org_a=${model('a').url},org_b=${model('b').url}`);
   let runs: Awaited<ReturnType<typeof finished>>;
   try {
     runs = await finished([a, b, c]);
@@ -241,10 +267,16 @@ it("REQ-719: each routed org's model step is answered by its own model while the
       .calls.map((x) => x.prompt)
       .join(),
   ).toContain('from ws_c');
-  for (const name of ['a', 'b'] as const) {
-    expect(model(name).calls.length).toBe(1);
+  // org_a's second step chose its org while org_b's lease was open, and still went to model a.
+  expect(
+    model('a')
+      .calls.map((x) => x.prompt)
+      .join(),
+  ).toContain('Check the ticket from ws_a');
+  expect(model('a').calls.length).toBe(2);
+  expect(model('b').calls.length).toBe(1);
+  for (const name of ['a', 'b'] as const)
     expect(model(name).calls.every((x) => x.auth !== `Bearer ${OPERATOR_KEY}`)).toBe(true);
-  }
   expect(model('install').calls).toEqual([
     expect.objectContaining({ auth: `Bearer ${OPERATOR_KEY}` }),
   ]);
@@ -256,4 +288,46 @@ it("REQ-719: each routed org's model step is answered by its own model while the
     'SELECT workspace_id, operator_key FROM ai_cost_ledger ORDER BY workspace_id',
   );
   expect(ledger.rows).toEqual([{ workspace_id: 'ws_c', operator_key: false }]);
+  // The start line names each routed org and its host, never the route's path.
+  const start = logged.flatMap((l) => {
+    const line: unknown = JSON.parse(l);
+    return typeof line === 'object' &&
+      line !== null &&
+      'msg' in line &&
+      line.msg === 'per-org model routing' &&
+      'ai_org_routes' in line
+      ? [line.ai_org_routes]
+      : [];
+  });
+  expect(start).toEqual([
+    [
+      { org_id: 'org_a', host: new URL(model('a').url).host },
+      { org_id: 'org_b', host: new URL(model('b').url).host },
+    ],
+  ]);
+  expect(JSON.stringify(start)).not.toContain('/v1');
+}, 30_000);
+
+it("REQ-719: on AI_PROVIDER=direct with the cost ledger on, a routed org's steps still go to its model and book nothing", async () => {
+  const before = { a: model('a').calls.length, install: model('install').calls.length };
+  const a = await queuedRun('ws_a');
+  const worker = startWorker('direct', `org_a=${model('a').url}`);
+  let runs: Awaited<ReturnType<typeof finished>>;
+  try {
+    runs = await finished([a]);
+  } finally {
+    await worker.shutdown.stop();
+    await worker.shutdown.close();
+  }
+  expect(runs.get(a)).toEqual({ status: 'succeeded', label: 'a' });
+  const calls = model('a').calls.slice(before.a);
+  expect(calls).toHaveLength(2);
+  expect(calls.every((x) => x.auth !== `Bearer ${OPERATOR_KEY}`)).toBe(true);
+  expect(model('install').calls).toHaveLength(before.install);
+  const booked = await db.pool.query(
+    `SELECT 1 FROM ai_cost_ledger WHERE run_id = $1
+     UNION ALL SELECT 1 FROM ai_operator_usage WHERE workspace_id = 'ws_a'`,
+    [a],
+  );
+  expect(booked.rowCount).toBe(0);
 }, 30_000);
