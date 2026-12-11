@@ -14,6 +14,8 @@ export interface FormField {
   readonly placeholder?: string;
   readonly min?: number;
   readonly max?: number;
+  /** A rule beyond type and bounds, as the engine states it; returns why a value is refused. */
+  readonly check?: (value: unknown) => string | undefined;
 }
 
 export type Parsed =
@@ -168,6 +170,13 @@ const CURRENCY = /^\$?\s*(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/;
  * reason it can't be set. A duration's amount comes with its unit.
  */
 export function parseField(field: FormField, text: string, unit?: DurationUnit): Parsed {
+  const parsed = parseText(field, text, unit);
+  if (!parsed.ok || parsed.value === undefined || field.check === undefined) return parsed;
+  const problem = field.check(parsed.value);
+  return problem === undefined ? parsed : { ok: false, message: problem };
+}
+
+function parseText(field: FormField, text: string, unit?: DurationUnit): Parsed {
   const t = text.trim();
   if (t === '') {
     return field.required
