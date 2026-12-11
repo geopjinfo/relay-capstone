@@ -97,6 +97,11 @@ SET enabled = $2, retention_days = $3, updated_at = clock_timestamp()
 WHERE workspace_id = $1
 RETURNING enabled, retention_days, ${UTC.replace('%s', 'updated_at')} AS updated_at`;
 
+// Matched on the text the admin was shown, so a change since then (a newer time) keeps the row.
+const REMOVE = `
+DELETE FROM prism.capture_settings
+WHERE workspace_id = $1 AND ${UTC.replace('%s', 'updated_at')} = $2`;
+
 const CONTENT = `
 SELECT request_id, messages, answer, ${UTC.replace('%s', 'created_at')} AS created_at
 FROM prism.request_bodies WHERE request_id = $1 AND workspace_id = $2`;
@@ -137,7 +142,8 @@ export function createCaptureAdmin(pool: pg.Pool): CaptureAdmin {
         const locked: unknown = (await client.query(LOCK, [workspaceId])).rows[0];
         // The row was just created or found, and nothing else deletes it inside this lock.
         if (locked === undefined) throw new Error(`capture row for ${workspaceId} vanished`);
-        const before = created ? UNSET : toView(locked);
+        // A row this change created was the defaults a moment ago, never changed by anyone.
+        const before = created ? { ...toView(locked), updatedAt: null } : toView(locked);
         const res = await client.query(SET, [
           workspaceId,
           change.enabled ?? before.enabled,
@@ -157,6 +163,9 @@ export function createCaptureAdmin(pool: pg.Pool): CaptureAdmin {
       }
       client.release();
       return result;
+    },
+    async remove(workspaceId, updatedAt) {
+      return ((await pool.query(REMOVE, [workspaceId, updatedAt])).rowCount ?? 0) > 0;
     },
     async content(workspaceId, requestId) {
       const row: unknown = (await pool.query(CONTENT, [requestId, workspaceId])).rows[0];

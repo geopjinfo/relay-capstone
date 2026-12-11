@@ -38,6 +38,10 @@ function captureFake() {
       };
       return Promise.resolve({ before, after: current });
     },
+    remove(ws) {
+      scopes.push(`remove ${ws}`);
+      return Promise.resolve(true);
+    },
     content(ws, id) {
       scopes.push(ws);
       asked.push(id);

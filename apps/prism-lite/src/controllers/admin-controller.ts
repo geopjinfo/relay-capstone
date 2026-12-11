@@ -26,6 +26,7 @@ export interface AdminController {
   requests(input: AdminInput): Promise<AdminReply>;
   capture(input: AdminInput): Promise<AdminReply>;
   setCapture(input: AdminInput): Promise<AdminReply>;
+  removeCapture(input: AdminInput): Promise<AdminReply>;
   content(input: AdminInput): Promise<AdminReply>;
   usage(input: AdminInput): Promise<AdminReply>;
 }
@@ -77,6 +78,12 @@ const CaptureChange = z
   });
 
 const RequestId = z.uuid();
+
+// The `updated_at` the change answered, as the api got it: UTC with microseconds.
+const RemoveCapture = z.strictObject({
+  workspace_id: WorkspaceId,
+  updated_at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
+});
 
 // Capture is per workspace (REQ-424 part five). Without one the default workspace is meant, which
 // is what an api from before part five asks about during a rolling deploy.
@@ -160,6 +167,14 @@ export function createAdminController(
           : { retentionDays: parsed.data.retention_days }),
       });
       return { status: 200, body: { before: settingsBody(before), after: settingsBody(after) } };
+    },
+    async removeCapture(input) {
+      const no = refused(input);
+      if (no !== undefined) return no;
+      const q = RemoveCapture.safeParse(input.query ?? {});
+      if (!q.success) return fail(400, 'invalid_request', 'give workspace_id and updated_at');
+      const removed = await capture.remove(q.data.workspace_id, q.data.updated_at);
+      return { status: 200, body: { removed } };
     },
     async content(input) {
       const no = refused(input);

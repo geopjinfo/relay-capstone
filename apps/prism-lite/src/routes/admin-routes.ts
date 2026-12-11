@@ -27,6 +27,9 @@ export function adminRoutes(app: PrismFastify, admin: AdminController): void {
   app.put('/admin/capture', async (req, reply) =>
     send(reply, await admin.setCapture(inputOf(req))),
   );
+  app.delete('/admin/capture', async (req, reply) =>
+    send(reply, await admin.removeCapture(inputOf(req))),
+  );
   app.get<{ Params: { id: string } }>('/admin/requests/:id/content', async (req, reply) =>
     send(reply, await admin.content(inputOf(req, req.params.id))),
   );

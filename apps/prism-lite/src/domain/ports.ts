@@ -329,6 +329,11 @@ export interface CaptureAdmin {
     readonly before: CaptureSettingsView;
     readonly after: CaptureSettingsView;
   }>;
+  /**
+   * Deletes the workspace's row, and with it its bodies, only while its `updatedAt` is still the
+   * given one: how the api takes back a first change it could not audit. True when it was deleted.
+   */
+  remove(workspaceId: string, updatedAt: string): Promise<boolean>;
   /** The workspace's stored text for one call, or undefined when none was kept or it was purged. */
   content(workspaceId: string, requestId: string): Promise<StoredBody | undefined>;
 }

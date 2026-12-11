@@ -663,4 +663,27 @@ ${UNDO_0026}
       await upgrade.drop();
     }
   }, 60_000);
+
+  it('REQ-424: a settings row deleted by hand comes back off, so stored bodies still have their row', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`
+${UNDO_0026}
+        DELETE FROM prism.capture_settings;
+        INSERT INTO prism.request_bodies (request_id, messages) VALUES ('orphaned', '[]');
+      `);
+      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual([
+        '0026_capture_per_workspace',
+      ]);
+      const settings = await upgrade.pool.query(
+        'SELECT workspace_id, enabled, retention_days FROM prism.capture_settings',
+      );
+      expect(settings.rows).toEqual([
+        { workspace_id: 'ws_default', enabled: false, retention_days: 7 },
+      ]);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
 });

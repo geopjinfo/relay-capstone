@@ -191,16 +191,94 @@ describe('capture per workspace (REQ-424 part five)', () => {
     });
   });
 
-  it('REQ-424: two first changes for one workspace at once both land, one after the other', async () => {
+  it('REQ-424: of two first changes at once, only the one that made the row reports it as never changed', async () => {
+    // Hold a first insert open, so the change below must wait on it and then find the row.
+    const holder = await db.pool.connect();
+    type Change = {
+      before: { enabled: boolean; retention_days: number; updated_at: string | null };
+      after: { enabled: boolean; retention_days: number; updated_at: string };
+    };
+    try {
+      await holder.query('BEGIN');
+      await holder.query(
+        `INSERT INTO prism.capture_settings (workspace_id, enabled) VALUES ('ws_race', true)`,
+      );
+      let settled = false;
+      const pending = put({ retention_days: 30 }, 'ws_race').then((r) => {
+        settled = true;
+        return r;
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(settled).toBe(false);
+      await holder.query('COMMIT');
+      const second = (await pending).json<Change>();
+      expect(second.before).toMatchObject({ enabled: true, retention_days: 7 });
+      expect(second.before.updated_at).toMatch(UTC_MICROS);
+      expect(second.after).toMatchObject({ enabled: true, retention_days: 30 });
+    } finally {
+      holder.release();
+    }
+    // Two api changes racing to create a row: exactly one reports it as new.
     const [a, b] = await Promise.all([
-      put({ enabled: true }, 'ws_race'),
-      put({ retention_days: 30 }, 'ws_race'),
+      put({ enabled: true }, 'ws_race2'),
+      put({ retention_days: 30 }, 'ws_race2'),
     ]);
-    expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
-    expect(await createCaptureRepository(db.pool).settings('ws_race')).toEqual({
+    const answers = [a.json<Change>(), b.json<Change>()];
+    const fresh = answers.filter((c) => c.before.updated_at === null);
+    expect(fresh).toHaveLength(1);
+    const later = answers.find((c) => c.before.updated_at !== null);
+    expect(later?.before).toEqual(fresh[0]?.after);
+    expect(await createCaptureRepository(db.pool).settings('ws_race2')).toEqual({
       enabled: true,
       retentionDays: 30,
     });
+  });
+
+  it("REQ-424: DELETE takes back a workspace's row and its bodies only while the row is the one the change made", async () => {
+    const made = (await put({ enabled: true }, 'ws_undo')).json<{
+      after: { updated_at: string };
+    }>().after.updated_at;
+    await createCaptureRepository(db.pool).write({
+      requestId: ID,
+      workspaceId: 'ws_undo',
+      messages: [{ role: 'user', content: 'window' }],
+      answer: null,
+    });
+    const del = (workspace: string, at: string) =>
+      app.inject({
+        method: 'DELETE',
+        url: `/admin/capture?workspace_id=${workspace}&updated_at=${encodeURIComponent(at)}`,
+        headers: AUTH,
+      });
+    // A row changed since keeps its newer time, so a stale delete leaves it.
+    expect((await del('ws_undo', '2026-01-01T00:00:00.000000Z')).json()).toEqual({
+      removed: false,
+    });
+    const res = await del('ws_undo', made);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ removed: true });
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: '/admin/capture?workspace_id=ws_undo',
+          headers: AUTH,
+        })
+      ).json(),
+    ).toEqual({ enabled: false, retention_days: 7, updated_at: null });
+    const bodies = await db.pool.query('SELECT 1 FROM prism.request_bodies');
+    expect(bodies.rows).toEqual([]);
+    expect(
+      (await app.inject({ method: 'DELETE', url: '/admin/capture', headers: AUTH })).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await app.inject({
+          method: 'DELETE',
+          url: `/admin/capture?workspace_id=ws_undo&updated_at=${encodeURIComponent(made)}`,
+        })
+      ).statusCode,
+    ).toBe(401);
   });
 
   it("REQ-424: a body is read back only by its own workspace; another workspace's read is a 404", async () => {
@@ -243,6 +321,9 @@ describe('capture per workspace (REQ-424 part five)', () => {
       const out = await createCaptureAdmin(gateway).update('ws_gw', { enabled: true });
       expect(out.after).toMatchObject({ enabled: true, retentionDays: 7 });
       expect((await createCaptureAdmin(gateway).view('ws_gw')).enabled).toBe(true);
+      expect(await createCaptureAdmin(gateway).remove('ws_gw', out.after.updatedAt ?? '')).toBe(
+        true,
+      );
     } finally {
       await gateway.end();
     }
