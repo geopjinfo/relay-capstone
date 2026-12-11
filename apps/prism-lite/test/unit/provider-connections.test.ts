@@ -293,7 +293,11 @@ describe('provider connections', () => {
   });
 
   it('REQ-411: blocks loopback destinations even when a provider URL was allowlisted', async () => {
-    const client = createConnectionClient({ timeoutMs: 250, maxResponseBytes: 1_024 });
+    const client = createConnectionClient({
+      timeoutMs: 250,
+      maxResponseBytes: 1_024,
+      signal: new AbortController().signal,
+    });
     try {
       const target = await client.complete(
         'https://127.0.0.1/v1',
@@ -322,7 +326,11 @@ describe('provider connections', () => {
         body: req.method === 'GET' ? { data: [{ id: 'vendor/chat' }] } : { error: 'invalid key' },
       }),
     );
-    const client = createConnectionClient({ timeoutMs: 30_000, maxResponseBytes: 1_024 });
+    const client = createConnectionClient({
+      timeoutMs: 30_000,
+      maxResponseBytes: 1_024,
+      signal: new AbortController().signal,
+    });
     try {
       expect(await client.probe(origin.baseUrl, apiKey, input.models, 'openai')).toBe(false);
       expect(exchange).toHaveBeenCalledOnce();
@@ -337,7 +345,11 @@ describe('provider connections', () => {
     const connection = await service.register(workspace, input);
     const id = connection?.id ?? '';
     await service.setEnabled(workspace, id, true);
-    const provider = createConnectionClient({ timeoutMs: 1_000, maxResponseBytes: 1_024 });
+    const provider = createConnectionClient({
+      timeoutMs: 1_000,
+      maxResponseBytes: 1_024,
+      signal: new AbortController().signal,
+    });
     complete.mockImplementation(() =>
       provider.complete(
         origin.baseUrl,
@@ -429,7 +441,11 @@ describe('provider connections', () => {
   it('REQ-411: sends credentials only to the guarded upstream and rejects a completion that echoes them', async () => {
     const key = 'test-"' + randomUUID();
     const exchange = vi.spyOn(clients, 'exchange');
-    const client = createConnectionClient({ timeoutMs: 30_000, maxResponseBytes: 1_024 });
+    const client = createConnectionClient({
+      timeoutMs: 30_000,
+      maxResponseBytes: 1_024,
+      signal: new AbortController().signal,
+    });
     const response = { status: 200, headers: {}, tooLarge: false, unparsedJson: false };
     const completion = {
       target: { provider: 'example', model: 'vendor/chat' },
