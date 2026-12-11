@@ -19,7 +19,7 @@ interface ResponseLike {
   readonly statusCode?: number;
   readonly complete?: boolean;
   setEncoding(encoding: string): unknown;
-  on(event: string, listener: (...args: never[]) => void): unknown;
+  on(event: string, listener: (...args: unknown[]) => void): unknown;
 }
 
 export declare function collectResponse(
