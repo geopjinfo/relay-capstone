@@ -7,6 +7,9 @@ const SERVICES = join(import.meta.dirname, '..', '..', '..', 'apps', 'api', 'src
 // Helpers in services/ without the -service suffix (D-2628). Most call a service, a logger or a
 // repository, so lib/ can't hold them. account-email-templates, recovery-plan and workspace-key
 // are pure and move to lib/ once the open PRs editing them land. The list only shrinks.
+// Lower it as entries leave; never raise it.
+const HELPERS_CAP = 18;
+
 const HELPERS = [
   'account-email-templates.ts',
   'ai-health.ts',
@@ -30,10 +33,15 @@ const HELPERS = [
 
 describe('api services folder', () => {
   it('REQ-650: a file in services/ is a -service.ts use case or a listed helper', () => {
-    const others = readdirSync(SERVICES).filter(
-      (name) => name.endsWith('.ts') && !name.endsWith('-service.ts'),
-    );
+    const entries = readdirSync(SERVICES, { withFileTypes: true });
+    // No subfolders: a helper tucked one level down would dodge the list.
+    expect(entries.filter((e) => !e.isFile()).map((e) => e.name)).toEqual([]);
+    const others = entries.map((e) => e.name).filter((name) => !name.endsWith('-service.ts'));
     expect(others.filter((name) => !HELPERS.includes(name))).toEqual([]);
     expect(HELPERS.filter((name) => !others.includes(name))).toEqual([]);
+  });
+
+  it('REQ-650: the helper list only shrinks', () => {
+    expect(HELPERS.length).toBeLessThanOrEqual(HELPERS_CAP);
   });
 });
