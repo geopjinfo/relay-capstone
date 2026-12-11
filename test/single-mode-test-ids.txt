@@ -4751,7 +4751,7 @@ apps/console/test/unit/styles.test.ts > canvas labels (REQ-512) > REQ-512: %s te
 apps/console/test/unit/styles.test.ts > canvas labels (REQ-512) > REQ-512: edge labels (Approved, Rejected, branch names) sit on the canvas colour at 4.5:1
 apps/console/test/unit/styles.test.ts > console buttons (REQ-240) > %s theme > REQ-240, REQ-084: %s text is at least 4.5:1 at rest and on hover
 apps/console/test/unit/styles.test.ts > console buttons (REQ-240) > %s theme > REQ-240: the secondary outline reaches 3:1 against the page (WCAG 1.4.11)
-apps/console/test/unit/styles.test.ts > console buttons (REQ-240) > REQ-240: there are exactly five variants
+apps/console/test/unit/styles.test.ts > console buttons (REQ-240) > REQ-240: there are exactly six variants
 apps/console/test/unit/styles.test.ts > console design tokens (brand C, REQ-240) > %s theme > REQ-240, REQ-084: %s on %s meets its minimum
 apps/console/test/unit/styles.test.ts > console design tokens (brand C, REQ-240) > %s theme > REQ-240: the %s chip is at least 4.5:1, its dot 3:1
 apps/console/test/unit/styles.test.ts > console design tokens (brand C, REQ-240) > REQ-240: every %s token is the brand C value

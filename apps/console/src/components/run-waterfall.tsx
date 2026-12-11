@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import type { Attempt, Step, StepStatus } from '@relay/contract';
 import { animate } from '../motion/animate.js';
+import { Button } from './button.js';
 import { Duration } from './duration.js';
 import { LiveStatusChip } from './live-status-chip.js';
 import { NodeTypeIcon } from './node-type-icon.js';
@@ -81,13 +82,38 @@ export function timelineBounds(
   return { start, end: Math.max(end, start + 1) };
 }
 
+/** A replay runs the run at 4x, but never shorter than a glance or longer than a demo can wait. */
+const REPLAY_MIN_MS = 600;
+const REPLAY_MAX_MS = 8_000;
+const REPLAY_SLIVER_MS = 80;
+
+/** When a bar starts and how long it draws during a replay (D-2390), in ms. */
+export function replayTiming(span: Span, runMs: number): { delay: number; length: number } {
+  const total = Math.min(Math.max(runMs / 4, REPLAY_MIN_MS), REPLAY_MAX_MS);
+  return {
+    delay: Math.round((span.x / 100) * total),
+    length: Math.max(Math.round((span.width / 100) * total), REPLAY_SLIVER_MS),
+  };
+}
+
 /**
  * A step's bar. One that arrives with a poll draws in from the left at `--dur-base`, so a live
  * run reads as moving; bars already there when the page opened just show (ADR-0013).
  */
-function StepBar(props: { span: Span; status: StepStatus; drawIn: boolean }): JSX.Element {
+function StepBar(props: {
+  span: Span;
+  status: StepStatus;
+  drawIn: boolean;
+  replay?: { delay: number; length: number };
+}): JSX.Element {
   const bar = useRef<SVGRectElement>(null);
-  const { drawIn } = props;
+  const { drawIn, replay } = props;
+  // Set before paint, so the replay's first frame already has this bar's timing.
+  useLayoutEffect(() => {
+    if (replay === undefined || bar.current === null) return;
+    bar.current.style.setProperty('--replay-delay', `${String(replay.delay)}ms`);
+    bar.current.style.setProperty('--replay-length', `${String(replay.length)}ms`);
+  }, [replay]);
   useEffect(() => {
     if (!drawIn || bar.current === null) return;
     const motion = animate(
@@ -145,6 +171,9 @@ export function RunWaterfall(props: {
   const [zoom, setZoom] = useState({ from: 0, to: 100 });
   // The steps on screen at first paint; only ones that come later draw in.
   const [known] = useState(() => new Set(all.map((s) => s.step_seq)));
+  // Each press remounts the bars, so their draw starts again (D-2390).
+  const [replays, setReplays] = useState(0);
+  const finished = props.runEnd !== null;
   const big = all.length > WATERFALL_LIMIT;
   const total = bounds.end - bounds.start;
   const start = big ? bounds.start + (total * zoom.from) / 100 : bounds.start;
@@ -206,8 +235,18 @@ export function RunWaterfall(props: {
                   <Duration ms={step.duration_ms} />
                 </td>
                 <td aria-hidden="true" className="max-md:hidden">
-                  <svg className="block h-2.5 w-full" preserveAspectRatio="none" focusable="false">
-                    <StepBar span={span} status={step.status} drawIn={!known.has(step.step_seq)} />
+                  <svg
+                    key={replays}
+                    className={`block h-2.5 w-full ${replays > 0 ? 'waterfall-replay' : ''}`}
+                    preserveAspectRatio="none"
+                    focusable="false"
+                  >
+                    <StepBar
+                      span={span}
+                      status={step.status}
+                      drawIn={!known.has(step.step_seq)}
+                      {...(replays > 0 ? { replay: replayTiming(span, end - start) } : {})}
+                    />
                   </svg>
                 </td>
               </tr>
@@ -229,9 +268,31 @@ export function RunWaterfall(props: {
       </table>
     </div>
   );
-  if (!big) return table;
+  // Replay is motion only, so it isn't offered when motion is cut.
+  const replay = finished && (
+    <div className="flex justify-end motion-cut:hidden">
+      <Button
+        variant="ghost"
+        onClick={() => {
+          setReplays((n) => n + 1);
+        }}
+      >
+        Replay at 4x
+      </Button>
+    </div>
+  );
+  if (!big)
+    return replay === false ? (
+      table
+    ) : (
+      <div className="grid gap-2">
+        {replay}
+        {table}
+      </div>
+    );
   return (
     <div className="grid gap-2">
+      {replay}
       <div className="grid gap-2 rounded-control border border-border p-2">
         <svg
           aria-hidden="true"

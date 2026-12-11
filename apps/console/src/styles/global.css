@@ -775,6 +775,22 @@
   transition: opacity calc(var(--dur-base) * var(--dur-exit-factor)) var(--ease);
 }
 
+/* The approval card's reason sheet slides up from the decision bar once (D-2461). */
+.sheet-up {
+  animation: sheet-up var(--dur-base) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+}
+
 /* A new trigger or step filter cross-fades the template grid in, once per change. */
 .grid-swap {
   animation: grid-swap var(--dur-base) var(--ease) 1 both;
@@ -785,6 +801,85 @@
 }
 
 @keyframes grid-swap {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Confusion counts arrive largest first, so a good run's diagonal reads before noise. */
+.cell-fade {
+  animation: fade-in var(--dur-base) var(--ease) both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+/* Larger counts first, 40 ms apart; ranks stop at 12 (ai-evals-page.tsx). */
+.cell-fade[data-fade-rank='1'] {
+  animation-delay: 40ms;
+}
+
+.cell-fade[data-fade-rank='2'] {
+  animation-delay: 80ms;
+}
+
+.cell-fade[data-fade-rank='3'] {
+  animation-delay: 120ms;
+}
+
+.cell-fade[data-fade-rank='4'] {
+  animation-delay: 160ms;
+}
+
+.cell-fade[data-fade-rank='5'] {
+  animation-delay: 200ms;
+}
+
+.cell-fade[data-fade-rank='6'] {
+  animation-delay: 240ms;
+}
+
+.cell-fade[data-fade-rank='7'] {
+  animation-delay: 280ms;
+}
+
+.cell-fade[data-fade-rank='8'] {
+  animation-delay: 320ms;
+}
+
+.cell-fade[data-fade-rank='9'] {
+  animation-delay: 360ms;
+}
+
+.cell-fade[data-fade-rank='10'] {
+  animation-delay: 400ms;
+}
+
+.cell-fade[data-fade-rank='11'] {
+  animation-delay: 440ms;
+}
+
+.cell-fade[data-fade-rank='12'] {
+  animation-delay: 480ms;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Only the Admin section pane fades on section changes; the nav stays stable. */
+.section-fade {
+  animation: section-fade var(--dur-watch) var(--ease) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes section-fade {
   from {
     opacity: 0;
   }
@@ -1141,6 +1236,21 @@
 .waterfall-bar {
   transform-box: fill-box;
   transform-origin: 0 50%;
+}
+
+/* Replay at 4x (D-2390): each bar draws from its own start, timed in run-waterfall.tsx. */
+.waterfall-replay .waterfall-bar {
+  animation: waterfall-replay var(--replay-length, 0ms) linear var(--replay-delay, 0ms) 1 both;
+
+  @variant motion-cut {
+    animation: none;
+  }
+}
+
+@keyframes waterfall-replay {
+  from {
+    transform: scaleX(0);
+  }
 }
 
 /*

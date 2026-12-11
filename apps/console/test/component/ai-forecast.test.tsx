@@ -111,7 +111,31 @@ const usage = (over: Record<string, Responder> = {}): Record<string, Responder> 
 const forecastCalls = (calls: Recorded[]) =>
   calls.filter((c) => c.path === '/stats/ai-spend/forecast');
 
+const HIT_B =
+  ' AI steps in wf_b now stop before calling the model (ai_budget_exceeded), and their runs fail. Open wf_b';
+const WILL_A =
+  ' Once it is reached, AI steps in wf_a stop before calling the model (ai_budget_exceeded), and their runs fail. Open wf_a';
+
 describe('REQ-429: spend forecast panels', () => {
+  it('REQ-429, REQ-417: a budget that needs a look says what stops and links to the workflow over it', async () => {
+    renderSignedIn({ hash: '#/ai/usage', routes: usage() });
+    const section = await screen.findByRole('region', { name: 'This month, UTC' });
+    const budgets = await within(section).findByRole('list', { name: 'Budgets this month' });
+    expect(within(budgets).getByRole('link', { name: 'Open wf_b' })).toHaveAttribute(
+      'href',
+      '#/workflows/wf_b',
+    );
+    expect(within(budgets).getByRole('link', { name: 'Open wf_a' })).toHaveAttribute(
+      'href',
+      '#/workflows/wf_a',
+    );
+    // Within budget: nothing to act on, so no line and no link.
+    const workspace = within(budgets).getByText('Workspace budget').closest('li');
+    expect(workspace).not.toBeNull();
+    expect(within(workspace ?? document.body).queryByRole('link')).toBeNull();
+    expect(workspace).not.toHaveTextContent('ai_budget_exceeded');
+  });
+
   it('REQ-429: the usage page shows month to date, the projection with its range, and budgets', async () => {
     renderSignedIn({ hash: '#/ai/usage', routes: usage() });
     const section = await screen.findByRole('region', { name: 'This month, UTC' });
@@ -127,8 +151,8 @@ describe('REQ-429: spend forecast panels', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual([
-      'Budget for wf_b ($0.098 of $0.05): Reached on Nov 11.',
-      'Budget for wf_a ($0.0194 of $0.025): Projected to be reached on Nov 25.',
+      'Budget for wf_b ($0.098 of $0.05): Reached on Nov 11.' + HIT_B,
+      'Budget for wf_a ($0.0194 of $0.025): Projected to be reached on Nov 25.' + WILL_A,
       'Workspace budget ($0.1174 of $1000.00): Projected to stay within it this month.',
     ]);
     const byWorkflow = within(section).getByRole('table', {
@@ -202,8 +226,8 @@ describe('REQ-429: spend forecast panels', () => {
       .getAllByRole('listitem')
       .map((li) => li.textContent);
     expect(items).toEqual([
-      'Budget for wf_b ($0.098 of $0.05): Reached on Nov 11.',
-      'Budget for wf_a ($0.0194 of $0.025): Projected to be reached on Nov 25.',
+      'Budget for wf_b ($0.098 of $0.05): Reached on Nov 11.' + HIT_B,
+      'Budget for wf_a ($0.0194 of $0.025): Projected to be reached on Nov 25.' + WILL_A,
     ]);
     expect(within(section).getByRole('link', { name: 'See AI usage' })).toHaveAttribute(
       'href',

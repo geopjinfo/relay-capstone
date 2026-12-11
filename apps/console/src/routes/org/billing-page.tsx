@@ -5,11 +5,14 @@ import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { takeCheckoutOutcome, type CheckoutOutcome } from '../../app/billing-return.js';
+import type { BillingInterval } from '@relay/contract';
 import {
   UnexpectedRedirectError,
   useBilling,
+  useBillingPrices,
   useBillingRedirect,
 } from '../../hooks/use-billing.js';
+import { IntervalPicker, IntervalSwitch } from './billing-interval.js';
 import { SETTINGS_CARD } from '../settings-controls.js';
 
 // Matches the api's dunning grace (REQ-773): after it the org is read-only until paid.
@@ -41,6 +44,9 @@ export function BillingPage(): JSX.Element {
   const billing = useBilling(outcome === 'done');
   const redirect = useBillingRedirect();
   const busy = redirect.isPending || redirect.isSuccess;
+  const prices = useBillingPrices(billing.data !== undefined && billing.data !== null);
+  const [checkoutInterval, setCheckoutInterval] = useState<BillingInterval>('month');
+  const [switched, setSwitched] = useState<BillingInterval | null>(null);
 
   if (billing.isPending) return <Loading />;
   if (billing.error instanceof ApiError && billing.error.status === 403)
@@ -50,12 +56,20 @@ export function BillingPage(): JSX.Element {
   if (billing.data === null) return <p>Billing isn’t turned on for this Relay install.</p>;
 
   const state = billing.data;
+  const offered = prices.data?.prices ?? [];
+  const current = prices.data?.current_interval ?? null;
+  // Checkout waits for the prices: until they answer, the interval the person would pick isn't
+  // known. Only an api without the route (null) gets the old body with no interval.
+  const pricesKnown = prices.isSuccess;
+  const only = offered.length === 1 ? (offered[0]?.interval ?? null) : null;
+  const checkoutAs = prices.data === null ? null : (only ?? checkoutInterval);
   const upgrade = (
     <Button
       variant="primary"
-      disabled={busy}
+      disabled={busy || !pricesKnown}
       onClick={() => {
-        redirect.mutate('checkout');
+        if (!pricesKnown) return;
+        redirect.mutate({ kind: 'checkout', interval: checkoutAs });
       }}
     >
       Upgrade to Team
@@ -66,7 +80,7 @@ export function BillingPage(): JSX.Element {
       variant={state.status === 'active' ? 'primary' : 'secondary'}
       disabled={busy}
       onClick={() => {
-        redirect.mutate('portal');
+        redirect.mutate({ kind: 'portal' });
       }}
     >
       {label}
@@ -93,7 +107,44 @@ export function BillingPage(): JSX.Element {
           </p>
         )}
         {state.status === 'active' && (
-          <p className="m-0">Paid and active. Invoices, the card and cancelling are on Stripe.</p>
+          <p className="m-0">
+            Paid and active
+            {current === null ? '' : `, billed ${current === 'month' ? 'monthly' : 'yearly'}`}.
+            Invoices, the card and cancelling are on Stripe.
+          </p>
+        )}
+        {switched !== null && (
+          <p role="status" className="m-0">
+            Switched to {switched === 'month' ? 'monthly' : 'yearly'} billing. The charge is on the
+            latest invoice in the Portal.
+          </p>
+        )}
+        {(state.status === 'none' || state.status === 'canceled') && prices.isPending && (
+          <p className="m-0 text-sm" role="status">
+            Reading the prices...
+          </p>
+        )}
+        {prices.isError && (
+          <ErrorBanner error={prices.error} onRetry={() => void prices.refetch()} />
+        )}
+        {(state.status === 'none' || state.status === 'canceled') && offered.length > 1 && (
+          <IntervalPicker
+            prices={offered}
+            value={checkoutInterval}
+            current={null}
+            disabled={busy}
+            onChange={setCheckoutInterval}
+          />
+        )}
+        {state.status === 'active' && offered.length > 1 && current !== null && (
+          <IntervalSwitch
+            prices={offered}
+            current={current}
+            disabled={busy}
+            onSwitched={(interval) => {
+              setSwitched(interval);
+            }}
+          />
         )}
         {state.status === 'past_due' && (
           <div role="alert" className="grid gap-1">

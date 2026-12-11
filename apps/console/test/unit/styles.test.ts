@@ -391,9 +391,16 @@ describe('console buttons (REQ-240)', () => {
     return name === undefined || name === 'transparent' ? undefined : `--${name}`;
   }
 
-  const VARIANTS: ButtonVariant[] = ['primary', 'secondary', 'ghost', 'destructive', 'link'];
+  const VARIANTS: ButtonVariant[] = [
+    'primary',
+    'secondary',
+    'ghost',
+    'destructive',
+    'success',
+    'link',
+  ];
 
-  it('REQ-240: there are exactly five variants', () => {
+  it('REQ-240: there are exactly six variants', () => {
     expect(Object.keys(BUTTON_VARIANTS).sort()).toEqual([...VARIANTS].sort());
   });
 
@@ -877,4 +884,9 @@ describe('canvas labels (REQ-512)', () => {
         expect(pairRatio(theme, fg, bg), theme).toBeGreaterThanOrEqual(4.5);
     },
   );
+  it('REQ-437: the Admin section fade is cut with the rest of the motion', () => {
+    const rule = /\.section-fade \{([\s\S]*?)\n\}/.exec(globalCss)?.[1] ?? '';
+    expect(rule).toMatch(/animation: section-fade/);
+    expect(rule).toMatch(/@variant motion-cut \{\s*animation: none;/);
+  });
 });

@@ -32,6 +32,17 @@ export function budgetOutlookText(b: ForecastBudget): string {
   }
 }
 
+/**
+ * What a budget that needs a look does to steps (REQ-417 part two): the worker holds each AI
+ * step's cost first and stops the step when it doesn't fit. Null for one that needs no look.
+ */
+export function budgetConsequenceText(b: ForecastBudget): string | null {
+  if (b.status !== 'hit' && b.status !== 'will_hit') return null;
+  const where = b.scope === 'workspace' ? 'this workspace' : b.workflow_id;
+  const stops = `AI steps in ${where} ${b.status === 'hit' ? 'now stop' : 'stop'} before calling the model (ai_budget_exceeded), and their runs fail.`;
+  return b.status === 'hit' ? stops : `Once it is reached, ${stops}`;
+}
+
 /** Budgets that need a look first: reached, then soonest to be reached, then the rest. */
 export function budgetsByUrgency(budgets: readonly ForecastBudget[]): ForecastBudget[] {
   const rank = (b: ForecastBudget): number =>

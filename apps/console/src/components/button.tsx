@@ -1,6 +1,6 @@
 import type { ComponentProps, JSX } from 'react';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 'link';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 'success' | 'link';
 
 const BASE =
   'inline-flex items-center justify-center gap-1.5 rounded-control py-1 font-medium ' +
@@ -10,7 +10,7 @@ const BASE =
   'aria-disabled:cursor-not-allowed aria-disabled:border-border aria-disabled:bg-subtle aria-disabled:text-fg-subtle';
 
 /**
- * The five button styles of brand direction C (REQ-240). Each one names its text and its
+ * The six button styles of brand direction C (REQ-240). Each one names its text and its
  * background token, and test/unit/styles.test.ts checks those pairs in both themes. A variant
  * with no `bg-` class sits on whatever is behind it: `bg`, `surface` or `subtle`.
  */
@@ -25,6 +25,9 @@ export const BUTTON_VARIANTS: Readonly<Record<ButtonVariant, string>> = {
   // Something that can't be undone, such as reject or revoke.
   destructive:
     'px-3 no-underline border border-danger-solid bg-danger-solid text-on-solid hover:bg-danger-text',
+  // Approve, where a decision is the screen's whole point (D-2460).
+  success:
+    'px-3 no-underline border border-success-solid bg-success-solid text-on-solid hover:bg-success-text',
   // Reads as a link, for a secondary choice beside a form.
   link: 'border border-transparent bg-transparent px-0.5 text-link underline underline-offset-2',
 };
