@@ -42,7 +42,58 @@ export interface MigrateOptions {
   };
   /** Seeded after the demo key, when given (REQ-521). */
   readonly pack?: PackData;
+  /** Under production, a pending migration whose index isn't prebuilt stops the run (D-2678). */
+  readonly profile?: 'graded' | 'production';
   readonly log?: (message: string) => void;
+}
+
+/**
+ * Migrations that build an index on the live request log inside their transaction when it wasn't
+ * prebuilt, holding a Share lock that stops every gateway write until the build ends. 0008 itself
+ * can't change (it's applied), so production refuses before running it instead (D-2678).
+ */
+const PREBUILT_UNDER_PRODUCTION: readonly {
+  readonly migration: string;
+  readonly indexes: readonly string[];
+}[] = [{ migration: '0008_request_search', indexes: ['requests_step_key', 'requests_trace'] }];
+
+export class MissingPrebuildError extends Error {
+  constructor(
+    readonly migration: string,
+    readonly missing: readonly string[],
+  ) {
+    super(
+      `${migration} would build ${missing.join(', ')} on prism.requests under a Share lock; ` +
+        'prebuild them concurrently first (RUNBOOK "Indexes on a large table")',
+    );
+    this.name = 'MissingPrebuildError';
+  }
+}
+
+async function checkPrebuilds(client: pg.Client): Promise<void> {
+  const state = await client.query<{ live: boolean; tracked: boolean }>(`
+    SELECT to_regclass('prism.requests') IS NOT NULL AS live,
+           to_regclass('prism.pgmigrations') IS NOT NULL AS tracked`);
+  const { live, tracked } = state.rows[0] ?? { live: false, tracked: false };
+  // A new install creates the log in this same run, empty, so there is nothing to prebuild.
+  if (!live) return;
+  for (const { migration, indexes } of PREBUILT_UNDER_PRODUCTION) {
+    if (tracked) {
+      const done = await client.query('SELECT 1 FROM prism.pgmigrations WHERE name = $1', [
+        migration,
+      ]);
+      if (done.rowCount !== 0) continue;
+    }
+    const missing = await client.query<{ name: string }>(
+      `SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass('prism.' || name) IS NULL`,
+      [indexes],
+    );
+    if (missing.rows.length > 0)
+      throw new MissingPrebuildError(
+        migration,
+        missing.rows.map((r) => r.name),
+      );
+  }
 }
 
 /**
@@ -63,6 +114,7 @@ export async function migrateAndSeed(options: MigrateOptions): Promise<MigrateRe
   let applied: Awaited<ReturnType<typeof runner>>;
   try {
     await client.connect();
+    if (options.profile === 'production') await checkPrebuilds(client);
     applied = await runner({
       dbClient: client,
       dir: MIGRATIONS_DIR,
