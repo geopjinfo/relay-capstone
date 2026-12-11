@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Tenancy docs match `main` (REQ-786): README, SAD and RUNBOOK no longer list sign-up, org routes, the platform operator, support access, plan limits or the fair claim as unmerged, and the traceability rows for REQ-730, REQ-733, REQ-736, REQ-780 and REQ-781 read done.
 - Token prompt in the app preview's frame (REQ-038, D-2380): the logo over one panel on the dot grid, and a pasted token is checked at once, so the prompt says the api accepts it, or that it was refused under the field (with a short glow or shake, none under reduced motion), before Continue.
 - The Integrations page now groups ready integrations first under Connected with a count, followed by the remaining Catalog items (REQ-476, D-2382).
 - Setup wizard Back (REQ-431, D-2389): `PUT /workspace/setup` takes `back` to return one step with the saved name kept, and the wizard shows a Back button after the first step; the step slides in from the left.
@@ -24,6 +25,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - `pnpm drill:one-org-restore` exports one org, damages it while another org keeps working, restores it with `org:import --replace` and checks both orgs row for row (REQ-782 part two, D-2504).
 - `pnpm --filter @relay/api org:import -- --in <file> [--replace]` loads an org's bundle as a new org or over itself in one transaction, checks every key and the checksum before commit, and lands the org suspended (REQ-769 part two, D-2503).
 - `pnpm --filter @relay/api org:export -- --org <id> --out <file>` writes one org's data to a checked JSON Lines bundle from one snapshot, with no passwords, sessions or unsealed secrets (REQ-769 part one, D-2502).
+- Export my data (REQ-726, D-2407): `POST /account/export` builds a JSON file of the signed-in person's account, sign-ins, memberships, key metadata, sessions and approval decisions, kept 7 days and at most one an hour, and emails a notice in multi mode; `GET /account/exports` lists them and `GET /account/exports/{id}` downloads one. Migration 0200 adds `account_exports`.
 - `GET /stats/workflows?hourly=true` adds each workflow's runs and failures per hour of the window, for the workflows list's 24 hour bars (REQ-250).
 - Approval SLA read names each gate's policy (REQ-489, D-2463): `GET /approvals/sla` adds `policy` with approvals needed and given, the named approvers by email, the assignee input path and the reminder interval, from the version the gate is pinned to.
 - Production run list rows say how far each run got (`steps.total`, `steps.succeeded`), and `GET /runs?minDurationMs=` lists only finished runs that took at least that long (REQ-227).
@@ -39,6 +41,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Admin settings search and section fade (REQ-437, D-2381): Settings > Admin now filters navigation by setting or group, highlights matches, announces result counts and fades only the selected section when it changes.
 - Approvals inbox in the app preview's layout (REQ-247, D-2460): one framed inbox with underline tabs and a count, hairline rows, a large question with key facts from the trigger input, a decision bar with a green Approve (a new success button variant, REQ-240), and labelled context.
 - Monthly or yearly billing, REQ-771 part four (D-2406): `STRIPE_TEAM_YEARLY_PRICE_ID` adds a yearly team price; `POST /billing/checkout` takes `interval`; `GET /billing/prices` lists the prices and the live interval; `POST /billing/preview` quotes the full price or Stripe's proration; `POST /billing/change` applies a previewed switch and invoices the difference at once.
+- The builder folds its title row into the console's top bar, so the editor has one bar like the app preview, and the canvas panes gain that row's height (REQ-315, D-2364).
+- Workflows list: a 24 hour bar strip per workflow in the Runs, 24 h cell, failure hours in the danger ink, as in the app preview (REQ-250).
 - Run page: the title shortens a long run id in the middle, and the step timeline gets time marks from the run's start, as in the app preview (REQ-245).
 - Runs list views row (All runs, Waiting on people, Failed, Slower than 1 min) and a Steps progress cell on production rows, as in the app preview (REQ-246, REQ-227).
 - Workflow page: the graph reads left to right, Yes above No, as the app preview's "How it runs" draws a workflow (REQ-249, D-2358).

@@ -1040,7 +1040,7 @@ export function BuilderEditor(props: {
        * edge at the window's height, split by hairlines, each scrolling on its own (D-2355).
        */}
       <div className="@container min-[72rem]:-mx-7">
-        <div className="grid gap-3 @6xl:h-[calc(100dvh-10.5rem)] @6xl:min-h-[34rem] @6xl:grid-cols-[minmax(0,1fr)_17rem_24rem] @6xl:grid-rows-[minmax(0,1fr)_auto] @6xl:gap-0 @6xl:border-y @6xl:bg-surface">
+        <div className="grid gap-3 @6xl:h-[calc(100dvh-7.5rem)] @6xl:min-h-[34rem] @6xl:grid-cols-[minmax(0,1fr)_17rem_24rem] @6xl:grid-rows-[minmax(0,1fr)_auto] @6xl:gap-0 @6xl:border-y @6xl:bg-surface">
           <InsertContext.Provider value={insertHere}>
             <div
               className="grid gap-3 md:grid-cols-[minmax(0,1fr)_22rem] @6xl:contents"
