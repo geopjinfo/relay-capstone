@@ -5594,6 +5594,8 @@ Decisions D-2621 onward. Follows the 2026-12-11 backend reuse audit (api, worker
 - The prompt-capture services (`ai-capture-service.ts`, `ai-request-service.ts`) answer internal errors with `INTERNAL_ERROR_MESSAGE` and keep no `UNAVAILABLE` copy; the reuse test has no allowance for `UNAVAILABLE`, so a new copy in any backend file fails it.
 - `apps/api/src/wiring.ts` is split by area into modules under `apps/api/src/wiring/`, each exporting the builders `wireApi` calls, with no behaviour change. The first slice moves the Slack, Teams and email approval channels to `wiring/approval-channels.ts`; the size test caps `wiring.ts` at its length after each slice, so it only shrinks (D-2732).
 - The second slice moves the connection probes, MCP connection views and connection routes to `wiring/connections.ts`, and the Slack reply cap shares its `CONNECTION_CHECK_MAX_BYTES`. `test/unit/tooling/wiring-modules.test.ts` fails when a module under `apps/api/src/wiring/` imports `wiring.ts` other than with `import type` (D-2736).
+- The wiring-modules test parses each module's imports rather than matching text, so a comment that mentions `import type` doesn't hide a value import after it, and it scans `apps/api/src/wiring/` recursively, so a nested module that imports the composition root (`../../wiring.js`) fails it too (D-2916, #1294).
+- A unit test fails when the Slack reply cap is anything but `CONNECTION_CHECK_MAX_BYTES` (D-2916, #1294).
 
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
