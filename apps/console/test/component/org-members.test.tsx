@@ -188,12 +188,33 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('REQ-734: an admin of a personal org does not see the make-team card', async () => {
-    const personal = withFirstOrg(MY_ORGS, { personal: true });
-    const admin = withFirstOrg(personal, { role: 'admin' });
-    open({}, admin);
-    await pageHeading('Organization members');
-    expect(screen.queryByRole('form', { name: 'Make this a team' })).not.toBeInTheDocument();
+  it.each(['admin', 'member'] as const)(
+    'REQ-734: a %s of a personal org does not see the make-team card',
+    async (role) => {
+      open({}, withFirstOrg(MY_ORGS, { personal: true, role }));
+      await pageHeading('Organization members');
+      expect(screen.queryByRole('form', { name: 'Make this a team' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('REQ-734: the make-team card checks a new address before sending', async () => {
+    const user = userEvent.setup();
+    const view = open(
+      {
+        'GET /slugs/check?kind=org&slug=acme': () =>
+          json(200, { slug: 'acme', available: false, reason: 'taken' }),
+        'GET /slugs/check?kind=org&slug=taken-one': () =>
+          json(200, { slug: 'taken-one', available: false, reason: 'taken' }),
+      },
+      withFirstOrg(MY_ORGS, { personal: true }),
+    );
+    const card = within(await screen.findByRole('form', { name: 'Make this a team' }));
+    const address = card.getByRole('textbox', { name: 'Address' });
+    await user.clear(address);
+    await user.type(address, 'taken-one');
+    expect(await card.findByText('That address is taken.')).toBeInTheDocument();
+    expect(card.getByRole('button', { name: 'Make it a team' })).toBeDisabled();
+    expect(view.calls.some((c) => c.method === 'PATCH')).toBe(false);
   });
 
   it('REQ-732: a refused invite keeps what was typed', async () => {

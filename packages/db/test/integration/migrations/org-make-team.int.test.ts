@@ -39,14 +39,27 @@ it('REQ-734: relay_update_org clears personal for the owner and writes the audit
   );
   expect(org.rows[0]).toEqual({ name: 'Team', slug: 'made-team', personal: false });
   const audit = await db.pool.query(
-    `SELECT action, target_id, summary FROM audit_events
-      WHERE target_id = 'org_make_team' ORDER BY occurred_at DESC LIMIT 1`,
+    `SELECT workspace_id, action, target_id, summary FROM audit_events
+      WHERE target_id = 'org_make_team'`,
   );
-  expect(audit.rows[0]).toEqual({
-    action: 'org_made_team',
-    target_id: 'org_make_team',
-    summary: { name: 'Team', slug: 'made-team', personal: false },
-  });
+  expect(audit.rows).toEqual([
+    {
+      workspace_id: 'ws_make_team',
+      action: 'org_made_team',
+      target_id: 'org_make_team',
+      summary: { name: 'Team', slug: 'made-team', personal: false },
+    },
+  ]);
+
+  // A plain rename afterwards is not audited, as before REQ-734.
+  const renamed = await db.pool.query(
+    `SELECT relay_update_org('usr_team_owner', 'org_make_team', 'Team Two', NULL, NULL) AS ok`,
+  );
+  expect(renamed.rows[0]).toEqual({ ok: true });
+  const after = await db.pool.query(
+    `SELECT count(*)::int AS n FROM audit_events WHERE target_id = 'org_make_team'`,
+  );
+  expect(after.rows[0]).toEqual({ n: 1 });
 });
 
 it('REQ-734: relay_update_org answers true for an org with no live workspace to audit in', async () => {

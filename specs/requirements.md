@@ -5602,9 +5602,9 @@ Part two (D-2404) tells the remove dialog what removal touches and lets it be un
 
 ### REQ-734 Personal org to team (v3 Should, T3)
 Decision D-2501. Depends on REQ-725 and REQ-732.
-- `PATCH /orgs/{slug}` takes `"personal": false`, with or without a new name and slug, from the org's owner, and the org stops being personal: `GET /me/orgs` shows `personal: false`. An admin or plain member gets 403, anyone outside the org 404. The contract refuses `"personal": true` (400), since a team never turns back, and `personal: false` alone on an org that is already a team is 400, like any update that changes nothing.
-- Creating an invite in a personal org (REQ-732) clears the flag in the same transaction, so an org with someone invited is never shown as personal.
-- The change writes one `org_made_team` audit row in the org's first active workspace, in the same transaction; a plain rename writes none, as before.
+- `PATCH /orgs/{slug}` takes `"personal": false`, with or without a new name and slug, from the org's owner, and the org stops being personal: `GET /me/orgs` shows `personal: false`. An admin or plain member gets 403, anyone outside the org 404. The contract refuses `"personal": true` (400), since a team never turns back, and `personal: false` with no name or slug on an org that is already a team is 400, like an update that names no field.
+- Creating an invite in a personal org (REQ-732), by anyone allowed to invite, clears the flag in the same transaction, so an org with someone invited is never shown as personal.
+- The change writes one `org_made_team` audit row in the org's first active workspace, in the same transaction; an org with no active workspace has nowhere to hold the row and gets none (as REQ-780's audit rows). A plain rename writes none, as before.
 - The TOTP rule doesn't change: once someone else joins, owners and admins need two-step sign-in (REQ-725).
 - Console: Admin > Organization members shows the owner of a personal org a Make this a team card with name and address (the address checked as on create) and the two-step sign-in note, in place of the invite form; it sends the PATCH, re-reads the org menu's list and then offers the invite form. A refused change stays in the card with the api's error. Admins and members of a personal org don't see the card.
 
