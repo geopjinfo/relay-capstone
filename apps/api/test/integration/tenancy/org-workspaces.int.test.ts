@@ -201,6 +201,81 @@ describe('org and workspace writes (REQ-730)', () => {
     expect((await send(stranger, 'GET', '/orgs/northwind/workspaces')).statusCode).toBe(404);
   });
 
+  it('REQ-734: owner PATCH personal false clears the flag; admin, member and outsider cannot', async () => {
+    const admin = await user('admin@example.com');
+    const soloRes = await send(ana, 'POST', '/orgs', {
+      name: 'Solo Personal',
+      slug: 'solo-personal',
+    });
+    const solo = SwitcherOrg.parse(JSON.parse(soloRes.body));
+    await owner.db
+      .updateTable('organizations')
+      .set({ personal: true })
+      .where('id', '=', solo.id)
+      .execute();
+    await owner.db
+      .insertInto('org_memberships')
+      .values({ user_id: admin.id, org_id: solo.id, role: 'admin' })
+      .execute();
+    await owner.db
+      .insertInto('org_memberships')
+      .values({ user_id: mo.id, org_id: solo.id, role: 'member' })
+      .execute();
+
+    expect(
+      (await send(admin, 'PATCH', '/orgs/solo-personal', { personal: false })).statusCode,
+    ).toBe(403);
+    expect((await send(mo, 'PATCH', '/orgs/solo-personal', { personal: false })).statusCode).toBe(
+      403,
+    );
+    expect(
+      (await send(stranger, 'PATCH', '/orgs/solo-personal', { personal: false })).statusCode,
+    ).toBe(404);
+    expect((await send(ana, 'PATCH', '/orgs/solo-personal', { personal: true })).statusCode).toBe(
+      400,
+    );
+
+    const patched = await send(ana, 'PATCH', '/orgs/solo-personal', {
+      name: 'Solo Team',
+      slug: 'solo-team',
+      personal: false,
+    });
+    expect(patched.statusCode, patched.body).toBe(204);
+    const mine = MyOrgs.parse(JSON.parse((await send(ana, 'GET', '/me/orgs')).body));
+    expect(mine.orgs.find((o) => o.slug === 'solo-team')).toMatchObject({
+      name: 'Solo Team',
+      personal: false,
+    });
+    const audited = await owner.tdb.pool.query<{ same_tx: boolean; summary: unknown }>(
+      `SELECT a.tx_id::text = o.xmin::text AS same_tx, a.summary
+         FROM (SELECT tx_id, summary FROM audit_events
+                WHERE target_id = $1 AND action = 'org_made_team'
+                ORDER BY occurred_at DESC LIMIT 1) a,
+              organizations o
+        WHERE o.id = $1`,
+      [solo.id],
+    );
+    expect(audited.rows[0]).toMatchObject({
+      same_tx: true,
+      summary: { name: 'Solo Team', slug: 'solo-team', personal: false },
+    });
+
+    const teamNoop = await send(ana, 'PATCH', '/orgs/solo-team', { personal: false });
+    expect(teamNoop.statusCode).toBe(400);
+    expect(JSON.parse(teamNoop.body)).toMatchObject({ error: { code: 'invalid_request' } });
+
+    const secondRes = await send(ana, 'POST', '/orgs', { name: 'Solo Two', slug: 'solo-two' });
+    const second = SwitcherOrg.parse(JSON.parse(secondRes.body));
+    await owner.db
+      .updateTable('organizations')
+      .set({ personal: true })
+      .where('id', '=', second.id)
+      .execute();
+    expect((await send(ana, 'PATCH', '/orgs/solo-two', { personal: false })).statusCode).toBe(204);
+    const again = MyOrgs.parse(JSON.parse((await send(ana, 'GET', '/me/orgs')).body));
+    expect(again.orgs.find((o) => o.slug === 'solo-two')?.personal).toBe(false);
+  });
+
   it('REQ-730: an org admin renames the org; a member cannot and a taken slug is refused', async () => {
     await send(stranger, 'POST', '/orgs', { name: 'Taken', slug: 'taken-name' });
     expect((await send(ana, 'PATCH', '/orgs/northwind', { slug: 'taken-name' })).statusCode).toBe(

@@ -130,6 +130,7 @@ const NO_ORG = 'Organization not found';
 
 const SLUG_TAKEN = 'That address is taken; pick another';
 const ADMINS_ONLY = 'Only org owners and admins change workspaces and org settings';
+const OWNER_MAKES_TEAM = 'Only the owner can make a personal organization a team';
 
 function workspaceOut(w: OrgWorkspaceRow): OrgWorkspace {
   return {
@@ -362,6 +363,12 @@ export function createOrgService(deps: {
       if (hasSlugProblem(body.slug)) return fail('invalid_request', RESERVED);
       const org = await adminOf(user, orgSlug);
       if (!org.ok) return org;
+      if (body.personal === false) {
+        if (org.value.role !== 'owner') return fail('forbidden', OWNER_MAKES_TEAM);
+        if (!org.value.personal && body.name === undefined && body.slug === undefined) {
+          return fail('invalid_request', 'change at least one field');
+        }
+      }
       const res = await deps.orgs.updateOrg(user.id, org.value.orgId, body);
       return written(res, fail('forbidden', ADMINS_ONLY));
     },
