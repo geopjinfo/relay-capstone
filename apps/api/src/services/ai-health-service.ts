@@ -5,7 +5,7 @@ import type {
   UnitOfWork,
   WorkflowRepository,
 } from '@relay/db';
-import { aiHealthNodes, aiNodeShapes } from './ai-health.js';
+import { aiHealthNodes, aiNodeShapes } from '../lib/ai-health.js';
 import { fail, ok, type Result } from './result.js';
 
 export interface AiHealthRepositories {

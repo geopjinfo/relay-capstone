@@ -4,15 +4,12 @@ import { describe, expect, it } from 'vitest';
 
 const SERVICES = join(import.meta.dirname, '..', '..', '..', 'apps', 'api', 'src', 'services');
 
-// Helpers in services/ without the -service suffix (D-2628). Most call a service, a logger or a
-// repository, so lib/ can't hold them. account-email-templates, recovery-plan and workspace-key
-// are pure and move to lib/ once the open PRs editing them land. The list only shrinks.
+// Helpers in services/ without the -service suffix (D-2628, D-2726). Each calls a service, a
+// logger or an I/O port, or is result.ts, so lib/ can't hold them. The list only shrinks.
 // Lower it as entries leave; never raise it.
-const HELPERS_CAP = 18;
+const HELPERS_CAP = 14;
 
 const HELPERS = [
-  'account-email-templates.ts',
-  'ai-health.ts',
   'audit.ts',
   'auth-audit.ts',
   'child-run-router.ts',
@@ -23,12 +20,10 @@ const HELPERS = [
   'operator-ai-key.ts',
   'plan-gate.ts',
   'provider-connection-audit.ts',
-  'recovery-plan.ts',
   'rerun-preview.ts',
   'result.ts',
   'signup-guard.ts',
   'webhook-deriver.ts',
-  'workspace-key.ts',
 ];
 
 describe('api services folder', () => {

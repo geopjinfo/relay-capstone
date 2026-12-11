@@ -8,7 +8,7 @@ import type {
   EmailOutboxRepository,
   UnitOfWork,
 } from '@relay/db';
-import { renderAccountEmail } from './account-email-templates.js';
+import { renderAccountEmail } from '../lib/account-email-templates.js';
 import { authSource, NO_TRAIL, type AuthTrail } from './auth-audit.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';

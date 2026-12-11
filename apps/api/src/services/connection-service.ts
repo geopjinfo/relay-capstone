@@ -21,7 +21,7 @@ import {
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
-import { workspaceDataKey } from './workspace-key.js';
+import { workspaceDataKey } from '../lib/workspace-key.js';
 import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 export type ConnectionSummaryView = ConnectionSummary;

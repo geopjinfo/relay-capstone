@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Four more pure helpers moved from `apps/api/src/services/` to `lib/` (`account-email-templates`, `recovery-plan`, `workspace-key`, `ai-health`) with their unit tests, and the services-naming cap drops from 18 to 14 (REQ-650, D-2726; backend audit follow-up list of 2026-12-11). No behaviour change.
 - Console shared parts (REQ-795, D-2606..D-2608): `Meter` wraps the native meter for quota and time-left bars, `Badge` holds the tone labels, and `EmptyState` gains a `compact` form for in-panel empties; guards keep `<meter>` and tone maps in one place.
 
 - Failed-run recovery (#428, REQ-582, D-2683): a send that may have landed is cleared only by a checked-first lookup (REQ-481); there is no acknowledgement path. Recorded as a decision, no behaviour change.

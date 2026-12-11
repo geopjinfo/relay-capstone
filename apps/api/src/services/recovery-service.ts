@@ -12,7 +12,12 @@ import type { AuditSource } from '../lib/audit-source.js';
 import { startRunTrace } from '../observability/tracing.js';
 import { recordAudit } from './audit.js';
 import { deriveRecoveryImpact } from '../lib/recovery-impact.js';
-import { ORG_SUSPENDED, PAYMENT_OVERDUE, planRecovery, recoveryRefusal } from './recovery-plan.js';
+import {
+  ORG_SUSPENDED,
+  PAYMENT_OVERDUE,
+  planRecovery,
+  recoveryRefusal,
+} from '../lib/recovery-plan.js';
 import { jobQueueRules } from '../lib/concurrency-key.js';
 import { planAdmits, type PlanRepositories } from './plan-gate.js';
 import type { ServiceFailure } from './result.js';

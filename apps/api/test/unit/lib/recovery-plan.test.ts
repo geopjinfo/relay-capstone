@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { isCheckedFirst } from '@relay/contract';
 import { loadCatalog, loadCatalogs, type WorkflowDefinition } from '@relay/engine';
 import { describe, expect, it } from 'vitest';
-import { planRecovery, type RecoveryStep } from '../../../src/services/recovery-plan.js';
+import { planRecovery, type RecoveryStep } from '../../../src/lib/recovery-plan.js';
 
 const catalog = loadCatalog(
   JSON.parse(

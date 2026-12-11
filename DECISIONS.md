@@ -8564,3 +8564,8 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Why:** a stream whose client stalls can spend one idle window on the failing write and another on the error event that follows before it settles, so the hold has to outlive both or the sweeper can expire it first. Strictly more than twice leaves room for the settle itself.
 - **Trade-off:** a deployment that set a grace of 30 s or less with the default idle now fails at startup until it raises the grace or lowers the idle limit. Holds on unsettled streams are kept 15 s longer by default.
 
+## D-2726 The last pure helpers leave the api's services folder
+- **Date:** 2026-12-11
+- **Context:** D-2628 left `account-email-templates`, `recovery-plan` and `workspace-key` in `apps/api/src/services/` until the open PRs editing them landed; they have. The backend audit follow-up list asked for them and any other pure helper the services-naming list still counts.
+- **Decision:** Those three and `ai-health` (it imports only `@relay/contract` and `@relay/db` types and `@relay/engine`, and only computes) moved to `lib/` with their unit tests, and `HELPERS_CAP` dropped from 18 to 14. `workspace-key` drives a repository port, but D-2628 named it and it imports only types, so lib's lint rows accept it. `audit`, `auth-audit` and `signup-guard` also import only types, but they write through a repository or a rate-limit port and call out to the captcha, so they stay as service-layer helpers with the rest.
+- **Trade-offs:** Moving `audit` too would touch 68 importers for a file that is a write, not a pure helper; the list keeps it visible instead.

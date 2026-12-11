@@ -10,7 +10,7 @@ import type {
 } from '@relay/db';
 import { passwordContextWord, type PasswordHasher } from '../lib/password.js';
 import { accountTokens, type ResendPolicy } from './account-token-service.js';
-import { renderAccountEmail } from './account-email-templates.js';
+import { renderAccountEmail } from '../lib/account-email-templates.js';
 import { recordAudit } from './audit.js';
 import { authSource, NO_TRAIL, type AuthTrail } from './auth-audit.js';
 import { SSO_REQUIRED } from './login-service.js';

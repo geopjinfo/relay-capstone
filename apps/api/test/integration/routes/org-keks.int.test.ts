@@ -15,7 +15,7 @@ import {
 } from '@relay/db';
 import { SecretsUnavailableError } from '@relay/engine';
 import { rewrapWorkspaceKeys } from '../../../src/services/secret-rewrap-service.js';
-import { workspaceDataKey } from '../../../src/services/workspace-key.js';
+import { workspaceDataKey } from '../../../src/lib/workspace-key.js';
 import { AUTH, startApi } from '../../support/api-harness.js';
 
 // REQ-763 part two: an org can have its own KEK. Its workspaces' data keys are wrapped under it,

@@ -26,7 +26,7 @@ import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
-import { workspaceDataKey, type KeyChange } from './workspace-key.js';
+import { workspaceDataKey, type KeyChange } from '../lib/workspace-key.js';
 import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
 /** Views controllers see; they never import the db package. */

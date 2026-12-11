@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderAccountEmail } from '../../../src/services/account-email-templates.js';
+import { renderAccountEmail } from '../../../src/lib/account-email-templates.js';
 
 const TOKEN = 'A'.repeat(43);
 const opts = { publicUrl: 'https://relay.example', product: 'Relay' };

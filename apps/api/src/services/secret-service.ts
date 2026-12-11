@@ -8,7 +8,7 @@ import type {
 import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
-import { workspaceDataKey } from './workspace-key.js';
+import { workspaceDataKey } from '../lib/workspace-key.js';
 import { fail, ok, type Result } from './result.js';
 import { workspaceOf, type WorkspaceRef } from '../tenancy/request-tenant.js';
 
