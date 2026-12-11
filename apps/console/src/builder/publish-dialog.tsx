@@ -10,6 +10,7 @@ import { Narration } from '../narrator/narration.js';
 import type { StepNames } from '@relay/contract/narrate';
 import { draftChanges } from './draft-changes.js';
 import { IdempotencySummary } from './idempotency-badge.js';
+import { estimatePublish } from './publish-estimate.js';
 import { PublishEstimate } from './publish-estimate-panel.js';
 import { usePublishCost } from './use-publish-cost.js';
 import { whereOf } from './issues-panel.js';
@@ -56,11 +57,12 @@ export function PublishDialog(props: {
   const saveDraft = useSaveDraft(workflowId);
   const publish = useVersionAction(workflowId);
   const boot = useBootFlags();
-  const cost = usePublishCost(
-    workflowId,
-    props.open,
-    definition.nodes.some((n) => n.type === 'ai'),
+  // Reachable AI steps only, as the estimate counts them: an AI node no path reaches costs nothing.
+  const aiSteps = useMemo(
+    () => (props.open ? estimatePublish(definition).aiSteps : 0),
+    [props.open, definition],
   );
+  const cost = usePublishCost(workflowId, props.open, aiSteps > 0);
   const handlerWrites = useUndoHandlerWrites();
   const undo = props.undoSave ?? null;
   // How far the handler got, by its content: a retry never creates it twice, and a definition

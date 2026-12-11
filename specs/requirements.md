@@ -2981,7 +2981,7 @@ Decision D-1485.
 - Publish validation stays structural: the dialog blocks only on publish's own errors, never on a warning or lint finding.
 
 ### REQ-373 Step and cost estimate at publish (v2 Should, G7b, size S)
-Depends on REQ-312, REQ-323 and, for cost, REQ-281. Decisions D-1751 and D-1936. Built in two parts: the step estimate, then a cost estimate from the REQ-281 cost ledger.
+Depends on REQ-312, REQ-323 and, for cost, REQ-281. Decisions D-1751, D-1936 and D-2748. Built in two parts: the step estimate, then a cost estimate from the REQ-281 cost ledger.
 
 Part one:
 - The publish dialog has a "The most one run can take" section, worked out from the definition on screen alone, before anything is saved or sent. It lists Steps, AI calls, Approvals, Delays and Caps.
@@ -2994,6 +2994,7 @@ Part two (D-1936):
 - Where the api books AI spend (production, `RELAY_COST_LEDGER` on) and the console is signed in, the section adds an "AI cost" line after AI calls. Elsewhere there is no line and no request. No api, engine or graded change: it reads `GET /stats/ai-spend/breakdown` for this workflow, over the 30 days before it reads, once per opening and only while the dialog is open on a definition with an AI step. A later opening never shows an earlier opening's answer while its own read is pending or after it failed.
 - Each AI step costs 2 calls (the call and its repair) at its own average priced call in that window, rounded up to a micro-dollar; a step with no priced call takes the workflow's average. Unpriced calls are left out of both averages. The line gives the dearest path's total ("About $0.004 at most, each call at this workflow's average booked call over the last 30 days."), per pass with "a loop repeats it" when a loop is reachable, and adds "Some AI steps have no price, so they add nothing." when one has none.
 - A workflow with no AI step shows "None."; with no priced call in the window, "Unknown: no priced AI call was booked for this workflow in the last 30 days."; a failed read says the ledger couldn't be read, and a pending one says it's reading.
+- Review follow-up (#898, D-2748): an opening while offline, whose read is paused until the console is back online, says it's reading rather than showing the last opening's price. Closing the dialog cancels a read still out, so the next opening sends its own read. The read goes out only when the estimate counts an AI step, so an AI step no path reaches, like a workflow with no AI step, makes no breakdown read.
 
 ### REQ-512 Edge semantics (v2 Must, G7b)
 - A condition's edges carry its branch names, or Yes and No (REQ-320, already built).
