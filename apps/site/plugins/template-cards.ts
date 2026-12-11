@@ -81,7 +81,7 @@ export function withTemplates(html: string, cards: readonly TemplateCard[]): str
   if (from < 0 || to < from) throw new Error('index.html has no template-showcase markers');
   const count = (team: Team | null): number =>
     team === null ? cards.length : cards.filter((c) => c.team === team).length;
-  // Hidden until the script wires it: without JavaScript every card shows and nothing is dead.
+  // Hidden until the script wires them: without JavaScript every card shows, with no dead control or empty line.
   const filter = [
     '<div class="template-filter" role="group" aria-label="Show templates for" hidden>',
     `<button type="button" aria-pressed="true" data-team="">All (${String(count(null))})</button>`,
@@ -90,7 +90,7 @@ export function withTemplates(html: string, cards: readonly TemplateCard[]): str
         `<button type="button" aria-pressed="false" data-team="${t}">${TEAM_LABEL[t]} (${String(count(t))})</button>`,
     ),
     '</div>',
-    '<p class="template-status" aria-live="polite"></p>',
+    '<p class="template-status" aria-live="polite" hidden></p>',
   ].join('');
   const body = `${filter}<ul class="template-grid">${cards.map((c) => c.html).join('')}</ul>`;
   return `${html.slice(0, from + START.length)}${body}${html.slice(to)}`;
