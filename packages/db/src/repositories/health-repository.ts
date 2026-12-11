@@ -1,5 +1,5 @@
-import { isJsonObject } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
+import { isJsonObject } from '@relay/engine';
 import type { Database } from '../schema/tables.js';
 
 /** A live worker as System health shows it; a lease holder from before the guard has no version. */

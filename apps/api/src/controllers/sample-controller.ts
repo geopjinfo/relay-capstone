@@ -8,6 +8,7 @@ import type {
   SampleUpdateRequest,
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
+import { isJsonObject } from '../lib/json-object.js';
 import { planWarningHeader } from '../services/plan-gate.js';
 import type {
   SampleService,
@@ -46,14 +47,10 @@ function toSummary(r: SampleSummaryRow): SampleSummary {
   };
 }
 
-// Controllers may import engine types only, so the shared isJsonObject is out of reach here.
-const isStoredObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
 // Stored through the contract's object check, so anything else is a hand edit; show it as empty.
 const toSample = (r: SampleRow): Sample => ({
   ...toSummary(r),
-  data: isStoredObject(r.data) ? r.data : {},
+  data: isJsonObject(r.data) ? r.data : {},
 });
 
 const answer = <T, B>(

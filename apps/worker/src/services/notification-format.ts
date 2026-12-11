@@ -1,4 +1,3 @@
-import { isJsonObject } from '@relay/engine';
 import {
   AI_DRIFT_EVENT_TYPE,
   AI_ENUM_DRIFT_EVENT_TYPE,
@@ -10,6 +9,7 @@ import {
   teamsPendingCard,
 } from '@relay/contract';
 import type { ClaimedDelivery } from '@relay/db';
+import { isJsonObject } from '@relay/engine';
 
 type Kind = ClaimedDelivery['kind'];
 

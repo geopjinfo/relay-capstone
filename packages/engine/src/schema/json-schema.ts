@@ -1,7 +1,7 @@
-import { isJsonObject } from '../json-object.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import type { ErrorObject, ValidateFunction } from 'ajv';
 import addFormats, { type FormatName } from 'ajv-formats';
+import { isJsonObject } from '../json-object.js';
 
 /** Ajv for draft 2020-12, shared by the publish check and the AI node so both read a schema the same way. */
 export function createAjv(

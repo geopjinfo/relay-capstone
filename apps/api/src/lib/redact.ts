@@ -1,6 +1,5 @@
-import { isJsonObject } from '@relay/engine';
 import { CREDENTIAL_HEADER, REDACTED, type RedactedDefinition } from '@relay/contract';
-import type { WorkflowDefinition } from '@relay/engine';
+import { isJsonObject, type WorkflowDefinition } from '@relay/engine';
 
 type NodeDef = WorkflowDefinition['nodes'][number];
 

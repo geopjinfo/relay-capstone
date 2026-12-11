@@ -1,6 +1,6 @@
-import { isJsonObject } from '@relay/engine';
 import { newWebhookSecret } from '@relay/clients';
 import { readFileSync } from 'node:fs';
+import { isJsonObject } from '@relay/engine';
 
 /**
  * The showcases the demo overlay seeds with RELAY_SEED_DEMO=showcase (REQ-509 part two, D-1712), as

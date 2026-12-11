@@ -1,5 +1,5 @@
-import { isJsonObject } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
+import { isJsonObject } from '@relay/engine';
 import type { Database } from '../schema/tables.js';
 import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 

@@ -36,6 +36,26 @@ const ALLOWED_ELSEWHERE: Readonly<Record<string, readonly string[]>> = {
     'apps/api/src/services/ai-request-service.ts',
   ],
 };
+// The two files that may spell out the object guard; every other file imports it.
+const GUARD_HOMES = new Set([
+  'packages/engine/src/json-object.ts',
+  'packages/contract/src/json-object.ts',
+]);
+// Files that keep an object check of this exact shape, each with why.
+const BODY_ALLOWED: Readonly<Record<string, string>> = {
+  'apps/api/src/lib/approval-receipt.ts': 'part of a stricter plain-object (prototype) check',
+  'apps/api/src/lib/catalog-schema.ts': 'inline narrowing of a schema property, not a named guard',
+  'apps/api/src/services/integration-service.ts': 'isSchema also accepts booleans and narrows Json',
+  'apps/api/src/services/workspace-template-service.ts':
+    'inline narrowing of redacted params; one check adds a key-count test',
+  'packages/engine/src/executors/http-request-params.ts':
+    'inline narrowing of two params, not a named guard',
+  'packages/clients/src/ai/openai-compatible-provider.ts':
+    'isSchema narrows to JsonSchema; clients may not import the engine',
+};
+// The guard body under any name: the same identifier tested three times.
+const GUARD_BODY =
+  /typeof\s+(\w+)\s*===\s*'object'\s*&&\s*\1\s*!==\s*null\s*&&\s*!Array\.isArray\(\s*\1\s*\)/;
 // Where `demo-approver` still belongs: it names who decided an approval, not who wrote a version.
 const DEMO_APPROVER_FILES = new Set([
   'apps/api/src/services/approval-service.ts',
@@ -80,6 +100,14 @@ describe('backend reuse', () => {
         problems.push(`${name} was replaced but is defined in ${files.join(', ')}`);
     }
     expect(problems).toEqual([]);
+  });
+
+  it('REQ-790: no file spells out the object guard body outside its two homes', () => {
+    const offenders = FILES.filter(
+      (file) =>
+        GUARD_BODY.test(file.text) && !GUARD_HOMES.has(file.rel) && !(file.rel in BODY_ALLOWED),
+    ).map((file) => file.rel);
+    expect(offenders).toEqual([]);
   });
 
   it('REQ-790: demo-token authorship has one spelling', () => {

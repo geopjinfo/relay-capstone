@@ -1,4 +1,3 @@
-import { isJsonObject } from '@relay/engine';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -10,6 +9,7 @@ import {
   PRODUCTION_ONLY_ERROR_CODES,
   SESSION_COOKIE,
 } from '@relay/contract';
+import { isJsonObject } from '@relay/engine';
 import type { RelayFastify } from './app.js';
 import {
   ERROR_DESCRIPTIONS,

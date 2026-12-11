@@ -1,5 +1,5 @@
-import { isJsonObject } from '../json-object.js';
 import type { ValidateFunction } from 'ajv';
+import { isJsonObject } from '../json-object.js';
 import type { StepType } from '../catalog/catalog.js';
 import { DomainError } from '../errors.js';
 import { keyFor } from '../idempotency/key-for.js';

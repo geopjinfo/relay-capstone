@@ -1,6 +1,5 @@
-import { isJsonObject } from '@relay/engine';
 import type { DiffChange } from '@relay/contract';
-import type { WorkflowDefinition } from '@relay/engine';
+import { isJsonObject, type WorkflowDefinition } from '@relay/engine';
 import { canonicalJson } from './canonical-json.js';
 import { redactDefinition } from './redact.js';
 
