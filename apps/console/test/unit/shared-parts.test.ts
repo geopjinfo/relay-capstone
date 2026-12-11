@@ -158,3 +158,30 @@ describe('file size (REQ-795)', () => {
     }
   });
 });
+
+// These maps colour things that are not labels (metric text, callout rules, result boxes).
+const TONE_WAIVED = new Set([
+  'components/run-callouts.tsx',
+  'components/spark.tsx',
+  'routes/try/chaos-panel.tsx',
+]);
+
+describe('badges and meters (REQ-795)', () => {
+  it('REQ-795: native meters live only in components/meter.tsx', () => {
+    expect(copies(/<meter\b/, 'components/meter.tsx')).toEqual([]);
+  });
+
+  it('REQ-795: tone maps live only in components/badge.tsx', () => {
+    const local = copies(/\bconst TONE\b/, 'components/badge.tsx').filter(
+      (path) => !TONE_WAIVED.has(path),
+    );
+    expect(local).toEqual([]);
+  });
+
+  it('REQ-795: the tone waiver list only names files that still need it', () => {
+    for (const path of TONE_WAIVED) {
+      const file = files.find((f) => f.path === path);
+      expect(file?.text ?? '', path).toMatch(/\bconst TONE\b/);
+    }
+  });
+});

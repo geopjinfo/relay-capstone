@@ -1,6 +1,7 @@
 import { useState, type JSX, type SubmitEvent } from 'react';
 import { hrefFor } from '../app/router.js';
 import { Button } from '../components/button.js';
+import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
@@ -45,7 +46,7 @@ export function KnowledgeBases(props: { canEdit: boolean }): JSX.Element {
           <ErrorBanner error={list.error} onRetry={() => void list.refetch()} />
         </div>
       ) : list.data.knowledge_bases.length === 0 ? (
-        <p className={`m-0 text-fg-muted ${PANEL_PAD}`}>No knowledge base yet.</p>
+        <EmptyState compact title="No knowledge base yet." />
       ) : (
         <ul className={PANEL_LIST} role="list">
           {list.data.knowledge_bases.map((base) => (
