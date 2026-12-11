@@ -4934,6 +4934,12 @@ Part three, capture safeguards (D-2470, D-2471):
 - `PUT /ai/capture` takes `retention_days` from 1 to 30 and answers 400 `invalid_request` above that. The gateway's own limit stays 90, and the default stays 7 days. A setting already above 30 is read as it is.
 - Capture stays one switch for the default workspace (D-910). A workspace connection's calls are never captured, and other workspaces get 404. Capture for each workspace would need its own gateway migration, so it is left as a follow-up.
 
+Part four, the console (D-2472):
+
+- On `#/ai/requests`, owners and admins see a Prompt capture panel that says whether capture is on and for how long text is kept. It reads `GET /ai/capture` and nothing else. Editors, viewers and token tabs see no panel and never call `/ai/capture` or the content route. An admin outside the default workspace (404) sees the plain log with no error.
+- Turning capture on asks for confirmation first. The dialog says what is kept, for how long, that emails, phone numbers and card numbers are masked, and that each read is audited. Backing out sends nothing. Retention is 7, 14 or 30 days, and a stored value above that shows as itself. While capture is off a retention change waits for the turn-on. While it is on, a change and Turn off each send one `PUT /ai/capture`. A refused change shows the api's error and leaves the shown setting as it was.
+- Where the panel shows, each row has a Show prompt button. The call's text is read on that click, once, and never before it or from a cache. It shows each message with its role, and the answer. Hide prompt drops the text from the page. A 404 says no prompt was stored for that call because capture was off or the text expired. Any other failure shows the api's error.
+
 ### REQ-427 Gateway test suite and drills (v2 Must, G8, size M)
 
 Evidence that the gateway keeps provider keys secret, holds its limits under load and keeps a step effectively once when a provider or the gateway dies. Everything runs in `pnpm ci:local` on the production profile, against stub providers on loopback, so no real provider key is needed. Dependencies REQ-411..REQ-419. Decisions D-1646 onward. Built in four parts; the REQ is done when all four have landed.

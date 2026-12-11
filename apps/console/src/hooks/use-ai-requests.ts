@@ -1,7 +1,19 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
-import type { AiRequestEntry, AiRequestList } from '@relay/contract';
+import { useEffect, useRef, useState } from 'react';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  AiCaptureUpdate,
+  AiRequestContent,
+  AiRequestEntry,
+  AiRequestList,
+} from '@relay/contract';
 import { useApi } from '../api/api-context.js';
-import { listAiRequests } from '../api/ai-requests.js';
+import { ApiError } from '../api/api-fetch.js';
+import {
+  getAiCapture,
+  getAiRequestContent,
+  listAiRequests,
+  setAiCapture,
+} from '../api/ai-requests.js';
 import { queryKeys } from './query-keys.js';
 
 export interface AiRequestHistory {
@@ -43,4 +55,77 @@ export function useAiRequests(params: URLSearchParams): AiRequestHistory {
       if (!pages.isFetchingNextPage) void pages.fetchNextPage();
     },
   };
+}
+
+/**
+ * The gateway's capture setting (REQ-424), read only for owners and admins: anyone else gets a
+ * 403, and a workspace other than the default a 404, so neither is retried.
+ */
+export function useAiCapture(enabled: boolean) {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.aiCapture(),
+    queryFn: ({ signal }) => getAiCapture(client, signal),
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Changes capture and keeps the page on the gateway's answer, not on what was asked. */
+export function useSetAiCapture() {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (change: AiCaptureUpdate) => setAiCapture(client, change),
+    onSuccess: (res) => {
+      queryClient.setQueryData(queryKeys.aiCapture(), res.after);
+    },
+  });
+}
+
+export type ContentState =
+  | { kind: 'loading' }
+  | { kind: 'missing' }
+  | { kind: 'failed'; error: unknown }
+  | { kind: 'shown'; content: AiRequestContent };
+
+/**
+ * A row's stored text, read on its "Show prompt" click and dropped on "Hide prompt" (REQ-424).
+ * The read starts in the click, never in an effect, so each audited read is one an admin asked for.
+ */
+export function useCallContent(requestId: string) {
+  const { client } = useApi();
+  const [state, setState] = useState<ContentState | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      controller.current?.abort();
+    },
+    [],
+  );
+  const show = (): void => {
+    const c = new AbortController();
+    controller.current = c;
+    setState({ kind: 'loading' });
+    getAiRequestContent(client, requestId, c.signal).then(
+      (content) => {
+        if (!c.signal.aborted) setState({ kind: 'shown', content });
+      },
+      (error: unknown) => {
+        if (c.signal.aborted) return;
+        setState(
+          error instanceof ApiError && error.status === 404
+            ? { kind: 'missing' }
+            : { kind: 'failed', error },
+        );
+      },
+    );
+  };
+  const hide = (): void => {
+    controller.current?.abort();
+    controller.current = null;
+    setState(null);
+  };
+  return { state, show, hide };
 }
