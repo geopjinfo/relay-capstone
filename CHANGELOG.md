@@ -21,6 +21,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Evals confusion matrices now fade non-zero counts in largest first, while zero cells and reduced-motion views show at once (REQ-283, D-2383).
 
 ### Added
+- `pnpm drill:one-org-restore` exports one org, damages it while another org keeps working, restores it with `org:import --replace` and checks both orgs row for row (REQ-782 part two, D-2504).
 - `pnpm --filter @relay/api org:import -- --in <file> [--replace]` loads an org's bundle as a new org or over itself in one transaction, checks every key and the checksum before commit, and lands the org suspended (REQ-769 part two, D-2503).
 - `pnpm --filter @relay/api org:export -- --org <id> --out <file>` writes one org's data to a checked JSON Lines bundle from one snapshot, with no passwords, sessions or unsealed secrets (REQ-769 part one, D-2502).
 - `GET /stats/workflows?hourly=true` adds each workflow's runs and failures per hour of the window, for the workflows list's 24 hour bars (REQ-250).

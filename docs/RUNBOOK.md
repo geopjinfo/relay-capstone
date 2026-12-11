@@ -2354,7 +2354,9 @@ To cut one person off at once, do what Local login says for leaving: `UPDATE use
 
 ### Backups and restore with many orgs
 
-Nothing changes in what to run: `pnpm db:backup` dumps the whole database, every org included, and `pnpm db:restore` brings every org back together (Backup and restore, Point-in-time recovery). `pnpm drill:two-org-restore` checks both with two orgs and that `relay_api` still sees only the workspace it names after the restore; run it after any change to the backup scripts, the roles or the policies.
+Nothing changes in what to run: `pnpm db:backup` dumps the whole database, every org included, and `pnpm db:restore` brings every org back together (Backup and restore, Point-in-time recovery). `pnpm drill:two-org-restore` checks both with two orgs and that `relay_api` still sees only the workspace it names after the restore; run it after any change to the backup scripts, the roles or the policies. `pnpm drill:one-org-restore` checks the one-org path: export, damage, `org:import --replace`, and the other org untouched; run it after any migration that adds a tenant table or changes `ORG_EXPORT_INCLUDED`.
+
+One-org drill on 2026-12-11 (REQ-782 part two, `pnpm drill:one-org-restore`): org A's 2 runs, steps and approvals came back from a 9 KB bundle with every count and row hash equal to the export, a workflow added after the export was gone, org B kept its 3 runs including one written after A's export, A stayed suspended with an `org_imported` row, and `relay_api` saw one workspace at a time. Export took 3.6 s and import 2.1 s, both including a cold tool start.
 
 - A restore rolls **every** org back to the same moment. Tell every tenant, not only the one that asked.
 - One org can be restored alone from its export with `org-import --replace` (Import or restore an org); the whole-database restore still rolls every org back together.
