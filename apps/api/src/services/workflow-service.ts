@@ -1033,6 +1033,7 @@ export function createWorkflowService(deps: {
           ...lintDefinition(definition, {
             catalog,
             extension: deps.extension ?? null,
+            httpRequestParams: deps.connections === true,
             ...(deps.outputFields === undefined ? {} : { outputFields: deps.outputFields }),
           }),
           ...unprotectedSends(
