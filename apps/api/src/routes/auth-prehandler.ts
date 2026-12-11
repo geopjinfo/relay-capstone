@@ -14,7 +14,7 @@ import {
   type SessionVerifier,
 } from '../lib/session-token.js';
 import type { RateLimiter } from '../lib/rate-limiter.js';
-import { sendRateLimited } from './rate-limit-hooks.js';
+import { admitSession, sendRateLimited } from './rate-limit-hooks.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import {
   decide,
@@ -321,11 +321,7 @@ async function sessionAuth(
   // in one bucket per user however many sessions they open. Single mode's sessions belong to the
   // install's own people and stay unlimited.
   if (multi && rateLimiter !== null) {
-    const rate = await rateLimiter.check('session', found.userId);
-    if (!rate.allowed) {
-      events?.record(req, 'rate_limited', { reason: 'session' });
-      return sendRateLimited(reply, rate.retryAfterSeconds);
-    }
+    if (!(await admitSession(rateLimiter, events, req, reply, found.userId))) return;
   }
   if (!csrfHeaderOk(req)) {
     // req.log already carries user_id.

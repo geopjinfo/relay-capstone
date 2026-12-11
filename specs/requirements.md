@@ -5514,6 +5514,7 @@ Decision D-2111. Closes the signed-in half of ASVS V2.4.1 in multi mode; queue a
 - Over the limit is 429 `rate_limited` with `Retry-After` and `Cache-Control: no-store`, a `rate_limited` security event with reason `session`, and `relay_rate_limited_total{scope="session"}`.
 - Single mode is unchanged: sessions there are not limited (REQ-260). The demo token stays unlimited; multi mode refuses it (REQ-701). With `RELAY_RATE_LIMITS` off nothing is counted.
 - The graded OpenAPI document doesn't change; the production document's `rate_limited` row names the limit.
+- Session-cookie routes outside the platform group (org, org access, org SSO settings, account, access, provider linking) count against the same bucket, through one shared check (D-2625).
 
 Follow-up (D-2327):
 - `GET /auth/session` is not counted. The console asks it once when a tab opens, and a 429 there would show the API-token prompt instead of the console, so a user over the limit would never see the 429 that names the limit and its `Retry-After`. Not counting it, the console opens signed in and the user meets the 429 on its first data call. Each call reads the session and the user's role and writes nothing.
