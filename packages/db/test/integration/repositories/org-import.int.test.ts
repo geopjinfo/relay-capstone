@@ -298,3 +298,150 @@ describe('org restore with replace (REQ-769, REQ-782)', () => {
     }
   });
 });
+
+/** Edits one table's rows of a bundle and re-signs it, keeping the header's counts right. */
+function withRows(
+  all: readonly string[],
+  table: string,
+  edit: (rows: Record<string, unknown>[]) => Record<string, unknown>[],
+): string[] {
+  const header = Header.parse(JSON.parse(all[0] ?? '{}'));
+  const body = all.slice(1, -1);
+  const mine = (l: string) => l.startsWith(`{"t":"${table}",`);
+  const first = body.findIndex(mine);
+  const rows = edit(body.filter(mine).map((l) => RowLine.parse(JSON.parse(l)).r));
+  const others = body.filter((l) => !mine(l));
+  const at = first < 0 ? others.length : first;
+  const tables = header.tables.some((t) => t.name === table)
+    ? header.tables.map((t) => (t.name === table ? { ...t, rows: rows.length } : t))
+    : [...header.tables, { name: table, rows: rows.length }];
+  return resign([
+    JSON.stringify({ ...header, tables }),
+    ...others.slice(0, at),
+    ...rows.map((r) => JSON.stringify({ t: table, r })),
+    ...others.slice(at),
+    all.at(-1) ?? '',
+  ]);
+}
+
+describe('org import refuses a bundle that reaches outside its org (REQ-769)', () => {
+  it('REQ-769: a table an export never writes, or a blank line, is refused', async () => {
+    const other = await createTestDatabase();
+    try {
+      await expect(
+        load(
+          other,
+          withRows(lines, 'org_billing', () => []),
+        ),
+      ).rejects.toThrow(/doesn't import/);
+      const blank = [...lines.slice(0, 2), '', ...lines.slice(2)];
+      await expect(load(other, blank)).rejects.toThrow(/blank line/);
+      expect(
+        await count(other, 'SELECT count(*) FROM organizations WHERE id = $1', [tenants.a.orgId]),
+      ).toBe(0);
+    } finally {
+      await other.drop();
+    }
+  });
+
+  it("REQ-769: a row placed in another org's workspace or pointing at its rows is refused", async () => {
+    const db = await createTestDatabase();
+    try {
+      const seeded = await seedTwoTenants(db.pool, { a: 'fresh' });
+      const saved = await bundleOf(db, seeded.a.orgId);
+      await db.pool.query(
+        `INSERT INTO org_suspensions (org_id, reason, suspended_by) VALUES ($1, 'restore', 'test')`,
+        [seeded.a.orgId],
+      );
+      const otherB = await contentOf(db, seeded.b.orgId);
+      const moved = withRows(saved, 'workflows', (rows) =>
+        rows.map((r) => ({
+          ...r,
+          workspace_id: seeded.b.workspaceId,
+          ...('org_id' in r ? { org_id: seeded.b.orgId } : {}),
+        })),
+      );
+      await expect(load(db, moved, 'replace')).rejects.toThrow(/another org|not this org's/);
+      const pointed = withRows(saved, 'runs', (rows) =>
+        rows.map((r) => ({ ...r, workflow_id: seeded.b.workflowId })),
+      );
+      await expect(load(db, pointed, 'replace')).rejects.toThrow(/points at a workflows row/);
+      const slugB = (
+        await db.pool.query<{ slug: string }>('SELECT slug FROM organizations WHERE id = $1', [
+          seeded.b.orgId,
+        ])
+      ).rows[0]?.slug;
+      const redirect = withRows(saved, 'slug_redirects', (rows) => [
+        ...rows,
+        {
+          org_id: seeded.a.orgId,
+          kind: 'org',
+          old_slug: slugB,
+          target_workspace: null,
+          expires_at: '2999-01-01T00:00:00+00:00',
+        },
+      ]);
+      await expect(load(db, redirect, 'replace')).rejects.toThrow(/another org's address/);
+      const renamed = withRows(saved, 'users', (rows) =>
+        rows.map((r) => ({ ...r, email: `someone-else-${String(r.id)}@example.test` })),
+      );
+      await expect(load(db, renamed, 'replace')).rejects.toThrow(/another email/);
+      expect(await contentOf(db, seeded.b.orgId)).toEqual(otherB);
+      expect(
+        await count(db, 'SELECT count(*) FROM runs WHERE workspace_id = $1', [
+          seeded.a.workspaceId,
+        ]),
+      ).toBeGreaterThan(0);
+    } finally {
+      await db.drop();
+    }
+  });
+
+  it('REQ-769: a step mid-dispatch that claims evidence is refused', async () => {
+    const other = await createTestDatabase();
+    try {
+      const faked = withRows(lines, 'steps', (rows) =>
+        rows.map((r, i) =>
+          i === 0
+            ? {
+                ...r,
+                status: 'dispatching',
+                idempotency_key: `${String(r.run_id)}:${String(r.step_seq)}`,
+                dispatch_state: 'no_effect',
+              }
+            : r,
+        ),
+      );
+      await expect(load(other, faked)).rejects.toThrow(/dispatching step/);
+    } finally {
+      await other.drop();
+    }
+  });
+
+  it('REQ-769: replace never lowers a fencing token this install already handed out', async () => {
+    const db = await createTestDatabase();
+    try {
+      const seeded = await seedTwoTenants(db.pool, { a: 'fresh' });
+      await db.pool.query(
+        `INSERT INTO jobs (run_id, workspace_id, state, lease_version) VALUES ($1, $2, 'ready', 50)
+         ON CONFLICT (run_id) DO UPDATE SET state = 'ready', lease_version = 50`,
+        [seeded.a.runId, seeded.a.workspaceId],
+      );
+      const saved = await bundleOf(db, seeded.a.orgId);
+      // Claims after the export moved the token on.
+      await db.pool.query('UPDATE jobs SET lease_version = 70 WHERE run_id = $1', [seeded.a.runId]);
+      await db.pool.query(
+        `INSERT INTO org_suspensions (org_id, reason, suspended_by) VALUES ($1, 'restore', 'test')`,
+        [seeded.a.orgId],
+      );
+      await load(db, saved, 'replace');
+      const job = await db.pool.query<{ version: string; state: string }>(
+        'SELECT lease_version::text AS version, state FROM jobs WHERE run_id = $1',
+        [seeded.a.runId],
+      );
+      expect(job.rows).toEqual([{ version: '71', state: 'ready' }]);
+    } finally {
+      await db.drop();
+    }
+  });
+});

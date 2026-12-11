@@ -4,7 +4,6 @@ import { z } from 'zod';
 import {
   catalogTables,
   foreignKeys,
-  ORG_EXPORT_EXCLUDED,
   ORG_EXPORT_INCLUDED,
   ORG_EXPORT_USER_COLUMNS,
   PARAMS,
@@ -158,9 +157,11 @@ async function loadRows(
   db: pg.ClientBase,
   plan: TablePlan,
   rows: readonly string[],
+  orgId: string,
 ): Promise<void> {
   if (rows.length === 0) return;
   const name = q(plan.table.name);
+  await checkConfined(db, plan.table, `[${rows.join(',')}]`, orgId);
   const select = plan.insert.map((c) => {
     const hit = plan.remapped.find((r) => r.column === c);
     return hit === undefined
@@ -168,6 +169,22 @@ async function loadRows(
       : `(SELECT m.new_id FROM pg_temp.org_import_ids m
            WHERE m.tbl = '${hit.parent}' AND m.old_id = r.${q(c)})`;
   });
+  for (const r of plan.remapped) {
+    // A row pointing at a parent the bundle didn't carry would load with a null key.
+    const missing = await db.query(
+      `SELECT 1 FROM jsonb_populate_recordset(NULL::${name}, $1::jsonb) r
+        WHERE r.${q(r.column)} IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM pg_temp.org_import_ids m
+                           WHERE m.tbl = $2 AND m.old_id = r.${q(r.column)})
+        LIMIT 1`,
+      [`[${rows.join(',')}]`, r.parent],
+    );
+    if ((missing.rowCount ?? 0) > 0) {
+      throw new OrgImportError(
+        `${plan.table.name}.${r.column} points at a ${r.parent} row the bundle doesn't have`,
+      );
+    }
+  }
   const cols = plan.insert.map(q).join(', ');
   const users = plan.table.name === 'users' ? ' ON CONFLICT (id) DO NOTHING' : '';
   if (plan.identity !== null && plan.remapParent) {
@@ -199,8 +216,140 @@ async function loadRows(
   );
 }
 
+// The export never writes a blank line, and every line counts toward the checksum, so a blank
+// one means the file was edited.
+/**
+ * Refuses a row that belongs to another org: its org key must be the bundle's org, and each
+ * workspace it names is noted and checked against the org's workspaces once all rows are in.
+ */
+async function checkConfined(
+  db: pg.ClientBase,
+  table: CatalogTable,
+  rows: string,
+  orgId: string,
+): Promise<void> {
+  const from = `jsonb_populate_recordset(NULL::${q(table.name)}, $1::jsonb) r`;
+  if (table.name === 'users') {
+    // A user already here is reused only when it is the same person: same id, same email.
+    const clash = await db.query<{ id: string }>(
+      `SELECT r.id FROM ${from} JOIN users u ON u.id = r.id
+        WHERE lower(u.email) IS DISTINCT FROM lower(r.email) LIMIT 1`,
+      [rows],
+    );
+    if (clash.rows[0] !== undefined) {
+      throw new OrgImportError(`user ${clash.rows[0].id} is here with another email`);
+    }
+    return;
+  }
+  if (table.name === 'organizations') {
+    const other = await db.query(`SELECT 1 FROM ${from} WHERE r.id IS DISTINCT FROM $2`, [
+      rows,
+      orgId,
+    ]);
+    if ((other.rowCount ?? 0) > 0) throw new OrgImportError('bundle has a row for another org');
+    return;
+  }
+  if (table.hasOrgId) {
+    // Where a row has both keys, a null org key is allowed only beside a workspace key.
+    const orphan = table.hasWorkspaceId ? ' AND r.workspace_id IS NULL' : '';
+    const other = await db.query(
+      `SELECT 1 FROM ${from}
+        WHERE r.org_id IS DISTINCT FROM $2 AND (r.org_id IS NOT NULL${orphan}) LIMIT 1`,
+      [rows, orgId],
+    );
+    const nulls = table.hasWorkspaceId
+      ? { rowCount: 0 }
+      : await db.query(`SELECT 1 FROM ${from} WHERE r.org_id IS NULL LIMIT 1`, [rows]);
+    if ((other.rowCount ?? 0) > 0 || (nulls.rowCount ?? 0) > 0) {
+      throw new OrgImportError(`bundle has a ${table.name} row of another org`);
+    }
+  }
+  if (table.hasWorkspaceId) {
+    await db.query(
+      `INSERT INTO pg_temp.org_import_workspaces (id)
+       SELECT DISTINCT r.workspace_id FROM ${from} WHERE r.workspace_id IS NOT NULL
+       ON CONFLICT DO NOTHING`,
+      [rows],
+    );
+  }
+}
+
+/**
+ * The checks the triggers that were off would have made on a row-by-row load, and that a hand
+ * edited bundle could break: every workspace a row names is the org's own, the project tree
+ * has no loop and nests at most five deep, every workflow has its project and slug, and no
+ * step mid-dispatch carries evidence.
+ */
+async function checkInvariants(db: pg.ClientBase, orgId: string): Promise<void> {
+  const stray = await db.query<{ id: string }>(
+    `SELECT s.id FROM pg_temp.org_import_workspaces s
+      WHERE NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = s.id AND w.org_id = $1) LIMIT 1`,
+    [orgId],
+  );
+  if (stray.rows[0] !== undefined) {
+    throw new OrgImportError(`bundle has rows in workspace ${stray.rows[0].id}, not this org's`);
+  }
+  const tree = await db.query(
+    `WITH RECURSIVE up (id, workspace_id, parent_id, depth, path) AS (
+       SELECT p.id, p.workspace_id, p.parent_id, 1, ARRAY[p.id]
+         FROM projects p JOIN workspaces w ON w.id = p.workspace_id AND w.org_id = $1
+       UNION ALL
+       SELECT up.id, up.workspace_id, p.parent_id, up.depth + 1, up.path || p.id
+         FROM up JOIN projects p ON p.id = up.parent_id AND p.workspace_id = up.workspace_id
+        WHERE up.depth <= 5 AND NOT p.id = ANY(up.path))
+     SELECT 1 FROM up
+      WHERE up.depth > 5
+         OR (up.parent_id IS NOT NULL AND up.parent_id = ANY(up.path))
+      LIMIT 1`,
+    [orgId],
+  );
+  if ((tree.rowCount ?? 0) > 0) {
+    throw new OrgImportError('bundle projects loop or nest more than five deep');
+  }
+  const workflows = await db.query(
+    `SELECT 1 FROM workflows f JOIN workspaces w ON w.id = f.workspace_id AND w.org_id = $1
+      WHERE f.project_id IS NULL OR f.slug IS NULL LIMIT 1`,
+    [orgId],
+  );
+  if ((workflows.rowCount ?? 0) > 0) {
+    throw new OrgImportError('bundle has a workflow without its project or slug');
+  }
+  // A step mid-dispatch can't arrive already proven to have had no effect: that evidence is
+  // only ever recorded by the worker that dispatched it.
+  const dispatch = await db.query(
+    `SELECT 1 FROM steps s JOIN runs r ON r.id = s.run_id
+       JOIN workspaces w ON w.id = r.workspace_id AND w.org_id = $1
+      WHERE s.status = 'dispatching' AND s.dispatch_state IS DISTINCT FROM 'pending'
+        AND s.dispatch_state IS DISTINCT FROM 'unknown'
+      LIMIT 1`,
+    [orgId],
+  );
+  if ((dispatch.rowCount ?? 0) > 0) {
+    throw new OrgImportError('bundle has a dispatching step with recorded evidence');
+  }
+  // Another org's address can't be claimed through an old name of this one.
+  const redirect = await db.query<{ old_slug: string }>(
+    `SELECT r.old_slug FROM slug_redirects r
+      WHERE r.org_id = $1 AND r.kind = 'org' AND r.expires_at > now()
+        AND (EXISTS (SELECT 1 FROM organizations o WHERE o.slug = r.old_slug AND o.id <> $1)
+          OR EXISTS (SELECT 1 FROM slug_redirects x
+                      WHERE x.kind = 'org' AND x.old_slug = r.old_slug AND x.org_id <> $1
+                        AND x.expires_at > now()))
+      LIMIT 1`,
+    [orgId],
+  );
+  if (redirect.rows[0] !== undefined) {
+    throw new OrgImportError(
+      `bundle redirects ${redirect.rows[0].old_slug}, another org's address`,
+    );
+  }
+}
+
 async function* bundleLines(lines: AsyncIterable<string>): AsyncGenerator<string> {
-  for await (const line of lines) if (line !== '') yield line;
+  for await (const line of lines) {
+    if (line === '') throw new OrgImportError('bundle has a blank line');
+    yield line;
+  }
 }
 
 /**
@@ -251,6 +400,14 @@ export async function importOrgBundle(
         `bundle is from migration ${header.migration}; this install is at ${migration.rows[0]?.name ?? 'none'}`,
       );
     }
+    // On a replace, lock order jobs -> runs (D-037): hold the org's jobs so no claim or lease
+    // starts on a row this import is about to delete, and keep each fencing token so it only
+    // ever goes up. A fresh import has none.
+    await client.query(
+      `CREATE TEMP TABLE org_import_leases ON COMMIT DROP AS
+         SELECT run_id, lease_version FROM jobs WHERE org_id = $1 AND $2 ORDER BY run_id FOR UPDATE`,
+      [orgId, options.mode === 'replace'],
+    );
     const exists = await client.query<{ suspended: boolean; leased: number }>(
       `SELECT EXISTS (SELECT 1 FROM org_suspensions s WHERE s.org_id = o.id) AS suspended,
               (SELECT count(*)::int FROM jobs j WHERE j.org_id = o.id AND j.state = 'leased') AS leased
@@ -281,12 +438,10 @@ export async function importOrgBundle(
 
     const catalog = await catalogTables(client);
     const known = new Set(catalog.map((t) => t.name));
-    const decided = new Set([...ORG_EXPORT_INCLUDED, ...ORG_EXPORT_EXCLUDED.map((e) => e.name)]);
+    // Only what an export writes: an excluded table holds the install's own state.
+    const accepted = new Set(['organizations', 'users', ...ORG_EXPORT_INCLUDED]);
     for (const name of declared.keys()) {
-      if (
-        !known.has(name) ||
-        (name !== 'organizations' && name !== 'users' && !decided.has(name))
-      ) {
+      if (!known.has(name) || !accepted.has(name)) {
         throw new OrgImportError(`bundle has table ${name}, which this install doesn't import`);
       }
     }
@@ -306,16 +461,21 @@ export async function importOrgBundle(
     await client.query(
       'CREATE TEMP TABLE org_import_ids (tbl text, old_id bigint, new_id bigint, PRIMARY KEY (tbl, old_id)) ON COMMIT DROP',
     );
+    await client.query(
+      'CREATE TEMP TABLE org_import_workspaces (id text PRIMARY KEY) ON COMMIT DROP',
+    );
 
     const workspaceIds = async (): Promise<string[]> =>
       (
         await client.query<{ id: string }>('SELECT id FROM workspaces WHERE org_id = $1', [orgId])
       ).rows.map((r) => r.id);
 
+    let oldWorkspaces: string[] = [];
     if (options.mode === 'replace') {
       // Every row of the org except what the install keeps. Foreign keys are off, so the
       // order doesn't matter, and they are checked once the bundle is in.
       const ws = await workspaceIds();
+      oldWorkspaces = ws;
       for (const table of catalog) {
         if (!(table.hasOrgId || table.hasWorkspaceId)) continue;
         if (ORG_IMPORT_REPLACE_KEEPS.includes(table.name)) continue;
@@ -337,7 +497,7 @@ export async function importOrgBundle(
       if (plan !== null && pending.length > 0) {
         // A replace keeps the install's own audit trail, so the bundle's copy of it is skipped.
         if (!(options.mode === 'replace' && plan.table.name === 'audit_events')) {
-          await loadRows(client, plan, pending);
+          await loadRows(client, plan, pending, orgId);
         }
       }
       pending = [];
@@ -404,18 +564,28 @@ export async function importOrgBundle(
       [orgId],
     );
     const ws = await workspaceIds();
-    // A user's last workspace may be one the replace removed and the bundle didn't bring back.
+    await checkInvariants(client, orgId);
+    if (options.mode === 'replace' && oldWorkspaces.length > 0) {
+      // A member's last workspace may be one the replace removed and the bundle didn't bring back.
+      await client.query(
+        `UPDATE users u SET last_workspace_id = NULL
+          WHERE u.last_workspace_id = ANY($1::text[])
+            AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = u.last_workspace_id)`,
+        [oldWorkspaces],
+      );
+    }
+    // Leases held on the source install mean nothing here; the next lease fences them out. On a
+    // replace a token never drops below what this install already handed out for that run.
     await client.query(
-      `UPDATE users u SET last_workspace_id = NULL
-        WHERE last_workspace_id IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = u.last_workspace_id)`,
-    );
-    // Leases held on the source install mean nothing here; the next lease fences them out.
-    await client.query(
-      `UPDATE jobs SET state = 'ready', lease_owner = NULL, lease_expires_at = NULL,
-              lease_version = lease_version + 1
-        WHERE org_id = $1 AND state = 'leased'`,
-      [orgId],
+      `UPDATE jobs j SET state = CASE WHEN j.state = 'leased' THEN 'ready' ELSE j.state END,
+              lease_owner = NULL, lease_expires_at = NULL,
+              lease_version = GREATEST(j.lease_version, coalesce(
+                (SELECT l.lease_version FROM pg_temp.org_import_leases l WHERE l.run_id = j.run_id),
+                -1)) + 1
+        WHERE j.org_id = $1
+          AND (j.state = 'leased' OR ($2 AND EXISTS (
+                SELECT 1 FROM pg_temp.org_import_leases l WHERE l.run_id = j.run_id)))`,
+      [orgId, options.mode === 'replace'],
     );
     await client.query(
       'INSERT INTO org_claim_marks (org_id) VALUES ($1) ON CONFLICT (org_id) DO NOTHING',
@@ -433,12 +603,22 @@ export async function importOrgBundle(
       if (child === undefined || !(child.hasOrgId || child.hasWorkspaceId)) continue;
       const notNull = fk.childColumns.map((c) => `c.${q(c)} IS NOT NULL`).join(' AND ');
       const match = fk.childColumns
-        .map((c, i) => `p.${q(fk.parentColumns[i] ?? '')} = c.${q(c)}`)
+        .map((c, i) => `pt.${q(fk.parentColumns[i] ?? '')} = c.${q(c)}`)
         .join(' AND ');
+      // A tenant parent must be this org's own row; a shared parent (a user, a price) is held
+      // so nothing deletes it before this commits.
+      const parent = byName.get(fk.parent);
+      const scope =
+        fk.parent === 'organizations'
+          ? ' AND pt.id = (SELECT org FROM p)'
+          : parent !== undefined && (parent.hasOrgId || parent.hasWorkspaceId)
+            ? ` AND ${tenantFilter(parent, 'pt')}`
+            : '';
+      const lock = scope === '' ? ' FOR KEY SHARE' : '';
       const broken = await client.query(
         `${PARAMS} SELECT 1 FROM ${q(fk.child)} c
           WHERE ${tenantFilter(child, 'c')} AND ${notNull}
-            AND NOT EXISTS (SELECT 1 FROM ${q(fk.parent)} p WHERE ${match})
+            AND NOT EXISTS (SELECT 1 FROM ${q(fk.parent)} pt WHERE ${match}${scope}${lock})
           LIMIT 1`,
         [orgId, ws, []],
       );
