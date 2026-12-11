@@ -323,6 +323,18 @@ describe('gateway: streaming (REQ-523)', () => {
     expect(log.rows[0]).toMatchObject({ errorCode: 'client_closed' });
   });
 
+  it('REQ-523: a provider break while the client has stopped reading still closes the socket', async () => {
+    const { gateway, meter, log } = setup(
+      [{ events: [delta('one')], breakWith: 'unavailable' }],
+      fakeMeter(),
+      { ...CONFIG, streamIdleMs: 50 },
+    );
+    const writes = await pipe(await gateway.chat(request()), { stallAfter: 1 });
+    expect(writes.closed).toBe(1);
+    expect(meter.settles).toHaveLength(1);
+    expect(log.rows[0]).toMatchObject({ errorCode: 'upstream_unavailable' });
+  });
+
   it('REQ-523: a gateway bug mid-stream sends an error event, settles and logs once, then surfaces', async () => {
     const bug = new TypeError('boom');
     const { gateway, meter, log } = setup(

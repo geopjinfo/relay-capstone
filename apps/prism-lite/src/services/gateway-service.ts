@@ -1368,8 +1368,14 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       }
     };
     const send = sender(sink);
-    const errorEvent = (code: string, message: string) =>
-      send(sse(JSON.stringify({ error: { code, message } }), 'error')).catch(() => undefined);
+    const errorEvent = async (code: string, message: string) => {
+      try {
+        await send(sse(JSON.stringify({ error: { code, message } }), 'error'));
+      } catch (err) {
+        // A client that stopped reading must still be dropped; any other write failure is moot.
+        if (err instanceof ClientStalled) stalled = true;
+      }
+    };
     const onAbort = () => {
       open.cancel();
     };
