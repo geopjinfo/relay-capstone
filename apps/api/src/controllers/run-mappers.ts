@@ -99,17 +99,16 @@ function toStepError(raw: unknown): Step['error'] {
   };
 }
 
-/** A trace step without its payloads (REQ-227). */
+/** Required on every mapper so each caller chooses; graded schemas reject REQ-581 fields. */
 interface ResponseProfile {
   readonly production: boolean;
 }
 
-const gradedProfile: ResponseProfile = { production: false };
-
+/** A trace step without its payloads (REQ-227). */
 function toStepSummary(
   s: StepView,
   approvalId: string | null,
-  profile: ResponseProfile = gradedProfile,
+  profile: ResponseProfile,
 ): StepSummary {
   return {
     ...(profile.production && s.carriedFrom !== undefined
@@ -137,11 +136,7 @@ function toStepSummary(
   };
 }
 
-export function toStep(
-  s: StepView,
-  approvalId: string | null,
-  profile: ResponseProfile = gradedProfile,
-): Step {
+export function toStep(s: StepView, approvalId: string | null, profile: ResponseProfile): Step {
   const stored = storedAttempts.parse(s.attempts ?? null) ?? [];
   const calls = stored.filter((a): a is CallAttempt => a.kind !== 'input_guard');
   // Each attempt records its own verdict; the step shows the latest one (REQ-499).
@@ -166,7 +161,7 @@ export function toStep(
   };
 }
 
-function runHeader(t: RunTrace, profile: ResponseProfile = gradedProfile): Omit<Run, 'steps'> {
+function runHeader(t: RunTrace, profile: ResponseProfile): Omit<Run, 'steps'> {
   const { run } = t;
   return {
     run_id: run.id,
@@ -196,7 +191,9 @@ function runHeader(t: RunTrace, profile: ResponseProfile = gradedProfile): Omit<
     ...(run.rerunOf == null ? {} : { rerun_of: run.rerunOf }),
     ...(run.failureOf == null ? {} : { failure_of: run.failureOf }),
     ...(profile.production && run.recoveryOf != null ? { recovery_of: run.recoveryOf } : {}),
-    ...(t.recoveryChildId === undefined ? {} : { recovery_child_id: t.recoveryChildId }),
+    ...(profile.production && t.recoveryChildId !== undefined
+      ? { recovery_child_id: t.recoveryChildId }
+      : {}),
     ...(t.parentRun === undefined
       ? {}
       : { parent_run: { run_id: t.parentRun.runId, step_seq: t.parentRun.stepSeq } }),
@@ -224,7 +221,7 @@ function runHeader(t: RunTrace, profile: ResponseProfile = gradedProfile): Omit<
   };
 }
 
-export function toRun(t: RunTrace, profile: ResponseProfile = gradedProfile): Run {
+export function toRun(t: RunTrace, profile: ResponseProfile): Run {
   return {
     ...runHeader(t, profile),
     steps: t.steps.map((s) => toStep(s, t.approvalBySeq.get(s.stepSeq) ?? null, profile)),
@@ -232,7 +229,7 @@ export function toRun(t: RunTrace, profile: ResponseProfile = gradedProfile): Ru
 }
 
 /** `?steps=summary`: the same run, its steps without input, output and attempts (REQ-227). */
-export function toRunOverview(t: RunTrace, profile: ResponseProfile = gradedProfile): RunOverview {
+export function toRunOverview(t: RunTrace, profile: ResponseProfile): RunOverview {
   return {
     ...runHeader(t, profile),
     steps: t.steps.map((s) => toStepSummary(s, t.approvalBySeq.get(s.stepSeq) ?? null, profile)),
