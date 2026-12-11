@@ -146,22 +146,26 @@ describe('ai budget hold repository', () => {
               ('was-dearer', now() - interval '2 days', 40000000, 40000000, 'test'),
               ('was-dearer', now() - interval '1 day', 0, 0, 'test')`,
     );
-    await budget('workspace', '', 1_000);
-    const lease = await claimed();
-    expect((await hold(lease)).outcome).toEqual({ kind: 'held', holdMicros: '500' });
-    // 300 prompt tokens at $3 and 200 completion tokens at $5 a million.
-    expect((await hold(lease, req({ routed: true }))).outcome).toMatchObject({
-      kind: 'exceeded',
-      scope: 'workspace',
-      holdMicros: '1900',
-    });
-    await db.pool.query('DELETE FROM ai_budgets');
-    await budget('workspace', '', 2_000);
-    expect((await hold(lease, req({ routed: true }))).outcome).toEqual({
-      kind: 'held',
-      holdMicros: '1900',
-    });
-    expect(await holds()).toEqual([{ run_id: lease.runId, hold_micros: '1900' }]);
+    try {
+      await budget('workspace', '', 1_000);
+      const lease = await claimed();
+      expect((await hold(lease)).outcome).toEqual({ kind: 'held', holdMicros: '500' });
+      // 300 prompt tokens at $3 and 200 completion tokens at $5 a million.
+      expect((await hold(lease, req({ routed: true }))).outcome).toMatchObject({
+        kind: 'exceeded',
+        scope: 'workspace',
+        holdMicros: '1900',
+      });
+      await db.pool.query('DELETE FROM ai_budgets');
+      await budget('workspace', '', 2_000);
+      expect((await hold(lease, req({ routed: true }))).outcome).toEqual({
+        kind: 'held',
+        holdMicros: '1900',
+      });
+      expect(await holds()).toEqual([{ run_id: lease.runId, hold_micros: '1900' }]);
+    } finally {
+      await db.pool.query(`DELETE FROM ai_prices WHERE model IN ('dear-model', 'was-dearer')`);
+    }
   });
 
   it('REQ-416, REQ-417: a routed attempt never holds less than its own model', async () => {
