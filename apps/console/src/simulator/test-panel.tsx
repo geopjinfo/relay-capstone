@@ -29,9 +29,9 @@ import {
 } from './simulation.js';
 import { caseFromRun, sendingNodes, TEST_CASE_NAME } from './test-case-draft.js';
 import { useStoredTestData, useTestCalls } from './use-test-data.js';
+import { FIELD_CODE } from '../components/field.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
-const FIELD = 'rounded-control border px-2 py-1 font-mono text-xs';
 const NO_AI: AiSetting = { custom: false, answerText: '{}', malformedOnce: false };
 
 export interface SimulationResult {
@@ -104,7 +104,7 @@ function AiChoice(props: {
             onChange={(e) => {
               onChange({ ...value, answerText: e.target.value });
             }}
-            className={FIELD}
+            className={FIELD_CODE}
           />
         </label>
       )}
@@ -425,7 +425,7 @@ export function TestPanel(props: {
           onChange={(e) => {
             setSettings((s) => ({ ...s, triggerText: e.target.value }));
           }}
-          className={FIELD}
+          className={FIELD_CODE}
         />
       </label>
       {storeId !== null && (stored.query.data?.triggers.length ?? 0) > 0 && (

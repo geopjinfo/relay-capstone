@@ -11,11 +11,10 @@ import {
 } from './call-operation.js';
 import { useIntegration, useIntegrations } from '../hooks/use-integrations.js';
 import { useFetchOperation, usePinnedOperation } from './use-operations.js';
+import { FIELD_INPUT } from '../components/field.js';
 
 // The picker reopens often while a step is edited; a minute-old list is fresh enough.
 const PICKER_READ = { staleTime: 60_000 } as const;
-
-const INPUT = 'w-full rounded-control border px-2 py-1';
 
 /** The params a call_operation step pins, drawn by the picker instead of plain fields. */
 export const PIN_PARAMS: ReadonlySet<string> = new Set([
@@ -170,7 +169,7 @@ export function OperationPicker(props: {
             onChange={(e) => {
               setChosen(e.target.value);
             }}
-            className={INPUT}
+            className={FIELD_INPUT}
           >
             <option value="">Choose…</option>
             {integrations.map((i) => (
@@ -198,7 +197,7 @@ export function OperationPicker(props: {
             onChange={(e) => {
               setQuery(e.target.value);
             }}
-            className={INPUT}
+            className={FIELD_INPUT}
           />
           <p className="m-0 text-xs text-fg-muted" aria-live="polite">
             {results.length === 0
