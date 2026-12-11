@@ -111,7 +111,7 @@ const screens: Screen[] = [
   // Signed-in pages that were not in the first pass (REQ-256, issue #297).
   // Not yet here: template use, /describe, /ai/usage, /ai/requests, the signed-in sample run and
   // org members never reach their loaded state in this harness (flags or data it doesn't set up).
-  // TODO(#1226): seed what they need and add them.
+  // TODO(REQ-256): seed the flags and data they need and add them, see #1226.
   { path: '/templates', heading: 'Templates', ready: 'main article' },
   { path: '/integrations', heading: 'Integrations', ready: '#integrations-catalog' },
   {
