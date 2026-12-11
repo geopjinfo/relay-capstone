@@ -8060,3 +8060,9 @@ Schedules list every published schedule in one table, as the preview does, inste
 Appearance gets a page head and one panel of rows. The preview draws each choice as a segmented button group; the console keeps its selects, because the choices are saved and announced per select (SavedMark), Shift+D and other tabs update them, and the keyboard tests and the browser theme test drive them as selects. The panel is titled "On this device" because the choices live in this browser's storage, not on the account as the preview says.
 
 The setup wizard becomes a centred card whose top row is the numbered step list, as in the preview. Each step still reads "Step N of 4: name" to screen readers; the number is visible and the rest of that phrase is visually hidden.
+
+## D-2484 Signed-out pages take the app preview's split frame
+- **Date:** 2026-12-11
+- **Decision:** Sign-in, sign-up, verify, reset and invite use the preview auth frame: a Relay brand and centred form column on the left, and a hidden-below-lg decorative live-trace refund run on the right. The shared access layout keeps the existing headings, labels and focus handoff; reset keeps its step strip.
+- **Why:** George asked for every console screen to be ported to the app preview.
+- **Trade-off:** the art is static and hidden on phones, so the small-screen pages stay focused on the form instead of adding a 300 px decorative band.

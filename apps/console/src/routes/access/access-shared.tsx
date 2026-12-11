@@ -2,13 +2,29 @@ import type { EmailTokenError } from '@relay/contract';
 import { MIN_PASSWORD_LENGTH } from '@relay/contract/tenancy-rules';
 import { useEffect, useId, useRef, type JSX, type ReactNode, type Ref } from 'react';
 import { ApiError } from '../../api/api-fetch.js';
+import { TraceMark } from '../../components/trace-mark.js';
+import { AuthArt } from './auth-art.js';
 
 /**
  * The signed-out pages share the sign-in page's narrow column and one heading. When a step
  * swaps the page (sent, confirmed, joined), focus moves to the new heading so a screen reader
  * reads where the user now is instead of staying on a button that is gone.
  */
-export function AccessLayout(props: { title: string; children: ReactNode }): JSX.Element {
+export function AuthBrand(): JSX.Element {
+  return (
+    <a href="#/sign-in" className="inline-flex items-center gap-2.5 text-fg no-underline">
+      <TraceMark size={28} />
+      <span className="text-lg font-semibold tracking-tight">relay</span>
+      <span aria-hidden="true" className="inline-block h-3.5 w-[7px] bg-accent" />
+    </a>
+  );
+}
+
+export function AccessLayout(props: {
+  title: string;
+  children: ReactNode;
+  signupArt?: boolean;
+}): JSX.Element {
   const heading = useRef<HTMLHeadingElement>(null);
   const shown = useRef<string | null>(null);
   useEffect(() => {
@@ -16,11 +32,24 @@ export function AccessLayout(props: { title: string; children: ReactNode }): JSX
     shown.current = props.title;
   }, [props.title]);
   return (
-    <main className="mx-auto grid max-w-[28rem] gap-4 px-4 py-8">
-      <h1 ref={heading} tabIndex={-1} className="outline-none">
-        {props.title}
-      </h1>
-      {props.children}
+    <main
+      data-auth-shell="access"
+      className="grid min-h-dvh bg-bg text-fg lg:grid-cols-[minmax(360px,1fr)_minmax(0,1.25fr)]"
+    >
+      <section className="flex min-h-dvh flex-col bg-surface px-8 py-8 sm:px-[clamp(1.5rem,5vw,4.5rem)]">
+        <AuthBrand />
+        <div data-auth-content className="my-auto grid w-full max-w-[23.75rem] gap-[18px] py-8">
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className="m-0 text-[28px] leading-[34px] font-semibold tracking-tight outline-none"
+          >
+            {props.title}
+          </h1>
+          {props.children}
+        </div>
+      </section>
+      <AuthArt signup={props.signupArt === true} />
     </main>
   );
 }
@@ -49,7 +78,7 @@ export function StepStrip(props: { step: 1 | 2 | 3 }): JSX.Element {
         <li
           key={name}
           aria-current={index + 1 === props.step ? 'step' : undefined}
-          className={`block h-[3px] rounded-full ${index < props.step ? 'bg-accent' : 'bg-border'}`}
+          className={`block h-[3px] rounded-control ${index < props.step ? 'bg-accent' : 'bg-border'}`}
         >
           <span className="sr-only">
             Step {index + 1} of 3: {name}
@@ -95,6 +124,7 @@ export function Field({
       <input
         ref={ref}
         id={id}
+        className="w-full"
         type={props.type ?? 'text'}
         autoComplete={props.autoComplete}
         required
