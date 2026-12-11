@@ -73,8 +73,9 @@ describe('builder panes (D-1981)', () => {
       level: 1,
       name: `Builder: ${workflowFor(WF).name}`,
     });
-    const bar = title.closest<HTMLElement>('[data-builder-bar]');
-    if (bar === null) throw new Error('the title sits outside the builder bar');
+    // The title row sits in the shell's top bar (D-2364); the tools row stays the builder's.
+    const bar = screen.getByRole('banner');
+    expect(bar).toContainElement(title);
     expect(within(bar).getByRole('link', { name: 'Workflows' })).toHaveAttribute(
       'href',
       '#/workflows',
@@ -82,7 +83,9 @@ describe('builder panes (D-1981)', () => {
     const count = await within(bar).findByRole('button', { name: '1 to fix, 1 to check' });
     expect(within(bar).getByRole('button', { name: 'Publish…' })).toBeInTheDocument();
     // Undo, Redo and Commands sit in the bar's tools row, icon buttons named for screen readers.
-    const tools = within(bar).getByRole('toolbar', { name: 'Edit' });
+    const toolsRow = document.querySelector<HTMLElement>('[data-builder-bar]');
+    if (toolsRow === null) throw new Error('no builder bar');
+    const tools = within(toolsRow).getByRole('toolbar', { name: 'Edit' });
     for (const name of ['Undo', 'Redo', /Commands/, 'JSON']) {
       expect(within(tools).getByRole('button', { name })).toBeInTheDocument();
     }

@@ -26,7 +26,8 @@ afterEach(() => {
 
 const WF = 'wf_expense_approval';
 const LIST = '/workflows?limit=50';
-const ALL_STATS = '/stats/workflows';
+// The list asks for runs per hour too (D-2363).
+const ALL_STATS = '/stats/workflows?hourly=true';
 const ONE_STATS = `/stats/workflows?workflowId=${WF}`;
 const VERSIONS = `/workflows/${WF}/versions`;
 
@@ -107,6 +108,34 @@ describe('v2 workflows list (signed in)', () => {
     const sent = paths(calls).filter((p) => !p.includes('/auth/') && !p.includes('/ops/'));
     expect(sent.filter((p) => p === 'GET /events')).toEqual(['GET /events']);
     expect(sent.filter((p) => p !== 'GET /events')).toEqual([`GET ${LIST}`, `GET ${ALL_STATS}`]);
+  });
+
+  it('REQ-250: a row with runs per hour draws 24 bars, an hour with a failure in the danger ink', async () => {
+    allowRunEventStream();
+    const total = Array.from({ length: 24 }, (_, i) => (i % 6 === 0 ? 0 : i));
+    const failed = total.map((_, i) => (i === 20 ? 2 : 0));
+    renderSignedIn({
+      hash: '#/workflows',
+      routes: {
+        [`GET ${LIST}`]: () => json(200, page(seedIds)),
+        [`GET ${ALL_STATS}`]: () =>
+          json(200, stats([Object.assign(statsRow(WF), { hourly: { total, failed } })])),
+      },
+    });
+    const link = await screen.findByRole('link', { name: `10 runs of ${WF} in 24 hours` });
+    const cell = link.closest('td');
+    const bars = cell?.querySelector('svg[data-hour-bars]');
+    if (!bars) throw new Error('no bars');
+    expect(bars).toHaveAttribute('aria-hidden', 'true');
+    const rects = [...bars.querySelectorAll('rect')];
+    expect(rects).toHaveLength(24);
+    expect(rects[20]).toHaveClass('fill-danger-solid');
+    expect(rects[0]).toHaveClass('fill-border');
+    // The busiest hour fills the strip.
+    expect(rects[23]).toHaveAttribute('height', '16');
+    // A row without hours, or an api without the field, draws no strip.
+    const quiet = screen.getByRole('link', { name: '0 runs of wf_runaway in 24 hours' });
+    expect(quiet.closest('td')?.querySelector('svg[data-hour-bars]')).toBeNull();
   });
 
   it('REQ-250: the list reads as the app preview: count eyebrow, two actions, one titled panel', async () => {
