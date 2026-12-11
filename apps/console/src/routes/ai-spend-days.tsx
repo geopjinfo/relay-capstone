@@ -65,7 +65,7 @@ function Columns(props: {
       aria-hidden="true"
       data-spend-days=""
       viewBox={`0 0 ${String(W)} ${String(H)}`}
-      className={`w-full overflow-visible font-mono text-[10px] ${props.className}`}
+      className={`w-full overflow-visible font-mono text-2xs ${props.className}`}
     >
       {ticks.map((v) => (
         <g key={v}>

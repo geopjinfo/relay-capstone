@@ -92,8 +92,12 @@ describe('builder canvas', () => {
     // The nav column steps aside from md up; the wrapped mobile row stays, so a phone can leave.
     expect(screen.getByRole('navigation', { name: 'Main' }).parentElement).toHaveClass('md:hidden');
     expect(screen.getByRole('main')).not.toHaveClass('max-w-[90rem]');
-    const bar = title.closest<HTMLElement>('[data-builder-bar]');
-    if (bar === null) throw new Error('the title sits outside the builder bar');
+    // One bar, like the preview (D-2364): the title row joins the shell's top bar, beside who is
+    // signed in, and the bar shows no second page title.
+    const bar = screen.getByRole('banner');
+    expect(bar).toContainElement(title);
+    expect(bar.querySelector('[data-page-title]')).toBeNull();
+    expect(await within(bar).findByRole('button', { name: 'Ops' })).toBeInTheDocument();
     expect(within(bar).getByRole('link', { name: 'Back to the workflow' })).toHaveAttribute(
       'href',
       `#/workflows/${WF}`,
