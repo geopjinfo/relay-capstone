@@ -18,7 +18,7 @@ function sources(dir: string): string[] {
 }
 
 describe('token minting', () => {
-  it('REQ-650: api and worker mint tokens, secrets and PKCE challenges only through the helpers', () => {
+  it('REQ-790: api and worker mint tokens, secrets and PKCE challenges only through the helpers', () => {
     const offenders = [...sources('apps/api/src'), ...sources('apps/worker/src')]
       .filter((f) => !ALLOWED.includes(f))
       .filter((f) => {
