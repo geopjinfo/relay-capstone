@@ -121,6 +121,8 @@ export interface GatewayAdmin {
     workspaceId: string,
     change: Readonly<Record<string, unknown>>,
   ): Promise<GatewayAnswer>;
+  /** `DELETE /admin/capture` removes one workspace's row only at the given version (REQ-424). */
+  removeCapture(workspaceId: string, updatedAt: string): Promise<GatewayAnswer>;
   /** `GET /admin/requests/{id}/content`, only from the workspace's own bodies (REQ-424). */
   getContent(workspaceId: string, requestId: string): Promise<GatewayAnswer>;
 }
@@ -192,7 +194,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
   const base = s.adminUrl.endsWith('/') ? s.adminUrl : `${s.adminUrl}/`;
 
   async function call(
-    method: 'GET' | 'PUT',
+    method: 'DELETE' | 'GET' | 'PUT',
     url: URL,
     opts: { readonly body?: unknown; readonly lookup?: boolean } = {},
   ): Promise<GatewayAnswer> {
@@ -505,6 +507,11 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
     },
     setCapture(workspaceId, change) {
       return call('PUT', inWorkspace('admin/capture', workspaceId), { body: change });
+    },
+    removeCapture(workspaceId, updatedAt) {
+      const url = inWorkspace('admin/capture', workspaceId);
+      url.searchParams.set('updated_at', updatedAt);
+      return call('DELETE', url);
     },
     getContent(workspaceId, requestId) {
       const path = `admin/requests/${encodeURIComponent(requestId)}/content`;

@@ -8,6 +8,7 @@ import type { AuditRepository, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { GatewayAdmin, GatewayAnswer } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
+import { z } from 'zod';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -32,6 +33,8 @@ export interface AiCaptureService {
 const UNAVAILABLE = 'Internal error';
 
 type Shape<T> = { safeParse(v: unknown): { success: true; data: T } | { success: false } };
+
+const RemovedCapture = z.strictObject({ removed: z.boolean() });
 
 export function createAiCaptureService(deps: {
   readonly gateway: GatewayAdmin;
@@ -103,6 +106,27 @@ export function createAiCaptureService(deps: {
     if (!written) log.error('ai capture change unaudited');
   }
 
+  async function undoUnauditedFirstChange(workspaceId: string, updatedAt: string | null) {
+    if (updatedAt === null) {
+      log.error('ai capture change unaudited: the new row version was missing');
+      return;
+    }
+    const undo = await deps.gateway.removeCapture(workspaceId, updatedAt);
+    if (undo.kind === 'ok') {
+      const removed = RemovedCapture.safeParse(undo.body);
+      if (removed.success && removed.data.removed) {
+        log.warn('ai capture change undone: its audit row could not be written');
+        return;
+      }
+      log.error({ reason: 'not_removed' }, 'ai capture change unaudited');
+      return;
+    }
+    log.error(
+      { reason: undo.kind === 'unavailable' ? undo.reason : undo.kind },
+      'ai capture change unaudited',
+    );
+  }
+
   return {
     async get(workspaceId) {
       return read(await deps.gateway.getCapture(workspaceId), AiCapture, 'capture');
@@ -129,6 +153,11 @@ export function createAiCaptureService(deps: {
         },
       });
       if (written) return res;
+      // A first change must remove the row, including bodies captured under it.
+      if (before.updated_at === null) {
+        await undoUnauditedFirstChange(workspaceId, after.updated_at);
+        return fail('internal_error', UNAVAILABLE);
+      }
       // A change nobody can trace is worse than a failed one, so put the old value back.
       const undo = await deps.gateway.setCapture(workspaceId, {
         enabled: before.enabled,

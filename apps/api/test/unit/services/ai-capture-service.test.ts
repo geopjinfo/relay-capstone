@@ -16,6 +16,7 @@ const SOURCE: AuditSource = {
 const WS = 'ws_default';
 const ID = '0b9e4a52-1c3f-4d6e-9a2b-3c4d5e6f7a8b';
 const OFF = { enabled: false, retention_days: 7, updated_at: '2026-12-05T10:00:00.000000Z' };
+const FIRST_OFF = { enabled: false, retention_days: 7, updated_at: null };
 const ON = { enabled: true, retention_days: 7, updated_at: '2026-12-05T11:00:00.000000Z' };
 const CONTENT = {
   request_id: ID,
@@ -28,6 +29,7 @@ function harness(
   opts: {
     auditFails?: boolean;
     undo?: GatewayAnswer;
+    remove?: GatewayAnswer;
     /** What the first PUT answers; the change itself by default. */
     put?: GatewayAnswer;
     /** What a read of the setting answers. */
@@ -37,6 +39,7 @@ function harness(
   const asked: string[] = [];
   const scopes: string[] = [];
   const puts: Readonly<Record<string, unknown>>[] = [];
+  const removes: Array<readonly [string, string]> = [];
   const rows: NewAuditEvent[] = [];
   const lines: string[] = [];
   const gateway: GatewayAdmin = {
@@ -55,6 +58,11 @@ function harness(
       // The first put is the caller's change; a second one is the service putting it back.
       if (puts.length > 1) return Promise.resolve(opts.undo ?? { kind: 'ok', body: {} });
       return Promise.resolve(opts.put ?? { kind: 'ok', body: { before: OFF, after: ON } });
+    },
+    removeCapture(ws, updatedAt) {
+      scopes.push(`remove ${ws}`);
+      removes.push([ws, updatedAt]);
+      return Promise.resolve(opts.remove ?? { kind: 'ok', body: { removed: true } });
     },
     getContent: (ws, id) => {
       scopes.push(`content ${ws}`);
@@ -85,6 +93,7 @@ function harness(
   );
   return {
     puts,
+    removes,
     rows,
     lines,
     asked,
@@ -126,6 +135,41 @@ describe('AI capture service (REQ-424)', () => {
     const logged = h.lines.join('');
     expect(logged).toContain('ai audit row not written');
     expect(logged).toContain('ai capture change undone');
+  });
+
+  it('REQ-424: a first capture change whose audit row fails removes the new row', async () => {
+    const h = harness({
+      auditFails: true,
+      put: { kind: 'ok', body: { before: FIRST_OFF, after: ON } },
+    });
+    const res = await h.service.set(WS, { enabled: true }, SOURCE);
+    expect(res).toEqual({
+      ok: false,
+      error: { code: 'internal_error', message: 'Internal error' },
+    });
+    expect(h.puts).toEqual([{ enabled: true }]);
+    expect(h.removes).toEqual([[WS, ON.updated_at]]);
+    const logged = h.lines.join('');
+    expect(logged).toContain('ai audit row not written');
+    expect(logged).toContain('ai capture change undone: its audit row could not be written');
+  });
+
+  it('REQ-424: a failed removal of an unaudited first capture change is logged', async () => {
+    for (const remove of [
+      { kind: 'ok', body: { removed: false } },
+      { kind: 'unavailable', reason: 'status_500' },
+    ] satisfies GatewayAnswer[]) {
+      const h = harness({
+        auditFails: true,
+        put: { kind: 'ok', body: { before: FIRST_OFF, after: ON } },
+        remove,
+      });
+      const res = await h.service.set(WS, { enabled: true }, SOURCE);
+      expect(res).toMatchObject({ ok: false, error: { code: 'internal_error' } });
+      expect(h.puts).toEqual([{ enabled: true }]);
+      expect(h.removes).toEqual([[WS, ON.updated_at]]);
+      expect(h.lines.join('')).toContain('ai capture change unaudited');
+    }
   });
 
   it('REQ-424: a put-back the gateway refuses is logged as an unaudited change', async () => {
