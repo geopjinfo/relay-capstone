@@ -8571,6 +8571,7 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Why:** a stream whose client stalls can spend one idle window on the failing write and another on the error event that follows before it settles, so the hold has to outlive both or the sweeper can expire it first. Strictly more than twice leaves room for the settle itself.
 - **Trade-off:** a deployment that set a grace of 30 s or less with the default idle now fails at startup until it raises the grace or lowers the idle limit. Holds on unsettled streams are kept 15 s longer by default.
 
+
 ## D-2710 Per-org model routing is an operator setting on the worker, not an org setting
 - **Date:** 2026-12-11
 - **Context:** REQ-719 part three, issue #1234, D-2505. The demo org on the shared multi-mode stack needs the scripted model while every other org keeps the install's model, and `AI_BASE_URL` is one per worker.
