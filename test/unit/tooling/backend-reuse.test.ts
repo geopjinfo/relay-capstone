@@ -23,11 +23,13 @@ const SINGLE_SOURCE: Readonly<Record<string, string>> = {
 // Replaced by a shared helper: no file may define these again, outside ALLOWED_ELSEWHERE.
 const REMOVED = ['authorOf', 'isRecord', 'isPlainObject', 'isObject', 'canonical', 'UNAVAILABLE'];
 const ALLOWED_ELSEWHERE: Readonly<Record<string, readonly string[]>> = {
-  // narrate.ts ships in the console bundle and common.ts is the contract's root: neither may
-  // import the engine.
-  isJsonObject: ['packages/contract/src/common.ts', 'packages/contract/src/narrate.ts'],
-  // The agent executor's canonical returns a sorted value, not JSON text.
-  canonical: ['packages/engine/src/executors/agent.ts'],
+  // Browser entries may not import the engine, so the contract keeps one twin (D-2622).
+  isJsonObject: ['packages/contract/src/json-object.ts'],
+  // The agent executor's canonical returns a sorted value; recorded-provider's is a local value.
+  canonical: [
+    'packages/engine/src/executors/agent.ts',
+    'packages/clients/src/ai/recorded-provider.ts',
+  ],
   // TODO(D-2622): drop once the prompt-capture work lands; its branch edits these two files.
   UNAVAILABLE: [
     'apps/api/src/services/ai-capture-service.ts',
@@ -87,7 +89,7 @@ const FILES = DIRS.flatMap((dir) => sourceFiles(join(ROOT, dir))).map((path) => 
 
 function definersOf(name: string): string[] {
   const def = new RegExp(
-    `^(?:export\\s+)?(?:async\\s+)?(?:function\\s+${name}\\b|const\\s+${name}\\s*[=:])`,
+    `^\\s*(?:export\\s+)?(?:async\\s+)?(?:function\\s+${name}\\b|const\\s+${name}\\s*[=:])`,
     'm',
   );
   return FILES.filter((file) => def.test(file.text)).map((file) => file.rel);

@@ -1,14 +1,11 @@
 import { z } from 'zod';
+import { isJsonObject } from './json-object.js';
 
 /** RFC 3339 in UTC with a `Z`, milliseconds optional (REQ-081). */
 export const Timestamp = z.iso.datetime({ offset: false, local: false });
 
 /** Every duration on the wire is whole milliseconds in a field ending `_ms` (REQ-081). */
 export const DurationMs = z.int().nonnegative();
-
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /**
  * Any JSON object: params, trigger input, webhook bodies. Only ever data (D-008). Not z.record,

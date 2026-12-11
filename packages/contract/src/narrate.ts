@@ -1,3 +1,4 @@
+import { isJsonObject } from './json-object.js';
 import type { NodeDefinition, WorkflowDefinition } from './workflows.js';
 
 /** One line of a narration: a step (with its id), or where a path goes once it stops telling. */
@@ -101,10 +102,6 @@ function capped(items: readonly string[], max: number, last: 'and' | 'or'): stri
   const shown =
     items.length > max ? [...items.slice(0, max), `${String(items.length - max)} more`] : items;
   return list(shown, last);
-}
-
-function isJsonObject(v: unknown): v is Readonly<Record<string, unknown>> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 function aiFields(schema: unknown): string[] {
