@@ -1051,7 +1051,7 @@ describe('route scopes', () => {
     }
   });
 
-  it('REQ-411, REQ-424: prompt capture and call text stay with the default workspace once logs are per workspace', async () => {
+  it("REQ-411, REQ-424: a session's capture setting, change and call text are asked for in its own workspace only", async () => {
     const env = {
       RELAY_PROFILE: 'production',
       RELAY_LOCAL_LOGIN: 'true',
@@ -1083,7 +1083,10 @@ describe('route scopes', () => {
       kind: 'ok',
       body: { enabled: false, retention_days: 7, updated_at: '2026-12-05T10:00:00.000000Z' },
     });
-    const setCapture = vi.fn<GatewayAdmin['setCapture']>();
+    const view = { enabled: false, retention_days: 7, updated_at: null };
+    const setCapture = vi
+      .fn<GatewayAdmin['setCapture']>()
+      .mockResolvedValue({ kind: 'ok', body: { before: view, after: { ...view, enabled: true } } });
     const getContent = vi
       .fn<GatewayAdmin['getContent']>()
       .mockResolvedValue({ kind: 'ok', body: content });
@@ -1106,19 +1109,24 @@ describe('route scopes', () => {
         { method: 'GET' as const, url: `/ai/requests/${id}/content` },
       ]) {
         const res = await other.inject({ ...req, headers });
-        expect(res.statusCode, `${req.method} ${req.url}`).toBe(404);
-        expect(res.body).not.toContain('hi');
+        // The audit write has no database here; reaching the gateway is what this checks.
+        expect(res.statusCode, `${req.method} ${req.url}`).not.toBe(404);
       }
-      expect(getCapture).not.toHaveBeenCalled();
-      expect(setCapture).not.toHaveBeenCalled();
-      expect(getContent).not.toHaveBeenCalled();
+      expect(getCapture.mock.calls).toEqual([['ws_provider_test']]);
+      // The change, then its undo once the audit row can't be written: both in the same workspace.
+      expect(setCapture.mock.calls.map((c) => c[0])).toEqual([
+        'ws_provider_test',
+        'ws_provider_test',
+      ]);
+      expect(setCapture.mock.calls[0]?.[1]).toEqual({ enabled: true });
+      expect(getContent.mock.calls).toEqual([['ws_provider_test', id]]);
     } finally {
       await other.close();
     }
     const home = await platformRoutesFor(env, authFor('ws_default'), gateway);
     try {
       expect((await home.inject({ url: '/ai/capture', headers })).statusCode).toBe(200);
-      expect(getCapture).toHaveBeenCalledTimes(1);
+      expect(getCapture.mock.calls.at(-1)).toEqual(['ws_default']);
     } finally {
       await home.close();
     }

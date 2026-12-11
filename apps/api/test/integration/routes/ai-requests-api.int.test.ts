@@ -438,10 +438,14 @@ describe('AI capture and call content API (production, RELAY_AI_GATEWAY on)', ()
   beforeEach(() => {
     gw.calls.length = 0;
     gw.reply = (req, res) => {
-      const url = req.url ?? '';
-      if (url === '/admin/capture' && req.method === 'GET') json(res, 200, CAPTURE_OFF);
-      else if (url === '/admin/capture') json(res, 200, { before: CAPTURE_OFF, after: CAPTURE_ON });
-      else if (url === `/admin/requests/${CONTENT_ID}/content`) json(res, 200, CONTENT);
+      const url = new URL(req.url ?? '', 'http://gw');
+      // Capture is per workspace; a call that doesn't name one is a bug here, not a default.
+      if (url.searchParams.get('workspace_id') === null) json(res, 500, {});
+      else if (url.pathname === '/admin/capture' && req.method === 'GET')
+        json(res, 200, CAPTURE_OFF);
+      else if (url.pathname === '/admin/capture')
+        json(res, 200, { before: CAPTURE_OFF, after: CAPTURE_ON });
+      else if (url.pathname === `/admin/requests/${CONTENT_ID}/content`) json(res, 200, CONTENT);
       else json(res, 404, { error: { code: 'not_found', message: 'no stored content' } });
     };
   });
@@ -517,7 +521,7 @@ describe('AI capture and call content API (production, RELAY_AI_GATEWAY on)', ()
     expect(gw.calls).toEqual([
       expect.objectContaining({
         method: 'PUT',
-        url: '/admin/capture',
+        url: '/admin/capture?workspace_id=ws_default',
         authorization: `Bearer ${ADMIN_TOKEN}`,
         body: JSON.stringify({ enabled: true }),
       }),
@@ -525,7 +529,7 @@ describe('AI capture and call content API (production, RELAY_AI_GATEWAY on)', ()
     const rows = await auditRows('ai_capture_changed');
     expect(rows).toHaveLength(before + 1);
     expect(rows.at(-1)).toMatchObject({
-      target_id: 'default',
+      target_id: 'ws_default',
       summary: {
         before: { enabled: false, retention_days: 7 },
         after: { enabled: true, retention_days: 7 },
@@ -578,6 +582,15 @@ describe('AI capture and call content API (production, RELAY_AI_GATEWAY on)', ()
     });
     expect(res.statusCode, res.body).toBe(400);
     expect(gw.calls).toEqual([]);
+  });
+
+  it('REQ-424: a workspace that never changed capture reads as off with no change time', async () => {
+    gw.reply = (_req, res) => {
+      json(res, 200, { enabled: false, retention_days: 7, updated_at: null });
+    };
+    const read = await h.app.inject({ method: 'GET', url: '/ai/capture', headers: AUTH });
+    expect(read.statusCode, read.body).toBe(200);
+    expect(JSON.parse(read.body)).toEqual({ enabled: false, retention_days: 7, updated_at: null });
   });
 
   it('REQ-424: a content read returns the text uncached and records the read, never the text', async () => {

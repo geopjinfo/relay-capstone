@@ -114,12 +114,15 @@ export interface GatewayAdmin {
   mintRunKey(workspaceId: string): Promise<RunKeyAnswer>;
   /** `GET /admin/requests` with these query parameters (REQ-419). */
   listRequests(params: Readonly<Record<string, string>>): Promise<GatewayAnswer>;
-  /** `GET /admin/capture` (REQ-424). */
-  getCapture(): Promise<GatewayAnswer>;
-  /** `PUT /admin/capture`; answers the row before and after (REQ-424). */
-  setCapture(change: Readonly<Record<string, unknown>>): Promise<GatewayAnswer>;
-  /** `GET /admin/requests/{id}/content` (REQ-424). */
-  getContent(requestId: string): Promise<GatewayAnswer>;
+  /** `GET /admin/capture` for one workspace (REQ-424). */
+  getCapture(workspaceId: string): Promise<GatewayAnswer>;
+  /** `PUT /admin/capture` for one workspace; answers its row before and after (REQ-424). */
+  setCapture(
+    workspaceId: string,
+    change: Readonly<Record<string, unknown>>,
+  ): Promise<GatewayAnswer>;
+  /** `GET /admin/requests/{id}/content`, only from the workspace's own bodies (REQ-424). */
+  getContent(workspaceId: string, requestId: string): Promise<GatewayAnswer>;
 }
 
 // 200 rows of about 700 bytes each, with room; a bigger answer is a broken gateway. A stored
@@ -225,6 +228,13 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
     }
     return { kind: 'unavailable', reason: `status_${String(res.status)}` };
   }
+
+  // Capture is per workspace (REQ-424 part five); the gateway checks the id's shape again.
+  const inWorkspace = (path: string, workspaceId: string): URL => {
+    const url = new URL(path, base);
+    url.searchParams.set('workspace_id', workspaceId);
+    return url;
+  };
 
   return {
     async connection(workspaceId, request) {
@@ -490,16 +500,15 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
       for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
       return call('GET', url);
     },
-    getCapture() {
-      return call('GET', new URL('admin/capture', base));
+    getCapture(workspaceId) {
+      return call('GET', inWorkspace('admin/capture', workspaceId));
     },
-    setCapture(change) {
-      return call('PUT', new URL('admin/capture', base), { body: change });
+    setCapture(workspaceId, change) {
+      return call('PUT', inWorkspace('admin/capture', workspaceId), { body: change });
     },
-    getContent(requestId) {
-      return call('GET', new URL(`admin/requests/${encodeURIComponent(requestId)}/content`, base), {
-        lookup: true,
-      });
+    getContent(workspaceId, requestId) {
+      const path = `admin/requests/${encodeURIComponent(requestId)}/content`;
+      return call('GET', inWorkspace(path, workspaceId), { lookup: true });
     },
   };
 }

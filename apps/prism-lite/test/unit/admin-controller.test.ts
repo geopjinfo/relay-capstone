@@ -20,10 +20,15 @@ const REQ_ID = '0b9e4a52-1c3f-4d6e-9a2b-3c4d5e6f7a8b';
 function captureFake() {
   const changes: CaptureChange[] = [];
   const asked: string[] = [];
+  const scopes: string[] = [];
   let current = VIEW;
   const admin: CaptureAdmin = {
-    view: () => Promise.resolve(current),
-    update(change) {
+    view(ws) {
+      scopes.push(ws);
+      return Promise.resolve(current);
+    },
+    update(ws, change) {
+      scopes.push(ws);
       changes.push(change);
       const before = current;
       current = {
@@ -33,12 +38,14 @@ function captureFake() {
       };
       return Promise.resolve({ before, after: current });
     },
-    content(id) {
+    content(ws, id) {
+      scopes.push(ws);
       asked.push(id);
       return Promise.resolve(
         id === REQ_ID
           ? {
               requestId: id,
+              workspaceId: ws,
               createdAt: '2026-12-05T09:00:00.000001Z',
               messages: [{ role: 'user', content: 'refund {"$secret":"[Redacted]"}' }],
               answer: 'ok',
@@ -51,12 +58,14 @@ function captureFake() {
     search: () => Promise.reject(new Error('not called')),
     usage: () => Promise.reject(new Error('not called')),
   };
-  return { changes, asked, admin, controller: createAdminController(TOKEN, log, admin) };
+  return { changes, asked, scopes, admin, controller: createAdminController(TOKEN, log, admin) };
 }
 
 const BEARER = `Bearer ${TOKEN}`;
-const input = (opts: { auth?: string | undefined; body?: unknown; id?: string } = {}) => ({
-  query: {},
+const input = (
+  opts: { auth?: string | undefined; body?: unknown; id?: string; query?: unknown } = {},
+) => ({
+  query: opts.query ?? {},
   header: (n: string) => (n === 'authorization' ? opts.auth : undefined),
   ...(opts.body === undefined ? {} : { body: opts.body }),
   ...(opts.id === undefined ? {} : { id: opts.id }),
@@ -134,6 +143,27 @@ describe('admin capture and content (REQ-424)', () => {
     const upper = await f.controller.content(input({ auth: BEARER, id: REQ_ID.toUpperCase() }));
     expect(upper.status).toBe(200);
     expect(f.asked.at(-1)).toBe(REQ_ID);
+  });
+
+  it('REQ-424: each capture route acts for the workspace it names, and for the default one without a name', async () => {
+    const f = captureFake();
+    const query = { workspace_id: 'ws_b' };
+    await f.controller.capture(input({ auth: BEARER, query }));
+    await f.controller.setCapture(input({ auth: BEARER, query, body: { enabled: true } }));
+    await f.controller.content(input({ auth: BEARER, query, id: REQ_ID }));
+    await f.controller.capture(input({ auth: BEARER }));
+    expect(f.scopes).toEqual(['ws_b', 'ws_b', 'ws_b', 'ws_default']);
+    for (const bad of [{ workspace_id: '-x' }, { workspace_id: ['a', 'b'] }, { other: '1' }]) {
+      expect((await f.controller.capture(input({ auth: BEARER, query: bad }))).status).toBe(400);
+      const change = await f.controller.setCapture(
+        input({ auth: BEARER, query: bad, body: { enabled: true } }),
+      );
+      expect(change.status).toBe(400);
+      expect(
+        (await f.controller.content(input({ auth: BEARER, query: bad, id: REQ_ID }))).status,
+      ).toBe(400);
+    }
+    expect(f.scopes).toHaveLength(4);
   });
 });
 

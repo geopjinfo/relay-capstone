@@ -46,7 +46,8 @@ export function CapturePanel(props: {
   const [retention, setRetention] = useState<number | null>(null);
   const turnOnRef = useRef<HTMLButtonElement>(null);
 
-  // Another workspace (404) or a role the api refuses (403) has nothing to show here.
+  // A role the api refuses (403), or an older api outside the default workspace (404), has
+  // nothing to show here.
   if (isStatus(error, 404) || isStatus(error, 403)) return null;
   if (isPending) return <Loading />;
   if (data === undefined) return <ErrorBanner error={error} />;

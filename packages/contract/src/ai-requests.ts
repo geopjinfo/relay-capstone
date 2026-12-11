@@ -111,7 +111,10 @@ export type AiRequestList = z.infer<typeof AiRequestList>;
 export const AiCapture = z.strictObject({
   enabled: z.boolean().describe('Whether the gateway stores prompt and answer text'),
   retention_days: z.int().min(1).max(90).describe('Days stored text is kept'),
-  updated_at: z.string().describe('UTC, with microseconds'),
+  updated_at: z
+    .string()
+    .nullable()
+    .describe('UTC, with microseconds; null for a workspace that never changed it'),
 });
 export type AiCapture = z.infer<typeof AiCapture>;
 

@@ -17,12 +17,14 @@ export interface AiRequestController {
     workspaceId: string,
     query: AiRequestListQuery,
   ): Promise<HttpResult<AiRequestList | ErrorBody>>;
-  capture(): Promise<HttpResult<AiCapture | ErrorBody>>;
+  capture(workspaceId: string): Promise<HttpResult<AiCapture | ErrorBody>>;
   setCapture(
+    workspaceId: string,
     body: AiCaptureUpdate,
     source: AuditSource,
   ): Promise<HttpResult<AiCaptureChange | ErrorBody>>;
   content(
+    workspaceId: string,
     requestId: string,
     source: AuditSource,
   ): Promise<HttpResult<AiRequestContent | ErrorBody>>;
@@ -46,18 +48,18 @@ export function createAiRequestController(
   capture: AiCaptureService,
 ): AiRequestController {
   return {
-    async capture() {
-      const res = await capture.get();
+    async capture(workspaceId) {
+      const res = await capture.get(workspaceId);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.getAiCapture, body: res.value, headers: NO_STORE };
     },
-    async setCapture(body, source) {
-      const res = await capture.set(body, source);
+    async setCapture(workspaceId, body, source) {
+      const res = await capture.set(workspaceId, body, source);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.setAiCapture, body: res.value, headers: NO_STORE };
     },
-    async content(requestId, source) {
-      const res = await capture.content(requestId, source);
+    async content(workspaceId, requestId, source) {
+      const res = await capture.content(workspaceId, requestId, source);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.getAiRequestContent, body: res.value, headers: NO_STORE };
     },

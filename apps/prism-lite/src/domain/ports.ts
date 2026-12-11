@@ -285,21 +285,27 @@ export interface CaptureSettings {
 /** Prompt and answer text kept for one logged call, with secret references masked (REQ-419). */
 export interface CapturedBody {
   readonly requestId: string;
+  /** The workspace whose switch allowed the capture; only that workspace can read it back. */
+  readonly workspaceId: string;
   readonly messages: readonly { readonly role: string; readonly content: string }[];
   readonly answer: string | null;
 }
 
 export interface CaptureStore {
-  settings(): Promise<CaptureSettings>;
+  /** One workspace's switch; a workspace with no row has capture off. */
+  settings(workspaceId: string): Promise<CaptureSettings>;
   /** Written after the call's log row; a second write for the same call is ignored. */
   write(body: CapturedBody): Promise<void>;
   /** Deletes up to `limit` bodies past the retention or without a log row; returns how many. */
   purge(limit: number): Promise<number>;
 }
 
-/** The capture row as an admin sees it (REQ-424); `updatedAt` is UTC with microseconds. */
+/**
+ * A workspace's capture row as an admin sees it (REQ-424); `updatedAt` is UTC with microseconds,
+ * and null for a workspace that never changed it.
+ */
 export interface CaptureSettingsView extends CaptureSettings {
-  readonly updatedAt: string;
+  readonly updatedAt: string | null;
 }
 
 export interface CaptureChange {
@@ -314,12 +320,15 @@ export interface StoredBody extends CapturedBody {
 
 /** The admin side of capture; the Relay api is its one caller (ADR-0006). */
 export interface CaptureAdmin {
-  view(): Promise<CaptureSettingsView>;
-  /** Applies the change under a row lock and returns the row before and after it. */
-  update(change: CaptureChange): Promise<{
+  view(workspaceId: string): Promise<CaptureSettingsView>;
+  /** Applies the change under a row lock, creating the row first, and returns before and after. */
+  update(
+    workspaceId: string,
+    change: CaptureChange,
+  ): Promise<{
     readonly before: CaptureSettingsView;
     readonly after: CaptureSettingsView;
   }>;
-  /** The stored text for one call, or undefined when none was kept or it has been purged. */
-  content(requestId: string): Promise<StoredBody | undefined>;
+  /** The workspace's stored text for one call, or undefined when none was kept or it was purged. */
+  content(workspaceId: string, requestId: string): Promise<StoredBody | undefined>;
 }
