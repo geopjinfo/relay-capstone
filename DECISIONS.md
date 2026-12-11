@@ -8194,3 +8194,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `PageHeader` with an eyebrow of ready and other counts; a client-side search (`matchesIntegration`, name or summary, case ignored) over the static list; cards in an auto-fill grid with `IntegrationMark` at a new `lg` size, the state as a `status-badge` chip and the Admin link as a secondary button. Imported APIs, knowledge bases and sign-in connections move into `Panel`s with `PANEL_LIST` rows. The Connected and Catalog groups stay (D-2382).
 - **Trade-off:** the preview's per-card "Runs once on retry" line needs the idempotency support per vendor, which the static catalog doesn't hold; it stays on the step picker (REQ-480). The search filters only the catalog cards, not the imported APIs or bases below.
 
+## D-2493 Template cards take the app preview's shape
+- **Date:** 2026-12-11
+- **Decision:** the gallery header gets the preview's "Describe it instead" button, and each card becomes a thumbnail band over a body whose text is clamped to three lines, with the actions pinned to the last row. The tests-pass badge, the filters and the category groups stay.
+- **Why:** full stories and descriptions made cards up to twice as tall as their neighbours, so a row of four ragged and the gallery ran to many screens; the preview keeps cards short and even.
+- **Trade-off:** the preview's category chips and use counts are not drawn: template manifests carry no business category and the api counts no uses. The clamped text is still read in full by screen readers and shown whole in the preview drawer.

@@ -421,6 +421,30 @@ describe('REQ-342: template gallery', () => {
     const { container } = await openGallery();
     expect(await axeViolations(container)).toEqual([]);
   });
+
+  it('REQ-342: the header offers describing a workflow instead, and each card ends with its actions', async () => {
+    await openGallery();
+    expect(screen.getByRole('link', { name: 'Describe it instead' })).toHaveAttribute(
+      'href',
+      '#/describe',
+    );
+    const triage = screen.getByRole('article', { name: TRIAGE.definition.name });
+    const actions = within(triage).getByRole('link', {
+      name: `Use this template ${TRIAGE.definition.name}`,
+    }).parentElement;
+    if (actions === null) throw new Error('no action row');
+    // The actions are the body's last row, whatever the text above them runs to.
+    expect(actions.parentElement?.lastElementChild).toBe(actions);
+    expect(actions.parentElement).toHaveClass('flex-col');
+    expect(within(triage).getByText(TRIAGE.definition.description ?? '')).toHaveClass(
+      'line-clamp-3',
+    );
+    expect(
+      within(actions).getByRole('button', {
+        name: `Preview ${TRIAGE.definition.name}`,
+      }),
+    ).toBeInTheDocument();
+  });
 });
 
 const SHOWCASES = ['wf_incident_rollback', 'wf_triage_guarded', 'wf_refund_once'].map((id) =>
