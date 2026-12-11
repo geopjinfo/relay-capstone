@@ -237,15 +237,15 @@ describe('initial migration', () => {
       '0198_sso_break_glass',
       '0199_member_removal_undo',
       '0200_account_exports',
-      '0201_workspace_settings_checks',
-      '0202_validate_workspace_settings_checks',
+      '0204_workspace_settings_checks',
+      '0205_validate_workspace_settings_checks',
     ]);
   });
 
   it('REQ-430: workspace settings constraints reject malformed and oversized rows', async () => {
     const base = `INSERT INTO workspace_settings (workspace_id, key, value, version, changed_by)
                   VALUES ('ws_default', $1, $2, 1, $3)`;
-    await expect(db.pool.query(base, ['not_a_setting', '1', 'usr_owner'])).rejects.toMatchObject({
+    await expect(db.pool.query(base, ['Not-A-Key', '1', 'usr_owner'])).rejects.toMatchObject({
       code: '23514',
       constraint: 'workspace_settings_key_check',
     });

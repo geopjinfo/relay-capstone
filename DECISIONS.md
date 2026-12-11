@@ -8099,6 +8099,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 
 ## D-2675 Settings rows mirror the public runtime setting boundary
 - **Date:** 2026-12-11
-- **Decision:** `workspace_settings` keeps row-local CHECK constraints for the registered public runtime keys, a 128-character writer id and a 2 KiB JSON text value. The constraints are installed `NOT VALID` and validated in the next migration so the table scan does not happen while the `ALTER TABLE` lock is held.
-- **Why:** the API already accepts only the public numeric setting keys and a 1 KiB write body. Mirroring that boundary in Postgres prevents direct SQL writes from storing ghost keys, unbounded authors or blob-like values that the API cannot serve safely.
-- **Trade-off:** adding a runtime setting now needs a migration as well as a contract change. That is intentional for a durable settings key.
+- **Decision:** `workspace_settings` keeps row-local CHECK constraints for the key's shape (lower-case snake case, at most 64 characters, as the contract's other keys), a 128-character writer id and a 2 KiB JSON text value. The constraints are installed `NOT VALID` and validated in the next migration so the table scan does not happen while the `ALTER TABLE` lock is held.
+- **Why:** the API already accepts only the public numeric setting keys and a 1 KiB write body. Bounding rows in Postgres stops a buggy or direct SQL writer from storing malformed keys, unbounded authors or blob-like values the API cannot serve.
+- **Trade-off:** the key CHECK is a shape, not the list of registered keys, so a misspelt but well-formed key still stores; a list would make every new runtime setting need a migration, and the api already refuses unknown keys.
