@@ -186,6 +186,49 @@ describe('per-workflow stats route', () => {
     expect(errorOf(res.body).code).toBe('invalid_request');
   });
 
+  it('REQ-250: hourly=true adds runs and failures per hour of the window, oldest first', async () => {
+    await prod.tdb.pool.query(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input, trace_id,
+                         created_at, started_at, finished_at)
+       SELECT 'run_hourly_' || g, w.id, w.definition, s, 'manual', '{}', md5('h' || g::text),
+              t::timestamptz, t::timestamptz, t::timestamptz + interval '1 second'
+       FROM workflows w, (VALUES
+         (1, 'succeeded', '2025-07-01T00:10:00Z'),
+         (2, 'failed', '2025-07-01T00:59:59Z'),
+         (3, 'succeeded', '2025-07-01T02:00:00Z'),
+         (4, 'failed', '2025-07-01T02:30:00Z'),
+         (5, 'failed', '2025-07-01T03:59:00Z')) v(g, s, t)
+       WHERE w.id = 'wf_runaway'`,
+    );
+    const res = await getWf(
+      '?from=2025-07-01T00:00:00Z&to=2025-07-01T04:00:00Z&workflowId=wf_runaway&hourly=true',
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    const [row] = WorkflowStats.parse(JSON.parse(res.body)).workflows;
+    // Hour 1 has no run, so it reads 0, and every hour of the window has an entry.
+    expect(row?.hourly).toEqual({ total: [2, 0, 2, 1], failed: [1, 0, 1, 1] });
+    // A part hour at the end still gets its slot.
+    const part = await getWf(
+      '?from=2025-07-01T00:00:00Z&to=2025-07-01T02:30:00Z&workflowId=wf_runaway&hourly=true',
+    );
+    expect(WorkflowStats.parse(JSON.parse(part.body)).workflows[0]?.hourly?.total).toEqual([
+      2, 0, 1,
+    ]);
+    // Without the flag the rows stay as they were.
+    const plain = await getWf('?from=2025-07-01T00:00:00Z&to=2025-07-01T04:00:00Z');
+    expect(WorkflowStats.parse(JSON.parse(plain.body)).workflows[0]).not.toHaveProperty('hourly');
+  });
+
+  it('REQ-250: hourly over a window longer than 48 hours, or not "true", is a 400', async () => {
+    const long = await getWf('?from=2025-07-01T00:00:00Z&to=2025-07-03T00:00:01Z&hourly=true');
+    expect(long.statusCode).toBe(400);
+    expect(ErrorBody.parse(JSON.parse(long.body)).error.message).toMatch(/48 hours/);
+    expect(
+      (await getWf('?from=2025-07-01T00:00:00Z&to=2025-07-03T00:00:00Z&hourly=true')).statusCode,
+    ).toBe(200);
+    expect((await getWf('?hourly=1')).statusCode).toBe(400);
+  });
+
   it('REQ-250: the route needs a credential, and graded has no such route', async () => {
     expect((await prod.app.inject({ method: 'GET', url: '/stats/workflows' })).statusCode).toBe(
       401,

@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 9c34597e3a2a11a432433aa9c09e5c1f45dcf5eb9cad6d8facabd40fdc65c9dc, body cba1c336f0e7de7122d655c53908930703010863ff4e978db00fbc79280d3ad2.
+// Stamp: source ce47900b1a975c58269ef49c364ced68bcc1f38c9650115a16e1f150ff52c92e, body 0245d95d84660b2ce59944b7196a918cc0d1c1a55237f44989fdefcaa74f7617.
 
 export interface paths {
   '/account': {
@@ -304953,6 +304953,8 @@ export interface paths {
         query?: {
           /** @description Window start, inclusive; default 24 hours before to */
           from?: string & (unknown & unknown);
+          /** @description Add each row's runs per hour of the window; the window is then at most 48 hours */
+          hourly?: 'true';
           /** @description Window end, exclusive; default now */
           to?: string & (unknown & unknown);
           /** @description Only this workflow; default every workflow with a run in the window */
@@ -304979,6 +304981,13 @@ export interface paths {
                 duration_ms: {
                   p50: number | null;
                   p95: number | null;
+                };
+                /** @description With hourly=true: one entry per started hour of the window, from `from` (REQ-250) */
+                hourly?: {
+                  /** @description Of those, the ones that failed */
+                  failed: number[];
+                  /** @description Runs created in each hour, oldest first */
+                  total: number[];
                 };
                 /** Format: date-time */
                 last_run_at: string;

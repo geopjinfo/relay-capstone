@@ -866,6 +866,7 @@ export {
   type StatsBucket,
   type StatsQuery,
   type WorkflowRunStats,
+  type HourlyRuns,
   type WorkflowStatsQuery,
   type StatsRepository,
 } from './repositories/stats-repository.js';

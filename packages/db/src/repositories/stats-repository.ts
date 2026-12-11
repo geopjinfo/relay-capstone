@@ -36,6 +36,14 @@ export interface WorkflowStatsQuery {
   readonly from: string;
   readonly to: string;
   readonly workflowId?: string;
+  /** Also count each workflow's runs per hour of the window (REQ-250); the caller caps it. */
+  readonly hourly?: boolean;
+}
+
+/** Runs per hour of the window, oldest first, one entry per started hour. */
+export interface HourlyRuns {
+  readonly total: readonly number[];
+  readonly failed: readonly number[];
 }
 
 export interface WorkflowRunStats {
@@ -45,6 +53,8 @@ export interface WorkflowRunStats {
   readonly durationP50Ms: number | null;
   readonly durationP95Ms: number | null;
   readonly lastRunAt: Date;
+  /** Only when the query asks for it. */
+  readonly hourly?: HourlyRuns;
 }
 
 /** Failed runs in a window, grouped by error code (REQ-238): the dead-letter view. */
@@ -169,6 +179,27 @@ function spendTotals(r: SpendSums): SpendTotals {
     unpricedCalls: toSafeInt(r.unpriced ?? '0', 'unpriced_calls'),
     cacheHits: toSafeInt(r.hits ?? '0', 'cache_hits'),
   };
+}
+
+/** Started hours in [from, to): a 24 h window has 24, and 90 minutes has 2. */
+function hourSlots(from: string, to: string): number {
+  return Math.max(1, Math.ceil((Date.parse(to) - Date.parse(from)) / 3_600_000));
+}
+
+/** The json_agg of [hour, runs, failed] triples as two arrays over every hour of the window. */
+function hoursOf(
+  hours: readonly [number, string | number, string | number][] | null,
+  slots: number,
+): HourlyRuns {
+  const total = new Array<number>(slots).fill(0);
+  const failed = new Array<number>(slots).fill(0);
+  for (const [h, n, f] of hours ?? []) {
+    // A run at the very end of a sub-millisecond bound can round into the next slot.
+    const i = Math.min(Math.max(h, 0), slots - 1);
+    total[i] = (total[i] ?? 0) + Number(n);
+    failed[i] = (failed[i] ?? 0) + Number(f);
+  }
+  return { total, failed };
 }
 
 export interface StatsRepository {
@@ -306,7 +337,7 @@ export function createStatsRepository(
     },
 
     async workflowStats(query) {
-      const { from, to, workflowId } = query;
+      const { from, to, workflowId, hourly } = query;
       checkBounds(from, to);
       await sql`SET LOCAL transaction_read_only = on`.execute(db);
       const inWs = ws === undefined ? sql<boolean>`true` : sql<boolean>`workspace_id = ${ws}`;
@@ -322,6 +353,7 @@ export function createStatsRepository(
         p50: number | null;
         p95: number | null;
         last: Date;
+        hours: [number, string | number, string | number][] | null;
       }>`
         WITH w AS (
           SELECT workflow_id, status, created_at,
@@ -335,9 +367,19 @@ export function createStatsRepository(
                  percentile_cont(0.95) WITHIN GROUP (ORDER BY ms) AS p95,
                  max(created_at) AS last
           FROM w GROUP BY workflow_id),
-        g AS (SELECT workflow_id, status, count(*) AS n FROM w GROUP BY 1, 2)
-        SELECT g.workflow_id, g.status, g.n, p.p50, p.p95, p.last
-        FROM g JOIN p USING (workflow_id)
+        g AS (SELECT workflow_id, status, count(*) AS n FROM w GROUP BY 1, 2),
+        -- Hour i holds runs created in [from + i h, from + (i + 1) h), still from the one snapshot.
+        hb AS (
+          SELECT workflow_id,
+                 floor(extract(epoch FROM created_at - ${from}::timestamptz) / 3600)::int AS h,
+                 count(*) AS n, count(*) FILTER (WHERE status = 'failed') AS f
+          FROM w WHERE ${hourly === true ? sql<boolean>`true` : sql<boolean>`false`}
+          GROUP BY 1, 2),
+        ha AS (
+          SELECT workflow_id, json_agg(json_build_array(h, n, f)) AS hours
+          FROM hb GROUP BY workflow_id)
+        SELECT g.workflow_id, g.status, g.n, p.p50, p.p95, p.last, ha.hours
+        FROM g JOIN p USING (workflow_id) LEFT JOIN ha USING (workflow_id)
         ORDER BY g.workflow_id COLLATE "C", g.status`.execute(db);
 
       // Rows come grouped by workflow (ORDER BY), so a Map keeps that order.
@@ -356,6 +398,7 @@ export function createStatsRepository(
           durationP50Ms: round(r.p50),
           durationP95Ms: round(r.p95),
           lastRunAt: r.last,
+          ...(hourly === true ? { hourly: hoursOf(r.hours, hourSlots(from, to)) } : {}),
         };
         row.byStatus[r.status] += n;
         byId.set(r.workflow_id, { ...row, total: row.total + n });

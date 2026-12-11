@@ -9,6 +9,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Added
+- `GET /stats/workflows?hourly=true` adds each workflow's runs and failures per hour of the window, for the workflows list's 24 hour bars (REQ-250).
 - Approval SLA read names each gate's policy (REQ-489, D-2463): `GET /approvals/sla` adds `policy` with approvals needed and given, the named approvers by email, the assignee input path and the reminder interval, from the version the gate is pinned to.
 - Production run list rows say how far each run got (`steps.total`, `steps.succeeded`), and `GET /runs?minDurationMs=` lists only finished runs that took at least that long (REQ-227).
 - Member removal impact and undo, REQ-733 part two (D-2404): `GET /orgs/{slug}/members/{userId}/removal` says which waiting approvals name the member, which would stall without them and which they voted on, plus their API keys in the org; `POST /orgs/{slug}/members/{userId}/restore` puts a member removed in the last 15 minutes back with the same roles and keys. Migration 0199 adds `org_member_removals`.

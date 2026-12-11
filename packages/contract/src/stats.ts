@@ -82,7 +82,14 @@ export const WorkflowStatsQuery = z.strictObject({
     .max(512)
     .optional()
     .describe('Only this workflow; default every workflow with a run in the window'),
+  hourly: z
+    .literal('true')
+    .optional()
+    .describe("Add each row's runs per hour of the window; the window is then at most 48 hours"),
 });
+
+/** `GET /stats/failures` and the AI spend reads take the window only, never `hourly`. */
+export const WorkflowWindowQuery = WorkflowStatsQuery.omit({ hourly: true });
 
 /** One workflow's numbers for runs created in the window. */
 export const WorkflowStatsRow = z.strictObject({
@@ -97,6 +104,13 @@ export const WorkflowStatsRow = z.strictObject({
   }),
   /** The newest run's created_at in the window. */
   last_run_at: Timestamp,
+  hourly: z
+    .strictObject({
+      total: z.array(z.int().nonnegative()).describe('Runs created in each hour, oldest first'),
+      failed: z.array(z.int().nonnegative()).describe('Of those, the ones that failed'),
+    })
+    .optional()
+    .describe('With hourly=true: one entry per started hour of the window, from `from` (REQ-250)'),
 });
 
 /** Per-workflow run stats (REQ-250): only workflows with a run in the window, by id. */
@@ -107,7 +121,7 @@ export const WorkflowStats = z.strictObject({
 });
 
 /** `GET /stats/failures` query (REQ-238): the same window as /stats/workflows. */
-export const FailureStatsQuery = WorkflowStatsQuery;
+export const FailureStatsQuery = WorkflowWindowQuery;
 
 /** One error code's failed runs in the window: a dead-letter group (REQ-238). */
 export const FailureGroup = z.strictObject({
@@ -130,7 +144,7 @@ export const FailureStats = z.strictObject({
 });
 
 /** `GET /stats/ai-spend` query (REQ-281): the same window, optionally one workflow or one run. */
-export const AiSpendQuery = WorkflowStatsQuery.extend({
+export const AiSpendQuery = WorkflowWindowQuery.extend({
   runId: z
     .string()
     .regex(/^run_[A-Za-z0-9_-]{1,120}$/)
