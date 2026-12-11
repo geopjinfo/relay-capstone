@@ -161,14 +161,32 @@ export function TestPanel(props: {
   // Off on every page load: each live run costs money, so it is opted into, never remembered.
   const [realModel, setRealModel] = useState(false);
   const realModelId = useId();
-  // Pins write through only once the store has answered; until then they're page state.
-  const pinStore = stored.query.isSuccess ? storeId : null;
-  // Saved pins replace the page's own whenever they're read: after a pin write, they agree.
+  const titleId = useId();
+  const pinsTitleId = useId();
+  const resultTitleId = useId();
+  // Pins write through once the store has answered once; a later failed refresh keeps its last
+  // good data, so writes (an unpin included) keep going. Until then they're page state.
   const storedPins = stored.query.data?.pins;
+  const pinStore = storedPins === undefined ? null : storeId;
+  // Pin changes made before the store answered, to merge over what it holds and then write.
+  const [unsynced, setUnsynced] = useState<
+    Readonly<Record<string, Record<string, unknown> | null>>
+  >({});
+  // Saved pins replace the page's own whenever they're read: after a pin write, they agree.
   const [seenPins, setSeenPins] = useState(storedPins);
+  // The backlog handed over for writing; the effect below writes it, and it is never cleared.
+  const [toWrite, setToWrite] = useState<typeof unsynced>({});
   if (storedPins !== seenPins) {
     setSeenPins(storedPins);
-    if (storedPins !== undefined) setSettings((s) => ({ ...s, pins: storedPins }));
+    if (storedPins !== undefined) {
+      const merged: Record<string, Record<string, unknown>> = {};
+      for (const [node, data] of Object.entries({ ...storedPins, ...unsynced })) {
+        if (data !== null) merged[node] = data;
+      }
+      setSettings((s) => ({ ...s, pins: merged }));
+      setToWrite(unsynced);
+      setUnsynced({});
+    }
   }
   const [playing, setPlaying] = useState(false);
   // A pressed button that goes away (Clear, Pin, Unpin) hands focus to a heading that stays.
@@ -183,7 +201,8 @@ export function TestPanel(props: {
     setFocusTo((f) => ({ target, n: (f?.n ?? 0) + 1 }));
   };
   const [saving, setSaving] = useState(false);
-  const [savedNote, setSavedNote] = useState('');
+  // Each save adds a new element to the live region, so every save is announced, not just the first.
+  const [savedCount, setSavedCount] = useState(0);
   const [sampleName, setSampleName] = useState('');
   const [personal, setPersonal] = useState(true);
   const sampleId = useId();
@@ -204,12 +223,16 @@ export function TestPanel(props: {
   const [problem, setProblem] = useState<{ error: unknown } | { message: string } | null>(null);
   const triggerId = useId();
   const pending = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => {
+  // Aborted when the panel goes away, so saves and reads in flight don't outlive it.
+  const life = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const own = new AbortController();
+    life.current = own;
+    return () => {
+      own.abort();
       pending.current?.abort();
-    },
-    [],
-  );
+    };
+  }, []);
 
   /** True once a result is on screen; false when the run didn't start or failed. */
   const run = async (mode: TestMode): Promise<boolean> => {
@@ -225,7 +248,7 @@ export function TestPanel(props: {
     setBusy(true);
     setProblem(null);
     // A note about an earlier save would read as if it described this run.
-    setSavedNote('');
+    setSavedCount(0);
     try {
       const events = live
         ? await calls.simulateLive(built.body, controller.signal)
@@ -279,25 +302,40 @@ export function TestPanel(props: {
     try {
       await what();
     } catch (error) {
-      setProblem({ error });
+      if (life.current?.signal.aborted !== true) setProblem({ error });
     }
   };
+  const writePins = (
+    store: string,
+    changes: Readonly<Record<string, Record<string, unknown> | null>>,
+  ): void => {
+    void attempt(async () => {
+      for (const [node, data] of Object.entries(changes)) {
+        if (data === null) await calls.deletePin(store, node, life.current?.signal);
+        else await calls.putPin(store, node, data, life.current?.signal);
+      }
+      await stored.refresh();
+    });
+  };
+  // Pins made before the store answered are written once it does.
+  useEffect(() => {
+    if (storeId === null || Object.keys(toWrite).length === 0) return;
+    writePins(storeId, toWrite);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new backlog writes
+  }, [toWrite]);
   const setPin = (node: string, data: Record<string, unknown> | null): void => {
     setSettings((s) => {
       const pins = Object.fromEntries(Object.entries(s.pins).filter(([id]) => id !== node));
       return { ...s, pins: data === null ? pins : { ...pins, [node]: data } };
     });
-    if (pinStore === null) return;
-    void attempt(async () => {
-      if (data === null) await calls.deletePin(pinStore, node);
-      else await calls.putPin(pinStore, node, data);
-      await stored.refresh();
-    });
+    if (storeId === null) return;
+    if (pinStore === null) setUnsynced((u) => ({ ...u, [node]: data }));
+    else writePins(pinStore, { [node]: data });
   };
   const loadSample = (id: string): void => {
     if (storeId === null || id === '') return;
     void attempt(async () => {
-      const sample = await calls.getSample(storeId, id);
+      const sample = await calls.getSample(storeId, id, life.current?.signal);
       setSettings((s) => ({ ...s, triggerText: JSON.stringify(sample.data, null, 2) }));
     });
   };
@@ -319,17 +357,17 @@ export function TestPanel(props: {
       return;
     }
     const data = built.body.trigger?.body ?? {};
-    setSavedNote('');
+    setSavedCount(0);
     setSaving(true);
     void attempt(async () => {
       try {
-        await calls.createSample(storeId, {
-          name: sampleName.trim(),
-          data,
-          contains_personal_data: personal,
-        });
+        await calls.createSample(
+          storeId,
+          { name: sampleName.trim(), data, contains_personal_data: personal },
+          life.current?.signal,
+        );
         setSampleName('');
-        setSavedNote(`Saved the sample.`);
+        setSavedCount((n) => n + 1);
         await stored.refresh();
       } finally {
         setSaving(false);
@@ -411,8 +449,8 @@ export function TestPanel(props: {
   const liveOn = realModel && liveOffered && ais.length > 0;
   const gates = approvalSteps(definition);
   return (
-    <section aria-labelledby="simulation-title" className="grid gap-3 rounded-control border p-3">
-      <h2 id="simulation-title" ref={titleRef} tabIndex={-1} className="m-0 text-base">
+    <section aria-labelledby={titleId} className="grid gap-3 rounded-control border p-3">
+      <h2 id={titleId} ref={titleRef} tabIndex={-1} className="m-0 text-base">
         Simulation
       </h2>
       <p className="m-0 text-sm text-fg-muted">{SIMULATION_NOTICE}</p>
@@ -424,6 +462,7 @@ export function TestPanel(props: {
           value={settings.triggerText}
           onChange={(e) => {
             setSettings((s) => ({ ...s, triggerText: e.target.value }));
+            setSavedCount(0);
           }}
           className={FIELD_CODE}
         />
@@ -458,6 +497,7 @@ export function TestPanel(props: {
               maxLength={120}
               onChange={(e) => {
                 setSampleName(e.target.value);
+                setSavedCount(0);
               }}
               className="rounded-control border px-2 py-1"
             />
@@ -476,7 +516,7 @@ export function TestPanel(props: {
             Save as a sample
           </Button>
           <span aria-live="polite" className="text-xs">
-            {savedNote}
+            {savedCount > 0 && <span key={savedCount}>Saved the sample.</span>}
           </span>
         </div>
       )}
@@ -490,13 +530,13 @@ export function TestPanel(props: {
           onCaptured={(id) => {
             void attempt(async () => {
               await stored.refresh();
-              const sample = await calls.getSample(storeId, id);
+              const sample = await calls.getSample(storeId, id, life.current?.signal);
               setSettings((s) => ({ ...s, triggerText: JSON.stringify(sample.data, null, 2) }));
             });
           }}
         />
       )}
-      {storeId !== null && stored.query.isError && (
+      {storeId !== null && stored.query.isError && stored.query.data === undefined && (
         <p className="m-0 text-sm text-fg-muted">
           {"Saved samples and pins didn't load, so pins last only while this page is open."}
         </p>
@@ -550,8 +590,8 @@ export function TestPanel(props: {
           />
         ))}
       {pinned.length > 0 && (
-        <section aria-labelledby="simulation-pins" className="grid gap-1">
-          <h3 id="simulation-pins" ref={pinsRef} tabIndex={-1} className="m-0 text-sm">
+        <section aria-labelledby={pinsTitleId} className="grid gap-1">
+          <h3 id={pinsTitleId} ref={pinsRef} tabIndex={-1} className="m-0 text-sm">
             Pinned outputs
           </h3>
           <p className="m-0 text-xs text-fg-muted">
@@ -647,8 +687,8 @@ export function TestPanel(props: {
           </p>
         ))}
       {result !== null && (
-        <section aria-labelledby="simulation-result" className="grid gap-2">
-          <h3 id="simulation-result" className="m-0 text-sm">
+        <section aria-labelledby={resultTitleId} className="grid gap-2">
+          <h3 id={resultTitleId} className="m-0 text-sm">
             Simulation result
           </h3>
           {stale && (

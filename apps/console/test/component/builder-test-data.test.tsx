@@ -2,9 +2,10 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { PLAY_INTERVAL_MS } from '../../src/components/playback-bar.js';
 import { json, type Recorded, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
 import { renderSignedIn } from '../support/render.js';
@@ -285,5 +286,140 @@ describe('builder test playback, pins and samples', () => {
       data: { message: 'refund' },
       contains_personal_data: false,
     });
+  });
+
+  it('REQ-335: playback in the panel moves one event per 700 ms tick', async () => {
+    const { panel, user } = await openBuilder();
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    const playback = await within(panel).findByRole('toolbar', { name: 'Playback' });
+    await within(playback).findByText('Showing 4 of 4');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // Play from the end starts over at the first event.
+      fireEvent.click(within(playback).getByRole('button', { name: 'Play' }));
+      expect(within(playback).getByText('Showing 1 of 4')).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(PLAY_INTERVAL_MS - 1);
+      });
+      expect(within(playback).getByText('Showing 1 of 4')).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(within(playback).getByText('Showing 2 of 4')).toBeInTheDocument();
+      // Each position sets a fresh timer once it has rendered, so each tick is its own act.
+      act(() => {
+        vi.advanceTimersByTime(PLAY_INTERVAL_MS);
+      });
+      act(() => {
+        vi.advanceTimersByTime(PLAY_INTERVAL_MS);
+      });
+      expect(within(playback).getByText('Showing 4 of 4')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('REQ-335: a pin made while the samples are still loading is kept and saved when they arrive', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { panel, sent, calls, user } = await openBuilder({
+      routes: {
+        [`GET /workflows/${WF}/samples`]: async () => {
+          await held;
+          return json(200, {
+            samples: [
+              summary({
+                id: 'smp_refund',
+                kind: 'pin',
+                node_id: 'issue_refund',
+                name: 'issue_refund',
+              }),
+            ],
+          });
+        },
+        [`PUT /workflows/${WF}/pins/classify`]: () => json(200, {}),
+        [`GET /workflows/${WF}/samples/smp_refund`]: () =>
+          json(200, {
+            ...summary({ id: 'smp_refund', kind: 'pin', node_id: 'issue_refund' }),
+            data: { result: false },
+          }),
+      },
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await user.click(await within(panel).findByRole('button', { name: "Pin classify's output" }));
+    release();
+    await waitFor(() => {
+      expect(calledWith(calls, 'PUT', `/workflows/${WF}/pins/classify`)).toHaveLength(1);
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]).toMatchObject({
+      pins: { classify: CLASSIFIED, issue_refund: { result: false } },
+    });
+  });
+
+  it('REQ-335: an unpin sticks after a later refresh of the saved pins fails', async () => {
+    let stored: unknown[] = [];
+    let failReads = false;
+    const { panel, calls, user } = await openBuilder({
+      routes: {
+        [`GET /workflows/${WF}/samples`]: () =>
+          failReads ? json(500, {}) : json(200, { samples: stored }),
+        [`PUT /workflows/${WF}/pins/classify`]: () => {
+          stored = [summary({ id: 'smp_pin', kind: 'pin', node_id: 'classify', name: 'classify' })];
+          failReads = true;
+          return json(200, {});
+        },
+        [`DELETE /workflows/${WF}/pins/classify`]: () => new Response(null, { status: 204 }),
+      },
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await user.click(await within(panel).findByRole('button', { name: "Pin classify's output" }));
+    const pins = await within(panel).findByRole('region', { name: 'Pinned outputs' });
+    await user.click(within(pins).getByRole('button', { name: 'Unpin classify' }));
+    await waitFor(() => {
+      expect(calledWith(calls, 'DELETE', `/workflows/${WF}/pins/classify`)).toHaveLength(1);
+    });
+    expect(within(panel).queryByRole('region', { name: 'Pinned outputs' })).toBeNull();
+  });
+
+  it('REQ-335: the saved-sample note clears on an edit and the next save announces it again', async () => {
+    const { panel, user } = await openBuilder({
+      routes: {
+        [`POST /workflows/${WF}/samples`]: () =>
+          json(201, { ...summary({ id: 'smp_2', kind: 'trigger', name: 'Copy' }), data: {} }),
+      },
+    });
+    const name = await within(panel).findByRole('textbox', { name: 'Sample name' });
+    const save = within(panel).getByRole('button', { name: 'Save as a sample' });
+    await user.type(name, 'Copy');
+    await user.click(save);
+    expect(await within(panel).findByText('Saved the sample.')).toBeInTheDocument();
+    await user.type(name, 'x');
+    expect(within(panel).queryByText('Saved the sample.')).toBeNull();
+    await user.click(save);
+    expect(await within(panel).findByText('Saved the sample.')).toBeInTheDocument();
+  });
+
+  it('REQ-335: leaving the builder aborts a pin write still in flight', async () => {
+    const { panel, calls, user, unmount } = await openBuilder({
+      routes: {
+        [`PUT /workflows/${WF}/pins/classify`]: () => new Promise<Response>(() => undefined),
+      },
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await user.click(await within(panel).findByRole('button', { name: "Pin classify's output" }));
+    const put = await waitFor(() => {
+      const c = calledWith(calls, 'PUT', `/workflows/${WF}/pins/classify`)[0];
+      expect(c).toBeDefined();
+      return c;
+    });
+    expect(put?.signal?.aborted).toBe(false);
+    unmount();
+    expect(put?.signal?.aborted).toBe(true);
   });
 });
