@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { actorName, DEMO_TOKEN_AUTHOR } from '../../../src/lib/actor-name.js';
 
 describe('actor name', () => {
-  it('REQ-650: names the demo token, a missing actor, a session and a key one way each', () => {
+  it('REQ-790: names the demo token, a missing actor, a session and a key one way each', () => {
     expect(DEMO_TOKEN_AUTHOR).toBe('demo-token');
     expect(actorName(undefined)).toBe('demo-token');
     expect(actorName({ kind: 'demo_token' })).toBe('demo-token');
