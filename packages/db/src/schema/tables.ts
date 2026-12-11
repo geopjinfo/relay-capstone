@@ -342,7 +342,8 @@ export interface AccountTokensTable {
   used_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
 }
 
-export type EmailOutboxTemplateColumn = 'verify_email' | 'reset_password' | 'invite';
+export type EmailOutboxTemplateColumn =
+  'verify_email' | 'reset_password' | 'invite' | 'data_export';
 export type EmailOutboxStatusColumn = 'pending' | 'sent' | 'failed';
 
 /** Account email waiting to go or gone (REQ-728); a settled row keeps no body. */

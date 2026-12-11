@@ -7808,7 +7808,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the multi-mode policy api (#1126) answers 400 for `anyone` on an org and only lets verified domains admit people. The App Preview audit asked for domain chips with their verification state and the DNS step.
 - **Trade-off:** verifying happens on the Single sign-on page (D-2440), not here, so a pending domain names the page rather than offering a Verify button. That keeps one place that writes domain claims.
 
-
 ## D-2463 The approval SLA read names each gate's pinned policy
 - **Date:** 2026-12-10
 - **Decision:** REQ-489 addition. `GET /approvals/sla` gives each pending gate a `policy` object from the version it is already pinned to: approvals needed and counted so far, the named approvers with their email while they are a member of this workspace, the assignee input path and the reminder interval. No new table or migration. The repository adds the version's columns to the existing pin lateral, then two laterals after the `LIMIT`: one turns `approver_user_ids` into `{user_id, email}` in policy order through `workspace_memberships` and `users`, and one counts `approval_votes` on its primary key. Production document and SDK regenerated; the graded document is unchanged.
@@ -7887,7 +7886,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
 - **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
 - **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
-
 
 ## D-2406 Billing interval changes go through Relay's preview, prorated at the previewed second and invoiced at once
 - **Date:** 2026-12-10
@@ -8036,3 +8034,21 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** a new `EmptyArt` draws the app preview's empty picture (two step boxes, a dashed link, a branch to a mono caption) in theme tokens. `EmptyState` takes an optional `art` caption and shows it over the title; `FeatureOff`, the not-found page and the page error boundary use `EmptyState` with it. List and table empty states stay without the drawing.
 - **Why:** these three were the only full-page states still plain text (not-found and the error fallback had no frame at all), while the preview gives each the same framed drawing and a single action.
 - **Trade-off:** the drawing is decorative, so the caption inside it is not read aloud; the region's title and sentence carry the meaning. Table empties keep their compact frame, since a 110 px drawing in every empty list would push content down.
+
+## D-2407 Export my data is built at once, kept 7 days and served only to the person's session
+- **Date:** 2026-12-10
+- **Decision:** REQ-726 part three. `POST /account/export` calls an owner's function, `relay_create_account_export`, which gathers the person's account, links, terms acceptances, memberships, key metadata, sessions and up to 5,000 approval decisions into one jsonb document in the same transaction, stores it in `account_exports` for 7 days, and answers. The api role holds no grant on the table; `relay_account_exports` and `relay_account_export_document` return only the caller's own, unexpired rows. One export per person per hour, serialised by a per-user advisory lock taken before the user row (KEY SHARE); each create also deletes up to 100 lapsed exports, and the api's 10-minute account sweep deletes the rest through `relay_purge_account_exports`. Each download is audited (`account_data_downloaded`); the list is not. The outbox template CHECK is re-added `NOT VALID`, since it only adds a value, so the deploy doesn't scan every settled email under the table lock. It stays NOT VALID by design: every row written since is checked, and the rows before it hold only the older values. The ready email goes through the existing outbox in the same transaction, as a new `data_export` template whose link is the account page with the export id: no token, so the link alone downloads nothing.
+- **Why:** the App Preview audit asks for progress and an emailed link. A person's own data is small (the decisions cap bounds the largest part), so building it inside the request is simpler and safer than a job queue: the console shows progress while the request runs, and there is no half-built state to poll or clean up. Keeping the file lets the emailed link and a second device download the same snapshot. A link that needs the session can't leak data if the email is forwarded.
+- **Trade-off:** the request holds a transaction for the build, which for a person with thousands of decisions takes tens of milliseconds; a much larger export would need a job. The document is stored in Postgres, not object storage, so it counts toward database size for 7 days. Audit events about the person are not in it: they are the org's records, exported by org admins (REQ-767). A stolen session can make an export, as it can already read the account page; the emailed notice says to change the password if the person didn't ask for it.
+
+## D-2408 SQL and lock sign-off for migration 0200, approved by George
+- **Date:** 2026-12-11
+- **Decision:** a separate cold reviewer read every statement of `0200_account_exports.sql` over four rounds and raised no SQL objection. George approved the sign-off on that basis on 2026-12-11.
+  - The SECURITY DEFINER functions pin `search_path` with `pg_temp` last.
+  - EXECUTE is revoked from PUBLIC and granted only to `relay_api`, and the table has no api grant.
+  - The lock order (per-user advisory lock, then the users row KEY SHARE, then SKIP LOCKED deletes) can't deadlock against `relay_delete_account`. A two-connection test covers both orders.
+  - No hash, secret or token, and no other user's rows, reach the document.
+  - The 5,000-decision cap is exact.
+  - The outbox CHECK is re-added `NOT VALID`, so it doesn't scan under the lock.
+- **Why:** every SQL statement and lock change needs a hand read and sign-off before merge.
+- **Trade-off:** the line-by-line read was the reviewer's, not George's. Round 1's two blockers (lapsed exports never swept, downloads not audited) were fixed before sign-off, and the RUNBOOK undo is dry-run by a test.
