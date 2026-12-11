@@ -154,6 +154,31 @@ it("REQ-596: a non-default workspace's retention purges its own old requests and
   }
 });
 
+it('REQ-596: a 0029 routine relay_purge cannot execute reads as not installed, so the default workspace still purges', async () => {
+  const ungranted = await createPrismDb();
+  const url = new URL(ungranted.url);
+  url.searchParams.set('options', '-c role=relay_purge');
+  const purgePool = new pg.Pool({ connectionString: url.toString() });
+  purgePool.on('error', () => undefined);
+  const purgeDb = createDb(purgePool);
+  try {
+    await ungranted.pool.query(`
+      REVOKE EXECUTE ON FUNCTION prism.purge_retention_batch(text, integer, integer) FROM relay_purge;
+      INSERT INTO prism.requests (id, workspace_id, status, latency_ms, created_at)
+      VALUES ('old-default', 'ws_default', 200, 0, now() - interval '31 days'),
+             ('old-other', 'ws_other', 200, 0, now() - interval '31 days')
+    `);
+    const other = createPurgeRepository(purgeDb, { workspaceId: 'ws_other' });
+    expect(await other.purgePrismBatch(30, 100)).toBe(false);
+    expect(await createPurgeRepository(purgeDb).purgePrismBatch(30, 100)).toBe(false);
+    const left = await ungranted.pool.query('SELECT id FROM prism.requests ORDER BY id');
+    expect(left.rows).toEqual([{ id: 'old-other' }]);
+  } finally {
+    await purgeDb.destroy();
+    await ungranted.drop();
+  }
+}, 60_000);
+
 it('REQ-596: before Prism 0029 the default workspace still purges and another workspace is skipped', async () => {
   const legacy = await createPrismDb();
   const url = new URL(legacy.url);

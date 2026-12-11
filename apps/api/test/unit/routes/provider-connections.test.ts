@@ -169,6 +169,13 @@ describe('provider connection permission', () => {
       // Anything but a transport failure is a bug, so it fails loudly instead of reading as down.
       exchange.mockRejectedValueOnce(new TypeError('bug'));
       await expect(list()).rejects.toThrow('provider connection request failed');
+      // The error handler logs causes in full, so the thrown error keeps only the class name.
+      exchange.mockRejectedValueOnce(new TypeError('connect ECONNREFUSED 10.0.3.7:8090'));
+      const thrown: unknown = await list().catch((err: unknown) => err);
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toHaveProperty('cause');
+      expect(String(thrown)).toContain('TypeError');
+      expect(String(thrown)).not.toContain('10.0.3.7');
     } finally {
       exchange.mockRestore();
     }

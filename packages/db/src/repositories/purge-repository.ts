@@ -134,6 +134,8 @@ export function createPurgeRepository(
         JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = 'prism' AND p.proname = 'purge_retention_batch'
           AND p.proowner = n.nspowner AND p.prosecdef
+          -- An ungranted 0029 routine must not shadow the default workspace's old one.
+          AND pg_catalog.has_function_privilege(p.oid, 'EXECUTE')
           AND NOT EXISTS (
             SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = 'prism_gateway'
               AND (n.nspowner = r.oid OR pg_catalog.has_schema_privilege(r.oid, n.oid, 'CREATE'))

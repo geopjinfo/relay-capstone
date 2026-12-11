@@ -324,9 +324,12 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
         if (response.status === 200) return { kind: 'ok', body: response.body };
         return { kind: 'unavailable', reason: `status_${String(response.status)}` };
       } catch (err) {
-        // A transport failure is an outcome; anything else is a bug and keeps its stack.
+        // A transport failure is an outcome; anything else is a bug. Only its class is kept:
+        // the error handler logs causes in full, and a message can carry the gateway address.
         if (err instanceof UpstreamError) return { kind: 'unavailable', reason: err.code };
-        throw new Error('provider connection request failed', { cause: err });
+        const kind = err instanceof Error ? err.name : typeof err;
+        // eslint-disable-next-line preserve-caught-error -- the cause's message can name the gateway address, which must not reach the log
+        throw new Error(`provider connection request failed (${kind})`);
       }
     },
     async gatewayKey(workspaceId, request) {
