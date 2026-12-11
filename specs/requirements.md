@@ -6096,7 +6096,7 @@ Decisions D-2191, D-2192. Depends on REQ-711; the second org is made in SQL, so 
 - With a second org added, the single-mode api exits with code 1 and the refusal above, and the multi-mode api still starts on the same database.
 
 ### REQ-719 The hosted trial's demo account as an ordinary org (v3 Could, T8)
-Dependencies REQ-711, REQ-780, REQ-764. Decisions D-2195, D-2196, D-2324, D-2325, D-2710. Part one replaces the demo account's separate stack (REQ-652) with an org on the shared multi-mode stack; the old stack keeps working, deprecated, until the operator cuts over.
+Dependencies REQ-711, REQ-780, REQ-764. Decisions D-2195, D-2196, D-2324, D-2325, D-2505, D-2710, D-2711. Part one replaces the demo account's separate stack (REQ-652) with an org on the shared multi-mode stack; the old stack keeps working, deprecated, until the operator cuts over.
 - `node dist/trial-org.js` (worker image, owner's login) makes the demo org `org_trial` with workspace `ws_trial` (both overridable), the free plan with the trial override (`TRIAL_LIMITS_OVERRIDE` in `@relay/engine`), and the pack's seeds and the three showcases published in that workspace. Each seed gets a server-picked id with its own id as the slug, and each webhook trigger a fresh secret.
 - Every part is insert-if-absent: a second run changes nothing, keeps an operator's later override and a grader's workflow edits, and publishes again only a seed that is gone. A workspace id another org holds is refused, and the default org is never touched.
 - The REQ-486 limits that map become the org's override (runs, steps, AI spend, members, workspaces, workflows, storage, one day of retention, 2 running and 50 queued jobs), each no looser than free; D-2195 says where each other trial limit lives.
@@ -6115,7 +6115,9 @@ Part three (D-2710): per-org model routing.
 - The org is the lease's own, from the claim (D-2325); a call outside a lease is never routed. A step on the workspace's own `ai_routes` key still runs on that key.
 - A routed step never sends the operator's `AI_API_KEY`, asks no plan grant (REQ-754), holds nothing against the plan's AI spend or the workspace's budgets, and books nothing to the operator; an unrouted org's steps are unchanged, whatever the worker's provider.
 - Each route's host joins the multi-mode SSRF deny list as a protected service, so no tenant step can call it directly and `RELAY_ORG_EGRESS_ALLOW` can't list it. The worker logs the routes at start as `ai_org_routes`, org and host only.
-- Deferred (D-2505) until the next part: the trial stack's scripted model and mock GitHub for the demo org. Deleting the account stack after the cut-over is a later operator step.
+- `compose.trial-org.yaml` runs `trial-chaos` (the chaos controller with only the scripted model on 9212 and the mock GitHub on 9213, alias `mock-github`; no gate, email relay or order reset, no published port) and sets the worker's `RELAY_ORG_AI_BASE_URL=org_trial=http://trial-chaos:9212/v1` and `RELAY_ORG_EGRESS_ALLOW=org_trial=mock-world:9210,mock-github:9213`, each overridable from the env file. The worker waits for the controller to be healthy.
+- `trial-secrets` runs `secret-put --name GITHUB_TOKEN --workspace ws_trial --if-absent` after `trial-org` and before the api, storing `Bearer <RELAY_DEMO_GITHUB_TOKEN>`. `secret-put --workspace` stores a secret and its audit row in that workspace and refuses, writing nothing, a workspace that doesn't exist or an id that isn't one. Compose refuses to start without `RELAY_CHAOS_TOKEN` or `RELAY_DEMO_GITHUB_TOKEN`.
+- On the VPS, `vps/compose.vps-org-stack.yaml` runs both from the GHCR `-api` and `-chaos` images with no build and no published port. Deleting the account stack after the cut-over is a later operator step.
 
 ### REQ-784 Legal pages and abuse address (v3 Should, T8)
 Decision D-2104.

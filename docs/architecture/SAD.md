@@ -869,7 +869,7 @@ erDiagram
 
 **Not on `main` yet.** Each item lands with its REQ.
 
-- Planned: org export and import, and restoring one org from its export (REQ-769, REQ-782 part two); turning a personal org into a team (REQ-734); the workspace in the console's address and the prompt before a link moves the tab to another workspace (REQ-731 part three); the hosted trial's model and GitHub showcase steps on the shared stack (REQ-719).
+- Planned: org export and import, and restoring one org from its export (REQ-769, REQ-782 part two); turning a personal org into a team (REQ-734); the workspace in the console's address and the prompt before a link moves the tab to another workspace (REQ-731 part three).
 
 ### Change feed (REQ-235, D-335)
 
