@@ -299,7 +299,8 @@ export function AiRequestLog(props: {
       {isAdmin && (
         <CapturePanel
           capture={{
-            data: captureRead ? capture.data : undefined,
+            // A failed re-read keeps the old data in the cache; show the failure, not that.
+            data: captureRead && capture.isSuccess ? capture.data : undefined,
             error: captureRead ? capture.error : null,
             isPending: !captureRead,
           }}

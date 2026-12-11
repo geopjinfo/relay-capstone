@@ -57,9 +57,9 @@ export function CapturePanel(props: {
   const stored = allowed || data.enabled ? data.retention_days : RETENTION_CHOICES[0];
   const chosen = retention ?? stored;
   const choices = allowed || !data.enabled ? RETENTION_CHOICES : [...RETENTION_CHOICES, stored];
-  // A refused or abandoned choice goes back to what the gateway holds.
+  // Once a change settles the select follows the gateway again, so a refused choice goes back.
   const forget = {
-    onError: () => {
+    onSettled: () => {
       setRetention(null);
     },
   };

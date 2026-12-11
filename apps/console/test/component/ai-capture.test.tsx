@@ -214,6 +214,28 @@ describe('REQ-424: prompt capture on the AI request log', () => {
     expect(screen.queryByRole('region', { name: 'Prompt capture' })).not.toBeInTheDocument();
   });
 
+  it('REQ-424: a failed re-read over a cached answer shows the failure, not the cached setting', async () => {
+    const { queryClient } = render('admin', {
+      'GET /ai/capture': () => apiError(500, 'internal_error', 'Internal error'),
+    });
+    queryClient.setQueryData(['ai', 'capture'], on(7));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Internal error');
+    expect(screen.queryByRole('button', { name: 'Turn off capture' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Prompt' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-424: a refused retention change puts the select back to the stored value', async () => {
+    const user = userEvent.setup();
+    render('admin', {
+      'GET /ai/capture': () => json(200, on(7)),
+      'PUT /ai/capture': () => apiError(500, 'internal_error', 'Internal error'),
+    });
+    const select = await screen.findByLabelText('Keep text for');
+    await user.selectOptions(select, '30');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Internal error');
+    expect(select).toHaveValue('7');
+  });
+
   it('REQ-424: a setting above the choices, made before the cap, still shows as itself', async () => {
     render('admin', { 'GET /ai/capture': () => json(200, on(60)) });
     const select = await screen.findByLabelText('Keep text for');
