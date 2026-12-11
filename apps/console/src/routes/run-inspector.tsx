@@ -6,6 +6,7 @@ import { runStepHref } from '../app/run-step.js';
 import { formatDuration } from '../components/time.js';
 import { FactStrip, FactTile } from '../components/fact-strip.js';
 import { PageHeader } from '../components/page-header.js';
+import { middleTruncate } from '../components/id-cell.js';
 import { Panel, PANEL_PAD } from '../components/panel.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FieldsView } from '../components/fields-view.js';
@@ -309,7 +310,18 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
             {!simple && (
               <>
                 {' '}
-                <span className="font-mono text-[0.8em] font-medium break-all">{runId}</span>
+                {/*
+                  Short on screen, as the preview titles a run; whole for screen readers and in
+                  the title, and the Details list shows it in full.
+                */}
+                <span className="font-mono text-[0.8em] font-medium" title={runId}>
+                  <span aria-hidden={middleTruncate(runId) !== runId ? true : undefined}>
+                    {middleTruncate(runId)}
+                  </span>
+                  {middleTruncate(runId) !== runId && (
+                    <span className="visually-hidden">{runId}</span>
+                  )}
+                </span>
               </>
             )}
           </span>
