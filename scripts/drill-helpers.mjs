@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { request } from 'node:http';
+import { collectResponse } from './scale-drill-plan.mjs';
 
 const API = process.env.RELAY_API_URL ?? 'http://localhost:8080';
 
@@ -38,11 +39,7 @@ export function api(method, path, body, headers = {}, base = API) {
         },
       },
       (res) => {
-        let text = '';
-        res.setEncoding('utf8');
-        res.on('data', (chunk) => (text += chunk));
-        res.on('end', () => {
-          const status = res.statusCode ?? 0;
+        collectResponse(res).then(({ status, text }) => {
           if (status < 200 || status > 299)
             reject(new Error(`${method} ${path} -> ${status} ${text}`));
           else {
@@ -56,7 +53,7 @@ export function api(method, path, body, headers = {}, base = API) {
               );
             }
           }
-        });
+        }, reject);
       },
     );
     req.on('timeout', () => req.destroy(new Error(`${method} ${path} timed out`)));

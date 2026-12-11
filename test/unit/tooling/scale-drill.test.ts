@@ -1,5 +1,6 @@
+import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { ledgerHash, scaleSchedule } from '../../../scripts/scale-drill-plan.mjs';
+import { collectResponse, ledgerHash, scaleSchedule } from '../../../scripts/scale-drill-plan.mjs';
 
 const effect = (key: string, to: string) => ({
   action: 'email.send',
@@ -63,5 +64,47 @@ describe('scale-determinism drill', () => {
       expect(killRuns).toBeGreaterThanOrEqual(3);
       expect(24 - killRuns).toBeGreaterThanOrEqual(10);
     }
+  });
+});
+
+const fakeResponse = (statusCode = 200) =>
+  Object.assign(new EventEmitter(), {
+    statusCode,
+    complete: true,
+    setEncoding: () => undefined,
+  });
+
+describe('scale-determinism drill responses', () => {
+  it('REQ-641: resolves the status and body once the response ends', async () => {
+    const res = fakeResponse(201);
+    const done = collectResponse(res);
+    res.emit('data', '{"a"');
+    res.emit('data', ':1}');
+    res.emit('end');
+    res.emit('close');
+    await expect(done).resolves.toEqual({ status: 201, text: '{"a":1}' });
+  });
+
+  it('REQ-641: rejects when the response errors mid-body', async () => {
+    const res = fakeResponse();
+    const done = collectResponse(res);
+    res.emit('data', '{');
+    res.emit('error', new Error('socket hang up'));
+    await expect(done).rejects.toThrow(/socket hang up/);
+  });
+
+  it('REQ-641: rejects when the response closes before end', async () => {
+    const res = fakeResponse();
+    const done = collectResponse(res);
+    res.emit('data', '{');
+    res.emit('close');
+    await expect(done).rejects.toThrow(/closed before/);
+  });
+
+  it('REQ-641: rejects an ended response that was not complete', async () => {
+    const res = Object.assign(fakeResponse(), { complete: false });
+    const done = collectResponse(res);
+    res.emit('end');
+    await expect(done).rejects.toThrow(/incomplete/);
   });
 });

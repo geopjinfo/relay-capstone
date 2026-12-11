@@ -37,6 +37,25 @@ export function ledgerHash(entries, runIds) {
   return createHash('sha256').update(JSON.stringify(sorted)).digest('hex');
 }
 
+/** Settles once per response: a socket error or a close before 'end' must not leave it pending. */
+export function collectResponse(res) {
+  return new Promise((resolve, reject) => {
+    let text = '';
+    let ended = false;
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => (text += chunk));
+    res.on('error', reject);
+    res.on('end', () => {
+      ended = true;
+      if (res.complete === false) reject(new Error('response ended incomplete'));
+      else resolve({ status: res.statusCode ?? 0, text });
+    });
+    res.on('close', () => {
+      if (!ended) reject(new Error('response closed before the body ended'));
+    });
+  });
+}
+
 export function scaleSchedule(seed, runs) {
   let state = seed;
   const pick = (size) => {

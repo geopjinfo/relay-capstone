@@ -15,6 +15,17 @@ export declare function ledgerHash(
   runIds: readonly string[],
 ): string;
 
+interface ResponseLike {
+  readonly statusCode?: number;
+  readonly complete?: boolean;
+  setEncoding(encoding: string): unknown;
+  on(event: string, listener: (...args: never[]) => void): unknown;
+}
+
+export declare function collectResponse(
+  res: ResponseLike,
+): Promise<{ status: number; text: string }>;
+
 export declare function scaleSchedule(
   seed: number,
   runs: number,
