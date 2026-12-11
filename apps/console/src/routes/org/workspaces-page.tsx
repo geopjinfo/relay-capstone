@@ -126,7 +126,7 @@ export function WorkspacesPage(): JSX.Element {
   return (
     <div className="grid gap-3">
       {/* Always mounted, so the text that arrives in it is announced. */}
-      <p role="status" className="m-0 empty:hidden">
+      <p role="status" className="m-0">
         {notice}
       </p>
       {/* A failed create shows in its dialog, which stays open over the page. */}
