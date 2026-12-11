@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Evals and AI add-ons in the app preview's layout (REQ-283, REQ-653, D-2491): titled panels with their actions in the bar, a KPI strip with a pass-rate bar, outcome chips, and the confusion matrix as a heat map; the add-ons key, compiler and chat each in their own panel.
 - AI usage in the app preview's layout (REQ-418, D-2490): a one-sentence verdict on the month, the window as a segmented control, a KPI strip with trends, a spend-by-day chart beside last week's insights, and every table, budget and flag list in a titled panel.
 - Token prompt in the app preview's frame (REQ-038, D-2380): the logo over one panel on the dot grid, and a pasted token is checked at once, so the prompt says the api accepts it, or that it was refused under the field (with a short glow or shake, none under reduced motion), before Continue.
 - The Integrations page now groups ready integrations first under Connected with a count, followed by the remaining Catalog items (REQ-476, D-2382).

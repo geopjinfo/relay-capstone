@@ -6,12 +6,18 @@ import type {
   EvalRunComparison,
   EvalRunDetail,
   EvalRunSummary,
+  EvalSuiteSummary,
 } from '@relay/contract';
 import { formatMicros } from '../app/ai-request-filter.js';
 import { Button } from '../components/button.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { Kpi, KpiStrip } from '../components/kpi-strip.js';
 import { Loading } from '../components/loading.js';
+import { PageHeader } from '../components/page-header.js';
+import { Panel, PANEL_PAD } from '../components/panel.js';
+import { STATUS_ICONS } from '../components/status-chip.js';
+import { ICON } from '../components/icons.js';
 import { Time } from '../components/time.js';
 import {
   useEvalCompare,
@@ -73,16 +79,22 @@ const STATE_LABEL: Record<EvalRun['state'], string> = {
   cancelled: 'Cancelled',
 };
 
-const OUTCOME_LABEL = { pass: 'Pass', fail: 'Fail', error: 'Error' } as const;
-
-function Tile(props: { label: string; children: ReactNode }): JSX.Element {
+/** A run's state as the run chips draw it: the status colours and icon, with the words here. */
+function RunState(props: { state: EvalRun['state'] }): JSX.Element {
+  const Icon = STATUS_ICONS[props.state];
   return (
-    <div className="grid content-start gap-1 rounded-control border border-border bg-surface p-3">
-      <dt className="text-sm text-fg-muted">{props.label}</dt>
-      <dd className="m-0 text-2xl font-medium tabular-nums">{props.children}</dd>
-    </div>
+    <span
+      className="status-badge inline-flex items-center gap-1"
+      data-status={props.state}
+      data-labelled=""
+    >
+      {Icon !== undefined && <Icon {...ICON} />}
+      {STATE_LABEL[props.state]}
+    </span>
   );
 }
+
+const OUTCOME_LABEL = { pass: 'Pass', fail: 'Fail', error: 'Error' } as const;
 
 function Table(props: {
   caption: string;
@@ -90,9 +102,10 @@ function Table(props: {
   children: ReactNode;
 }): JSX.Element {
   return (
-    <div className="overflow-x-auto">
-      <table role="table">
-        <caption className="text-left label-caps text-fg-muted">{props.caption}</caption>
+    <div className="min-w-0 overflow-x-auto">
+      <table role="table" className="w-full">
+        {/* The panel's title says it on screen; the caption names the table for assistive tech. */}
+        <caption className="visually-hidden">{props.caption}</caption>
         <thead role="rowgroup">
           <tr role="row">
             {props.headers.map((h) => (
@@ -110,21 +123,48 @@ function Table(props: {
 
 function SuiteList(props: { selected: string | undefined }): JSX.Element {
   const suites = useEvalSuites();
-  if (suites.isPending) return <Loading />;
-  if (suites.isError)
-    return <ErrorBanner error={suites.error} onRetry={() => void suites.refetch()} />;
-  if (suites.data.suites.length === 0) {
-    return (
+  let body: JSX.Element;
+  if (suites.isPending) body = <Loading />;
+  else if (suites.isError)
+    body = <ErrorBanner error={suites.error} onRetry={() => void suites.refetch()} />;
+  else if (suites.data.suites.length === 0) {
+    body = (
       <EmptyState title="No eval suites yet">
         Save one with POST /ai/eval-suites/&#123;name&#125;: a prompt, an output_schema and labelled
         cases. It shows up here to run.
       </EmptyState>
     );
+  } else {
+    return (
+      <Panel
+        titleId="eval-suites-title"
+        title="Eval suites"
+        flush
+        actions={
+          <span className="font-mono text-xs text-fg-muted">
+            {count(suites.data.suites.length)}
+          </span>
+        }
+      >
+        <SuiteTable suites={suites.data.suites} selected={props.selected} />
+      </Panel>
+    );
   }
   return (
+    <Panel titleId="eval-suites-title" title="Eval suites">
+      {body}
+    </Panel>
+  );
+}
+
+function SuiteTable(props: {
+  suites: readonly EvalSuiteSummary[];
+  selected: string | undefined;
+}): JSX.Element {
+  return (
     <Table caption="Eval suites" headers={['Suite', 'Version', 'Model', 'Cases', 'Saved']}>
-      {suites.data.suites.map((s) => (
-        <tr role="row" key={s.name}>
+      {props.suites.map((s) => (
+        <tr role="row" key={s.name} className={props.selected === s.name ? 'bg-subtle' : undefined}>
           <td role="cell" className="font-mono text-xs">
             <a
               href={evalsHref(s.name)}
@@ -183,24 +223,13 @@ function SuitePanel(props: {
   const runs = useEvalRuns(props.name);
   const { start } = useEvalRunActions(props.name);
   return (
-    <section aria-labelledby="eval-suite-title" className="grid content-start gap-3">
-      <h2 id="eval-suite-title" className="font-mono">
-        {props.name}
-      </h2>
-      {suite.isPending && <Loading />}
-      {suite.isError && <ErrorBanner error={suite.error} onRetry={() => void suite.refetch()} />}
-      {suite.data !== undefined && (
-        <>
-          <p className="m-0 text-sm text-fg-muted">
-            Version {suite.data.version}, {count(suite.data.case_count)} cases, model{' '}
-            {suite.data.model ?? 'the workers’ default'}.
-          </p>
-          <ScheduleLine suite={props.name} />
-          <details>
-            <summary>Prompt</summary>
-            <pre className="whitespace-pre-wrap text-xs">{suite.data.prompt}</pre>
-          </details>
-          <div>
+    <>
+      <Panel
+        titleId="eval-suite-title"
+        title={<span className="font-mono">{props.name}</span>}
+        flush
+        actions={
+          suite.data !== undefined && (
             <Button
               disabled={start.isPending}
               onClick={() => {
@@ -213,49 +242,91 @@ function SuitePanel(props: {
             >
               Run version {suite.data.version}
             </Button>
+          )
+        }
+      >
+        {suite.isPending && (
+          <div className={PANEL_PAD}>
+            <Loading />
           </div>
-          {start.isError && <ErrorBanner error={start.error} />}
-        </>
-      )}
-      {/* An unknown suite has no runs worth listing: its own error says why. */}
-      {!suite.isError && runs.isPending && <Loading />}
-      {!suite.isError && runs.isError && (
-        <ErrorBanner error={runs.error} onRetry={() => void runs.refetch()} />
-      )}
-      {!suite.isError &&
-        runs.data !== undefined &&
-        (runs.data.runs.length === 0 ? (
-          <p className="m-0 text-sm">No runs of this suite yet.</p>
-        ) : (
-          <Table
-            caption="Runs, newest first"
-            headers={['Run', 'Version', 'Model', 'State', 'Started']}
-          >
-            {runs.data.runs.map((r) => (
-              <tr role="row" key={r.id}>
-                <td role="cell" className="font-mono text-xs">
-                  <a
-                    href={evalsHref(props.name, r.id)}
-                    aria-current={props.run === r.id ? 'true' : undefined}
+        )}
+        {suite.isError && (
+          <div className={PANEL_PAD}>
+            <ErrorBanner error={suite.error} onRetry={() => void suite.refetch()} />
+          </div>
+        )}
+        {suite.data !== undefined && (
+          <div className={`grid gap-2 ${PANEL_PAD}`}>
+            <p className="m-0 text-sm text-fg-muted">
+              Version {suite.data.version}, {count(suite.data.case_count)} cases, model{' '}
+              {suite.data.model ?? 'the workers’ default'}.
+            </p>
+            <ScheduleLine suite={props.name} />
+            <details>
+              <summary>Prompt</summary>
+              <pre className="whitespace-pre-wrap text-xs">{suite.data.prompt}</pre>
+            </details>
+            {start.isError && <ErrorBanner error={start.error} />}
+          </div>
+        )}
+        {/* An unknown suite has no runs worth listing: its own error says why. */}
+        {!suite.isError && runs.isPending && (
+          <div className={PANEL_PAD}>
+            <Loading />
+          </div>
+        )}
+        {!suite.isError && runs.isError && (
+          <div className={PANEL_PAD}>
+            <ErrorBanner error={runs.error} onRetry={() => void runs.refetch()} />
+          </div>
+        )}
+        {!suite.isError &&
+          runs.data !== undefined &&
+          (runs.data.runs.length === 0 ? (
+            <p className={`m-0 border-t border-border text-sm ${PANEL_PAD}`}>
+              No runs of this suite yet.
+            </p>
+          ) : (
+            <div className="border-t border-border">
+              <Table
+                caption="Runs, newest first"
+                headers={['Run', 'Version', 'Model', 'State', 'Started']}
+              >
+                {runs.data.runs.map((r) => (
+                  <tr
+                    role="row"
+                    key={r.id}
+                    className={props.run === r.id ? 'bg-subtle' : undefined}
                   >
-                    {r.id}
-                  </a>
-                </td>
-                <td role="cell" className="tabular-nums">
-                  {r.suite_version}
-                </td>
-                <td role="cell">{runTarget(r, 'default')}</td>
-                <td role="cell">{STATE_LABEL[r.state]}</td>
-                <td role="cell">
-                  <Time value={r.created_at} />
-                  {r.scheduled_for !== null && <span className="text-fg-muted"> by schedule</span>}
-                </td>
-              </tr>
-            ))}
-          </Table>
-        ))}
+                    <td role="cell" className="font-mono text-xs">
+                      <a
+                        href={evalsHref(props.name, r.id)}
+                        aria-current={props.run === r.id ? 'true' : undefined}
+                      >
+                        {r.id}
+                      </a>
+                    </td>
+                    <td role="cell" className="tabular-nums">
+                      {r.suite_version}
+                    </td>
+                    <td role="cell">{runTarget(r, 'default')}</td>
+                    <td role="cell">
+                      <RunState state={r.state} />
+                    </td>
+                    <td role="cell">
+                      <Time value={r.created_at} />
+                      {r.scheduled_for !== null && (
+                        <span className="text-fg-muted"> by schedule</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            </div>
+          ))}
+      </Panel>
       {props.run !== undefined && <RunPanel key={props.run} suite={props.name} id={props.run} />}
-    </section>
+    </>
   );
 }
 
@@ -281,6 +352,13 @@ function confusionFadeRanks(counts: readonly (readonly number[])[]): Map<string,
   return ranks;
 }
 
+/** A cell's share of its row as one of four tints (D-2491); 0 for an empty cell. */
+export function heatLevel(n: number, rowTotal: number): 0 | 1 | 2 | 3 | 4 {
+  if (n <= 0 || rowTotal <= 0) return 0;
+  const share = n / rowTotal;
+  return share >= 0.7 ? 4 : share >= 0.4 ? 3 : share >= 0.1 ? 2 : 1;
+}
+
 function Confusion(props: { matrix: EvalRunSummary['confusion'][number] }): JSX.Element {
   const { matrix } = props;
   const ranks = confusionFadeRanks(matrix.counts);
@@ -297,13 +375,20 @@ function Confusion(props: { matrix: EvalRunSummary['confusion'][number] }): JSX.
           </th>
           {(matrix.counts[i] ?? []).map((n, j) => {
             const rank = ranks.get(`${String(i)}:${String(j)}`);
+            const row = matrix.counts[i] ?? [];
+            const heat = heatLevel(
+              n,
+              row.reduce((a, b) => a + b, 0),
+            );
             return (
               <td
                 role="cell"
                 key={label(matrix.labels[j] ?? null)}
-                className={rank === undefined ? 'tabular-nums' : 'tabular-nums cell-fade'}
-                // A data attribute, not a style prop: the CSP allows no inline style (REQ-083).
+                className={`heat-cell text-center tabular-nums${rank === undefined ? '' : ' cell-fade'}`}
+                // Data attributes, not a style prop: the CSP allows no inline style (REQ-083).
                 data-fade-rank={rank}
+                data-heat={heat === 0 ? undefined : heat}
+                data-diag={i === j ? '' : undefined}
               >
                 {count(n)}
               </td>
@@ -326,7 +411,15 @@ function Results(props: { run: EvalRunDetail }): JSX.Element {
           <td role="cell" className="font-mono text-xs">
             {r.case_id}
           </td>
-          <td role="cell">{OUTCOME_LABEL[r.outcome]}</td>
+          <td role="cell">
+            <span
+              className="status-badge inline-flex items-center"
+              data-status={r.outcome === 'pass' ? 'succeeded' : 'failed'}
+              data-labelled=""
+            >
+              {OUTCOME_LABEL[r.outcome]}
+            </span>
+          </td>
           <td role="cell" className="font-mono text-xs">
             {r.mismatched.join(', ')}
           </td>
@@ -374,16 +467,28 @@ function Comparison(props: { data: EvalRunComparison }): JSX.Element {
   const going = [data.base.state, data.head.state].some((s) => s === 'queued' || s === 'running');
   return (
     <div className="grid content-start gap-3">
-      <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
-        <Tile label="Pass rate before / now">
+      <KpiStrip>
+        <Kpi label="Pass rate before / now">
           {percent(data.pass_rate.base)} / {percent(data.pass_rate.head)}
-        </Tile>
-        <Tile label="Change">{delta(data.pass_rate.delta)}</Tile>
-        <Tile label="Fixed / broke">
+        </Kpi>
+        <Kpi label="Change">
+          <span
+            className={
+              data.pass_rate.delta === null || data.pass_rate.delta === 0
+                ? undefined
+                : data.pass_rate.delta > 0
+                  ? 'text-success-text'
+                  : 'text-danger-text'
+            }
+          >
+            {delta(data.pass_rate.delta)}
+          </span>
+        </Kpi>
+        <Kpi label="Fixed / broke">
           {count(data.counts.fixed)} / {count(data.counts.broke)}
-        </Tile>
-        <Tile label="Answer changed">{count(data.counts.answer_changed)}</Tile>
-      </dl>
+        </Kpi>
+        <Kpi label="Answer changed">{count(data.counts.answer_changed)}</Kpi>
+      </KpiStrip>
       <p className="m-0 text-sm text-fg-muted" role="status">
         Over the {count(data.counts.compared)} cases both runs scored
         {going ? ', while a run is still going' : ''}.
@@ -430,7 +535,10 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
   );
   if (others.length === 0) return null;
   return (
-    <section aria-label="Compare runs" className="grid content-start gap-2">
+    <section
+      aria-label="Compare runs"
+      className="grid content-start gap-3 border-t border-border px-4 py-3"
+    >
       <label className="grid w-fit gap-1 text-sm">
         Compare with an earlier run
         <select
@@ -476,54 +584,100 @@ function RunPanel(props: { suite: string; id: string }): JSX.Element {
   const { summary } = data;
   const going = data.state === 'queued' || data.state === 'running';
   return (
-    <section aria-labelledby="eval-run-title" className="grid content-start gap-3">
-      <h3 id="eval-run-title" className="font-mono">
-        {data.id}
-      </h3>
-      <p className="m-0 text-sm" role="status">
-        {STATE_LABEL[data.state]}: {count(summary.done)} of {count(summary.total)} cases done.
-        {data.error !== null && ` ${data.error.message} (${data.error.code}).`}
-      </p>
-      {going && (
-        <div>
-          <Button
-            variant="secondary"
-            disabled={cancel.isPending}
-            onClick={() => {
-              cancel.mutate(data.id);
-            }}
-          >
-            Cancel run
-          </Button>
+    <Panel
+      titleId="eval-run-title"
+      title={<span className="font-mono">{data.id}</span>}
+      flush
+      actions={
+        <>
+          <RunState state={data.state} />
+          {going && (
+            <Button
+              variant="secondary"
+              disabled={cancel.isPending}
+              onClick={() => {
+                cancel.mutate(data.id);
+              }}
+            >
+              Cancel run
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className={`grid gap-3 ${PANEL_PAD}`}>
+        <p className="m-0 text-sm" role="status">
+          {STATE_LABEL[data.state]}: {count(summary.done)} of {count(summary.total)} cases done.
+          {data.error !== null && ` ${data.error.message} (${data.error.code}).`}
+        </p>
+        {cancel.isError && <ErrorBanner error={cancel.error} />}
+        <KpiStrip>
+          <Kpi label="Pass rate" spark={<PassBar rate={summary.pass_rate} />}>
+            {percent(summary.pass_rate)}
+          </Kpi>
+          <Kpi label="Pass / fail / error">
+            {count(summary.passed)} / {count(summary.failed)} / {count(summary.errored)}
+          </Kpi>
+          <Kpi label="Cost">{formatMicros(summary.cost_micros)}</Kpi>
+          <Kpi label="Tokens in / out">
+            {count(summary.tokens.prompt)} / {count(summary.tokens.completion)}
+          </Kpi>
+          <Kpi label="Latency p50 / p95">
+            {summary.latency_ms === null
+              ? '–'
+              : `${count(summary.latency_ms.p50)} / ${count(summary.latency_ms.p95)} ms`}
+          </Kpi>
+        </KpiStrip>
+        {summary.unpriced > 0 && (
+          <p className="m-0 text-sm text-fg-muted">
+            {count(summary.unpriced)} cases had no price for their model, so the cost leaves them
+            out.
+          </p>
+        )}
+      </div>
+      {summary.confusion.length > 0 && (
+        <div className="grid gap-4 border-t border-border px-4 py-3 xl:grid-cols-2">
+          {summary.confusion.map((m) => (
+            <figure key={m.field} className="m-0 grid min-w-0 content-start gap-2">
+              <figcaption className="label-caps text-fg-muted">
+                {m.field}: what it picked against the label
+              </figcaption>
+              <Confusion matrix={m} />
+              <p className="m-0 text-xs text-fg-muted">
+                Rows are the label, columns the answer. The diagonal is right.
+              </p>
+            </figure>
+          ))}
         </div>
       )}
-      {cancel.isError && <ErrorBanner error={cancel.error} />}
-      <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
-        <Tile label="Pass rate">{percent(summary.pass_rate)}</Tile>
-        <Tile label="Pass / fail / error">
-          {count(summary.passed)} / {count(summary.failed)} / {count(summary.errored)}
-        </Tile>
-        <Tile label="Cost">{formatMicros(summary.cost_micros)}</Tile>
-        <Tile label="Tokens in / out">
-          {count(summary.tokens.prompt)} / {count(summary.tokens.completion)}
-        </Tile>
-        <Tile label="Latency p50 / p95">
-          {summary.latency_ms === null
-            ? '–'
-            : `${count(summary.latency_ms.p50)} / ${count(summary.latency_ms.p95)} ms`}
-        </Tile>
-      </dl>
-      {summary.unpriced > 0 && (
-        <p className="m-0 text-sm text-fg-muted">
-          {count(summary.unpriced)} cases had no price for their model, so the cost leaves them out.
-        </p>
+      {data.results.length > 0 && (
+        <div className="border-t border-border">
+          <Results run={data} />
+        </div>
       )}
-      {summary.confusion.map((m) => (
-        <Confusion key={m.field} matrix={m} />
-      ))}
-      {data.results.length > 0 && <Results run={data} />}
       <CompareRuns suite={props.suite} id={data.id} createdAt={data.created_at} />
-    </section>
+    </Panel>
+  );
+}
+
+/** The pass rate as a bar, green from 95% and amber below, as the preview's suite rows. */
+function PassBar(props: { rate: number | null }): JSX.Element | null {
+  if (props.rate === null) return null;
+  const width = Math.max(0, Math.min(100, props.rate * 100));
+  return (
+    <svg
+      aria-hidden="true"
+      className="mt-1.5 block h-1.5 w-full"
+      viewBox="0 0 100 2"
+      preserveAspectRatio="none"
+    >
+      <rect width="100" height="2" className="fill-subtle" />
+      <rect
+        width={width}
+        height="2"
+        className={props.rate >= 0.95 ? 'fill-success-solid' : 'fill-warning-solid'}
+      />
+    </svg>
   );
 }
 
@@ -539,9 +693,9 @@ export function AiEvalsPage(props: {
   const flags = useBootFlagsQuery();
   const { suite, run } = props.search;
   return (
-    <section aria-labelledby="ai-evals-title" className="grid content-start gap-3">
-      <h1 id="ai-evals-title">AI evals</h1>
-      <p className="m-0 max-w-prose text-sm text-fg-muted">
+    <section aria-labelledby="ai-evals-title" className="grid min-w-0 content-start gap-4">
+      <PageHeader titleId="ai-evals-title" title="AI evals" eyebrow="AI · Labelled cases" />
+      <p className="m-0 -mt-2 max-w-prose text-sm text-fg-muted">
         Score a prompt against labelled cases: each case runs the way an AI step would, and its
         answer is checked field by field.
       </p>

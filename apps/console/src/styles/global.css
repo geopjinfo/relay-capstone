@@ -864,6 +864,40 @@
   animation-delay: 480ms;
 }
 
+/* Confusion heat map (D-2491): each cell tinted by its share of the row, the diagonal (right
+   answers) in the accent and the rest in danger. Capped at 30%, so text keeps its contrast. */
+.heat-cell[data-heat='1'] {
+  background: color-mix(in srgb, var(--danger-solid) 8%, transparent);
+}
+
+.heat-cell[data-heat='2'] {
+  background: color-mix(in srgb, var(--danger-solid) 14%, transparent);
+}
+
+.heat-cell[data-heat='3'] {
+  background: color-mix(in srgb, var(--danger-solid) 22%, transparent);
+}
+
+.heat-cell[data-heat='4'] {
+  background: color-mix(in srgb, var(--danger-solid) 30%, transparent);
+}
+
+.heat-cell[data-diag][data-heat='1'] {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.heat-cell[data-diag][data-heat='2'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.heat-cell[data-diag][data-heat='3'] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.heat-cell[data-diag][data-heat='4'] {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
