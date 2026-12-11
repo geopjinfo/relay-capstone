@@ -50,3 +50,60 @@ export function parseJsonObject(text: string): JsonInput {
   const p = problem(value, 'input');
   return p === null ? { ok: true, value } : { ok: false, message: p };
 }
+
+const SPACE = /\s/;
+const BARE_END = /[\s,:\]}]/;
+
+/** The index just past the JSON value that starts at `start` (after whitespace), in valid JSON. */
+function skipValue(t: string, start: number): number {
+  let i = start;
+  while (SPACE.test(t.charAt(i))) i++;
+  const c = t.charAt(i);
+  if (c === '"') {
+    i++;
+    while (t.charAt(i) !== '"') i += t.charAt(i) === '\\' ? 2 : 1;
+    return i + 1;
+  }
+  if (c === '{' || c === '[') {
+    const close = c === '{' ? '}' : ']';
+    i++;
+    for (;;) {
+      while (SPACE.test(t.charAt(i)) || t.charAt(i) === ',' || t.charAt(i) === ':') i++;
+      if (t.charAt(i) === close) return i + 1;
+      i = skipValue(t, i);
+    }
+  }
+  while (i < t.length && !BARE_END.test(t.charAt(i))) i++;
+  return i;
+}
+
+/**
+ * The source text of a top-level member's value in a JSON object's text, untouched by
+ * JSON.parse (REQ-251). Null when the text isn't an object or has no such member. The text must
+ * already have parsed, so only its shape is walked here.
+ */
+export function rawMember(text: string, name: string): string | null {
+  let i = 0;
+  while (SPACE.test(text.charAt(i))) i++;
+  if (text.charAt(i) !== '{') return null;
+  i++;
+  for (;;) {
+    while (SPACE.test(text.charAt(i)) || text.charAt(i) === ',') i++;
+    if (text.charAt(i) !== '"') return null;
+    const end = skipValue(text, i);
+    const key: unknown = JSON.parse(text.slice(i, end));
+    i = end;
+    while (SPACE.test(text.charAt(i)) || text.charAt(i) === ':') i++;
+    const valueEnd = skipValue(text, i);
+    if (key === name) return text.slice(i, valueEnd);
+    i = valueEnd;
+  }
+}
+
+/** True when the parsed value holds an integer JSON.parse could not keep exactly. */
+export function hasUnsafeInteger(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isInteger(value) && !Number.isSafeInteger(value);
+  if (Array.isArray(value)) return value.some(hasUnsafeInteger);
+  if (isObject(value)) return Object.values(value).some(hasUnsafeInteger);
+  return false;
+}

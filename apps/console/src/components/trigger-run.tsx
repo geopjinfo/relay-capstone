@@ -1,6 +1,6 @@
 import { useRef, useState, type JSX } from 'react';
 import type { SampleSummary, Workflow } from '@relay/contract';
-import { parseJsonObject } from '../app/json-input.js';
+import { hasUnsafeInteger, parseJsonObject } from '../app/json-input.js';
 import { useFocusRequest } from '../hooks/use-focus-request.js';
 import { useRunNowSamples } from '../hooks/use-run-now-samples.js';
 import { useTriggerRun } from '../hooks/use-run-actions.js';
@@ -38,6 +38,7 @@ export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
   const [source, setSource] = useState('');
   const [reading, setReading] = useState<SampleSummary | null>(null);
   const [filled, setFilled] = useState<SampleSummary | null>(null);
+  const [skipped, setSkipped] = useState<SampleSummary | null>(null);
   const [sampleError, setSampleError] = useState<unknown>(null);
   const typed = useRef(false);
   const chosen = useRef(false);
@@ -45,6 +46,7 @@ export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
 
   const fill = (sample: SampleSummary | null): void => {
     setSampleError(null);
+    setSkipped(null);
     setError(null);
     if (sample === null) {
       wanted.current = null;
@@ -57,12 +59,19 @@ export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
     wanted.current = sample.id;
     setReading(sample);
     samples.readData(sample.id).then(
-      (data) => {
+      ({ text: raw, data }) => {
         // A newer pick, or typing (which clears `wanted`), wins over a read that comes back late.
         if (wanted.current !== sample.id) return;
         wanted.current = null;
         setReading(null);
-        setText(JSON.stringify(data, null, 2));
+        const unsafe = hasUnsafeInteger(data);
+        if (unsafe && raw === null) {
+          // Only the rounded object is left: filling it would change what the sample holds.
+          setSkipped(sample);
+          return;
+        }
+        // The text as received keeps integers past 2^53 exact; parse and stringify would round them.
+        setText(unsafe && raw !== null ? raw : JSON.stringify(data, null, 2));
         setSource(sample.id);
         setFilled(sample);
       },
@@ -95,13 +104,15 @@ export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
   const filledNote =
     reading !== null
       ? `Reading the sample "${reading.name}"...`
-      : filled === null
-        ? ''
-        : `Filled from the sample "${filled.name}".${
-            filled.contains_personal_data
-              ? ' It holds personal data: check it before you start a run.'
-              : ''
-          }`;
+      : skipped !== null
+        ? `Not filled from "${skipped.name}": it holds an integer too large to keep exactly. Enter the input yourself, with that number as a string.`
+        : filled === null
+          ? ''
+          : `Filled from the sample "${filled.name}".${
+              filled.contains_personal_data
+                ? ' It holds personal data: check it before you start a run.'
+                : ''
+            }`;
 
   const submit = (): void => {
     const parsed = parseJsonObject(text);

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-q
 import type { SampleSummary } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { useApi } from '../api/api-context.js';
-import { getSample, listSamples } from '../api/endpoints.js';
+import { getSampleDataText, listSamples } from '../api/endpoints.js';
 import { queryKeys } from './query-keys.js';
 import { useProfile } from './use-profile.js';
 
@@ -22,7 +22,7 @@ export function useRunNowSamples(
   list: UseQueryResult<readonly SampleSummary[]>;
   /** The list, from the cache when it's there; empty outside production. */
   fetchList: () => Promise<readonly SampleSummary[]>;
-  readData: (sampleId: string) => Promise<Record<string, unknown>>;
+  readData: (sampleId: string) => Promise<{ text: string | null; data: Record<string, unknown> }>;
 } {
   const { client } = useApi();
   const queryClient = useQueryClient();
@@ -45,6 +45,6 @@ export function useRunNowSamples(
   return {
     list,
     fetchList: async () => (production ? queryClient.query(options) : []),
-    readData: async (sampleId) => (await getSample(client, workflowId, sampleId)).data,
+    readData: (sampleId) => getSampleDataText(client, workflowId, sampleId),
   };
 }

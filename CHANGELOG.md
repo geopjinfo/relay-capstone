@@ -15,6 +15,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Run now fills a saved sample that holds an integer above 2^53 with the sample's text as the api sent it, so the number shows as stored rather than rounded. Starting the run still refuses an integer that large and says to send it as a string (REQ-251, D-2663, #1074).
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed

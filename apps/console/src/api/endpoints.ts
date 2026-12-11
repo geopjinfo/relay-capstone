@@ -101,6 +101,7 @@ import type {
 } from '@relay/contract';
 import type { ApiClient, ApiResponse } from './api-fetch.js';
 import { ApiError } from './api-fetch.js';
+import { rawMember } from '../app/json-input.js';
 
 // One function per route, so paths are spelled once and pages never build URLs (REQ-042).
 const seg = encodeURIComponent;
@@ -872,6 +873,18 @@ export async function getSample(
       signal ? { signal } : {},
     )
   ).body;
+}
+
+/** A sample's data as parsed and, when the body was kept, as the api sent it (big integers intact). */
+export async function getSampleDataText(
+  client: ApiClient,
+  workflowId: string,
+  sampleId: string,
+): Promise<{ text: string | null; data: Record<string, unknown> }> {
+  const res = await client.request<Sample>(
+    `/workflows/${seg(workflowId)}/samples/${seg(sampleId)}`,
+  );
+  return { text: res.raw === undefined ? null : rawMember(res.raw, 'data'), data: res.body.data };
 }
 
 export async function createSample(
