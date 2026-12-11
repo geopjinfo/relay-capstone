@@ -65,6 +65,15 @@ describe('org support access (REQ-781)', () => {
     expect(view.calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
+  it('REQ-781: the grant form and the active grants each sit in a titled panel', async () => {
+    open();
+    const form = await screen.findByRole('form', { name: 'Grant support access' });
+    expect(form.closest('[data-panel]')).toHaveAccessibleName('Grant support access');
+    const grants = await screen.findByRole('region', { name: 'Active grants' });
+    expect(grants).toHaveAttribute('data-panel');
+    expect(within(grants).getByRole('region', { name: 'Active grants table' })).toBeInTheDocument();
+  });
+
   it('REQ-781: granting asks first, then sends the hours and lists the new grant', async () => {
     const user = userEvent.setup();
     let granted = false;

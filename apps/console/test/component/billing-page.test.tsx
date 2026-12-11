@@ -77,6 +77,13 @@ describe('v3 billing interval (REQ-771)', () => {
     );
   });
 
+  it('REQ-771: the plan sits in a panel marked as the current plan', async () => {
+    open(NONE, { 'GET /billing/prices': () => json(200, PRICES) });
+    const plan = await screen.findByRole('region', { name: 'Free plan' });
+    expect(plan).toHaveAttribute('data-panel');
+    expect(within(plan).getByText('Current plan')).toBeInTheDocument();
+  });
+
   it('REQ-771: with one price there is no toggle and Checkout names it', async () => {
     const user = userEvent.setup();
     leaving();

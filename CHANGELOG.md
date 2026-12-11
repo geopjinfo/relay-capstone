@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Org billing, sign-in and access, and support access in the app preview's panels (REQ-771, REQ-729, REQ-781, D-2486).
 - Members, workspaces and usage in the app preview's panels (REQ-733, REQ-755, D-2481): both member rosters sit in titled panels with head counts and initials, invites get their own panels, org workspaces get New workspace in the panel bar, and org usage is a grid of metric tiles with share, amount, plan limit and meter.
 - Settings in the app preview's frame (REQ-437, D-2480): a page head with an eyebrow naming the org and workspace (or the org on org-wide pages), an unboxed section nav with an accent mark on the current section, and full-width content with the workspace overview in a panel.
 - Token prompt in the app preview's frame (REQ-038, D-2380): the logo over one panel on the dot grid, and a pasted token is checked at once, so the prompt says the api accepts it, or that it was refused under the field (with a short glow or shake, none under reduced motion), before Continue.
