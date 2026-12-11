@@ -53,6 +53,8 @@ describe('per-org model routing (REQ-719 part three)', () => {
       'org_trial=http://user:pass@trial-model:9212/v1',
       'org_trial=http://trial-model:9212/v1?key=1',
       'org_trial=http://trial-model:9212/v1#x',
+      'org_trial=http://trial-model:9212/v1?',
+      'org_trial=http://trial-model:9212/v1#',
       'org_trial=http://a:1/v1,org_trial=http://b:2/v1',
       'org_trial=http://a:1/v1;org_b=http://b:2/v1',
     ]) {

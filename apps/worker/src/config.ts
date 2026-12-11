@@ -90,8 +90,9 @@ const ORG_AI_ROUTES = z.string().transform((value, ctx) => {
     const at = part.indexOf('=');
     const orgId = part.slice(0, Math.max(at, 0)).trim();
     const raw = part.slice(at + 1).trim();
-    // A `;`, `=` or space in the URL is a mistyped list, not a path anyone means.
-    const parsed = at === -1 || /[;=\s]/.test(raw) ? null : URL.parse(raw);
+    // A `;`, `=` or space is a mistyped list, and a bare `?` or `#` (which URL drops from search
+    // and hash) would end up in front of every path the provider appends.
+    const parsed = at === -1 || /[;=\s?#]/.test(raw) ? null : URL.parse(raw);
     if (
       !ORG_ID.test(orgId) ||
       parsed === null ||

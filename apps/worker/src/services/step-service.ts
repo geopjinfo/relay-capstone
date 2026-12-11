@@ -844,7 +844,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     attempt: number,
     ctx: RunHandlerContext,
     /** Multi mode: the key an unrouted model step was given before its hold (REQ-754). */
-    keyChoice?: Exclude<AiKeyChoice, { kind: 'refused' }>,
+    keyChoice?: Exclude<AiKeyChoice, { kind: 'refused' | 'install' }>,
   ): Promise<{ result: StepResult; elapsedMs: number | null; blockedBeforeExecutor?: true }> {
     if (planned.result !== undefined) return { result: planned.result, elapsedMs: null };
     const executor = executors[planned.nodeType];
@@ -1228,13 +1228,16 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     // Multi mode: the key is decided before the hold, so a refused step holds nothing and fails
     // ai_key_required, and a mock step is never priced at the operator's model (REQ-754).
     const plannedRouteName = routeOf(p.run, planned);
-    const keyChoice =
+    const chosen =
       deps.aiKeys !== undefined &&
       isModelStep(planned) &&
       planned.result === undefined &&
       plannedRouteName === undefined
         ? await deps.aiKeys.choose(p.run.workspaceId)
         : undefined;
+    // The worker's own provider is exactly no policy, so nothing below tells the two apart
+    // (REQ-719 part three).
+    const keyChoice = chosen?.kind === 'install' ? undefined : chosen;
     if (keyChoice?.kind === 'refused')
       return commitResult(lease, ctx, p, planned, keyChoice.result, attempt, null);
     // The plan's AI spend limit caps the operator's money, so only a step on the operator's key
@@ -1311,8 +1314,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       attempt,
       elapsedMs,
       proved,
-      // The worker's own provider is booked as it was before any policy (REQ-719 part three).
-      keyChoice?.kind === 'install' ? undefined : keyChoice?.kind,
+      keyChoice?.kind,
     );
   }
 

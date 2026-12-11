@@ -21,6 +21,15 @@ interface Model {
 }
 const models = new Map<'a' | 'b' | 'install', Model>();
 
+// Model a holds its answer until model b has a call, so org_a's and org_b's leases are provably
+// open at the same time on the one worker.
+let bCalled: () => void = () => undefined;
+let bSeen = false;
+let aAnsweredAfterB = false;
+const bHasCall = new Promise<void>((resolve) => {
+  bCalled = resolve;
+});
+
 /** An OpenAI-compatible chat endpoint that always answers `{"label": <label>}`. */
 async function scriptedModel(label: string): Promise<Model> {
   const calls: Model['calls'] = [];
@@ -40,20 +49,32 @@ async function scriptedModel(label: string): Promise<Model> {
         prompt: JSON.stringify(messages),
         auth: req.headers.authorization,
       });
-      res.setHeader('content-type', 'application/json');
-      res.end(
-        JSON.stringify({
-          id: 'cmpl',
-          model: `scripted-${label}`,
-          choices: [
-            {
-              message: { role: 'assistant', content: JSON.stringify({ label }) },
-              finish_reason: 'stop',
-            },
-          ],
-          usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
-        }),
-      );
+      if (label === 'b') {
+        bSeen = true;
+        bCalled();
+      }
+      const answer = () => {
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          JSON.stringify({
+            id: 'cmpl',
+            model: `scripted-${label}`,
+            choices: [
+              {
+                message: { role: 'assistant', content: JSON.stringify({ label }) },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
+          }),
+        );
+      };
+      if (label !== 'a') answer();
+      else
+        void Promise.race([bHasCall, new Promise((r) => setTimeout(r, 5_000))]).then(() => {
+          aAnsweredAfterB = bSeen;
+          answer();
+        });
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -167,7 +188,7 @@ async function finished(
   }
 }
 
-it("REQ-719: each routed org's model step is answered by its own model, an unrouted org's by the install's, and the operator's key goes only to the install's", async () => {
+it("REQ-719: each routed org's model step is answered by its own model while their leases overlap, an unrouted org's by the install's, and only the install's gets the operator's key or a ledger row", async () => {
   const a = await queuedRun('ws_a');
   const b = await queuedRun('ws_b');
   const c = await queuedRun('ws_c');
@@ -178,6 +199,9 @@ it("REQ-719: each routed org's model step is answered by its own model, an unrou
       DATABASE_URL: workerUrl(),
       WORKER_ID: 'model-route-1',
       WORKER_POLL_MS: '50',
+      WORKER_CONCURRENCY: '3',
+      DATABASE_POOL_MAX: '6',
+      RELAY_COST_LEDGER: 'true',
       WORKER_DRAIN_MS: '1000',
       AI_PROVIDER: 'mock',
       AI_BASE_URL: model('install').url,
@@ -224,4 +248,12 @@ it("REQ-719: each routed org's model step is answered by its own model, an unrou
   expect(model('install').calls).toEqual([
     expect.objectContaining({ auth: `Bearer ${OPERATOR_KEY}` }),
   ]);
+  // Model a answered only after model b had its call: both leases were open at once.
+  expect(aAnsweredAfterB).toBe(true);
+  // A routed call spends none of the operator's money, so it is never booked; the install's
+  // call is booked as before, not on the operator's key (a mock worker spends none).
+  const ledger = await db.pool.query<{ workspace_id: string; operator_key: boolean }>(
+    'SELECT workspace_id, operator_key FROM ai_cost_ledger ORDER BY workspace_id',
+  );
+  expect(ledger.rows).toEqual([{ workspace_id: 'ws_c', operator_key: false }]);
 }, 30_000);
