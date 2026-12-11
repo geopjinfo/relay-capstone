@@ -161,7 +161,7 @@ describe('org import (REQ-769)', () => {
     const header = z.looseObject({ exported_at: z.string() }).parse(JSON.parse(lines[0] ?? '{}'));
     expect(imported.rows[0]?.summary).toMatchObject({
       mode: 'fresh',
-      bundle_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      bundle_sha256: result.sha256,
       exported_at: header.exported_at,
     });
     expect(
