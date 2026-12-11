@@ -606,10 +606,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     attempt: number,
     settings: AiBudgetHolds,
     scope: HoldScope,
+    routed: boolean,
   ): Promise<StepResult | null> {
     const req = attemptHold(holdInput(planned), settings, lease.leaseMs, {
       stepSeq: planned.stepSeq,
       attempt,
+      routed,
     });
     const res = await ctx.exclusive(() =>
       uow.transaction(async (repos) => {
@@ -1225,11 +1227,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     }
     // Multi mode: the key is decided before the hold, so a refused step holds nothing and fails
     // ai_key_required, and a mock step is never priced at the operator's model (REQ-754).
+    const plannedRouteName = routeOf(p.run, planned);
     const keyChoice =
       deps.aiKeys !== undefined &&
       isModelStep(planned) &&
       planned.result === undefined &&
-      routeOf(p.run, planned) === undefined
+      plannedRouteName === undefined
         ? await deps.aiKeys.choose(p.run.workspaceId)
         : undefined;
     if (keyChoice?.kind === 'refused')
@@ -1245,9 +1248,9 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       planned.result === undefined
     ) {
       // A routed node ignores its per-node model, as the executor does (D-1643): its hold is
-      // priced at AI_MODEL until holds can price a route's steps (#594).
+      // priced at the dearest priced model, never below AI_MODEL (#594, D-2673).
       const choice =
-        routeOf(p.run, planned) === undefined
+        plannedRouteName === undefined
           ? modelFor(
               deps.nodeModels?.allowed,
               holdSettings.model,
@@ -1272,6 +1275,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
               attempt,
               { ...holdSettings, model: choice.model },
               { budgets: deps.aiBudgets !== undefined, plan: planHold },
+              plannedRouteName !== undefined,
             );
       if (refused !== null) return commitResult(lease, ctx, p, planned, refused, attempt, null);
     }

@@ -46,6 +46,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Lowering `RELAY_SESSION_IDLE_MINUTES` or `RELAY_SESSION_ABSOLUTE_HOURS` and later raising it no longer revives a session that was already past the lower limit at start: the api ends sessions past the env limits when it starts (REQ-436, D-2666, #343).
 - An OIDC or SAML callback, install-wide or through an org's own provider, reads the session policy again after the provider answers: a sign-in older than the stricter of the flow's `max_age` and the current policy is refused, `RELAY_OIDC_MAX_AGE_SECONDS` included, and the session gets the current limits, so a lifetime lowered while the token exchange was pending applies (REQ-436, #344).
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
+- A routed `ai` step's budget hold is priced at the dearest model in `ai_prices`, never below `AI_MODEL`, so a route that sends the call to a pricier model can no longer pass a budget by one call (REQ-416, REQ-417, D-2673, #594).
 
 ### Changed
 - Needs attention rows now say their next step and carry one action button: Review approvals, Acknowledge production failures or cancellations, and Open run elsewhere (REQ-248, D-2384).
