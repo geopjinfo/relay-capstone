@@ -8333,3 +8333,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** `db:restore` and `db:pitr restore` run the shared 0037 role-default SQL after restore and check `relay_api`, `relay_worker` and `relay_purge` all have `idle_in_transaction_session_timeout=30s`. The restore role-creation step stays: dumps contain grants and policies that name those group roles, and the group-role default remains useful for operator-made logins in those groups.
 - **Why:** PostgreSQL stores `ALTER ROLE ... SET` rows in `pg_db_role_setting`, and logical dumps do not carry them. A fresh cluster restored from `db:backup` can therefore have `pgmigrations` saying 0037 ran while the group roles lack the timeout default. Reapplying the same defaults at restore time makes the restored cluster match a migrated one without editing an applied migration.
 - **Trade-off:** the restore-time `ALTER ROLE` overwrites an operator-set value on the group roles. Operators who intentionally changed those group defaults must reapply their local value after a restore, before reconnecting logins.
+
+## D-2679 Member and invitation follow-ups: operator removal revokes invitations
+- **Date:** 2026-12-11
+- **Context:** #275, REQ-435 follow-ups on the backend.
+- **Decision:** `user-access --remove` revokes the person's pending invitation in the workspace through `MembersRepository.consume`, the query `DELETE /workspace/members/{userId}` uses, in the same transaction and after `removeMember` has taken the workspace membership lock (`pg_advisory_xact_lock` on `relay.members:<workspace>`), so it runs under the lock the api's removal holds. A user who is not a member is refused as before and their invitation is left alone. No SQL changed: the revoke is the existing single `DELETE` on `workspace_invites`, which takes row locks on the deleted invitation only.
+- **Why:** an operator removal left the invitation live, so someone removed at the database could redeem an invitation issued earlier and walk back in.
+- **Trade-off:** the operator tool now also needs the members repository in its unit of work.

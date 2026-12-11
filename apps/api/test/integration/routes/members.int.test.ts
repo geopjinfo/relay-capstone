@@ -3,12 +3,17 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { InviteCreated, WorkspaceMembers } from '@relay/contract';
 import {
   createAccessRepository,
+  createAuditRepository,
+  createMembersRepository,
   createSessionRepository,
+  createUnitOfWork,
+  createUserRepository,
   DEFAULT_SCOPE,
   DEFAULT_WORKSPACE_ID,
   type WorkspaceRole,
 } from '@relay/db';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
+import { createAccessAdminService } from '../../../src/services/access-admin-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 let h: ApiHarness;
@@ -223,6 +228,37 @@ it('REQ-435: removing a directly provisioned member revokes the earlier invitati
   });
   expect(redeemed.statusCode).toBe(404);
   expect(await operator.accessOf(recipient.id)).toBeNull();
+});
+
+it('REQ-435: operator removal revokes the pending invitation so it cannot be redeemed', async () => {
+  const admin = await account('operator-admin', 'admin');
+  const recipient = await account('operator-recipient', null, true);
+  const issued = await h.app.inject({
+    method: 'POST',
+    url: invites,
+    headers: admin.headers,
+    payload: { email: recipient.email, role: 'editor' },
+  });
+  expect(issued.statusCode).toBe(201);
+  const { token } = InviteCreated.parse(issued.json());
+  const operator = createAccessAdminService({
+    uow: createUnitOfWork(h.db, (ex) => ({
+      users: createUserRepository(ex),
+      access: createAccessRepository(ex, DEFAULT_SCOPE),
+      members: createMembersRepository(ex, DEFAULT_SCOPE),
+      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+    })),
+  });
+  expect((await operator.setRole(recipient.email, 'viewer')).ok).toBe(true);
+  expect((await operator.remove(recipient.email)).ok).toBe(true);
+  const redeemed = await h.app.inject({
+    method: 'POST',
+    url: accept,
+    headers: recipient.headers,
+    payload: { token },
+  });
+  expect(redeemed.statusCode).toBe(404);
+  expect(await createAccessRepository(h.db, DEFAULT_SCOPE).accessOf(recipient.id)).toBeNull();
 });
 
 it('REQ-435: graded does not register management or acceptance routes', async () => {

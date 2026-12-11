@@ -2,6 +2,7 @@ import type {
   AccessRepository,
   AuditRepository,
   GrantRole,
+  MembersRepository,
   UnitOfWork,
   UserRepository,
   WorkspaceRole,
@@ -28,6 +29,8 @@ export interface AccessAdminService {
 type Repos = {
   readonly users: UserRepository;
   readonly access: AccessRepository;
+  /** Removal revokes invitations through the api's own query (REQ-435). */
+  readonly members: Pick<MembersRepository, 'consume'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 };
 
@@ -46,12 +49,16 @@ export function createAccessAdminService(deps: {
 }): AccessAdminService {
   const withUser = (
     email: string,
-    fn: (repos: Repos, userId: string) => Promise<Result<{ readonly userId: string }>>,
+    fn: (
+      repos: Repos,
+      userId: string,
+      userEmail: string,
+    ) => Promise<Result<{ readonly userId: string }>>,
   ): Promise<Result<{ readonly userId: string }>> =>
     deps.uow.transaction(async (repos) => {
       const user = await repos.users.findByEmail(email.trim());
       if (user === null) return fail('not_found', 'email: no user has it');
-      return fn(repos, user.id);
+      return fn(repos, user.id, user.email);
     });
 
   return {
@@ -63,10 +70,12 @@ export function createAccessAdminService(deps: {
       }),
 
     remove: (email) =>
-      withUser(email, async ({ access, audit }, userId) => {
+      withUser(email, async ({ access, members, audit }, userId, userEmail) => {
         if (!(await access.removeMember(userId))) {
           return fail('not_found', 'email: the user is not a member of this workspace');
         }
+        // removeMember took the workspace membership lock, held to commit, as the api's removal.
+        await members.consume(userEmail.toLowerCase());
         await recordAudit(audit, CLI_SOURCE, member(userId, 'member_removed', {}));
         return ok({ userId });
       }),

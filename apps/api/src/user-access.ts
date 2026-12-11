@@ -4,6 +4,7 @@ import {
   createDb,
   createPool,
   createAuditRepository,
+  createMembersRepository,
   createUnitOfWork,
   createUserRepository,
   DEFAULT_SCOPE,
@@ -61,6 +62,7 @@ async function run(): Promise<number> {
       uow: createUnitOfWork(db, (ex) => ({
         users: createUserRepository(ex),
         access: createAccessRepository(ex, DEFAULT_SCOPE),
+        members: createMembersRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
       })),
     });
