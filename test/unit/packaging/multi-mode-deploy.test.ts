@@ -179,4 +179,11 @@ describe('REQ-782: backups cover every tenant', () => {
       'vitest run --mode drills --project root:drills test/drills/two-org-restore.drill.ts',
     );
   });
+
+  it('REQ-782: the one-org restore drill has a pnpm script', () => {
+    const pkg = record(JSON.parse(read('package.json')));
+    expect(record(pkg['scripts'])['drill:one-org-restore']).toBe(
+      'vitest run --mode drills --project root:drills test/drills/one-org-restore.drill.ts',
+    );
+  });
 });

@@ -8503,3 +8503,9 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** the event stream service writes one `: ping` heartbeat as soon as a stream starts its timers: after any replay or reset frame and the buffered events, before the interval heartbeats. A write that fails closes the stream, as the interval heartbeat does.
 - **Why:** it keeps #244's rule (trust the feed only once bytes arrive) without the 15 s of extra polling on every healthy connection. A buffering proxy holds this ping back too, so that case still polls, which is the point.
 - **Trade-off:** one extra small write per stream open. Tests that count a stream's writes now count the opening heartbeat as its own write.
+
+## D-2504 One-org restore is checked by a drill on a shared database
+- **Date:** 2026-12-11
+- **Decision:** REQ-782 part two is `pnpm drill:one-org-restore`, beside the two-org drill and on the same Postgres-only compose file under its own project and port. It runs the real `org:export` and `org:import --replace` as an operator would, on the owner's login, and compares per-org row counts and row hashes. Step rows are compared by content, since a restore gives them new ids.
+- **Why:** the property that matters is that a restore puts one org back and leaves its neighbours alone, so the drill writes to the other org after the export and damages the restored one in ways a careless restore would keep (a deleted run, a later workflow, a rename).
+- **Trade-off:** it runs by hand, like the other drills, since it needs Docker; the repository tests cover the same import paths on every CI run.
