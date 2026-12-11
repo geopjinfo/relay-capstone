@@ -8048,3 +8048,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
   - The outbox CHECK is re-added `NOT VALID`, so it doesn't scan under the lock.
 - **Why:** every SQL statement and lock change needs a hand read and sign-off before merge.
 - **Trade-off:** the line-by-line read was the reviewer's, not George's. Round 1's two blockers (lapsed exports never swept, downloads not audited) were fixed before sign-off, and the RUNBOOK undo is dry-run by a test.
+
+## D-2605 The toast stack loads after first paint
+- **Date:** 2026-12-11
+- **Decision:** `apps/console/src/components/toast-manager.ts` (0.5 KB, eager) owns a Base UI toast manager made with `createToastManager`, and `useToast`, `useCloseToast` and `CloseToastsOnEnd` call it. The view (`toaster-view.tsx`: Base UI's Provider, viewport and toast parts) is a `React.lazy` chunk whose import starts when `toaster.tsx` loads. Until the view's Provider has subscribed, add and close calls wait in a queue and replay in order; a later sibling of the Provider marks it ready, because React runs the Provider subtree's effects first. On sign-out every id raised and not yet closed is closed, as before.
+- **Why:** first-load JS was 199.7 of 200 KB gzipped (REQ-088, REQ-244), so any PR adding a few eager bytes failed the budget. Only the toaster reached Base UI's toast parts and `FloatingPortal`. Measured with `NODE_ENV=production vite build` and `pnpm check:bundle`: 199.7 KB before, 179.0 KB after (toaster 6.9, FloatingPortal 8.7, useRenderElement 3.4 and helpers left the first load). The budget stays at 200 KB.
+- **Trade-off:** a toast raised in the first moments after load (before the view chunk arrives) appears when it does, not instantly; none is lost. Component tests that assert a toast now wait for the Notifications region to mount. The set of open ids can keep ids whose toast timed out; closing one is a no-op.

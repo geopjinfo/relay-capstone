@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Console first load (REQ-244, D-2605): the toast stack and Base UI's floating portal load right after first paint instead of with the shell, taking first-load JS from 199.7 KB to 179.0 KB gzipped. A toast raised before the view mounts waits in a queue and shows once it does.
 - Tenancy docs match `main` (REQ-786): README, SAD and RUNBOOK no longer list sign-up, org routes, the platform operator, support access, plan limits or the fair claim as unmerged, and the traceability rows for REQ-730, REQ-733, REQ-736, REQ-780 and REQ-781 read done.
 - Token prompt in the app preview's frame (REQ-038, D-2380): the logo over one panel on the dot grid, and a pasted token is checked at once, so the prompt says the api accepts it, or that it was refused under the field (with a short glow or shake, none under reduced motion), before Continue.
 - The Integrations page now groups ready integrations first under Connected with a count, followed by the remaining Catalog items (REQ-476, D-2382).
