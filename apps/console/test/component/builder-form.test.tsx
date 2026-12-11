@@ -226,6 +226,27 @@ describe('builder form panel', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('REQ-318: typing back to the focus value leaves no no-op undo step', async () => {
+    const { canvas, user } = await openBuilder();
+    const form = await select(user, card(canvas, 'notify_customer'));
+    const subject = within(form).getByRole('textbox', { name: 'Subject' });
+    const to = within(form).getByRole('textbox', { name: 'To' });
+    const before = 'Your refund for order {{trigger.body.order_id}}';
+    await user.clear(subject);
+    await user.type(subject, 'Refund sent');
+    await user.click(to);
+    await user.type(to, 'x');
+    await waitFor(() => {
+      expect(to).toHaveValue('{{trigger.body.customer_email}}x');
+    });
+    await user.type(to, '{Backspace}');
+    await waitFor(() => {
+      expect(to).toHaveValue('{{trigger.body.customer_email}}');
+    });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(within(form).getByRole('textbox', { name: 'Subject' })).toHaveValue(before);
+  });
+
   it('REQ-318: the duration widget stores seconds and keeps the schema bound in words', async () => {
     const { canvas, user } = await openBuilder();
     const form = await addStep(user, canvas, /Wait/);

@@ -23,7 +23,7 @@ import {
 import type { CliConfig } from './config.js';
 import { doctor } from './doctor.js';
 import { exportSettings, importSettings } from './settings-commands.js';
-import { cliPackageJson } from './embedded.js';
+import { bundled, cliPackageJson } from './embedded.js';
 import { previewComment } from './preview-comment.js';
 import { previewCommand } from './preview-command.js';
 import { testCommand } from './test-command.js';
@@ -435,7 +435,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
     io.out(
       'Licensed under the Apache License, Version 2.0. Licence, NOTICE and third-party notices:',
     );
-    io.out(LICENCE_URL);
+    io.out(bundled() ? 'LICENSE, NOTICE and THIRD_PARTY_NOTICES.md beside relay.mjs' : LICENCE_URL);
     return EXIT.ok;
   }
   if (io.config.loginProblem !== undefined && command !== 'logout') {
