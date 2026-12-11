@@ -26,6 +26,11 @@ export declare function collectResponse(
   res: ResponseLike,
 ): Promise<{ status: number; text: string }>;
 
+export declare function killExpectation(
+  rows: readonly { run_id: string; state: string; lease_owner: string | null }[],
+  hostname: string,
+): { missedInjection: boolean; reclaimed: string[] };
+
 export declare function scaleSchedule(
   seed: number,
   runs: number,

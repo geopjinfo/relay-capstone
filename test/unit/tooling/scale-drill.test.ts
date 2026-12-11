@@ -1,6 +1,11 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
-import { collectResponse, ledgerHash, scaleSchedule } from '../../../scripts/scale-drill-plan.mjs';
+import {
+  collectResponse,
+  killExpectation,
+  ledgerHash,
+  scaleSchedule,
+} from '../../../scripts/scale-drill-plan.mjs';
 
 const effect = (key: string, to: string) => ({
   action: 'email.send',
@@ -64,6 +69,32 @@ describe('scale-determinism drill', () => {
       expect(killRuns).toBeGreaterThanOrEqual(3);
       expect(24 - killRuns).toBeGreaterThanOrEqual(10);
     }
+  });
+});
+
+describe('scale-determinism drill kill expectation', () => {
+  const row = (run_id: string, state: string, lease_owner: string | null) => ({
+    run_id,
+    state,
+    lease_owner,
+  });
+
+  it('REQ-641: expects a reclaim for every run the killed worker still leased', () => {
+    const rows = [
+      row('run_a', 'leased', 'abc123:1'),
+      row('run_b', 'leased', 'other:1'),
+      row('run_c', 'ready', null),
+      row('run_d', 'leased', 'abc123:2'),
+    ];
+    expect(killExpectation(rows, 'abc123')).toEqual({
+      missedInjection: false,
+      reclaimed: ['run_a', 'run_d'],
+    });
+  });
+
+  it('REQ-641: reports a missed injection when the victim held no lease', () => {
+    const rows = [row('run_a', 'leased', 'abc1234:1'), row('run_b', 'ready', 'abc123:1')];
+    expect(killExpectation(rows, 'abc123')).toEqual({ missedInjection: true, reclaimed: [] });
   });
 });
 

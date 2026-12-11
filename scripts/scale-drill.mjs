@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { api, compose, docker, lit, sql } from './drill-helpers.mjs';
-import { ledgerHash, scaleSchedule } from './scale-drill-plan.mjs';
+import { killExpectation, ledgerHash, scaleSchedule } from './scale-drill-plan.mjs';
 
 // The workspace already installs Zod for @relay/contract.
 const { z } = createRequire(new URL('../packages/contract/package.json', import.meta.url))('zod');
@@ -268,12 +268,19 @@ async function compareRuns(options, overlay) {
   const victim = workers(3)[killIndex];
   const killCandidates = await submit(inputs.slice(initial.length, killRuns), secret);
   const crashWave = [...initial, ...killCandidates];
-  const [crashed] = await waitDispatching(killCandidates, [victim]);
+  await waitDispatching(killCandidates, [victim]);
   docker('kill', '--signal', 'SIGKILL', victim.Id);
+  // Read what the dead worker really held before any replacement can reclaim it.
+  const atKill = killExpectation(jobs(crashWave), victim.Config.Hostname);
+  if (atKill.missedInjection)
+    throw new Error(
+      `missed injection: worker ${victim.Config.Hostname} held no lease when killed (not a reclaim regression)`,
+    );
+  const killed = new Set(atKill.reclaimed);
   scale(10, overlay);
   const recovered = await waitSucceeded(crashWave, timeoutMs);
   for (const row of recovered) {
-    const expectedReclaims = Number(row.run_id === crashed.run_id);
+    const expectedReclaims = Number(killed.has(row.run_id));
     if (row.reclaim_count !== expectedReclaims)
       throw new Error(
         `${row.run_id} had ${row.reclaim_count} reclaims, expected ${expectedReclaims}`,
@@ -310,7 +317,7 @@ async function compareRuns(options, overlay) {
   const actual = await hashOf([...crashWave, ...drainWave]);
   if (expected !== actual)
     throw new Error(`ledger hash mismatch: one=${expected}, scaled=${actual}`);
-  return `seed=${seed} runs=${runs} per pass workers=1→3→10→1 hash=${actual} duplicates=0 kill_reclaims=1 drain_reclaims=0 handed_back=${handedBack.length}`;
+  return `seed=${seed} runs=${runs} per pass workers=1→3→10→1 hash=${actual} duplicates=0 kill_reclaims=${killed.size}drain_reclaims=0 handed_back=${handedBack.length}`;
 }
 
 const errorText = (error) => (error instanceof Error ? error.message : String(error));

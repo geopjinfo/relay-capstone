@@ -56,6 +56,16 @@ export function collectResponse(res) {
   });
 }
 
+/** Runs whose lease the stopped worker held when it died; none means the kill hit no lease. */
+export function killExpectation(rows, hostname) {
+  const reclaimed = rows
+    .filter(
+      ({ state, lease_owner }) => state === 'leased' && lease_owner?.startsWith(`${hostname}:`),
+    )
+    .map(({ run_id }) => run_id);
+  return { missedInjection: reclaimed.length === 0, reclaimed };
+}
+
 export function scaleSchedule(seed, runs) {
   let state = seed;
   const pick = (size) => {
