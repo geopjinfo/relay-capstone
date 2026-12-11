@@ -319,7 +319,10 @@ describe('billing routes (REQ-771 part three)', () => {
         ];
         for (const res of await Promise.all(attempts)) {
           expect(res.statusCode, res.body).toBe(403);
-          expect(ErrorBody.parse(res.json()).error.code).toBe('forbidden');
+          const error = ErrorBody.parse(res.json()).error;
+          expect(error.code).toBe('forbidden');
+          // Pins the cause: the org-role gate refused, not some other multi-mode check.
+          expect(error.message).toBe('Billing requires a signed-in org owner session');
         }
       }
     } finally {
