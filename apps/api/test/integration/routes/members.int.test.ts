@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { InviteCreated, WorkspaceMembers } from '@relay/contract';
+import { ErrorBody, InviteCreated, WorkspaceMembers } from '@relay/contract';
 import {
   createAccessRepository,
   createAuditRepository,
@@ -16,9 +16,21 @@ import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.
 import { createAccessAdminService } from '../../../src/services/access-admin-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
+const LOCAL_ONLY = { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' };
+// Invitations need a sign-in that verifies email. Discovery waits for the first OIDC sign-in,
+// which these tests never start, so the issuer is never contacted.
+const WITH_OIDC = {
+  ...LOCAL_ONLY,
+  RELAY_OIDC_LOGIN: 'true',
+  RELAY_OIDC_ISSUER: 'https://idp.example.test',
+  RELAY_OIDC_CLIENT_ID: 'relay',
+  RELAY_OIDC_CLIENT_SECRET: 'unused',
+  RELAY_OIDC_REDIRECT_URL: 'http://localhost:8080/auth/oidc/callback',
+};
+
 let h: ApiHarness;
 beforeAll(async () => {
-  h = await startApi({ env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' } });
+  h = await startApi({ env: WITH_OIDC });
 });
 afterAll(async () => h.close());
 
@@ -26,18 +38,18 @@ const members = '/workspace/members';
 const invites = '/workspace/invites';
 const accept = `${invites}/accept`;
 
-async function account(name: string, role: WorkspaceRole | null, verified = false) {
+async function account(name: string, role: WorkspaceRole | null, verified = false, api = h) {
   const id = `usr_${randomUUID()}`;
   const email = `${name}@example.com`;
-  await h.db.insertInto('users').values({ id, email }).execute();
+  await api.db.insertInto('users').values({ id, email }).execute();
   if (role !== null) {
-    await h.db
+    await api.db
       .insertInto('workspace_memberships')
       .values({ workspace_id: DEFAULT_WORKSPACE_ID, user_id: id, role })
       .execute();
   }
   const minted = mintSessionToken();
-  await createSessionRepository(h.db).create({
+  await createSessionRepository(api.db).create({
     id: `ses_${randomUUID()}`,
     tokenSha256: minted.tokenSha256,
     userId: id,
@@ -338,6 +350,51 @@ it('REQ-435: operator removal revokes the pending invitation so it cannot be red
   });
   expect(redeemed.statusCode).toBe(404);
   expect(await createAccessRepository(h.db, DEFAULT_SCOPE).accessOf(recipient.id)).toBeNull();
+});
+
+it('REQ-435: a local-only deployment refuses invitations with oidc_not_configured and keeps the roster', async () => {
+  const local = await startApi({ env: LOCAL_ONLY });
+  try {
+    const admin = await account('local-admin', 'admin', false, local);
+    const refused = await local.app.inject({
+      method: 'POST',
+      url: invites,
+      headers: admin.headers,
+      payload: { email: 'local-invitee@example.com', role: 'editor' },
+    });
+    expect(refused.statusCode).toBe(409);
+    const { error } = ErrorBody.parse(refused.json());
+    expect(error.code).toBe('oidc_not_configured');
+    expect(error.message).toContain('RELAY_OIDC_LOGIN');
+    expect(
+      await local.db
+        .selectFrom('workspace_invites')
+        .select('id')
+        .where('email', '=', 'local-invitee@example.com')
+        .execute(),
+    ).toEqual([]);
+    // Refused only to managers: a viewer still hears it may not manage members.
+    const viewer = await account('local-viewer', 'viewer', false, local);
+    expect(
+      (
+        await local.app.inject({
+          method: 'POST',
+          url: invites,
+          headers: viewer.headers,
+          payload: { email: 'local-invitee@example.com', role: 'editor' },
+        })
+      ).statusCode,
+    ).toBe(403);
+    const roster = await local.app.inject({ url: members, headers: admin.headers });
+    expect(roster.statusCode).toBe(200);
+    expect(WorkspaceMembers.parse(roster.json()).members).toContainEqual({
+      user_id: admin.id,
+      email: admin.email,
+      role: 'admin',
+    });
+  } finally {
+    await local.close();
+  }
 });
 
 it('REQ-435: graded does not register management or acceptance routes', async () => {

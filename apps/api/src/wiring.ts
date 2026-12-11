@@ -2587,6 +2587,8 @@ export function wireApi(w: Wiring): WiredApi {
     ? createMembersService({
         workspaceId: currentWorkspaceId,
         lifetimesFor,
+        // Multi mode's org SSO and provider sign-in verify emails too, set up per org at runtime.
+        verifiedSignIn: oidcOn || samlOn || tenancyMode() === 'multi',
         uow: createUnitOfWork(
           w.db,
           (ex) => ({

@@ -51,6 +51,9 @@ export function memberChangeDenied(
 /** The answer when a change would leave no enabled owner, here and in `user-access`. */
 export const LAST_OWNER = 'The last owner cannot be removed or demoted';
 
+const NO_VERIFIED_SIGN_IN =
+  'Invitations need OIDC or SAML sign-in, which proves the invitee owns the email: turn on RELAY_OIDC_LOGIN or RELAY_SAML_LOGIN, or add the person with user-access';
+
 const hashInvite = (token: string): Buffer => createHash('sha256').update(token).digest();
 const roleDiff = (before: WorkspaceRole | null, after: WorkspaceRole | null) => ({
   before: before === null ? null : { role: before },
@@ -83,10 +86,16 @@ export function createMembersService({
   uow,
   lifetimesFor,
   planLimits,
+  verifiedSignIn,
 }: {
   workspaceId: WorkspaceRef;
   uow: UnitOfWork<Repos>;
   lifetimesFor: () => Promise<SessionLifetimes>;
+  /**
+   * Whether any sign-in here can give a session a verified email, which acceptance needs.
+   * Without one, issuing is refused, since no one could ever accept (REQ-435).
+   */
+  verifiedSignIn: boolean;
   /** Multi mode (REQ-752, D-2185): a person joining counts against the org plan's members. */
   planLimits?: { readonly log: Logger };
 }): MembersService {
@@ -161,6 +170,7 @@ export function createMembersService({
     issue: (actor: Actor | undefined, source: AuditSource, { email, role }: InviteWrite) =>
       manage(actor, true, async (repos, current) => {
         const { members, audit } = repos;
+        if (!verifiedSignIn) return fail('oidc_not_configured', NO_VERIFIED_SIGN_IN);
         if (memberChangeDenied(current.role, null, role, 0) !== null)
           return fail('forbidden', 'Only owners can invite another owner');
         if (await members.memberByEmail(email))
