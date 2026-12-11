@@ -241,13 +241,19 @@ export function RunsExplorer(props: {
   const boot = useBootFlagsQuery();
   const production = boot.data?.profile === 'production';
   const failureRouting = useFailureRoutingOn();
-  const filter = production ? props.filter : { ...props.filter, retrying: false, slow: false };
+  // The duration filter has no index of its own, so the slow view always gets a window, a
+  // hand-written link included (D-2360).
+  const filter = !production
+    ? { ...props.filter, retrying: false, slow: false }
+    : props.filter.slow && props.filter.range === null
+      ? { ...props.filter, range: '24h' as const }
+      : props.filter;
   // A link asking for retrying or slow runs waits for the profile, so it never shows the whole
   // list first.
   const settled = !((props.filter.retrying || props.filter.slow) && boot.isPending);
-  const [from] = useState(() =>
-    filter.range === null ? null : rangeStart(filter.range, Date.now()),
-  );
+  // The window is fixed at mount; the range itself can wait on the profile (the slow default).
+  const [mountedAt] = useState(() => Date.now());
+  const from = filter.range === null ? null : rangeStart(filter.range, mountedAt);
   const history = useRunHistory(
     {
       workflowId: filter.workflowId,

@@ -149,8 +149,8 @@ describe('runs views and step progress (REQ-246, REQ-227)', () => {
       hash: '#/runs?slow=1',
       routes: {
         'GET /ops/flags': () => json(200, { profile: 'graded', flags: [] }),
-        // The link's window still applies; only the duration filter is production's.
-        'GET /runs?createdFrom=2026-12-07T14%3A01%3A00.000Z': () => page([summaryOf(done)]),
+        // The flag is moot here, its default window included.
+        'GET /runs': () => page([summaryOf(done)]),
       },
     });
     const table = await screen.findByRole('table');

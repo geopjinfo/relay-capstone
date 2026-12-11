@@ -72,9 +72,7 @@ describe('run filter', () => {
     expect(runFilterSearch(filter).slow).toBe('1');
     expect(runFilterSearch(parseRunFilter({})).slow).toBeUndefined();
     expect(isFiltered(filter)).toBe(true);
-    // A hand-written slow link still gets a window; an explicit range wins.
-    expect(filter.range).toBe('24h');
-    expect(parseRunFilter({ slow: '1', range: '7d' }).range).toBe('7d');
-    expect(parseRunFilter({}).range).toBeNull();
+    // The parser keeps the URL's range; the production page fills in the slow window.
+    expect(filter.range).toBeNull();
   });
 });

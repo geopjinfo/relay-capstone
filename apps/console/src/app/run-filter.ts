@@ -93,9 +93,7 @@ export function parseRunFilter(search: RunsSearchText): RunFilter {
     workflowId: search.workflowId ?? null,
     status,
     trigger: oneOf(RUN_TRIGGER_FILTERS, search.trigger),
-    // The duration filter has no index of its own, so the slow view always gets a window, even
-    // from a hand-written link (D-2360).
-    range: toTimeRange(search.range) ?? (search.slow === '1' ? '24h' : null),
+    range: toTimeRange(search.range),
     idPrefix: ID_PREFIX.test(q) ? q : null,
     sort: toRunSort(search.sort),
     retrying: search.retrying === '1',
