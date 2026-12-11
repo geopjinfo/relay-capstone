@@ -241,6 +241,51 @@ describe('lint for the builder (REQ-312, D-532)', () => {
     ]);
   });
 
+  describe('http_request fields reads (REQ-465, #413)', () => {
+    const flow = (params: Record<string, unknown>, read: string) =>
+      def([
+        {
+          id: 'a',
+          type: 'http_request',
+          params: { method: 'GET', url: 'https://example.com/x', ...params },
+          next: 'b',
+        },
+        {
+          id: 'b',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: read },
+          next: null,
+        },
+      ]);
+    const run = (d: WorkflowDefinition, on = true) =>
+      lintDefinition(d, { catalog, ...(on ? { httpRequestParams: true } : {}) }).map((f) => [
+        f.code,
+        f.path,
+        f.nodeId,
+      ]);
+    const mapped = { response: { order_id: '/data/id', total: '/data/total' } };
+
+    it('REQ-465: a read of a key the response mapping lacks warns', () => {
+      expect(run(flow(mapped, '{{nodes.a.output.fields.ordr_id}}'))).toEqual([
+        ['template_unknown_field', 'nodes.1.params.message', 'b'],
+      ]);
+    });
+
+    it('REQ-465: a read of a mapped key is clean', () => {
+      expect(
+        run(flow(mapped, '{{nodes.a.output.fields.order_id}} {{nodes.a.output.fields.total}}')),
+      ).toEqual([]);
+    });
+
+    it('REQ-465: a step without a response mapping is clean', () => {
+      expect(run(flow({}, '{{nodes.a.output.fields.anything}}'))).toEqual([]);
+    });
+
+    it('REQ-465: with the feature off nothing is flagged', () => {
+      expect(run(flow(mapped, '{{nodes.a.output.fields.ordr_id}}'), false)).toEqual([]);
+    });
+  });
+
   it('REQ-312: approval_context_missing when the sensitive step uses data the approver never sees', () => {
     const nodes = (message: string) => [
       { id: 'a', type: 'approval', params: { message }, next: 'b' },
