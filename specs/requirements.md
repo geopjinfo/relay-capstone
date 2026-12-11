@@ -5511,6 +5511,7 @@ Follow-up (D-2327):
 Decisions D-2621 onward. Follows the 2026-12-11 backend reuse audit (api, worker, engine, db, contract, clients).
 - Each helper the audit found copied has exactly one definition: `actorName` in `apps/api/src/lib/actor-name.ts` and `sessionWorkspace` in `apps/api/src/routes/session-workspace.ts`. `authorOf` is defined nowhere. `test/unit/tooling/backend-reuse.test.ts` fails when a listed helper is missing from its home, defined in a second file, or a removed one comes back.
 - Version and policy authors name the demo token `demo-token` everywhere; `demo-approver` appears in api source only where approval decisions are named (D-2621).
+- A backend source file in api, worker, engine, db, contract or clients is at most 800 lines. The 14 files over it on 2026-12-11 are baselined with a ceiling each; a test fails when a new file passes 800, a baselined file passes its ceiling, or a baselined file drops under 800 and is still listed (D-2623).
 
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
