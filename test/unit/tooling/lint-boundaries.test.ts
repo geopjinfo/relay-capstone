@@ -40,8 +40,20 @@ describe('import boundaries', () => {
   it('REQ-586: engine and domain use ports while composition imports Postgres adapters', async () => {
     const adapter = "import { createPostgresEventBus } from '@relay/db';";
     expect(await ruleIds('packages/engine/src/x.ts', adapter)).toContain(IMPORT_RULE);
+    expect(
+      await ruleIds(
+        'packages/engine/src/x.ts',
+        "import { createPostgresEventBus } from '../../db/src/adapters/event-bus.js';",
+      ),
+    ).toContain(IMPORT_RULE);
     expect(await ruleIds('apps/api/src/domain/x.ts', adapter)).toContain(IMPORT_RULE);
     expect(await ruleIds('apps/api/src/services/x.ts', adapter)).toContain(IMPORT_RULE);
+    expect(
+      await ruleIds(
+        'apps/trustdesk/src/services/domain/desk.ts',
+        "import { createDeskRepository } from '../../repositories/desk-repository.js';",
+      ),
+    ).toContain(IMPORT_RULE);
     expect(await ruleIds('apps/api/src/wiring.ts', adapter)).toEqual([]);
     const port = "import type { EventBus, RateLimiter } from '@relay/platform';";
     expect(await ruleIds('packages/engine/src/x.ts', port)).toEqual([]);
@@ -72,6 +84,21 @@ describe('import boundaries', () => {
       "import { createRunEventRepository } from '../repositories/run-event-repository.js';";
     expect(await ruleIds('packages/db/src/datasource/x.ts', repository)).toContain(IMPORT_RULE);
     expect(await ruleIds('packages/db/src/adapters/event-bus.ts', repository)).toEqual([]);
+  });
+
+  it('REQ-586: data sources reject database barrel imports for adapters and repositories', async () => {
+    expect(
+      await ruleIds(
+        'packages/db/src/datasource/x.ts',
+        "import { createRunEventRepository } from '../index.js';",
+      ),
+    ).toContain(IMPORT_RULE);
+    expect(
+      await ruleIds(
+        'packages/db/src/datasource/x.ts',
+        "import { createPostgresEventBus } from '@relay/db';",
+      ),
+    ).toContain(IMPORT_RULE);
   });
 
   it('REQ-333: each sandbox import probe has a requirement title', ({ task }) => {
