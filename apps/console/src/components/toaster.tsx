@@ -78,8 +78,14 @@ export function CloseToastsOnEnd(props: { subscribe: (onEnd: () => void) => () =
 }
 
 // Started at module load so the chunk is fetched right after first paint.
-const loadView = import('./toaster-view.js');
+// A chunk that fails to load (a deploy replaced it, the network dropped) leaves the page
+// working without toasts rather than taking the app down with it.
+const loadView = import('./toaster-view.js').catch(() => ({ default: NoToasts }));
 const ToasterView = lazy(() => loadView);
+
+function NoToasts(): JSX.Element {
+  return <></>;
+}
 
 /** Holds the console's toasts; at most three show, older ones wait. */
 export function ToastProvider(props: { children: ReactNode }): JSX.Element {

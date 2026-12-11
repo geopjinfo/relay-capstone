@@ -23,8 +23,17 @@ function run(op: () => void): void {
 export function addToast(options: AddOptions): string {
   const id = options.id ?? crypto.randomUUID();
   open.add(id);
+  const onRemove = options.onRemove;
   run(() => {
-    toastManager.add({ ...options, id });
+    toastManager.add({
+      ...options,
+      id,
+      // A toast that times out or is dismissed in the view leaves the open set too.
+      onRemove: () => {
+        open.delete(id);
+        onRemove?.();
+      },
+    });
   });
   return id;
 }
