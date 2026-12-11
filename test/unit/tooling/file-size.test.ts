@@ -49,21 +49,21 @@ const SIZES = new Map(
 );
 
 describe('backend file size', () => {
-  it(`REQ-650: no backend source file is over ${String(MAX_LINES)} lines unless baselined`, () => {
+  it(`REQ-790: no backend source file is over ${String(MAX_LINES)} lines unless baselined`, () => {
     const over = [...SIZES].filter(
       ([file, lines]) => lines > MAX_LINES && SIZE_BASELINE[file] === undefined,
     );
     expect(over).toEqual([]);
   });
 
-  it('REQ-650: a baselined file stays under its ceiling', () => {
+  it('REQ-790: a baselined file stays under its ceiling', () => {
     const grown = Object.entries(SIZE_BASELINE).filter(
       ([file, ceiling]) => (SIZES.get(file) ?? 0) > ceiling,
     );
     expect(grown).toEqual([]);
   });
 
-  it('REQ-650: the size baseline only shrinks', () => {
+  it('REQ-790: the size baseline only shrinks', () => {
     const stale = Object.keys(SIZE_BASELINE).filter((file) => (SIZES.get(file) ?? 0) <= MAX_LINES);
     expect(stale).toEqual([]);
     expect(Object.keys(SIZE_BASELINE).length).toBeLessThanOrEqual(BASELINE_CAP);

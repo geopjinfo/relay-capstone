@@ -1676,7 +1676,6 @@ Decision D-1310. Follows the 2026-12-05 standards audit.
 - In the console (D-1315), only the data layer imports `src/api/` by value: `src/api/`, `src/hooks/`, any `use-*.ts` hook file, the app shell in `src/app/` and `main.tsx`. Pages, components, the builder and the simulator reach the api through a hook; they may still import `ApiError` and types from `src/api/`, and components may call hooks.
 - The console imports the contract's index by type only, and may import its browser entry points (`@relay/contract/<entry>`, Zod Mini or plain TypeScript) by value with no inline lint disable (D-1316). Any other contract subpath fails lint.
 - Routes, controllers and services take an `adapters/` file as a type only; `main.ts` and the wiring build adapters (D-1720). `LAYER_BASELINE` is empty and capped at zero, so every file meets every row (D-1720).
-- A backend source file in api, worker, engine, db, contract or clients is at most 800 lines. The 14 files over it on 2026-12-11 are baselined with a ceiling each; a test fails when a new file passes 800, a baselined file passes its ceiling, or a baselined file drops under 800 and is still listed (D-2623).
 
 ### REQ-651 Comment rules checked on every lint run (v2 Should, G14)
 Decision D-1311. Follows the 2026-12-05 standards audit.
@@ -5505,6 +5504,10 @@ Decision D-2111. Closes the signed-in half of ASVS V2.4.1 in multi mode; queue a
 Follow-up (D-2327):
 - `GET /auth/session` is not counted. The console asks it once when a tab opens, and a 429 there would show the API-token prompt instead of the console, so a user over the limit would never see the 429 that names the limit and its `Retry-After`. Not counting it, the console opens signed in and the user meets the 429 on its first data call. Each call reads the session and the user's role and writes nothing.
 - With the limit in force (multi mode, `RELAY_RATE_LIMITS` on), `GET /settings/limits` adds `session` (`value` from `RELAY_RATE_SESSION`, `unit: requests`, `env: RELAY_RATE_SESSION`) and `org`: the request workspace's org bucket limit (`requests_per_window`: the operator's override, else the plan, else `RELAY_RATE_ORG`; REQ-756, REQ-780) and the limit each of its API keys gets (`api_key_requests_per_window`, picked as the limiter picks it). Both fields are optional in the contract. Single mode, and multi mode with rate limits off, answer as before. The graded OpenAPI document doesn't change; the production document and the SDK show the two optional fields.
+
+### REQ-790 Backend helpers stay single-sourced (v3 Should, audit)
+Decisions D-2621 onward. Follows the 2026-12-11 backend reuse audit (api, worker, engine, db, contract, clients).
+- A backend source file in api, worker, engine, db, contract or clients is at most 800 lines. The 14 files over it on 2026-12-11 are baselined with a ceiling each; a test fails when a new file passes 800, a baselined file passes its ceiling, or a baselined file drops under 800 and is still listed (D-2623).
 
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
