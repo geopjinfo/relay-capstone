@@ -8245,3 +8245,9 @@ Schedules keep the workflow picker and show the picked schedule as a panel named
 Account gets a page head with the email in the eyebrow, Profile beside one "Password and two-step sign-in" panel, then Sign-in methods as a panel of rows and Delete account. Each row keeps its old wording ("GitHub: ops@…", "Email and password: on") so labels read the same to screen readers. The preview's "Your data" export is left out: there is no export for one account yet, and a button that never works would mislead.
 
 Operator orgs get a KPI strip and a flush table. The table keeps every column REQ-780 lists (AI spend, workspaces, members) and adds a meter against the runs limit; suspended orgs still say since when. Org detail puts each part (limits, the active grant, grant history, support reads, run steps) in its own panel; inner table regions are named "… table" so each panel name stays unique.
+
+## D-2488 Appearance and the setup wizard take the app preview's frame
+
+Appearance gets a page head and one panel of rows. The preview draws each choice as a segmented button group; the console keeps its selects, because the choices are saved and announced per select (SavedMark), Shift+D and other tabs update them, and the keyboard tests and the browser theme test drive them as selects. The panel is titled "On this device" because the choices live in this browser's storage, not on the account as the preview says.
+
+The setup wizard becomes a centred card whose top row is the numbered step list, as in the preview. Each step still reads "Step N of 4: name" to screen readers; the number is visible and the rest of that phrase is visually hidden.

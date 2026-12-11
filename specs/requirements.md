@@ -1317,6 +1317,7 @@ Depends on REQ-248 and REQ-354. Decision D-1587.
 - Schedules reads each published schedule's cron, time zone, overlap and catch-up policies, next and last fire and pause status. Authorized users can confirm pause and resume from the next occurrence. The published workflow defines the schedule.
 - Sign-in, the user menu and settings pages reflow at 320 CSS px in light and dark. Settings support keyboard navigation, with focus starting on Cancel in destructive confirmations and returning to the triggering control on cancellation.
 - A setting that applies or saves says so on the control (D-2272): each Appearance field shows "Saved" with a check that draws once beside it after a change, as its own polite status; a runtime setting (REQ-434) shows the same mark beside its Save button, hidden from assistive tech there because the page's status line already announces the save. Motion-cut shows the check without drawing it.
+- Appearance follows the app preview (D-2488): a page head with a "Settings · You" eyebrow and one "On this device" panel listing theme, contrast, motion and view as rows, each label on the left and its choice on the right with its hint below.
 
 ### REQ-255 Workflow editor is the no-code builder (v2 Must, G4b)
 Decision D-1421. Met by the builder REQs under ADR-0004 (REQ-310 to REQ-332).
@@ -3344,6 +3345,7 @@ Depends on REQ-430 and REQ-435. Decision D-930.
 - The owner can skip setup and resume from the last saved step. Completion suppresses the first-run prompt for the workspace.
 - The wizard shows a four-step strip (Workspace name, Check sign-in, Invite teammates, Choose a workflow) as an ordered list with the current step marked; done steps are filled and the current one fills as it opens. Each step slides 16 px in from the right. Reduced motion shows both at once.
 - After the first step the wizard offers Back. `PUT /workspace/setup` takes `{action: "back"}` and moves setup one step back, keeping the saved name; it is refused with 409 on the first step, while setup is paused and once it is complete. A step reached by Back slides in from the left.
+- The wizard follows the app preview (D-2488): one centred card whose top row is the numbered step tabs, the current one underlined in the accent and done ones in a lighter accent, over the step's heading and form.
 
 ### REQ-432 Admin shell and navigation (v2 Must, G9, size M)
 

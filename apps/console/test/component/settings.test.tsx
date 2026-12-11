@@ -279,6 +279,17 @@ it('REQ-252: a token tab makes no settings API calls', async () => {
   expect(calls).toHaveLength(0);
 });
 
+it('REQ-252: Appearance lists its choices as rows of one panel under a page head', async () => {
+  renderSignedIn({ hash: '#/settings/appearance' });
+  const theme = await screen.findByLabelText('Theme');
+  const panel = theme.closest('[data-panel]');
+  if (!(panel instanceof HTMLElement)) throw new Error('no panel');
+  expect(within(panel).getByRole('heading', { name: 'On this device' })).toBeInTheDocument();
+  for (const name of ['Contrast', 'Motion', 'View'])
+    expect(within(panel).getByLabelText(name).closest('li')).not.toBeNull();
+  expect(screen.getByText('Settings · You')).toHaveAttribute('data-eyebrow');
+});
+
 it('REQ-252, REQ-084: Appearance applies and restores theme, motion and view with accessible controls', async () => {
   const user = userEvent.setup();
   const { unmount } = renderSignedIn({ hash: '#/settings/appearance' });
