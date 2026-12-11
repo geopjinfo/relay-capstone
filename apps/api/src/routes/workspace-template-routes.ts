@@ -11,7 +11,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { WorkspaceTemplateController } from '../controllers/workspace-template-controller.js';
-import type { Actor } from '../lib/permissions.js';
+import { actorName } from '../lib/actor-name.js';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
@@ -25,12 +25,6 @@ const reads = {
   503: ErrorBody,
 };
 const writes = { ...reads, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody };
-
-/** Who saved a template, named as Git links name their author (REQ-504). */
-function authorOf(actor: Actor | undefined): string {
-  if (actor === undefined || actor.kind === 'demo_token') return 'demo-token';
-  return actor.kind === 'session' ? actor.userId : actor.keyId;
-}
 
 /** Workspace templates (REQ-345). Production profile with RELAY_WORKSPACE_TEMPLATES only. */
 export function workspaceTemplateRoutes(controller: WorkspaceTemplateController): RouteRegistrar {
@@ -80,7 +74,7 @@ export function workspaceTemplateRoutes(controller: WorkspaceTemplateController)
       async (req, reply) =>
         sendResult(
           reply,
-          await controller.save(req.body, authorOf(actorOf(req)), auditSourceFor(req), req.log),
+          await controller.save(req.body, actorName(actorOf(req)), auditSourceFor(req), req.log),
         ),
     );
     app.get(

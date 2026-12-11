@@ -6,13 +6,11 @@ import {
   GatewayKeyParams,
   MintedGatewayKey,
 } from '@relay/contract';
-import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { RouteRegistrar } from '../app.js';
 import type { GatewayKeyController } from '../controllers/gateway-key-controller.js';
-import { toErrorResult } from '../controllers/http-result.js';
 import { auditSourceFor } from './audit-source.js';
-import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
+import { ADMIN_SESSION, sessionWorkspace } from './session-workspace.js';
 
 const errors = {
   400: ErrorBody,
@@ -21,18 +19,6 @@ const errors = {
   404: ErrorBody,
   500: ErrorBody,
 };
-
-/** The session's workspace, or the 403 already sent: gateway keys belong to a signed-in admin. */
-function sessionWorkspace(req: FastifyRequest, reply: FastifyReply): string | undefined {
-  void reply.header('cache-control', 'no-store');
-  const actor = actorOf(req);
-  if (actor?.kind === 'session') return actor.workspaceId;
-  void sendResult(
-    reply,
-    toErrorResult({ code: 'forbidden', message: 'An admin session is required' }),
-  );
-  return undefined;
-}
 
 /** Keys for apps outside Relay (REQ-423), proxied to the gateway and audited here. */
 export function gatewayKeyRoutes(controller: GatewayKeyController): RouteRegistrar {
@@ -48,7 +34,7 @@ export function gatewayKeyRoutes(controller: GatewayKeyController): RouteRegistr
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, ADMIN_SESSION);
         if (workspaceId === undefined) return reply;
         return sendResult(reply, await controller.list(workspaceId));
       },
@@ -67,7 +53,7 @@ export function gatewayKeyRoutes(controller: GatewayKeyController): RouteRegistr
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, ADMIN_SESSION);
         if (workspaceId === undefined) return reply;
         return sendResult(reply, await controller.mint(workspaceId, req.body, auditSourceFor(req)));
       },
@@ -85,7 +71,7 @@ export function gatewayKeyRoutes(controller: GatewayKeyController): RouteRegistr
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, ADMIN_SESSION);
         if (workspaceId === undefined) return reply;
         return sendResult(
           reply,
