@@ -236,7 +236,8 @@ describe('initial migration', () => {
       '0197_access_policies',
       '0198_sso_break_glass',
       '0199_member_removal_undo',
-      '0200_org_make_team',
+      '0200_account_exports',
+      '0201_org_make_team',
     ]);
   });
 

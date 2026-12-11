@@ -1,4 +1,16 @@
-import type { Account, ErrorBody, SignInProvider, TotpEnrolment } from '@relay/contract';
+import type {
+  Account,
+  AccountExport,
+  AccountExportCreated,
+  AccountExports,
+  ErrorBody,
+  SignInProvider,
+  TotpEnrolment,
+} from '@relay/contract';
+import type {
+  AccountExportService,
+  AccountExportSummary,
+} from '../services/account-export-service.js';
 import type { AccountService, AccountView } from '../services/account-service.js';
 import type { AuthTrail } from '../services/auth-audit.js';
 import type { LoginService } from '../services/login-service.js';
@@ -43,6 +55,17 @@ export interface AccountController {
     confirm: { readonly email: string; readonly code?: string | undefined },
     trail: AuthTrail,
   ): Promise<HttpResult<null | ErrorBody>>;
+  createExport(
+    token: string | null,
+    trail: AuthTrail,
+  ): Promise<HttpResult<AccountExportCreated | ErrorBody>>;
+  listExports(token: string | null): Promise<HttpResult<AccountExports | ErrorBody>>;
+  /** The export file as JSON text, or an error body. */
+  downloadExport(
+    token: string | null,
+    id: string,
+    trail: AuthTrail,
+  ): Promise<HttpResult<string | ErrorBody>>;
 }
 
 /**
@@ -56,7 +79,10 @@ export function createAccountController(deps: {
   readonly account: AccountService;
   /** Google and GitHub sign-in (REQ-722); absent when neither is set up. */
   readonly providers?: ProviderSignInService;
+  /** Export my data (REQ-726 part three); absent, the export routes answer 404. */
+  readonly exports?: AccountExportService;
 }): AccountController {
+  const noExports = toErrorResult({ code: 'not_found', message: 'Data export is not set up' });
   const signedIn = async (
     token: string | null,
   ): Promise<
@@ -121,6 +147,46 @@ export function createAccountController(deps: {
         headers: { ...NO_STORE, 'set-cookie': clearedSessionCookie() },
       };
     },
+    async createExport(token, trail) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      if (deps.exports === undefined) return noExports;
+      const res = await deps.exports.create(who.user.id, trail);
+      if (!res.ok) return toErrorResult(res.error);
+      return {
+        status: SUCCESS_STATUS.createAccountExport,
+        body: { ...toExport(res.value), emailed: res.value.emailed },
+        headers: NO_STORE,
+      };
+    },
+    async listExports(token) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      if (deps.exports === undefined) return noExports;
+      const res = await deps.exports.list(who.user.id);
+      if (!res.ok) return toErrorResult(res.error);
+      return {
+        status: SUCCESS_STATUS.listAccountExports,
+        body: { exports: res.value.map(toExport) },
+        headers: NO_STORE,
+      };
+    },
+    async downloadExport(token, id, trail) {
+      const who = await signedIn(token);
+      if (!who.ok) return who.result;
+      if (deps.exports === undefined) return noExports;
+      const res = await deps.exports.download(who.user.id, id, trail);
+      if (!res.ok) return toErrorResult(res.error);
+      return {
+        status: SUCCESS_STATUS.downloadAccountExport,
+        body: res.value.text,
+        headers: {
+          ...NO_STORE,
+          'content-type': 'application/json; charset=utf-8',
+          'content-disposition': `attachment; filename="${res.value.fileName}"`,
+        },
+      };
+    },
     async getAccount(token) {
       const who = await signedIn(token);
       if (!who.ok) return who.result;
@@ -167,6 +233,15 @@ export function createAccountController(deps: {
       if (!who.ok) return who.result;
       return done(SUCCESS_STATUS.disableTotp, await deps.totp.disable(who.user, code, trail));
     },
+  };
+}
+
+function toExport(e: AccountExportSummary): AccountExport {
+  return {
+    id: e.id,
+    created_at: e.createdAt.toISOString(),
+    expires_at: e.expiresAt.toISOString(),
+    bytes: e.bytes,
   };
 }
 
