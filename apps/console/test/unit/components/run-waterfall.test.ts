@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { parseStepSeq, runStepHref } from '../../../src/app/run-step.js';
 import { attemptView } from '../../../src/components/attempt-compare.js';
 import { flatten, jsonDiff } from '../../../src/components/json-diff.js';
-import { inWindow, stepSpan, timelineBounds } from '../../../src/components/run-waterfall.js';
+import {
+  inWindow,
+  stepSpan,
+  timelineBounds,
+  timelineTicks,
+} from '../../../src/components/run-waterfall.js';
 
 const at = (s: number) => new Date(Date.UTC(2026, 10, 27, 10, 0, s)).toISOString();
 
@@ -108,5 +113,29 @@ describe('run waterfall', () => {
     const { start, end } = timelineBounds(ahead, at(0), null, now);
     expect(end).toBe(Date.parse(at(7)));
     expect(inWindow(ahead, start, end, now)).toEqual(ahead);
+  });
+
+  it('REQ-245: the timeline head marks round offsets from the run’s start, at most 7 of them', () => {
+    const labels = (from: number, to: number) => timelineTicks(from, to).map((t) => t.label);
+    expect(labels(0, 4_500)).toEqual(['0s', '1s', '2s', '3s', '4s']);
+    expect(labels(0, 1_000)).toEqual(['0.0s', '0.2s', '0.4s', '0.6s', '0.8s', '1.0s']);
+    expect(labels(0, 90_000)).toEqual(['0s', '15s', '30s', '45s', '60s', '75s', '90s']);
+    expect(labels(0, 600_000)).toEqual(['0m', '2m', '4m', '6m', '8m', '10m']);
+    expect(labels(0, 5 * 3_600_000)).toEqual(['0h', '1h', '2h', '3h', '4h', '5h']);
+    // A zoomed window counts from the run's start, not the window's.
+    expect(labels(12_000, 20_000)).toEqual(['12s', '14s', '16s', '18s', '20s']);
+    const ticks = timelineTicks(0, 4_500);
+    expect(ticks[0]?.x).toBe(0);
+    expect(ticks.at(-1)?.x).toBeCloseTo((4_000 / 4_500) * 100);
+    for (const [from, to] of [
+      [0, 1],
+      [0, 59_000],
+      [3_000, 3_001],
+      [0, 86_400_000 * 3],
+    ] as const) {
+      const n = timelineTicks(from, to).length;
+      expect(n).toBeGreaterThan(0);
+      expect(n).toBeLessThanOrEqual(7);
+    }
   });
 });
