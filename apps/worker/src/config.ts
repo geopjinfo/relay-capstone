@@ -36,6 +36,7 @@ import {
 } from '@relay/contract';
 import type { DatabasePoolConfig } from '@relay/db';
 import type { NodeModels } from '@relay/engine';
+import { isHostPort, ORG_AI_ROUTES, ORG_EGRESS, orgAiRouteIssues } from './tenancy/org-routes.js';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
@@ -47,73 +48,6 @@ const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a
 
 /** The seeds hard-code http://localhost:9210 (pack/data/seed_workflows.json), so the forwarder listens there. */
 export const SEED_LOOPBACK_PORT = 9210;
-
-/** host:port with a DNS name, an IPv4 address or a bracketed IPv6 address, and a 1..65535 port. */
-function isHostPort(entry: string): boolean {
-  const m = /^(\[[0-9a-f:.]+\]|[a-z0-9.-]+):(\d{1,5})$/.exec(entry);
-  const port = Number(m?.[2]);
-  // The guard compares against the URL parser's spelling, so an entry it can't parse is refused
-  // here, as a config error naming the variable, rather than thrown later as a TypeError.
-  return m !== null && port >= 1 && port <= 65_535 && URL.canParse(`http://${entry}`);
-}
-
-const ORG_ID = /^org_[a-z0-9_]{1,40}$/;
-
-/** `org_<id>=host:port,host:port`: exact pairs, no wildcards or ranges (REQ-719). */
-const ORG_EGRESS = z.string().transform((value, ctx) => {
-  const at = value.indexOf('=');
-  const orgId = value.slice(0, Math.max(at, 0)).trim();
-  const entries = value
-    .slice(at + 1)
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter((s) => s !== '');
-  if (at === -1 || !ORG_ID.test(orgId) || entries.length === 0 || !entries.every(isHostPort)) {
-    ctx.addIssue({
-      code: 'custom',
-      message:
-        'must be an org id, =, then comma-separated host:port pairs, e.g. org_demo=world.internal:8080',
-    });
-    return z.NEVER;
-  }
-  return { orgId, entries };
-});
-
-/**
- * `org_<id>=<base url>,org_<id>=<base url>` (REQ-719 part three): an http(s) model base URL up to
- * `/v1`, with no credentials, query or fragment, and each org at most once.
- */
-const ORG_AI_ROUTES = z.string().transform((value, ctx) => {
-  const routes: { orgId: string; baseUrl: string }[] = [];
-  for (const part of value.split(',').map((s) => s.trim())) {
-    if (part === '') continue;
-    const at = part.indexOf('=');
-    const orgId = part.slice(0, Math.max(at, 0)).trim();
-    const raw = part.slice(at + 1).trim();
-    // A `;`, `=` or space is a mistyped list, and a bare `?` or `#` (which URL drops from search
-    // and hash) would end up in front of every path the provider appends.
-    const parsed = at === -1 || /[;=\s?#]/.test(raw) ? null : URL.parse(raw);
-    if (
-      !ORG_ID.test(orgId) ||
-      parsed === null ||
-      (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-      parsed.username !== '' ||
-      parsed.password !== '' ||
-      parsed.search !== '' ||
-      parsed.hash !== '' ||
-      routes.some((r) => r.orgId === orgId)
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        message:
-          'must be comma-separated org_<id>=<http(s) base URL> pairs, each org once, no credentials or query, e.g. org_demo=http://model.internal:9212/v1',
-      });
-      return z.NEVER;
-    }
-    routes.push({ orgId, baseUrl: raw });
-  }
-  return routes;
-});
 
 // OpenRouter's provider routing fields Relay lets an operator set (REQ-288).
 const PROVIDER_ROUTING = z.strictObject({
@@ -1273,20 +1207,6 @@ function hostPortKeys(entries: readonly string[]): readonly string[] {
     return allowKey(u.hostname, u.port, u.protocol);
   });
   return [...new Set(keys)].sort();
-}
-
-/** REQ-719 part three: RELAY_ORG_AI_BASE_URL only in multi mode, never graded or recorded. */
-function orgAiRouteIssues(
-  e: WorkerEnv,
-  profile: RelayProfile,
-  multi: boolean,
-): { path: string; message: string }[] {
-  const path = 'RELAY_ORG_AI_BASE_URL';
-  if (profile === 'graded') return [{ path, message: 'is refused under the graded profile' }];
-  if (!multi) return [{ path, message: 'needs RELAY_TENANCY=multi' }];
-  if (e.AI_PROVIDER === 'recorded')
-    return [{ path, message: 'makes live calls, which AI_PROVIDER=recorded never does' }];
-  return [];
 }
 
 /**
