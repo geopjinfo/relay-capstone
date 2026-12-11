@@ -311,6 +311,7 @@ Rules for third-party packages, as opposed to imports between our own layers. Th
 - Named exports only. No default exports, including React components, so renames are greppable.
 - Naming: files and folders kebab-case (`step-service.ts`, `use-run.ts`); types, interfaces and components PascalCase (`StepResult`, `StatusChip`); functions and variables camelCase; constants that are true constants UPPER_SNAKE (`MAX_REPAIRS`). Interfaces have no `I` prefix. Layer suffixes in file names: `-routes`, `-controller`, `-service`, `-repository`, `-client`.
 - One module, one concern. If a file needs a section comment to be navigable, split it.
+- A backend source file (api, worker, engine, db, contract, clients) stays at or under 800 lines. Files that were over it when the cap landed are listed with a ceiling in `test/unit/tooling/file-size.test.ts`; a ceiling only goes down, and an entry goes once its file is under the cap (D-2623). Split by concern, not by line count: a composition root splits by feature area.
 - Barrel files: one `src/index.ts` per package, which is its public API. No `index.ts` inside folders; import the file directly. Barrels inside a package hide cycles and slow tests.
 - Workspace package names: `@relay/<dir>` (`@relay/engine`), per [ADR-0001](adr/0001-scaffolding-conventions.md).
 

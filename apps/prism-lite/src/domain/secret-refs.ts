@@ -1,3 +1,5 @@
+import { REDACTION_PATTERNS, scrubText } from '../provider-connection-dependencies.js';
+
 /** What a masked reference keeps: the shape, never the name. */
 export const MASKED_REF = '{"$secret":"[Redacted]"}';
 
@@ -26,7 +28,13 @@ export function maskSecretRefs(text: string): string {
     .replace(ESCAPED_REF, (_m, s: string) => `{${s}"$secret${s}":${s}"[Redacted]${s}"}`);
 }
 
-/** Text as capture stores it: references masked, and characters jsonb can't hold replaced. */
+/**
+ * Text as capture stores it: references masked, every REQ-571 pattern scrubbed, then characters
+ * jsonb can't hold replaced. The scrub runs here as well as in the worker because calls that
+ * don't come from a Relay step never pass the worker's redaction (REQ-424).
+ */
 export function captureText(text: string): string {
-  return maskSecretRefs(text.replaceAll('\u0000', '\uFFFD').replace(UNPAIRED, '\uFFFD'));
+  // The jsonb guard goes last, so no rewrite before it can leave half a surrogate pair behind.
+  const scrubbed = scrubText(maskSecretRefs(text), REDACTION_PATTERNS);
+  return scrubbed.replaceAll('\u0000', '\uFFFD').replace(UNPAIRED, '\uFFFD');
 }

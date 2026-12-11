@@ -236,8 +236,9 @@ describe('initial migration', () => {
       '0197_access_policies',
       '0198_sso_break_glass',
       '0199_member_removal_undo',
-      '0200_recovery_inherited_tokens',
-      '0201_recovery_inherited_tokens_backfill',
+      '0200_account_exports',
+      '0201_recovery_inherited_tokens',
+      '0202_recovery_inherited_tokens_backfill',
     ]);
   });
 

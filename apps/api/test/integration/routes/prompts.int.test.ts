@@ -71,6 +71,8 @@ describe('REQ-282: prompt registry', () => {
       version: 1,
       hash: sha(TEXT_1),
       body: TEXT_1,
+      // REQ-790: the demo token is named one way across version authors (D-2621).
+      created_by: 'demo-token',
     });
     const same = await post(on, '/ai/prompts/triage', { body: TEXT_1 });
     expect(same.statusCode, same.body).toBe(200);

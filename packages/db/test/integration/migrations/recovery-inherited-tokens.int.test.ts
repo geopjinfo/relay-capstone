@@ -4,8 +4,8 @@ import { migrate, MIGRATIONS_DIR } from '@relay/db';
 import { insertWorkflow } from '../../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
-const ADD_COLUMN = '0200_recovery_inherited_tokens';
-const BACKFILL = '0201_recovery_inherited_tokens_backfill';
+const ADD_COLUMN = '0201_recovery_inherited_tokens';
+const BACKFILL = '0202_recovery_inherited_tokens_backfill';
 const before = readdirSync(MIGRATIONS_DIR)
   .filter((f) => f.endsWith('.sql'))
   .sort()
