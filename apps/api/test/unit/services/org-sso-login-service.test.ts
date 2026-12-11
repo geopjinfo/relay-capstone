@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OrgSsoSignInRepository, UserRepository } from '@relay/db';
 import type { OidcAccount, OidcProvider } from '../../../src/lib/oidc-client.js';
+import type { SessionLifetimes } from '../../../src/services/login-service.js';
 import { createOrgSsoLoginService } from '../../../src/services/org-sso-login-service.js';
 
 const FLOW = { state: 's', nonceSeed: 'n', codeVerifier: 'v', maxAgeSeconds: 60 };
@@ -13,6 +14,7 @@ const ACCOUNT: OidcAccount = {
   mfa: true,
   hostedDomain: null,
   groups: [],
+  authTimeMs: Date.now(),
 };
 const LIFETIMES = { idleSeconds: 600, absoluteSeconds: 3_600 };
 
@@ -29,14 +31,29 @@ function setup(opts: {
   accountMfa?: boolean;
   /** The org's provider is a SAML IdP; `unwired`: the api has no SAML factory. */
   saml?: true | 'unwired';
+  /** The policy at start, and the one an admin sets while the provider answers. */
+  policy?: { readonly before: SessionLifetimes; readonly after: SessionLifetimes };
+  /** How long before `now` the provider last authenticated the person. */
+  authAgeSeconds?: number;
+  now?: number;
 }) {
   const writes: string[] = [];
+  const expiries: Date[] = [];
+  const fixedNow = opts.now;
   let committed = true;
+  let lifetimes = opts.policy?.before ?? LIFETIMES;
   const provider: OidcProvider = {
     begin: () => Promise.resolve({ url: new URL('https://idp.acme.test/auth'), flow: FLOW }),
     finish: () => {
       finishes += 1;
-      return Promise.resolve({ ...ACCOUNT, mfa: opts.accountMfa ?? true });
+      if (opts.policy !== undefined) lifetimes = opts.policy.after;
+      return Promise.resolve({
+        ...ACCOUNT,
+        mfa: opts.accountMfa ?? true,
+        ...(opts.authAgeSeconds === undefined
+          ? {}
+          : { authTimeMs: (opts.now ?? Date.now()) - opts.authAgeSeconds * 1_000 }),
+      });
     },
   };
   let finishes = 0;
@@ -130,6 +147,7 @@ function setup(opts: {
             sessions: {
               create: (n) => {
                 writes.push('session');
+                expiries.push(n.expiresAt);
                 const at = new Date();
                 return Promise.resolve({
                   id: n.id,
@@ -149,13 +167,15 @@ function setup(opts: {
         }
       },
     },
-    lifetimesFor: () => Promise.resolve(LIFETIMES),
+    lifetimesFor: () => Promise.resolve(lifetimes),
     requireTotpForAdmins: () => Promise.resolve(opts.totpPolicy ?? false),
     newUserId: () => 'usr_new',
+    ...(fixedNow === undefined ? {} : { now: () => fixedNow }),
   });
   return {
     service,
     writes,
+    expiries,
     committed: () => committed,
     samlMade,
     finishes: () => finishes,
@@ -300,5 +320,41 @@ describe('org SAML sign-in (REQ-737 part two)', () => {
       reason: 'mfa_required',
       detail: 'the assertion shows no second factor (authentication context)',
     });
+  });
+});
+
+describe('org SSO under a policy tightened during the exchange (REQ-436)', () => {
+  const NOW = 1_800_000_000_000;
+  const flow = { ...FLOW, maxAgeSeconds: 7_200 };
+  const policy = {
+    before: { idleSeconds: 1_800, absoluteSeconds: 7_200 },
+    after: { idleSeconds: 1_800, absoluteSeconds: 3_600 },
+  };
+  const finish = (t: ReturnType<typeof setup>, protocol: 'oidc' | 'saml') =>
+    t.service.finish({
+      protocol,
+      callbackQuery: 'code=x&state=s',
+      started: { orgId: 'org_acme', flow },
+      userAgent: null,
+    });
+
+  it.each(['oidc', 'saml'] as const)(
+    'REQ-436: org SSO refuses a provider sign-in older than the policy read after the exchange (%s)',
+    async (protocol) => {
+      const t = setup({
+        policy,
+        authAgeSeconds: 5_400,
+        now: NOW,
+        ...(protocol === 'saml' ? { saml: true as const } : {}),
+      });
+      expect(await finish(t, protocol)).toMatchObject({ ok: false, reason: 'failed' });
+      expect(t.writes).toEqual([]);
+    },
+  );
+
+  it('REQ-436: org SSO issues the session with the limits read after the exchange', async () => {
+    const t = setup({ policy, authAgeSeconds: 600, now: NOW });
+    expect(await finish(t, 'oidc')).toMatchObject({ ok: true });
+    expect(t.expiries).toEqual([new Date(NOW + 3_600_000)]);
   });
 });

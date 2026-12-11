@@ -43,7 +43,8 @@ describe('SAML adapter (REQ-737)', () => {
       a.flow,
       3_600,
     );
-    expect(account).toEqual({
+    const { authTimeMs, ...rest } = account;
+    expect(rest).toEqual({
       issuer: idp.issuer,
       subject: 'n-1',
       email: 'Pat@Example.com',
@@ -53,6 +54,8 @@ describe('SAML adapter (REQ-737)', () => {
       hostedDomain: null,
       groups: [],
     });
+    // The AuthnInstant the IdP just signed (REQ-436's callback re-check reads it).
+    expect(Math.abs(Date.now() - authTimeMs)).toBeLessThan(60_000);
     const b = await provider.begin(3_600);
     const oneFactor = await provider.finish(
       idp.respond(b.url.href, { nameId: 'n-1', email: null }),

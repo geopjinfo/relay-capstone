@@ -240,6 +240,7 @@ describe('initial migration', () => {
       '0201_org_make_team',
       '0202_recovery_inherited_tokens',
       '0203_recovery_inherited_tokens_backfill',
+      '0204_session_policy_sweep',
     ]);
   });
 

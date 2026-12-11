@@ -14,6 +14,7 @@ import type { Actor } from '../../../src/lib/permissions.js';
 import {
   createSettingsService,
   SETTING_HISTORY_MAX,
+  startupSweepLimits,
 } from '../../../src/services/settings-service.js';
 
 const admin: Actor = {
@@ -183,7 +184,11 @@ describe('runtime settings', () => {
       idleSeconds: 1_800,
       absoluteSeconds: 3_600,
     });
-    expect(f.deleteExpiredForPolicy).toHaveBeenLastCalledWith('org_home', 1_800, 3_600);
+    expect(f.deleteExpiredForPolicy).toHaveBeenLastCalledWith(
+      { level: 'org', orgId: 'org_home' },
+      1_800,
+      3_600,
+    );
 
     await expect(f.putLimit('session_absolute_hours', 0, 2)).resolves.toMatchObject({ ok: true });
     await expect(f.putLimit('session_idle_minutes', 2, 90)).resolves.toMatchObject({ ok: true });
@@ -250,6 +255,17 @@ describe('runtime settings', () => {
     });
   });
 
+  it('REQ-436: the startup sweep uses environment limits only, an unset one at its maximum', () => {
+    expect(startupSweepLimits({ overrides: {}, profileFromEnv: true })).toBeNull();
+    expect(startupSweepLimits({ overrides: { api_key: 5 }, profileFromEnv: true })).toBeNull();
+    expect(
+      startupSweepLimits({ overrides: { session_absolute_hours: 2 }, profileFromEnv: true }),
+    ).toEqual({ idleSeconds: 1_440 * 60, absoluteSeconds: 7_200 });
+    expect(
+      startupSweepLimits({ overrides: { session_idle_minutes: 15 }, profileFromEnv: true }),
+    ).toEqual({ idleSeconds: 900, absoluteSeconds: 720 * 3_600 });
+  });
+
   it('REQ-436: concurrent edits of the two limits cannot both commit an invalid pair', async () => {
     const f = fixture();
     await f.service.runtime('session_idle_minutes');
@@ -271,11 +287,12 @@ describe('runtime settings', () => {
     await f.putLimit('session_absolute_hours', 1, 12);
     await f.putLimit('session_idle_minutes', 0, 5);
     await f.putLimit('session_idle_minutes', 1, 30);
+    const home = { level: 'workspace', workspaceId: 'home' };
     expect(f.deleteExpiredForPolicy.mock.calls).toEqual([
-      ['org_home', 1_800, 3_600],
-      ['org_home', 1_800, 3_600],
-      ['org_home', 300, 43_200],
-      ['org_home', 300, 43_200],
+      [home, 1_800, 3_600],
+      [home, 1_800, 3_600],
+      [home, 300, 43_200],
+      [home, 300, 43_200],
     ]);
     expect(f.deleteExpiredForPolicy.mock.invocationCallOrder).toHaveLength(4);
     for (const [index, order] of f.deleteExpiredForPolicy.mock.invocationCallOrder.entries()) {
@@ -792,7 +809,11 @@ describe('settings history and rollback', () => {
     await expect(
       f.service.rollback('session_idle_minutes', { to_version: 1, version: 2 }, admin, log, trail),
     ).resolves.toMatchObject({ ok: true, value: { value: 90, version: 3 } });
-    expect(f.deleteExpiredForPolicy).toHaveBeenCalledWith('org_home', 1_200, 43_200);
+    expect(f.deleteExpiredForPolicy).toHaveBeenCalledWith(
+      { level: 'workspace', workspaceId: 'home' },
+      1_200,
+      43_200,
+    );
     // A rollback that breaks the idle-under-absolute rule is refused like a PUT.
     await expect(f.putLimit('session_idle_minutes', 3, 60)).resolves.toMatchObject({ ok: true });
     await expect(f.putLimit('session_absolute_hours', 0, 1)).resolves.toMatchObject({ ok: true });
@@ -876,6 +897,10 @@ describe('settings history and rollback', () => {
     ]);
     // One cleanup at the tighter of before (30 min, 1 h) and after (600 min, 12 h).
     expect(f.deleteExpiredForPolicy).toHaveBeenCalledOnce();
-    expect(f.deleteExpiredForPolicy).toHaveBeenCalledWith('org_home', 1_800, 3_600);
+    expect(f.deleteExpiredForPolicy).toHaveBeenCalledWith(
+      { level: 'workspace', workspaceId: 'home' },
+      1_800,
+      3_600,
+    );
   });
 });

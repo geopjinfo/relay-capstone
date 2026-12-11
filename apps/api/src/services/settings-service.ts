@@ -23,6 +23,7 @@ import type {
   AuditEventRecord,
   AuditReadRepository,
   AuditRepository,
+  SessionPolicyScope,
   SettingsRepository,
   StoredSetting,
   UnitOfWork,
@@ -75,6 +76,23 @@ export interface SettingsEnv {
   readonly maxReadyJobsOverride?: number;
 }
 
+/**
+ * The limits a startup sweep ends sessions past (REQ-436, D-2666), or null when the environment
+ * sets neither. An environment limit binds every workspace; an unset one is taken at its
+ * maximum, which no workspace can exceed, so the sweep never ends a session some policy allows.
+ */
+export function startupSweepLimits(
+  env: SettingsEnv,
+): { readonly idleSeconds: number; readonly absoluteSeconds: number } | null {
+  const idle = env.overrides.session_idle_minutes;
+  const absolute = env.overrides.session_absolute_hours;
+  if (idle === undefined && absolute === undefined) return null;
+  return {
+    idleSeconds: (idle ?? RUNTIME_SETTINGS.session_idle_minutes.bounds.max) * 60,
+    absoluteSeconds: (absolute ?? RUNTIME_SETTINGS.session_absolute_hours.bounds.max) * 3_600,
+  };
+}
+
 /** What the api enforces outside the settings store, for the limits list (REQ-442). */
 export interface LimitsFacts {
   readonly rateLimitsOn: boolean;
@@ -119,7 +137,7 @@ export function createSettingsService(deps: {
     auditRead: Pick<AuditReadRepository, 'page'>;
     sessions: {
       deleteExpiredForPolicy(
-        orgId: string,
+        scope: SessionPolicyScope,
         idleSeconds: number,
         absoluteSeconds: number,
       ): Promise<void>;
@@ -280,8 +298,9 @@ export function createSettingsService(deps: {
       const next = sessionLimits(updated);
       const issue = sessionLimitIssue(next.idleSeconds, next.absoluteSeconds);
       if (issue !== undefined) return fail('invalid_request', issue.message);
+      // Rollbacks and imports write workspace values only.
       await repos.sessions.deleteExpiredForPolicy(
-        policyOrgId,
+        { level: 'workspace', workspaceId: workspaceId() },
         Math.min(previous.idleSeconds, next.idleSeconds),
         Math.min(previous.absoluteSeconds, next.absoluteSeconds),
       );
@@ -386,8 +405,11 @@ export function createSettingsService(deps: {
     });
     if (expiryPolicy !== undefined && policyOrgId !== undefined) {
       // Use the database clock late in the transaction so a looser policy cannot revive sessions.
+      // An org value reaches every workspace in the org; a workspace value only its own members.
       await sessions.deleteExpiredForPolicy(
-        policyOrgId,
+        level === 'org'
+          ? { level: 'org', orgId: policyOrgId }
+          : { level: 'workspace', workspaceId: workspaceId() },
         expiryPolicy.idleSeconds,
         expiryPolicy.absoluteSeconds,
       );
