@@ -4,7 +4,10 @@ import type { JSX } from 'react';
  * The app preview's empty drawing: two steps joined by a dashed line, the accent one waiting,
  * and a branch out to a mono caption. Decorative: the words beside it say what it means.
  */
-export function EmptyArt(props: { caption: string }): JSX.Element {
+export function EmptyArt(props: {
+  /** Up to 22 characters fit beside the branch; longer captions are cut. */
+  caption: string;
+}): JSX.Element {
   return (
     <svg
       viewBox="0 0 280 110"

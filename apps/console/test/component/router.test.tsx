@@ -14,7 +14,7 @@ describe('console router', () => {
     expect(screen.getByRole('main')).toHaveTextContent('Nothing lives at #/approvals/x.');
   });
 
-  it('REQ-243: the not-found page is framed like the app preview, with one way back', () => {
+  it('REQ-241: the not-found page is framed like the app preview, with one way back', () => {
     renderConsole({ hash: '#/nope' });
     const frame = screen.getByRole('region', { name: 'Nothing at this address' });
     expect(frame.querySelector('svg[data-empty-art]')).toHaveAttribute('aria-hidden', 'true');
