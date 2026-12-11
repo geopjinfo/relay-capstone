@@ -3730,6 +3730,7 @@ Depends on REQ-432 and REQ-460 part one. Decision D-1276.
 - The Developer view shows the flag names each card needs and the ones still off. The Simple view keeps them behind Technical details (REQ-359).
 - Showing which templates need a connection waits on the template manifest (REQ-340).
 - The page lists connected (ready) integrations first under Connected with a count, then the rest under Catalog; an empty group is left out.
+- In the app preview's layout (D-2492): a page header whose eyebrow counts what is ready and what is not, a search that keeps only integrations whose name or summary holds the words (case ignored) and says so when none does, and cards in a grid of as many columns as fit, each with its mark, its state as a status chip (Ready green, Off amber, not in this deployment grey) and its Admin page as a button. Imported APIs, knowledge bases and sign-in connections are titled panels with a row per item.
 
 ### REQ-470 MCP client, part one: mcp connections (v2 Must, G10, size S)
 

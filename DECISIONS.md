@@ -8187,3 +8187,10 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the card's decision buttons and the confirm step's Back and Confirm already use `min-h-12` (48 px) at full or half width, above the 44 px floor, so no style changes; a browser check at 390 px now pins 44 by 44 for each of them. Run now fills the input with the sample's `data` text as the api sent it (kept on the response as `raw` and cut out by `rawMember`, with no parse and stringify) when the parsed data holds an integer past 2^53, and with only a parsed object it skips the fill and says so.
 - **Why:** a parse and stringify round trip changes the number, so what the person sees would no longer be what is stored.
 - **Trade-off:** starting the run still goes through `parseJsonObject`, which refuses such an integer and says to send it as a string, since the trigger call sends a parsed body. Sending the raw text needs a body path that skips JSON.stringify and is left for its own change.
+
+## D-2492 Integrations in the app preview's layout
+- **Date:** 2026-12-11
+- **Context:** the integrations page drew two-column cards with outlined state tags and plain sections below; the app preview shows a counted header, a search field and a dense card grid with marks and status chips.
+- **Decision:** `PageHeader` with an eyebrow of ready and other counts; a client-side search (`matchesIntegration`, name or summary, case ignored) over the static list; cards in an auto-fill grid with `IntegrationMark` at a new `lg` size, the state as a `status-badge` chip and the Admin link as a secondary button. Imported APIs, knowledge bases and sign-in connections move into `Panel`s with `PANEL_LIST` rows. The Connected and Catalog groups stay (D-2382).
+- **Trade-off:** the preview's per-card "Runs once on retry" line needs the idempotency support per vendor, which the static catalog doesn't hold; it stays on the step picker (REQ-480). The search filters only the catalog cards, not the imported APIs or bases below.
+

@@ -3,6 +3,7 @@ import { hrefFor } from '../app/router.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { IntegrationMark } from '../components/integration-mark.js';
 import { Loading } from '../components/loading.js';
+import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { markFilesOf, useIntegrations } from '../hooks/use-integrations.js';
 import { IntegrationMarkEditor } from './integration-mark-editor.js';
@@ -15,25 +16,26 @@ import { IntegrationMarkEditor } from './integration-mark-editor.js';
 export function ImportedApis(props: { canEditMarks?: boolean }): JSX.Element {
   const list = useIntegrations();
   return (
-    <section aria-labelledby="imported-apis-title" className="grid gap-3">
-      <h2 id="imported-apis-title" className="m-0 text-lg">
-        Imported APIs
-      </h2>
+    <Panel titleId="imported-apis-title" title="Imported APIs" flush>
       {list.isPending ? (
-        <Loading />
+        <div className={PANEL_PAD}>
+          <Loading />
+        </div>
       ) : list.isError ? (
-        <ErrorBanner error={list.error} onRetry={() => void list.refetch()} />
+        <div className={PANEL_PAD}>
+          <ErrorBanner error={list.error} onRetry={() => void list.refetch()} />
+        </div>
       ) : list.data.integrations.length === 0 ? (
-        <p className="m-0 text-fg-muted">
+        <p className={`m-0 text-fg-muted ${PANEL_PAD}`}>
           No OpenAPI spec is imported yet. Import one with{' '}
           <code>PUT /integrations/&#123;name&#125;</code>.
         </p>
       ) : (
-        <ul className="m-0 grid list-none gap-2 p-0" role="list">
+        <ul className={PANEL_LIST} role="list">
           {list.data.integrations.map((i) => (
             <li
               key={i.name}
-              className="flex flex-wrap items-baseline justify-between gap-2 rounded-control border border-border bg-surface p-3"
+              className={`flex flex-wrap items-baseline justify-between gap-2 ${PANEL_ROW}`}
             >
               <div className="grid gap-1">
                 <span className="flex items-center gap-2">
@@ -67,6 +69,6 @@ export function ImportedApis(props: { canEditMarks?: boolean }): JSX.Element {
           ))}
         </ul>
       )}
-    </section>
+    </Panel>
   );
 }

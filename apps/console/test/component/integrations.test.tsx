@@ -225,3 +225,23 @@ it('REQ-476: a token tab has no Integrations link and the address is not found',
     }),
   ).toBeNull();
 });
+
+it('REQ-476: the page header counts what is ready, and the search keeps only matching integrations', async () => {
+  const user = userEvent.setup();
+  renderSignedIn({
+    hash: '#/integrations',
+    routes: { 'GET /ops/flags': flags(['RELAY_SCHEDULES']) },
+  });
+  expect(await screen.findByText('2 ready · 8 more')).toBeVisible();
+  const search = screen.getByRole('searchbox', { name: 'Search integrations' });
+  await user.type(search, 'SCHEDULE');
+  expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-labelledby'))).toEqual([
+    'integration-schedules',
+  ]);
+  expect(screen.queryByRole('region', { name: 'Catalog' })).toBeNull();
+  await user.clear(search);
+  await user.type(search, 'zzz');
+  expect(screen.queryAllByRole('article')).toEqual([]);
+  expect(screen.getByText('No integration matches')).toBeVisible();
+  expect(await axeViolations(document.body)).toEqual([]);
+});
