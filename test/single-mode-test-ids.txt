@@ -4883,7 +4883,7 @@ apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-127: 
 apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-411: commits the workspace column before backfill and accepts only a valid concurrent index
 apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-411: upgrades 0013 request history with the current key workspace without assigning legacy rows
 apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-419: 0008 refuses a prebuilt search index with another definition
-apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-419: indexes the request log by step key and trace id for search
+apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-419: indexes the request log by step key and trace id for search, only rows that have one
 apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-529: rows logged before 0012 read NULL in the new columns, and the checks refuse bad values
 apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-596: commits the constraint replacement before checking prebuilt retention indexes
 apps/prism-lite/test/integration/migrate.int.test.ts > prism migrate > REQ-596: installs the retention index alongside the admission rate index
