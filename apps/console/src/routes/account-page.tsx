@@ -125,7 +125,7 @@ function PasswordCard({ account }: { account: Account }): JSX.Element {
         <span className="inline-flex items-center gap-1.5 rounded-control border border-border bg-subtle px-1.5 text-xs">
           <span
             aria-hidden="true"
-            className={`size-1.5 rounded-full ${account.has_password ? 'bg-success-solid' : 'bg-fg-subtle'}`}
+            className={`size-1.5 rounded-control ${account.has_password ? 'bg-success-solid' : 'bg-fg-subtle'}`}
           />
           {account.has_password ? 'On' : 'Off'}
         </span>
@@ -321,22 +321,6 @@ function DeleteCard({ account }: { account: Account }): JSX.Element {
   );
 }
 
-function DataCard(): JSX.Element {
-  const id = useId();
-  return (
-    <Panel titleId={`${id}-h`} title="Your data">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="m-0 min-w-0 text-sm text-fg-muted">
-          Export my data: profile, memberships, approvals you made and your audit entries, as JSON.
-        </p>
-        <Button variant="secondary" disabled>
-          Request export
-        </Button>
-      </div>
-    </Panel>
-  );
-}
-
 /**
  * `#/settings/account` (REQ-726): your profile, password, sign-in methods and deletion. A
  * provider link comes back here with `?linked=` or `?error=`, said once and then dropped from
@@ -358,20 +342,17 @@ export function AccountPage(props: { returned?: LinkReturn }): JSX.Element {
             titleId="settings-title"
             title="Account"
             eyebrow={`Account · ${account.data.email}`}
+            actions={<span className="text-fg-muted">Applies everywhere you sign in.</span>}
           />
-          <p className="m-0 -mt-4 text-sm text-fg-muted">Applies everywhere you sign in.</p>
           <div className="grid items-start gap-5 lg:grid-cols-2">
             <ProfileCard account={account.data} />
             <Panel titleId="account-password-two-step-title" title="Password and two-step sign-in">
               <PasswordCard account={account.data} />
-              <TwoStepCard account={account.data} embedded />
+              <TwoStepCard account={account.data} />
             </Panel>
           </div>
           <SignInCard account={account.data} returned={returned} />
-          <DataCard />
-          <div className="rounded-control border border-danger-solid">
-            <DeleteCard account={account.data} />
-          </div>
+          <DeleteCard account={account.data} />
         </>
       ) : account.data === null ? (
         <>

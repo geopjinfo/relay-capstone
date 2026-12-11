@@ -71,8 +71,7 @@ export function SuspendControl(props: { org: OperatorOrg }): JSX.Element {
         </Button>
       ) : (
         <Button
-          variant="secondary"
-          className="text-danger-text"
+          variant="destructive"
           disabled={change.isPending}
           onClick={() => {
             change.reset();

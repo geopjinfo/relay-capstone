@@ -5,7 +5,6 @@ import { Button } from '../components/button.js';
 import { QrCode } from '../components/qr-code.js';
 import { Time } from '../components/time.js';
 import { useTotp } from '../hooks/use-account.js';
-import { Panel } from '../components/panel.js';
 import { SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
 
 const CODE = /^[0-9]{6}$/;
@@ -227,13 +226,7 @@ function TurnOn(): JSX.Element {
 }
 
 /** Account > Two-step (REQ-725): set up an authenticator app, or turn it off with a code. */
-export function TwoStepCard({
-  account,
-  embedded = false,
-}: {
-  account: Account;
-  embedded?: boolean;
-}): JSX.Element {
+export function TwoStepCard({ account }: { account: Account }): JSX.Element {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const was = useRef(account.totp_enabled);
@@ -242,8 +235,9 @@ export function TwoStepCard({
     if (was.current !== account.totp_enabled) heading.current?.focus();
     was.current = account.totp_enabled;
   }, [account.totp_enabled]);
-  const body = (
-    <>
+  // Drawn inside the account page's "Password and two-step sign-in" panel (D-2485).
+  return (
+    <div className="grid gap-3">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
         <div className="min-w-0">
           <h3
@@ -259,7 +253,7 @@ export function TwoStepCard({
         <span className="inline-flex items-center gap-1.5 rounded-control border border-border bg-subtle px-1.5 text-xs">
           <span
             aria-hidden="true"
-            className={`size-1.5 rounded-full ${account.totp_enabled ? 'bg-success-solid' : 'bg-fg-subtle'}`}
+            className={`size-1.5 rounded-control ${account.totp_enabled ? 'bg-success-solid' : 'bg-fg-subtle'}`}
           />
           {account.totp_enabled ? 'On' : 'Off'}
         </span>
@@ -287,12 +281,6 @@ export function TwoStepCard({
           set a password above first.
         </p>
       )}
-    </>
-  );
-  if (embedded) return <div className="grid gap-3">{body}</div>;
-  return (
-    <Panel titleId={`${id}-panel`} title="Two-step sign-in">
-      {body}
-    </Panel>
+    </div>
   );
 }

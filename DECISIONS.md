@@ -8050,7 +8050,7 @@ API keys, secrets, inbound webhooks, outbound webhooks and schedules list their 
 Schedules list every published schedule in one table, as the preview does, instead of a workflow picker. That reads each scheduled workflow's schedule (one GET per row, at most the 50 workflows the catalog page returns), which is fine for a workspace's handful of schedules; a list endpoint for schedules would replace it if that grows.
 
 ## D-2485 Account and Operator pages take the app preview's panels
-- **Date:** 2026-12-11
-- **Decision:** Account and Operator pages render the preview `PageHeader`, KPI/fact strips and titled panels, with operator lists in flush panel tables and account sign-in rows in panel lists.
-- **Why:** George asked for every console screen to be ported to the app preview.
-- **Trade-off:** Account export and session data stay limited to what the current account API returns, so the page frames available flows without adding new calls.
+
+Account gets a page head with the email in the eyebrow, Profile beside one "Password and two-step sign-in" panel, then Sign-in methods as a panel of rows and Delete account. Each row keeps its old wording ("GitHub: ops@…", "Email and password: on") so labels read the same to screen readers. The preview's "Your data" export is left out: there is no export for one account yet, and a button that never works would mislead.
+
+Operator orgs get a KPI strip and a flush table. The table keeps every column REQ-780 lists (AI spend, workspaces, members) and adds a meter against the runs limit; suspended orgs still say since when. Org detail puts each part (limits, the active grant, grant history, support reads, run steps) in its own panel; inner table regions are named "… table" so each panel name stays unique.
