@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Privacy notice version 2026-12-11 (REQ-784, D-2475): the model call text item now describes per-workspace prompt capture, its masking, the 30-day limit and who can read it.
 - Prompt capture per workspace (REQ-424 part five, D-2473): each workspace now has its own capture switch and retention, and a workspace's calls (its routes and connections included) are captured only under its own switch. Stored text is read back only in the workspace it was captured for. Gateway migration 0026 keeps the old setting as the default workspace's. `GET /ai/capture` answers `updated_at: null` for a workspace that never changed it, and the `ai_capture_changed` audit row now targets the workspace id instead of `default`.
 - Prompt capture safeguards (REQ-424, D-2470): the AI gateway masks emails, phone numbers and card numbers in captured prompt and answer text before storing it, for every call, and `PUT /ai/capture` now takes a retention of 1 to 30 days.
 - Token prompt in the app preview's frame (REQ-038, D-2380): the logo over one panel on the dot grid, and a pasted token is checked at once, so the prompt says the api accepts it, or that it was refused under the field (with a short glow or shake, none under reduced motion), before Continue.

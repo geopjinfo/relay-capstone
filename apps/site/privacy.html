@@ -19,7 +19,7 @@
       <article class="legal-page" aria-labelledby="legal-title">
         <h1 id="legal-title">Privacy notice</h1>
         <p class="note-muted">
-          Version 2026-12-10, in effect from <time datetime="2026-12-10">10 December 2026</time>.
+          Version 2026-12-11, in effect from <time datetime="2026-12-11">11 December 2026</time>.
         </p>
         <p>
           This notice covers this site and the hosted trial of Relay that George Joseph runs as an
@@ -74,12 +74,14 @@
             redacted.
           </li>
           <li>
-            <strong>Model call text, when turned on:</strong> prompt capture is off by default. It
-            is one switch for the whole AI gateway, which an owner or admin of the install’s default
-            workspace sets. When it is on, the text of each model call not tied to a workspace’s own
-            provider connection is stored for the retention set with it, 7 days unless changed, up
-            to 90. While debugging, the operator can also turn on tracing that records model
-            messages, which then sit in the tracing backend for its retention.
+            <strong>Model call text, when turned on:</strong> prompt capture is off by default. Each
+            workspace has its own switch, which an owner or admin of that workspace sets. When it is
+            on, the text of that workspace’s model calls, except calls made with a caller’s own
+            provider key, is stored with email addresses, phone numbers and card numbers masked, for
+            the retention set with it: 7 days unless changed, up to 30 (the operator can set up to
+            90 on the gateway directly). Only that workspace’s owners and admins can read it, and
+            each read is recorded. While debugging, the operator can also turn on tracing that
+            records model messages, which then sit in the tracing backend for its retention.
           </li>
         </ul>
         <h2>Cookies</h2>

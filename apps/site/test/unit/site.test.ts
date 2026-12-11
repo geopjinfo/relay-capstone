@@ -355,13 +355,16 @@ describe('legal pages (REQ-784)', () => {
     expect(privacy).not.toMatch(/no second factor|no two-factor/i);
   });
 
-  it('REQ-784: prompt capture is described as one gateway-wide switch from the default workspace', () => {
+  it("REQ-784: prompt capture is described as each workspace's own switch, as the gateway decides it", () => {
     expect(source('apps/prism-lite/src/services/gateway-service.ts')).toMatch(
-      /Capture is one gateway-wide switch read back through the default workspace/,
+      /each workspace's own switch decides, so one workspace can't turn on another's capture/,
     );
     const privacy = prose('privacy.html');
-    expect(privacy).toMatch(/one switch for the whole AI gateway[^.]*default workspace/);
-    expect(privacy).not.toMatch(/a workspace owner or admin turns it on/);
+    expect(privacy).toMatch(
+      /Each workspace has its own switch, which an owner or admin of that workspace sets/,
+    );
+    expect(privacy).toMatch(/up to 30/);
+    expect(privacy).not.toMatch(/one switch for the whole AI gateway/);
   });
 
   it('REQ-784: one version per document, as a date', () => {
