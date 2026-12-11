@@ -1,4 +1,6 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- captured text must be masked with the worker's own patterns (D-2470).
+// The gateway already loads @relay/engine through @relay/clients (config.ts); this adds two
+// pure functions so capture masks with the worker's exact patterns (D-2470).
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- see above.
 import { REDACTION_PATTERNS, scrubText } from '@relay/engine';
 
 /** What a masked reference keeps: the shape, never the name. */
@@ -30,11 +32,12 @@ export function maskSecretRefs(text: string): string {
 }
 
 /**
- * Text as capture stores it: references masked, every REQ-571 pattern scrubbed and characters
+ * Text as capture stores it: references masked, every REQ-571 pattern scrubbed, then characters
  * jsonb can't hold replaced. The scrub runs here as well as in the worker because calls that
  * don't come from a Relay step never pass the worker's redaction (REQ-424).
  */
 export function captureText(text: string): string {
-  const safe = text.replaceAll('\u0000', '\uFFFD').replace(UNPAIRED, '\uFFFD');
-  return scrubText(maskSecretRefs(safe), REDACTION_PATTERNS);
+  // The jsonb guard goes last, so no rewrite before it can leave half a surrogate pair behind.
+  const scrubbed = scrubText(maskSecretRefs(text), REDACTION_PATTERNS);
+  return scrubbed.replaceAll('\u0000', '\uFFFD').replace(UNPAIRED, '\uFFFD');
 }

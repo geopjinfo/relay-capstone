@@ -534,6 +534,36 @@ describe('AI capture and call content API (production, RELAY_AI_GATEWAY on)', ()
     expect(rows.at(-1)?.actor_id).toMatch(/^usr_/);
   });
 
+  it('REQ-424: 30 days is accepted, and a retention already above 30 is read and kept as it is', async () => {
+    const legacy = { ...CAPTURE_OFF, retention_days: 60 };
+    gw.reply = (req, res) => {
+      if (req.method === 'GET') json(res, 200, legacy);
+      else json(res, 200, { before: legacy, after: { ...legacy, enabled: true } });
+    };
+    const read = await h.app.inject({ method: 'GET', url: '/ai/capture', headers: AUTH });
+    expect(read.statusCode, read.body).toBe(200);
+    expect(JSON.parse(read.body)).toMatchObject({ retention_days: 60 });
+    const on = await h.app.inject({
+      method: 'PUT',
+      url: '/ai/capture',
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({ enabled: true }),
+    });
+    expect(on.statusCode, on.body).toBe(200);
+    expect(JSON.parse(on.body)).toMatchObject({
+      before: { retention_days: 60 },
+      after: { enabled: true, retention_days: 60 },
+    });
+    const thirty = await h.app.inject({
+      method: 'PUT',
+      url: '/ai/capture',
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({ retention_days: 30 }),
+    });
+    expect(thirty.statusCode, thirty.body).toBe(200);
+    expect(gw.calls.at(-1)).toMatchObject({ body: JSON.stringify({ retention_days: 30 }) });
+  });
+
   it.each([
     ['no field', {}],
     ['a retention over 30 days', { retention_days: 31 }],
