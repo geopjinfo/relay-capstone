@@ -422,6 +422,7 @@ Fourth add-on, built last and cut first (D-043). Design: [addons.md §4](../docs
 - Two `start_run` calls with the same input create two runs, matching REQ-006; no dedupe is added to the manual trigger (the deferred `Idempotency-Key` in SAD 13.1.3 stays deferred).
 
 ### REQ-136 Run-scoped API token (A, D-043, D-046, REQ-025, addons.md §4)
+Superseded by REQ-471 (D-1591) and not built: the MCP server authenticates with a REQ-212 API key scoped to `workflows:read`, `runs:read` and `runs:write`, so the graded auth path never gained a second token. The bullets below record the original design.
 - When `RELAY_RUN_TOKEN` is set, the api also accepts it as the Bearer token on `GET /workflows`, `POST /workflows/{id}/trigger`, `GET /runs/{id}` and `POST /runs/{id}/cancel`, and answers 403 with `error.code` `forbidden_route` on every other platform route, including approve and reject.
 - It's compared with the same constant-time helper as the demo token, must differ from it (config refuses to start otherwise), and is redacted like it.
 - Unset, auth behaves exactly as REQ-025 says.
