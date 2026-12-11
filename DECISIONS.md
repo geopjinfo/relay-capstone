@@ -8569,3 +8569,4 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** wait 10 s after SIGTERM; past that, fail the stop with the child's pid, then send SIGKILL and don't wait again. The failure joins the test's other stop failures, so a passing run still fails on it.
 - **Why:** python and node stop in well under a second, so 10 s only trips on a real hang, and it leaves room inside the test's limit for the other cleanups. Failing, rather than quietly killing, keeps a child that won't stop visible.
 - **Trade-off:** a machine slow enough to need more than 10 s to stop the mock world fails the run. The approval screenshot was re-recorded alone with `shots:record`; the other eight images and their sizes were left as shipped.
+
