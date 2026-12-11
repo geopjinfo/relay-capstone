@@ -114,6 +114,18 @@ describe('REQ-451: Settings > Projects', () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  it('REQ-451: the tree and the new project form sit in titled panels', async () => {
+    const api = projectsApi([project('default', null, true), project('a', null)]);
+    renderSignedIn({ hash: SETTINGS, routes: api.routes });
+    const tree = await screen.findByRole('list', { name: 'Projects' });
+    const panel = tree.closest('[data-panel]');
+    expect(panel).toHaveAccessibleName('All projects');
+    expect(within(panel as HTMLElement).getByText('2 projects')).toBeInTheDocument();
+    expect(screen.getByLabelText('Project name').closest('[data-panel]')).toHaveAccessibleName(
+      'New project',
+    );
+  });
+
   it('REQ-451: renames and moves with one save that sends only the changes', async () => {
     const user = userEvent.setup();
     const api = projectsApi([

@@ -9,6 +9,7 @@ import {
 } from '@relay/contract/settings';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { Panel, PANEL_LIST } from '../components/panel.js';
 import { Loading } from '../components/loading.js';
 import { useRuntimeSettings } from '../hooks/use-runtime-settings.js';
 import { SettingHistoryPanel } from './setting-history-panel.js';
@@ -34,8 +35,6 @@ const BOOT_NAMES: Record<BootSetting['key'], string> = {
   profile: 'RELAY_PROFILE',
   rate_window_seconds: 'RELAY_RATE_WINDOW_SECONDS',
 };
-
-const PANEL = 'rounded-control border border-border bg-surface p-3';
 
 function HistoryToggle({
   setting,
@@ -169,7 +168,7 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
   );
 
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-5">
       {save.isError && <ErrorBanner error={save.error} />}
       {save.data === 'conflict' && (
         <p role="status">
@@ -178,67 +177,85 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
         </p>
       )}
       {save.isSuccess && save.data !== 'conflict' && <p role="status">Setting saved.</p>}
-      {sectionSettings.map((setting) => {
-        const title = `setting-${setting.key}`;
-        // Name whoever set the value in effect, so an inherited value isn't credited to the workspace.
-        const fromOrg = setting.source === 'org';
-        const changedBy = fromOrg ? setting.org_changed_by : setting.changed_by;
-        const changedAt = fromOrg ? setting.org_changed_at : setting.changed_at;
-        return (
-          <article key={setting.key} aria-labelledby={title} className={PANEL}>
-            <h2 id={title} className="mt-0">
-              {SETTING_LABELS[setting.key]}
-            </h2>
-            <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-              <dt>Current value</dt>
-              <dd className="m-0 font-mono">
-                {setting.key === 'require_totp_for_admins'
-                  ? setting.value === 1
-                    ? 'On'
-                    : 'Off'
-                  : setting.value}
-              </dd>
-              <dt>Source</dt>
-              <dd className="m-0">{SETTING_SOURCES[setting.source]}</dd>
-              <dt>Changed by</dt>
-              <dd className="m-0 wrap-anywhere">{changedBy ?? '—'}</dd>
-              <dt>Changed at</dt>
-              <dd className="m-0">
-                {changedAt === null ? '—' : <time dateTime={changedAt}>{changedAt}</time>}
-              </dd>
-            </dl>
-            {setting.source === 'env' ? (
-              <p className="mb-0">
-                Change <code className="wrap-anywhere">{RUNTIME_SETTINGS[setting.key].env}</code> in
-                the API environment.
-              </p>
-            ) : setting.readonly ? (
-              <p className="mb-0">
-                {setting.source === 'org' && !setting.workspace_override
-                  ? 'Set by the organization. Workspaces cannot override it.'
-                  : 'Read-only'}
-              </p>
-            ) : (
-              <SettingEditor
-                key={`${String(setting.version)}-${String(setting.value)}`}
-                setting={setting}
-                busy={busy}
-                saved={savedKey === setting.key}
-                save={(write) => {
-                  save.mutate({ key: setting.key, write });
-                }}
-              />
-            )}
-            <HistoryToggle setting={setting} all={sectionSettings} section={section} busy={busy} />
-          </article>
-        );
-      })}
+      <Panel
+        titleId={`runtime-${section}`}
+        title={section === 'limits' ? 'Limits' : 'Sign-in and security'}
+        flush
+      >
+        <div className={PANEL_LIST}>
+          {sectionSettings.map((setting) => {
+            const title = `setting-${setting.key}`;
+            // Name whoever set the value in effect, so an inherited value isn't credited to the workspace.
+            const fromOrg = setting.source === 'org';
+            const changedBy = fromOrg ? setting.org_changed_by : setting.changed_by;
+            const changedAt = fromOrg ? setting.org_changed_at : setting.changed_at;
+            return (
+              <article key={setting.key} aria-labelledby={title} className="grid gap-2 px-4 py-3">
+                <h3 id={title} className="m-0 text-sm font-semibold">
+                  {SETTING_LABELS[setting.key]}
+                </h3>
+                <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm [&>dt]:text-fg-subtle">
+                  <dt>Current value</dt>
+                  <dd className="m-0 font-mono">
+                    {setting.key === 'require_totp_for_admins'
+                      ? setting.value === 1
+                        ? 'On'
+                        : 'Off'
+                      : setting.value}
+                  </dd>
+                  <dt>Source</dt>
+                  <dd className="m-0">{SETTING_SOURCES[setting.source]}</dd>
+                  <dt>Changed by</dt>
+                  <dd className="m-0 wrap-anywhere">{changedBy ?? '—'}</dd>
+                  <dt>Changed at</dt>
+                  <dd className="m-0">
+                    {changedAt === null ? '—' : <time dateTime={changedAt}>{changedAt}</time>}
+                  </dd>
+                </dl>
+                {setting.source === 'env' ? (
+                  <p className="m-0 text-sm text-fg-muted">
+                    Change{' '}
+                    <code className="wrap-anywhere">{RUNTIME_SETTINGS[setting.key].env}</code> in
+                    the API environment.
+                  </p>
+                ) : setting.readonly ? (
+                  <p className="m-0 text-sm text-fg-muted">
+                    {setting.source === 'org' && !setting.workspace_override
+                      ? 'Set by the organization. Workspaces cannot override it.'
+                      : 'Read-only'}
+                  </p>
+                ) : (
+                  <SettingEditor
+                    key={`${String(setting.version)}-${String(setting.value)}`}
+                    setting={setting}
+                    busy={busy}
+                    saved={savedKey === setting.key}
+                    save={(write) => {
+                      save.mutate({ key: setting.key, write });
+                    }}
+                  />
+                )}
+                <HistoryToggle
+                  setting={setting}
+                  all={sectionSettings}
+                  section={section}
+                  busy={busy}
+                />
+              </article>
+            );
+          })}
+        </div>
+      </Panel>
       {section === 'limits' && (
-        <section aria-labelledby="boot-limits-title" className={PANEL}>
-          <h2 id="boot-limits-title" className="mt-0">
-            Boot settings
-          </h2>
-          <p>Read-only. Changes require an API restart.</p>
+        <Panel
+          titleId="boot-limits-title"
+          title="Boot settings"
+          actions={
+            <span className="text-sm text-fg-subtle">
+              Read-only. Changes require an API restart.
+            </span>
+          }
+        >
           <dl className="m-0 grid gap-2">
             {settings.data
               .filter((setting) => setting.scope === 'boot')
@@ -252,7 +269,7 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
                 </div>
               ))}
           </dl>
-        </section>
+        </Panel>
       )}
     </div>
   );

@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Limits, sign-in, features, system health, data retention, organization and projects settings in the app preview's panels (REQ-434, REQ-433, REQ-441, REQ-451, REQ-437, D-2483).
 - Audit log and org audit in the app preview's frame (REQ-257, REQ-767, D-2487): events in one titled panel with the loaded count, exports in the page head.
 - Org billing, sign-in and access, and support access in the app preview's panels (REQ-771, REQ-729, REQ-781, D-2486).
 - Members, workspaces and usage in the app preview's panels (REQ-733, REQ-755, D-2481): both member rosters sit in titled panels with head counts and initials, invites get their own panels, org workspaces get New workspace in the panel bar, and org usage is a grid of metric tiles with share, amount, plan limit and meter.
