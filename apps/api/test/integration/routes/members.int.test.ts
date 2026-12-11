@@ -159,6 +159,43 @@ it('REQ-435: concurrent owner changes leave an owner and a last-owner conflict',
   ).rejects.toMatchObject({ code: '23514' });
 });
 
+it('REQ-435: concurrent api and user-access owner demotions serialize cleanly', async () => {
+  const first = await account('race-operator', 'owner');
+  const second = await account('race-api', 'owner');
+  await onlyOwners(first.id, second.id);
+  const [operatorSettled, apiSettled] = await Promise.allSettled([
+    operatorService().setRole(first.email, 'admin'),
+    h.app.inject({
+      method: 'PATCH',
+      url: `${members}/${second.id}`,
+      headers: second.headers,
+      payload: { role: 'admin' },
+    }),
+  ] as const);
+  expect(operatorSettled.status).toBe('fulfilled');
+  expect(apiSettled.status).toBe('fulfilled');
+  if (operatorSettled.status !== 'fulfilled' || apiSettled.status !== 'fulfilled') {
+    const reasons = [operatorSettled, apiSettled]
+      .filter((result) => result.status === 'rejected')
+      .map((result) => result.reason);
+    expect(reasons).not.toContainEqual(expect.objectContaining({ code: '23514' }));
+    return;
+  }
+  const outcomes = [
+    operatorSettled.value.ok ? 'success' : operatorSettled.value.error.code,
+    apiSettled.value.statusCode === 200
+      ? 'success'
+      : ErrorBody.parse(apiSettled.value.json()).error.code,
+  ];
+  expect(outcomes.sort()).toEqual(['revision_conflict', 'success']);
+  const owners = await h.db
+    .selectFrom('workspace_memberships')
+    .select('user_id')
+    .where('role', '=', 'owner')
+    .execute();
+  expect(owners).toHaveLength(1);
+});
+
 /** `keep` as the only owners: every other owner becomes an admin, so tests can run in any order. */
 async function onlyOwners(...keep: string[]) {
   await h.db
