@@ -1858,9 +1858,9 @@ apps/api/test/unit/services/ai-default-route-service.test.ts > workspace default
 apps/api/test/unit/services/ai-default-route-service.test.ts > workspace default route (REQ-416 part four) > REQ-416: clearing an unreadable stored value rewrites it, so an admin can repair it
 apps/api/test/unit/services/ai-default-route-service.test.ts > workspace default route (REQ-416 part four) > REQ-416: clearing asks the gateway nothing, and a gateway failure on a set is passed on
 apps/api/test/unit/services/ai-default-route-service.test.ts > workspace default route (REQ-416 part four) > REQ-416: with none set the default route is null at version 0
-apps/api/test/unit/services/ai-health.test.ts > ai step health > REQ-376: an output without the field or outside the enum counts as other
-apps/api/test/unit/services/ai-health.test.ts > ai step health > REQ-376: enum fields keep schema order as JSON text, once each, and skip fields without one
-apps/api/test/unit/services/ai-health.test.ts > ai step health > REQ-376: nearest rank picks a recorded value, never an interpolated one
+apps/api/test/unit/lib/ai-health.test.ts > ai step health > REQ-376: an output without the field or outside the enum counts as other
+apps/api/test/unit/lib/ai-health.test.ts > ai step health > REQ-376: enum fields keep schema order as JSON text, once each, and skip fields without one
+apps/api/test/unit/lib/ai-health.test.ts > ai step health > REQ-376: nearest rank picks a recorded value, never an interpolated one
 apps/api/test/unit/services/ai-insight-digest-service.test.ts > digestMonday > REQ-599: a digest event id is digits apart from run events, notices, flags and drift flags
 apps/api/test/unit/services/ai-insight-digest-service.test.ts > digestMonday > REQ-599: is the Monday that ends the last whole UTC week
 apps/api/test/unit/services/ai-insight-digest-service.test.ts > insight digest job > REQ-599: a worder that throws still leaves the week its template digest
@@ -2057,21 +2057,21 @@ apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-
 apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-073: draining wins and skips the database
 apps/api/test/unit/services/readiness-service.test.ts > readiness single flight > REQ-069: concurrent checks share one ping
 apps/api/test/unit/services/readiness-service.test.ts > readiness single flight > REQ-069: probes after a timed-out check reuse the query still running, not a new one
-apps/api/test/unit/services/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: a run that passed the lookup and check still stays refused when another edge skips them
-apps/api/test/unit/services/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: a send proved not to have landed still restarts at itself
-apps/api/test/unit/services/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: a send that may have landed restarts at the lookup that checks it
-apps/api/test/unit/services/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: a sensitive send with no gate to re-ask stays refused
-apps/api/test/unit/services/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: in a loop, only the occurrence that just failed restarts; earlier ones stay carried
-apps/api/test/unit/services/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: refuses when the cap leaves no room for the lookup, the check and the send
-apps/api/test/unit/services/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: stays refused when the send is not checked first or the run did not just pass the check
-apps/api/test/unit/services/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: the fixture is the shape the contract helper recognises
-apps/api/test/unit/services/recovery-plan.test.ts > failed-run recovery planning > REQ-460: a run that names a connection it never pinned is not recoverable; one that pinned it is
-apps/api/test/unit/services/recovery-plan.test.ts > failed-run recovery planning > REQ-581: a code step is a known step, before the boundary or as it, only with the extension loaded
-apps/api/test/unit/services/recovery-plan.test.ts > failed-run recovery planning > REQ-581: counts both carried occurrences and the fresh gate toward the engine ceiling
-apps/api/test/unit/services/recovery-plan.test.ts > failed-run recovery planning > REQ-581: re-asks the selected gate with its original recorded prompt
-apps/api/test/unit/services/recovery-plan.test.ts > failed-run recovery planning > REQ-581: refuses an unrecorded, open or inconsistent failure boundary
-apps/api/test/unit/services/recovery-plan.test.ts > failed-run recovery planning > REQ-581: requires affirmative evidence for every possible keyed send
-apps/api/test/unit/services/recovery-plan.test.ts > failed-run recovery planning > REQ-581: restarting an ordinary failed approval takes just one new slot
+apps/api/test/unit/lib/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: a run that passed the lookup and check still stays refused when another edge skips them
+apps/api/test/unit/lib/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: a send proved not to have landed still restarts at itself
+apps/api/test/unit/lib/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: a send that may have landed restarts at the lookup that checks it
+apps/api/test/unit/lib/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: a sensitive send with no gate to re-ask stays refused
+apps/api/test/unit/lib/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: in a loop, only the occurrence that just failed restarts; earlier ones stay carried
+apps/api/test/unit/lib/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: refuses when the cap leaves no room for the lookup, the check and the send
+apps/api/test/unit/lib/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: stays refused when the send is not checked first or the run did not just pass the check
+apps/api/test/unit/lib/recovery-plan.test.ts > REQ-481: recovery of a checked-first send > REQ-481: the fixture is the shape the contract helper recognises
+apps/api/test/unit/lib/recovery-plan.test.ts > failed-run recovery planning > REQ-460: a run that names a connection it never pinned is not recoverable; one that pinned it is
+apps/api/test/unit/lib/recovery-plan.test.ts > failed-run recovery planning > REQ-581: a code step is a known step, before the boundary or as it, only with the extension loaded
+apps/api/test/unit/lib/recovery-plan.test.ts > failed-run recovery planning > REQ-581: counts both carried occurrences and the fresh gate toward the engine ceiling
+apps/api/test/unit/lib/recovery-plan.test.ts > failed-run recovery planning > REQ-581: re-asks the selected gate with its original recorded prompt
+apps/api/test/unit/lib/recovery-plan.test.ts > failed-run recovery planning > REQ-581: refuses an unrecorded, open or inconsistent failure boundary
+apps/api/test/unit/lib/recovery-plan.test.ts > failed-run recovery planning > REQ-581: requires affirmative evidence for every possible keyed send
+apps/api/test/unit/lib/recovery-plan.test.ts > failed-run recovery planning > REQ-581: restarting an ordinary failed approval takes just one new slot
 apps/api/test/unit/services/rerun-preview-badges.test.ts > agent MCP calls in the re-run preview (REQ-470) > REQ-470: a keyed MCP tool call shows as may repeat, not known, whatever the connection declares, like any agent tool call
 apps/api/test/unit/services/rerun-preview-badges.test.ts > re-run preview badges (REQ-482) > REQ-482: a node visited twice is one badge row, and an undeclared connection is unknown
 apps/api/test/unit/services/rerun-preview-badges.test.ts > re-run preview badges (REQ-482) > REQ-482: a run with no side effect to repeat needs no acknowledgement
