@@ -101,6 +101,13 @@ export interface ChaosStats {
   readonly executed: number;
   readonly replayed: number;
   readonly duplicates: number;
+  readonly workers?: { readonly id: string; readonly runs: number }[];
+  readonly last_kill?: {
+    readonly run_id: string;
+    readonly worker: string;
+    readonly at: string;
+    readonly taken_over_by: string | null;
+  } | null;
   /** When the demo's email outage ends, or null while email is up; absent without the switch. */
   readonly email_down_until?: string | null;
   /** True while the demo waits for a quiet moment to reset its refunded sample orders. */

@@ -149,6 +149,50 @@ function yesIsLeft(graph: Graph, laid: Graph, cond: string): boolean {
   return centre('Yes') < centre('No');
 }
 
+describe('left-to-right layout (REQ-249, D-2358)', () => {
+  it('REQ-249: the workflow page graph reads left to right, every successor right of its source', () => {
+    const graph = layoutGraph(buildGraph(workflowFor('wf_support_triage').definition), 'LR');
+    const x = (id: string) => graph.nodes.find((n) => n.id === id)?.position.x ?? NaN;
+    expect(x(TRIGGER_ID)).toBeLessThan(x('classify'));
+    expect(x('classify')).toBeLessThan(x('route'));
+    expect(x('route')).toBeLessThan(x('refund_gate'));
+    expect(x('refund_gate')).toBeLessThan(x('issue_refund'));
+  });
+
+  it("REQ-249: left to right, a condition's Yes branch sits above its No branch, clear of every card", () => {
+    for (const [wf, cond] of [
+      ['wf_support_triage', 'route'],
+      ['wf_runaway', 'is_shipped'],
+      ['wf_expense_approval', 'is_large'],
+    ] as const) {
+      const graph = layoutGraph(buildGraph(workflowFor(wf).definition), 'LR');
+      const y = (id: string) => graph.nodes.find((n) => n.id === id)?.position.y ?? NaN;
+      const yes = graph.edges.find((e) => e.source === cond && e.data?.branch === 'Yes');
+      const no = graph.edges.find((e) => e.source === cond && e.data?.branch === 'No');
+      expect(y(yes?.target ?? '')).toBeLessThan(y(no?.target ?? ''));
+      const boxes = graph.nodes.map((n) => ({
+        x: n.position.x,
+        y: n.position.y,
+        w: n.width ?? 0,
+        h: n.height ?? 0,
+      }));
+      for (const [i, a] of boxes.entries())
+        for (const b of boxes.slice(i + 1))
+          expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(
+            false,
+          );
+    }
+  });
+
+  it('REQ-249: left to right, a loop returns along its own lane under every card', () => {
+    const graph = layoutGraph(buildGraph(workflowFor('wf_runaway').definition), 'LR');
+    const back = graph.edges.find((e) => e.data?.back === true);
+    const bottom = Math.max(...graph.nodes.map((n) => n.position.y + (n.height ?? CARD.height)));
+    expect(back?.data?.laneY).toBeGreaterThan(bottom);
+    expect(back?.data?.laneX).toBeUndefined();
+  });
+});
+
 describe('Run stops pill layout (REQ-512)', () => {
   it('REQ-512: the pill sits below its approval, clear of every card', () => {
     const graph = layoutGraph(buildGraph(workflowFor('wf_support_triage').definition));

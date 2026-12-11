@@ -194,6 +194,32 @@ describe('Admin org SSO (REQ-736)', () => {
     });
   });
 
+  it('REQ-736, REQ-437: Find a setting finds Single sign-on only with org SSO on', async () => {
+    const user = userEvent.setup();
+    const off = renderSignedIn({
+      hash: '#/settings/admin',
+      routes: { 'GET /ops/flags': () => json(200, FLAGS_TENANCY_ONLY) },
+    });
+    await pageHeading('Admin');
+    let nav = within(screen.getByRole('navigation', { name: 'Admin' }));
+    await user.type(nav.getByRole('searchbox', { name: 'Find a setting' }), 'sign-on');
+    expect(nav.getByText('No settings match “sign-on”.')).toBeInTheDocument();
+    off.unmount();
+
+    renderSignedIn({
+      hash: '#/settings/admin',
+      routes: { 'GET /ops/flags': () => json(200, FLAGS_ON) },
+    });
+    await pageHeading('Admin');
+    nav = within(screen.getByRole('navigation', { name: 'Admin' }));
+    await waitFor(() => {
+      expect(nav.getByRole('link', { name: 'Single sign-on' })).toBeInTheDocument();
+    });
+    await user.type(nav.getByRole('searchbox', { name: 'Find a setting' }), 'sign-on');
+    expect(nav.getByRole('link', { name: 'Single sign-on' })).toBeInTheDocument();
+    expect(nav.queryByRole('link', { name: 'Members and roles' })).not.toBeInTheDocument();
+  });
+
   it('REQ-736: an owner sets an OIDC provider; the secret can be left out once stored', async () => {
     const user = userEvent.setup();
     const view = open({

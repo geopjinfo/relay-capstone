@@ -24,6 +24,7 @@ export const SetupWrite = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('name'), version: WriteVersion, name: WorkspaceName }),
   z.strictObject({ action: z.literal('check_sign_in'), version: WriteVersion }),
   z.strictObject({ action: z.literal('continue'), version: WriteVersion }),
+  z.strictObject({ action: z.literal('back'), version: WriteVersion }),
   z.strictObject({ action: z.literal('finish'), version: WriteVersion, choice: WorkflowChoice }),
   z.strictObject({ action: z.literal('skip'), version: WriteVersion }),
   z.strictObject({ action: z.literal('resume'), version: WriteVersion }),

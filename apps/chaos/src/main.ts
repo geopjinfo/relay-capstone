@@ -2,7 +2,12 @@
 import { createServer } from 'node:http';
 import pg from 'pg';
 import { loadControllerConfig } from './config.js';
-import { createController, gateOverHttp, leaseOwnerQuery } from './controller.js';
+import {
+  createController,
+  gateOverHttp,
+  leaseHoldersQuery,
+  leaseOwnerQuery,
+} from './controller.js';
 import { orderReset } from './order-reset.js';
 import {
   createVisitorRoutes,
@@ -138,6 +143,7 @@ const gate =
     : gateOverHttp(config.CHAOS_GATE_URL, config.CHAOS_GATE_TOKEN);
 if (gate === undefined) log.info('no CHAOS_GATE_TOKEN: the kill switch is off');
 const leaseOwnerOf = leaseOwnerQuery(pool);
+const leaseHolders = leaseHoldersQuery(pool);
 const handle = createController({
   token: config.RELAY_CHAOS_TOKEN,
   leaseOwnerOf,
@@ -147,6 +153,7 @@ const handle = createController({
   visitor: createVisitorRoutes({
     ...visitorQueries(pool),
     leaseOwnerOf,
+    leaseHolders,
     ...(gate === undefined ? {} : { gate }),
     ledger,
     log,

@@ -3,6 +3,8 @@ import type { Graph, GraphEdge, StepCardData, StepNode } from './graph-model.js'
 
 /** Every card's size: fixed, so layout needs no measuring pass. */
 export const CARD = { width: 224, height: 88 } as const;
+/** Which way a graph reads: down the page, or left to right as the workflow page's overview draws it (D-2358). */
+export type FlowDirection = 'TB' | 'LR';
 /** An End pill's size. */
 export const PILL = { width: 72, height: 28 } as const;
 
@@ -152,9 +154,9 @@ function yesLeft(edges: readonly GraphEdge[], boxes: Map<string, Box>): void {
  * Top-to-bottom positions from dagre, Yes branches on the left. Back edges stay out, so a loop
  * doesn't pull its target below the step that returns to it.
  */
-export function layoutGraph(graph: Graph): Graph {
+export function layoutGraph(graph: Graph, direction: FlowDirection = 'TB'): Graph {
   const g = new dagre.graphlib.Graph();
-  g.setGraph({ rankdir: 'TB', nodesep: 40, ranksep: 56 });
+  g.setGraph({ rankdir: direction, nodesep: 40, ranksep: direction === 'LR' ? 72 : 56 });
   g.setDefaultEdgeLabel(() => ({}));
   // A fresh label per node: dagre writes x and y into it.
   for (const node of graph.nodes) g.setNode(node.id, { ...sizeOf(node.data.kind) });
@@ -168,24 +170,45 @@ export function layoutGraph(graph: Graph): Graph {
     // dagre gives the centre; React Flow places by the top-left corner.
     boxes.set(node.id, { ...size, x: at.x - size.width / 2, y: at.y - size.height / 2 });
   }
-  yesLeft(graph.edges, boxes);
+  // Left to right, Yes goes above No: the same pass on the boxes turned on their side.
+  if (direction === 'LR') {
+    const turned = new Map([...boxes].map(([id, b]) => [id, turn(b)]));
+    yesLeft(graph.edges, turned);
+    for (const [id, b] of turned) boxes.set(id, turn(b));
+  } else yesLeft(graph.edges, boxes);
   const nodes: StepNode[] = graph.nodes.map((node) => {
     const box = boxes.get(node.id) ?? { x: 0, y: 0, ...sizeOf(node.data.kind) };
     return { ...node, width: box.width, height: box.height, position: { x: box.x, y: box.y } };
   });
-  return { nodes, edges: withLanes(nodes, graph.edges) };
+  return { nodes, edges: withLanes(nodes, graph.edges, direction) };
+}
+
+/** A box with its axes swapped, so a top-to-bottom pass works on a left-to-right layout. */
+function turn(b: Box): Box {
+  return { x: b.y, y: b.x, width: b.height, height: b.width };
 }
 
 /**
  * Gives each loop its own return lane right of every card, so none runs behind one. The canvas
  * calls it again as cards are dragged, so a lane stays clear of a card moved past it.
  */
-export function withLanes(nodes: readonly StepNode[], edges: readonly GraphEdge[]): GraphEdge[] {
+export function withLanes(
+  nodes: readonly StepNode[],
+  edges: readonly GraphEdge[],
+  direction: FlowDirection = 'TB',
+): GraphEdge[] {
   const right = Math.max(...nodes.map((n) => n.position.x + (n.width ?? CARD.width)));
+  const bottom = Math.max(...nodes.map((n) => n.position.y + (n.height ?? CARD.height)));
   let lane = 0;
   return edges.map((edge) => {
     if (edge.data?.back !== true) return edge;
     lane += 1;
-    return { ...edge, data: { ...edge.data, laneX: right + 16 + lane * 16 } };
+    return {
+      ...edge,
+      data:
+        direction === 'LR'
+          ? { ...edge.data, laneY: bottom + 16 + lane * 16 }
+          : { ...edge.data, laneX: right + 16 + lane * 16 },
+    };
   });
 }

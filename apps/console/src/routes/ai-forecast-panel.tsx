@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import type { AiSpendForecast } from '@relay/contract';
 import {
   bandText,
+  budgetConsequenceText,
   budgetName,
   budgetOutlookText,
   budgetsByUrgency,
@@ -63,12 +64,32 @@ function Budgets(props: { budgets: AiSpendForecast['budgets'] }): JSX.Element | 
   if (props.budgets.length === 0) return null;
   return (
     <ul className="m-0 grid list-none gap-1 p-0 text-sm" aria-label="Budgets this month">
-      {budgetsByUrgency(props.budgets).map((b) => (
-        <li key={`${b.scope}:${b.workflow_id}`}>
-          <span className="font-medium">{budgetName(b)}</span> ({formatMicros(b.spent_micros)} of{' '}
-          {formatMicros(b.limit_micros)}): {budgetOutlookText(b)}
-        </li>
-      ))}
+      {budgetsByUrgency(props.budgets).map((b) => {
+        const consequence = budgetConsequenceText(b);
+        return (
+          <li key={`${b.scope}:${b.workflow_id}`}>
+            <span className="font-medium">{budgetName(b)}</span> ({formatMicros(b.spent_micros)} of{' '}
+            {formatMicros(b.limit_micros)}): {budgetOutlookText(b)}
+            {consequence !== null && (
+              <>
+                {' '}
+                {/* What stops, and the workflow to look at, so the alert can be acted on (D-2391). */}
+                <span className="block text-xs text-fg-muted">
+                  {consequence}
+                  {b.scope === 'workflow' && (
+                    <>
+                      {' '}
+                      <a href={hrefFor({ name: 'workflow', workflowId: b.workflow_id })}>
+                        Open {b.workflow_id}
+                      </a>
+                    </>
+                  )}
+                </span>
+              </>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

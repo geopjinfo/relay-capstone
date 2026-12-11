@@ -205,3 +205,36 @@ it("REQ-752: in multi mode the starter workflow past the plan's workflows is 409
     await h.app.close();
   }
 });
+
+it('REQ-431: back returns one step and keeps the saved name; never before the first step, while paused or once complete', async () => {
+  const h = harness();
+  try {
+    expect((await h.write({ action: 'back', version: 0 })).statusCode).toBe(409);
+    expect((await h.write({ action: 'name', name: 'Ops', version: 0 })).statusCode).toBe(200);
+    expect((await h.write({ action: 'check_sign_in', version: 1 })).statusCode).toBe(200);
+    expect((await h.write({ action: 'back', version: 2 })).json()).toMatchObject({
+      name: 'Ops',
+      progress: { step: 'sign_in', version: 3 },
+    });
+    expect((await h.write({ action: 'back', version: 3 })).json()).toMatchObject({
+      name: 'Ops',
+      progress: { step: 'name', version: 4 },
+    });
+    expect((await h.write({ action: 'name', name: 'Ops', version: 4 })).statusCode).toBe(200);
+    expect((await h.write({ action: 'skip', version: 5 })).statusCode).toBe(200);
+    expect((await h.write({ action: 'back', version: 6 })).statusCode).toBe(409);
+    expect((await h.write({ action: 'resume', version: 6 })).statusCode).toBe(200);
+    expect((await h.write({ action: 'check_sign_in', version: 7 })).statusCode).toBe(200);
+    expect((await h.write({ action: 'continue', version: 8 })).statusCode).toBe(200);
+    expect((await h.write({ action: 'back', version: 9 })).json()).toMatchObject({
+      progress: { step: 'invite', version: 10 },
+    });
+    expect((await h.write({ action: 'continue', version: 10 })).statusCode).toBe(200);
+    expect((await h.write({ action: 'finish', choice: 'blank', version: 11 })).statusCode).toBe(
+      200,
+    );
+    expect((await h.write({ action: 'back', version: 12 })).statusCode).toBe(409);
+  } finally {
+    await h.app.close();
+  }
+});

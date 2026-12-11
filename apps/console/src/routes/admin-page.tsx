@@ -1,6 +1,6 @@
 import { FeatureOff } from '../components/feature-off.js';
 import { Link } from '@tanstack/react-router';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { FlagName, FlagsResponse } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { SETTINGS_PAGES, type AdminSectionId } from '../app/settings.js';
@@ -95,6 +95,27 @@ function billingEnabled(boot: FlagsResponse): boolean {
 const NAV_LINK =
   'block min-h-8 rounded-control border-l-2 border-transparent px-2 py-1 text-fg no-underline hover:bg-hover aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:font-semibold';
 
+type AdminNavItem = { page: AdminPageId; label: string };
+type AdminNavGroup = { label: string; items: readonly AdminNavItem[] };
+
+function adminPageLabel(page: AdminPageId): string {
+  return page === 'admin' ? 'Workspace overview' : SETTINGS_PAGES[page];
+}
+
+function highlightLabel(label: string, query: string): JSX.Element | string {
+  if (query === '') return label;
+  const index = label.toLocaleLowerCase().indexOf(query.toLocaleLowerCase());
+  if (index < 0) return label;
+  const end = index + query.length;
+  return (
+    <>
+      {label.slice(0, index)}
+      <mark className="rounded-control bg-warning-subtle text-fg">{label.slice(index, end)}</mark>
+      {label.slice(end)}
+    </>
+  );
+}
+
 // Projects show only where the api serves them, so other deployments keep their links as they were.
 function AdminNav({
   writable,
@@ -113,33 +134,91 @@ function AdminNav({
   multi: boolean;
   orgSso: boolean;
 }): JSX.Element {
+  const searchId = useId();
+  const [filter, setFilter] = useState('');
+  // The count's live region mounts on first focus, so only people who search get one and the
+  // page's own announcements keep the first polite region.
+  const [searching, setSearching] = useState(false);
+  const query = filter.trim();
+  const foldedQuery = query.toLocaleLowerCase();
+  const groups = GROUPS.filter(({ pages }) => ai || !pages.includes('ai'))
+    .map<AdminNavGroup>(({ label, pages }) => ({
+      label,
+      items: pages
+        .filter((page) =>
+          page === 'security' ? production && writable : writable || !isManagementPage(page),
+        )
+        // The organization and its projects come with the same flag (REQ-448).
+        .filter(
+          (page) =>
+            projects || (page !== 'projects' && page !== 'organization' && page !== 'workspaces'),
+        )
+        .filter((page) => billing || page !== 'billing')
+        // Per-org SSO is served only when its multi-mode flag is on (REQ-736).
+        .filter((page) => orgSso || page !== 'sso')
+        // Support access is between an org and the install's operator: multi mode only (REQ-781).
+        .filter((page) => multi || page !== 'support-access')
+        // The org audit needs audit:read, as the workspace audit does, and many orgs (REQ-735).
+        .filter((page) => (multi && writable) || page !== 'org-audit')
+        .map((page) => ({ page, label: adminPageLabel(page) })),
+    }))
+    .filter(({ items }) => items.length > 0);
+  const filteredGroups = groups
+    .map<AdminNavGroup>(({ label, items }) => {
+      const groupMatches = foldedQuery !== '' && label.toLocaleLowerCase().includes(foldedQuery);
+      return {
+        label,
+        items:
+          foldedQuery === '' || groupMatches
+            ? items
+            : items.filter((item) => item.label.toLocaleLowerCase().includes(foldedQuery)),
+      };
+    })
+    .filter(({ items }) => items.length > 0);
+  const matchCount = filteredGroups.reduce((total, group) => total + group.items.length, 0);
+  const countLabel = `${String(matchCount)} ${matchCount === 1 ? 'setting' : 'settings'}`;
+
   return (
     <nav
       aria-label="Admin"
       className="grid content-start grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3 rounded-control border border-border bg-surface p-3 lg:grid-cols-1"
     >
-      {GROUPS.filter(({ pages }) => ai || !pages.includes('ai')).map(({ label, pages }) => (
-        <div key={label} className="min-w-0">
-          <h2 className="m-0 px-2 label-caps">{label}</h2>
-          <ul className="m-0 list-none p-0" role="list">
-            {pages
-              .filter((page) =>
-                page === 'security' ? production && writable : writable || !isManagementPage(page),
-              )
-              // The organization and its projects come with the same flag (REQ-448).
-              .filter(
-                (page) =>
-                  projects ||
-                  (page !== 'projects' && page !== 'organization' && page !== 'workspaces'),
-              )
-              .filter((page) => billing || page !== 'billing')
-              // Per-org SSO is served only when its multi-mode flag is on (REQ-736).
-              .filter((page) => orgSso || page !== 'sso')
-              // Support access is between an org and the install's operator: multi mode only (REQ-781).
-              .filter((page) => multi || page !== 'support-access')
-              // The org audit needs audit:read, as the workspace audit does, and many orgs (REQ-735).
-              .filter((page) => (multi && writable) || page !== 'org-audit')
-              .map((page) => (
+      <div className="col-span-full grid gap-1">
+        <label htmlFor={searchId} className="label-caps text-fg-muted">
+          Find a setting
+        </label>
+        <input
+          id={searchId}
+          type="search"
+          className="min-h-8 min-w-0 rounded-control border border-border-strong bg-surface px-2 text-sm"
+          value={filter}
+          onFocus={() => {
+            setSearching(true);
+          }}
+          onChange={(event) => {
+            setFilter(event.currentTarget.value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setFilter('');
+          }}
+        />
+        {/* aria-live, not role=status: pages under this nav own the one status line. */}
+        {searching && (
+          <span aria-live="polite" className="sr-only">
+            {query === '' ? '' : countLabel}
+          </span>
+        )}
+      </div>
+      {filteredGroups.length === 0 ? (
+        <p className="col-span-full m-0 px-2 text-sm text-fg-muted">
+          No settings match “{filter}”.
+        </p>
+      ) : (
+        filteredGroups.map(({ label, items }) => (
+          <div key={label} className="min-w-0">
+            <h2 className="m-0 px-2 label-caps">{label}</h2>
+            <ul className="m-0 list-none p-0" role="list">
+              {items.map(({ page, label: itemLabel }) => (
                 <li key={page}>
                   {page === 'admin' ? (
                     <Link
@@ -147,7 +226,7 @@ function AdminNav({
                       activeOptions={{ exact: true, includeSearch: false }}
                       className={NAV_LINK}
                     >
-                      Workspace overview
+                      {highlightLabel(itemLabel, query)}
                     </Link>
                   ) : (
                     <Link
@@ -156,14 +235,15 @@ function AdminNav({
                       activeOptions={{ exact: true, includeSearch: false }}
                       className={NAV_LINK}
                     >
-                      {SETTINGS_PAGES[page]}
+                      {highlightLabel(itemLabel, query)}
                     </Link>
                   )}
                 </li>
               ))}
-          </ul>
-        </div>
-      ))}
+            </ul>
+          </div>
+        ))
+      )}
     </nav>
   );
 }
@@ -444,31 +524,34 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         multi={multiTenancyEnabled(verified?.boot)}
         orgSso={orgSsoEnabled(verified?.boot)}
       />
-      <section aria-labelledby="admin-title" className="grid min-w-0 max-w-3xl gap-3">
-        <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">
-          {SETTINGS_PAGES[page]}
-        </h1>
-        {graded && <p>Admin is read-only in the graded profile.</p>}
-        {settings.isError &&
-          ((features || needsAccountTotp(settings.error)) && settings.error instanceof ApiError ? (
-            <ErrorBanner error={settings.error} onRetry={() => void settings.refetch()} />
-          ) : (
-            <div role="alert">
-              <p>
-                {settings.error instanceof ApiError
-                  ? 'Could not verify Admin settings.'
-                  : settings.error.message}
-              </p>
-              <Button
-                variant="secondary"
-                disabled={settings.isFetching}
-                onClick={() => void settings.refetch()}
-              >
-                Retry
-              </Button>
-            </div>
-          ))}
-        {content()}
+      <section aria-labelledby="admin-title" className="min-w-0 max-w-3xl">
+        <div key={page} className="section-fade grid gap-3">
+          <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">
+            {SETTINGS_PAGES[page]}
+          </h1>
+          {graded && <p>Admin is read-only in the graded profile.</p>}
+          {settings.isError &&
+            ((features || needsAccountTotp(settings.error)) &&
+            settings.error instanceof ApiError ? (
+              <ErrorBanner error={settings.error} onRetry={() => void settings.refetch()} />
+            ) : (
+              <div role="alert">
+                <p>
+                  {settings.error instanceof ApiError
+                    ? 'Could not verify Admin settings.'
+                    : settings.error.message}
+                </p>
+                <Button
+                  variant="secondary"
+                  disabled={settings.isFetching}
+                  onClick={() => void settings.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            ))}
+          {content()}
+        </div>
       </section>
     </div>
   );

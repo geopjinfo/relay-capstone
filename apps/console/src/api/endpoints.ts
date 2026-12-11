@@ -62,6 +62,8 @@ import type {
   WebhookWithSecret,
   CreatedApiKey,
   Approval,
+  ApprovalSlaResponse,
+  ApprovalStatsResponse,
   ApprovalList,
   ApprovalPage,
   ApprovalStatus,
@@ -548,6 +550,8 @@ export interface RunListParams {
   unacknowledged?: boolean;
   /** Production only (REQ-369): running runs with a step waiting to retry. */
   retrying?: boolean;
+  /** Production only (REQ-227): finished runs that took at least this many ms. */
+  minDurationMs?: number;
 }
 
 export async function listRuns(
@@ -566,6 +570,7 @@ export async function listRuns(
   }
   if (params.unacknowledged === true) query.set('unacknowledged', 'true');
   if (params.retrying === true) query.set('retrying', 'true');
+  if (params.minDurationMs !== undefined) query.set('minDurationMs', String(params.minDurationMs));
   if (params.cursor !== null) query.set('cursor', params.cursor);
   const qs = query.toString();
   return (
@@ -639,6 +644,24 @@ export async function getApproval(
   signal?: AbortSignal,
 ): Promise<Approval> {
   return (await client.request<Approval>(`/approvals/${seg(approvalId)}`, signal ? { signal } : {}))
+    .body;
+}
+
+/** Pending gates with their deadlines and pinned policy (REQ-489, production). */
+export async function getApprovalSla(
+  client: ApiClient,
+  signal?: AbortSignal,
+): Promise<ApprovalSlaResponse> {
+  return (await client.request<ApprovalSlaResponse>('/approvals/sla', signal ? { signal } : {}))
+    .body;
+}
+
+/** Per-workflow time to decision over the last 30 days (REQ-489, production). */
+export async function getApprovalStats(
+  client: ApiClient,
+  signal?: AbortSignal,
+): Promise<ApprovalStatsResponse> {
+  return (await client.request<ApprovalStatsResponse>('/approvals/stats', signal ? { signal } : {}))
     .body;
 }
 

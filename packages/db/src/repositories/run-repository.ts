@@ -256,6 +256,14 @@ export interface RunListFilter {
   readonly unacknowledged?: boolean;
   /** Only running runs with a step in `retry_wait` (REQ-369); a probe of steps_one_open_per_run. */
   readonly retrying?: boolean;
+  /** Only finished runs whose finished_at - started_at is at least this many ms (REQ-227). */
+  readonly minDurationMs?: number;
+}
+
+/** A listed run's step rows so far, and how many succeeded (REQ-227). */
+export interface StepCounts {
+  readonly total: number;
+  readonly succeeded: number;
 }
 
 /** A run's step waiting for its next attempt (REQ-369). */
@@ -382,6 +390,8 @@ export interface RunRepository {
   listPage(query: RunPageQuery): Promise<RunPage>;
   /** Each listed run's step in `retry_wait`, by run id; runs without one are left out (REQ-369). */
   openRetries(runIds: readonly string[]): Promise<ReadonlyMap<string, OpenRetry>>;
+  /** Each listed run's step counts, by run id; a run with no step row yet reads 0 of 0. */
+  stepCounts(runIds: readonly string[]): Promise<ReadonlyMap<string, StepCounts>>;
   /**
    * When this workspace first acknowledged the run (REQ-372), null if nobody has. Read it after
    * `lockAcknowledgement`; a row from before that lock existed still counts, the earliest first.
@@ -540,6 +550,11 @@ export function checkRunFilter(f: RunListFilter): void {
   for (const t of [f.createdFrom, f.createdTo])
     if (t !== undefined && (!BOUND_TIME.test(t) || Number.isNaN(Date.parse(t))))
       throw new DomainError('invalid_argument', 'created bound is not an RFC 3339 UTC time');
+  if (
+    f.minDurationMs !== undefined &&
+    (!Number.isSafeInteger(f.minDurationMs) || f.minDurationMs < 1)
+  )
+    throw new DomainError('invalid_argument', 'minDurationMs must be a whole number over 0');
 }
 
 /**
@@ -584,6 +599,12 @@ export function runFilterWhere(
   // one left behind isn't retrying anything.
   if (f.retrying === true)
     parts.push(eb('status', '=', 'running'), sql<SqlBool>`EXISTS (${RETRY_WAIT_OF})`);
+  // No index of its own: it rides the created_at keyset walk, and the console picks a
+  // 24 hour window when its view is picked without one, so the scan stays inside it (D-2359).
+  if (f.minDurationMs !== undefined)
+    parts.push(
+      sql<SqlBool>`finished_at - started_at >= make_interval(secs => ${f.minDurationMs}::double precision / 1000)`,
+    );
   return eb.and(parts);
 }
 
@@ -1039,6 +1060,28 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           ];
         }),
       );
+    },
+
+    async stepCounts(runIds) {
+      if (runIds.length === 0) return new Map();
+      // One grouped read per page, served by steps_run_seq_key (run_id, step_seq).
+      const rows = await db
+        .selectFrom('steps')
+        .select([
+          'run_id',
+          sql<string>`count(*)`.as('total'),
+          sql<string>`count(*) FILTER (WHERE status = 'succeeded')`.as('succeeded'),
+        ])
+        .where('run_id', 'in', runIds)
+        .where(stepInWorkspace)
+        .groupBy('run_id')
+        .execute();
+      const counts = new Map<string, StepCounts>(
+        runIds.map((id) => [id, { total: 0, succeeded: 0 }]),
+      );
+      for (const row of rows)
+        counts.set(row.run_id, { total: Number(row.total), succeeded: Number(row.succeeded) });
+      return counts;
     },
 
     async acknowledgedAt(runId) {

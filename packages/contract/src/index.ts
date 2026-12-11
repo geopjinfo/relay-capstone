@@ -176,6 +176,7 @@ export {
   ProductionRunListQuery,
   ProductionRunList,
   ProductionRunSummary,
+  RunStepCounts,
   RunRetry,
   RunAcknowledgement,
   RunOverview,
@@ -814,6 +815,8 @@ export {
   ApprovalStatsQuery,
   ApprovalStatsResponse,
   PendingApprovalSla,
+  SlaApprover,
+  SlaPolicy,
   WorkflowApprovalStats,
 } from './approval-sla.js';
 export {

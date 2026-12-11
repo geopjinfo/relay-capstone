@@ -16,6 +16,7 @@ import { PageErrorBoundary } from '../components/error-boundary.js';
 import { Loading } from '../components/loading.js';
 import { CloseToastsOnEnd, ToastProvider } from '../components/toaster.js';
 import { endUndoOffers } from '../components/undo-toast.js';
+import { endRemovalUndos } from '../hooks/use-org-settings.js';
 import { createSessionStore } from '../api/session-store.js';
 import { moveCacheToWorkspace } from './query-client.js';
 import { createConsoleRouter } from './route-tree.js';
@@ -98,6 +99,7 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
       let was = sessions.get().status;
       const end = (): void => {
         endUndoOffers();
+        endRemovalUndos();
         onEnd();
       };
       const offToken = services.tokens.subscribe(() => {

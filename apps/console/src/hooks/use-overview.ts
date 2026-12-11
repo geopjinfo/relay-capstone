@@ -9,6 +9,7 @@ import {
   type OverviewRange,
 } from '../app/overview-range.js';
 import { POLLED, useLive } from '../app/live.js';
+import { fromThisWorkspace } from '../app/query-client.js';
 import {
   COUNTS_POLL_MS,
   focusRefetch,
@@ -20,6 +21,8 @@ import { ATTENTION_RUN_STATUSES, queryKeys } from './query-keys.js';
 
 export interface OverviewStats {
   stats: Stats;
+  /** The range that produced these stats, so placeholder data keeps its own chart frame. */
+  range: OverviewRange;
   /** When the window was computed, so the chart's last column is the bucket holding it. */
   now: number;
 }
@@ -31,6 +34,7 @@ export interface OverviewStats {
  */
 export function useOverviewStats(range: OverviewRange): UseQueryResult<OverviewStats> {
   const { client } = useApi();
+  const cache = useQueryClient();
   const live = useLive();
   return useQuery({
     queryKey: queryKeys.overviewStats(range),
@@ -42,8 +46,9 @@ export function useOverviewStats(range: OverviewRange): UseQueryResult<OverviewS
         signal,
         OVERVIEW_RANGES[range].bucket,
       );
-      return { stats, now };
+      return { stats, range, now };
     },
+    placeholderData: (previous, query) => (fromThisWorkspace(cache, query) ? previous : undefined),
     refetchInterval: (query) => pollInterval(COUNTS_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),
@@ -81,6 +86,20 @@ export function useRecentRuns(): UseQueryResult<RunList> {
   return useQuery({
     queryKey: queryKeys.overviewRuns('recent'),
     queryFn: ({ signal }) => listRuns(client, { workflowId: null, cursor: null }, signal),
+    refetchInterval: (query) => runPollInterval(LIST_POLL_MS, live, query.state),
+    refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
+  });
+}
+
+/** A workflow's newest runs (the api lists newest first), for its page's Recent runs panel (D-2357). */
+export function useWorkflowRecentRuns(workflowId: string): UseQueryResult<RunList> {
+  const { client } = useApi();
+  const live = useLive();
+  return useQuery({
+    queryKey: queryKeys.workflowRecentRuns(workflowId),
+    queryFn: ({ signal }) => listRuns(client, { workflowId, cursor: null }, signal),
     refetchInterval: (query) => runPollInterval(LIST_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),

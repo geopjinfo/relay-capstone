@@ -12,6 +12,8 @@ export const queryKeys = {
   catalog: () => ['catalog'] as const,
   /** The org's Stripe billing (REQ-774). */
   billing: () => ['billing'] as const,
+  /** The prices the interval toggle offers (REQ-771). */
+  billingPrices: () => ['billing', 'prices'] as const,
   /** A workflow's saved test cases (REQ-337). */
   testCases: (workflowId: string) => ['test-cases', workflowId] as const,
   /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
@@ -70,6 +72,7 @@ export const queryKeys = {
       filters.trigger ?? null,
       filters.createdFrom ?? null,
       filters.retrying ?? false,
+      filters.minDurationMs ?? null,
     ] as const,
   olderRuns: (workflowId: string | null, from: string | null, filters = '') =>
     ['runs', 'older', workflowId, from, filters] as const,
@@ -91,6 +94,8 @@ export const queryKeys = {
   overviewPrevious: (range: string, from: string) =>
     ['runs', 'overview-previous', range, from] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
+  // Under 'runs', so a trigger or cancel that refreshes runs refreshes the workflow page's list too.
+  workflowRecentRuns: (workflowId: string) => ['runs', 'workflow-recent', workflowId] as const,
   approvals: () => ['approvals'] as const,
   pendingApprovals: () => ['approvals', 'pending'] as const,
   approvalInbox: (status: string | null) => ['approvals', 'inbox', status] as const,
@@ -98,6 +103,9 @@ export const queryKeys = {
     ['approvals', 'inbox-older', status, from] as const,
   approval: (approvalId: string) => ['approvals', 'detail', approvalId] as const,
   overviewApprovals: () => ['approvals', 'overview'] as const,
+  approvalSla: () => ['approvals', 'sla'] as const,
+  // Outside the approvals prefix: a decision refetches the gates, not 30 days of medians.
+  approvalStats: () => ['approval-stats'] as const,
   /** One decided status's first page, for the getting-started list (REQ-365). */
   gettingStartedApprovals: (status: string) => ['approvals', 'getting-started', status] as const,
   runSummary: (runId: string) => ['runs', 'summary', runId] as const,

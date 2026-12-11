@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 7afb19ed29dd8d9d0a1c8cb6c65f11030e2bc2ec288a2a3048d5a315c3c5104c, body dc223de37b6ecf988885b67df24a83fce106ad83badc939825439ec6e923a76b.
+// Stamp: source 3aa508a27aedcb2a37afeaa4f92a172634cb4ad25e3a3a07415e2be6375e89c1, body 74b7c8c900c9570dbb50913dab2a7ffce76e8b279f48f2aa002804746899da2a.
 
 export interface paths {
   '/account': {
@@ -91146,6 +91146,22 @@ export interface paths {
                 opened_at: string;
                 /** @description Past due_at: escalated, or past expiry and waiting for the sweep when the policy does not escalate */
                 overdue: boolean;
+                /** @description The pinned policy version: newest created no later than the run. Null when there is none, or when RELAY_APPROVAL_POLICIES is off and decisions ignore policies */
+                policy: {
+                  /** @description Approve votes counted so far */
+                  approvals: number;
+                  /** @description The policy's named approvers in its order; empty means any approver may decide */
+                  approvers: {
+                    /** @description Null once the person is no longer a member of this workspace */
+                    email: string | null;
+                    user_id: string;
+                  }[];
+                  /** @description The run input path whose email also names an approver; null for none */
+                  assignee_input_path: string | null;
+                  remind_every_seconds: number | null;
+                  required_approvals: number;
+                  version: number;
+                } | null;
                 run_id: string;
                 waiting_seconds: number;
                 workflow_id: string;
@@ -252711,6 +252727,8 @@ export interface paths {
           idPrefix?: string;
           /** @description Rows per page, 1 to 200; default 50 */
           limit?: string;
+          /** @description Only finished runs that took at least this long, started to finished (REQ-227) */
+          minDurationMs?: string;
           /** @description Only running runs with a step waiting to retry after a failed attempt (REQ-369) */
           retrying?: 'true';
           /** @description Only runs in one of these statuses, comma-separated (REQ-225) */
@@ -252767,6 +252785,13 @@ export interface paths {
                 /** @enum {string} */
                 status:
                   'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
+                /** @description How far the run got, counted from its step rows (REQ-227) */
+                steps: {
+                  /** @description Of those, the ones that succeeded */
+                  succeeded: number;
+                  /** @description Step rows the run has written, one per step executed */
+                  total: number;
+                };
                 /** @enum {string} */
                 trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure' | 'call_workflow';
                 workflow_id: string;
@@ -308641,6 +308666,8 @@ export interface paths {
         query?: {
           /** @description Window start, inclusive; default 24 hours before to */
           from?: string & (unknown & unknown);
+          /** @description Add each row's runs per hour of the window; the window is then at most 48 hours */
+          hourly?: 'true';
           /** @description Window end, exclusive; default now */
           to?: string & (unknown & unknown);
           /** @description Only this workflow; default every workflow with a run in the window */
@@ -308667,6 +308694,13 @@ export interface paths {
                 duration_ms: {
                   p50: number | null;
                   p95: number | null;
+                };
+                /** @description With hourly=true: one entry per started hour of the window, from `from` (REQ-250) */
+                hourly?: {
+                  /** @description Of those, the ones that failed */
+                  failed: number[];
+                  /** @description Runs created in each hour, oldest first */
+                  total: number[];
                 };
                 /** Format: date-time */
                 last_run_at: string;
@@ -444908,6 +444942,11 @@ export interface paths {
             | {
                 /** @enum {string} */
                 action: 'continue';
+                version: number;
+              }
+            | {
+                /** @enum {string} */
+                action: 'back';
                 version: number;
               }
             | {

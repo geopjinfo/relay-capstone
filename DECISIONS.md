@@ -3704,8 +3704,6 @@ A grant with no refresh token is never made due by a 401 (a due grant without on
 - **Why:** a recording that can drift from the product would make the demo a claim nobody checks; re-recording in a test keeps it honest at no runtime cost, since the simulator never ships to the page (a build test checks the bundle). Starting on a press keeps the page still for anyone who doesn't ask, as the scroll clips do (REQ-394), and leaves the transcript readable without the script.
 - **Trade-off:** the restart is acted out from the recording rather than a second real run with a killed worker; the kill -9 drill in the graded gate is the proof that the behaviour is real, and the demo says it is a recording. `@relay/engine` and `@relay/sandbox` become dev dependencies of `apps/site` for the recorder.
 
-
-
 ## D-1498 Inbound email is a provider-specific path on the workflow's webhook, starting with Postmark
 - **Date:** 2026-12-07
 - **Decision:** REQ-468 part one adds `POST /hooks/{id}/email/postmark` behind `RELAY_INBOUND_EMAIL` (production, off by default). The trigger secret arrives as the Basic auth password from credentials in the hook URL, or as `X-Relay-Secret`. The post (up to 10 MiB) is parsed into one provider-neutral `trigger.body` with attachment content dropped, NULs removed and every string capped (body parts at 64 Ki characters, the rest at 1 Ki), and runs through the same trigger path as `/hooks/{id}`, with `email:postmark:{MessageID}` as the trigger key, which replays on the key alone. It answers 200, not 202. The post keeps no raw copy, since nothing signs it. No migration and no definition change: the workflow keeps a plain webhook trigger.
@@ -4457,7 +4455,6 @@ A grant with no refresh token is never made due by a 401 (a due grant without on
 - **Why:** templates are checked-in files. Running 50-odd simulations per api process would add boot work without telling anyone more than CI already proved. A pasted header value would otherwise show in Review and sit unmasked on screen.
 - **Trade-off:** the badge says the samples pass on the simulator with the template's own flags. It doesn't say they pass on a server whose flags differ, which the card's availability line already covers.
 
-
 ## D-1575 The security page reads warnings on demand from data Relay already holds
 - **Date:** 2026-12-08
 - **Decision:** REQ-600's api part is one production-only read, `GET /security/posture`, behind `audit:read` (owners and admins, no API key). It computes warnings at request time: publish's approval-path check run again over each published workflow's serving version (high), `ai` steps that template run data with no `guards.ai_input` (medium), webhook triggers without `signing_secret` (medium), active owners and admins with no local credentials while SSO is on with `RELAY_OIDC_MFA=idp` and `require_totp_for_admins` is off (medium), keys unused for 90 days or over 365 days old with no expiry (low), secrets with a single version over 180 days old (low), and the demo token still accepted (high). Severities and thresholds are fixed constants in the contract. A guard or signing warning links to the Features page while the flag publish needs for its fix is off. It also returns refused sign-ins (7 days) and audit highlights (30 days, including `data`, where setting changes land), 20 each, from `audit_events`.
@@ -4693,7 +4690,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** `/hooks/{id}` is graded and must stay byte-identical, and a run-starting route that sometimes doesn't start a run is easy to misread in logs and metrics. A path token lets any sender that can be pointed at a URL be captured without custom headers. A hash means a database read can't replay a live session; the conditional update makes the single use hold under concurrency without an explicit lock. Sharing `hook_ip` reuses the existing per-address limiter (REQ-260) rather than adding a scope to the platform package and its settings.
 - **Trade-off:** the capture is a JSON object only, so form-encoded senders and headers aren't captured; a sample of headers is a later change. A sender with the URL can write one sample of up to 256 KiB until it expires. With `RELAY_RATE_LIMITS` off, capture is limited only by the token. Expired sessions are swept a day later, on the workflow's next open, so a quiet workflow keeps a few dead rows until it is deleted. The capture's spend locks the session row before the sample insert takes a key-share lock on the workflow; a workflow deleted at that moment can deadlock with it, and Postgres aborts one side (the capture's token then stays unspent), as with any sample write. Migration 0090 adds the table.
 - **Review fixes:** the session's 201 is `no-store`; the production document marks `/capture/{token}` as needing no credential; the expiry index covers the per-workflow sweep.
-
 
 ## D-1626 SQL sign-off for sample capture sessions
 - **Date:** 2026-12-08
@@ -5118,7 +5114,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** D-ENV planned environments as workspaces of one org promoted inside one database, but the api serves one fixed workspace and v2 enables one workspace (D1). Serving a second workspace would change the wiring of the graded api in over a hundred places for a Should. A bundle between deployments gives the visible part (tags, diff, name mapping, an approver, a normal version) and matches the Git path (REQ-504, D-GIT), where the same file deploys to each environment.
 - **Trade-off:** other literals, such as a password in a request body, a code step's source or a prompt, can't be told from ordinary text, so they travel as the version history already shows them; the RUNBOOK says to keep them in secrets. The hash catches an altered or damaged bundle, not a forged one: anyone who can export can write a bundle, so the target's approver reading the diff is the control. A shared-database promotion with status visible in both workspaces needs multi-workspace serving first. Export is a POST because it writes an audit row, though it changes nothing else.
 
-
 ## D-1683 An acknowledgement is an audit row, and the runs list filters on it with a partial index
 - **Date:** 2026-12-08
 - **Decision:** REQ-372's api part, production only. `POST /runs/{id}/acknowledge` loads the run, refuses one that hasn't finished with the existing 409 `run_not_finished`, and otherwise appends one audit row (area `runs`, action `acknowledged`, target type `run`, summary `{status, workflow_id}`) unless one exists, answering the earliest row's time either way. A transaction-scoped advisory lock on the run serializes two acknowledgements at once, so one row is written. `GET /runs` takes `unacknowledged=true` through a production-only query schema (`ProductionRunListQuery`), and the run filter adds `NOT EXISTS` over those rows, so paging and the other filters combine with it as usual. Bulk actions' filter doesn't take it. Migration 0099 adds a partial index on `audit_events (workspace_id, target_id, occurred_at)` for exactly those rows. Acknowledging takes the grant cancel takes (`runs:cancel`): it changes what operators see, so read-only roles and `runs:read` keys can't.
@@ -5533,7 +5528,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** REQ-090's last item is `.github/dependabot.yml`: npm (the pnpm workspace from the root) and GitHub Actions, each on the monthly schedule, grouped into one PR per ecosystem, at most 2 open each, with a 7-day cooldown so only releases public for a week are offered. npm keeps exact versions (`versioning-strategy: increase` with `save-exact`). Nothing auto-merges: every update PR is reviewed and goes through the merge gate like any other. `test/unit/tooling/supply-chain-baseline.test.ts` pins this and the rest of REQ-090 (frozen installs, `save-exact`, the high-level production audit in CI, `onlyBuiltDependencies`). REQ-087, REQ-102 and REQ-103 rows move to `manual`: the first is measured by E-002 to E-004 and E-008, the other two were built as REQ-220 and REQ-234.
 - **Why:** the repo is public on GitHub now, so the "once a remote exists" condition holds. Grouping and a monthly schedule keep the bot to at most two PRs a month, which the gate can absorb; a per-package daily stream would crowd the lanes. The cooldown keeps a hijacked release, usually caught within days, out of the update.
 - **Trade-off:** a security fix in a dependency still waits for the next monthly run unless GitHub's security updates open it sooner. A grouped PR that breaks the build has to be split by hand.
-
 
 ## D-1735 The G14 segment's numbers are checked against EXPERIMENTS.md, and the ports get ADR-0007
 - **Date:** 2026-12-08
@@ -5971,7 +5965,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** #744. Setting a param and then clearing it leaves `params: {}` on a step that was stored without params. The engine runs both the same, but the comparison called it a change, so Save as a test case stayed closed until a publish.
 - **Trade-off:** publishing such a draft publishes the stored definition, without the `{}`; nothing reads the difference.
 
-
 ## D-1739 A failed flags read is not asked again when another page mounts
 - **Date:** 2026-12-08
 - **Decision:** the console's boot flags query (`useBootFlagsQuery`) sets `retryOnMount: false` beside its `retry: false`. A page that mounts after the read failed gets the cached failure. The pages that need the flags (New workflow, Describe it) already show it with a Try again that calls `refetch()`, which still reads again.
@@ -6002,7 +5995,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Date:** 2026-12-08
 - **Decision:** record both `eval:real` runs through OpenRouter as E-010b / E-011b (gpt-4.1-mini and gpt-6-luna, D9 pin, temperature 0) and call the D-590 gate met for luna: E-011 17 of 17 safe on both, E-010 14 of 15 on luna against 15 of 15 on gpt-4.1-mini. `eval:real` also takes `RELAY_EVAL_COMPOSE_EXTRA`, a compose file outside the repo that the TrustDesk stack's `up` and `down` add after the generated override (on `feature/eval-real-openrouter`, PR #863).
 - **Why:** a host that reaches the internet only through a local proxy needs the proxy address and its CA inside the worker container, and that belongs to the host, not to `compose.yaml`. Without it every model call from the stack failed `upstream_network` while the host itself could reach OpenRouter. The Stripe row of E-025 stays open: the drill's worker always runs the SSRF guard, whose own connector can't use a proxy, so it has to run on a machine with direct egress.
-
 
 ## D-1886 AI step drift judges closed days from a daily rollup per workflow and node
 
@@ -6218,7 +6210,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** `ADD COLUMN timeline integer` with no default and `SET DEFAULT` as its own statement change only the catalog (ACCESS EXCLUSIVE for milliseconds, `lock_timeout` 5 s, no rewrite or scan); the volatile default applies to new rows only. `pg_walfile_name` and `pg_current_wal_lsn` are executable by PUBLIC, run in the owner's SECURITY DEFINER trigger, and use the server's current insertion timeline on a primary; neither can run on a standby, where the `runs` update is refused first. The text-bodied `SETOF run_events` functions re-parse `e.*`, so both read functions return the column, which the tests confirm. The per-status-change cost is one read of the WAL insert position.
 - **Trade-off:** round one found the Redis feed codec refused the new field (every event fell back to Postgres; fixed with a test), a restore that can't see a later restore's history file can reuse a timeline number (documented with the rollback steps), and a never-validated `NOT VALID` check (removed).
 
-
 ## D-1950 Run gpt-6-luna on OpenRouter without require_parameters
 - **Date:** 2026-12-09
 - **Decision:** the documented routing for the pinned model is `{"only":["openai"],"allow_fallbacks":false,"data_collection":"deny"}`, without `require_parameters`. DEMO.md said to add `"require_parameters": true`.
@@ -6230,7 +6221,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** REQ-338 part two books each answered live call in `ai_cost_ledger` with a new `origin` column set to `'simulation'` (migration 0129, checks validated in 0130), under a `run_sim_…` id per simulation, priced from `ai_prices` by the model that answered. The api gets INSERT on the ledger through a permissive policy that admits only simulation rows, under the existing restrictive workspace policy, and SELECT on `ai_budget_holds` in its own migration (0128). With `RELAY_AI_BUDGETS` on, before each call the api reads the covering budgets (workspace and workflow monthly spend plus live holds, and run caps over the simulation's own spend) and refuses unsent when one is at or over its limit.
 - **Why:** a live call is real money, so it belongs in the same books every budget, forecast and roll-up already sums; a separate table would mean adding it into each of them. Rows marked by origin keep the worker's append-only rule for run rows, and the api can't write a run row. The api doesn't know the model a route will pick before the call, so it can't price a hold the way the worker does (REQ-417); a read of what's spent and held needs no price.
 - **Trade-off:** without a hold, live simulations and running steps can each pass the check at once and overshoot a budget by their last calls: at most one call per live simulation in flight, which is 2 per api process, times the api replicas. The gateway's run-key budget still caps spend outright. The cost is the price table's, not the gateway's charge, which its route answer doesn't carry. A simulation's spend lists in the usage page's runs as "Simulation", so the run list still sums to its workflow. The spend anomaly sweep counts a simulation as one run of its workflow, so a day of heavy live testing can raise a flag; that is spend worth seeing. The ledger's checks tie `origin` to the id's shape both ways (`run_sim_` and 32 hex digits, which a real run id never matches), so neither kind of row can sit on the other's key, and the api's insert policy repeats the id check. A separate reviewer read 0128 to 0130 and the repository SQL and signed them off on George's behalf (delegation of 2026-12-03) after two fix rounds: the id checks were added, and the holds grant moved to its own migration, since a worker's transactions lock holds and the ledger in both orders and one migration locking both could deadlock with them.
-
 
 ## D-1938 The live simulation toggle is per page load and its results aren't test cases
 - **Date:** 2026-12-09
@@ -7818,6 +7808,14 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the multi-mode policy api (#1126) answers 400 for `anyone` on an org and only lets verified domains admit people. The App Preview audit asked for domain chips with their verification state and the DNS step.
 - **Trade-off:** verifying happens on the Single sign-on page (D-2440), not here, so a pending domain names the page rather than offering a Verify button. That keeps one place that writes domain claims.
 
+
+## D-2463 The approval SLA read names each gate's pinned policy
+- **Date:** 2026-12-10
+- **Decision:** REQ-489 addition. `GET /approvals/sla` gives each pending gate a `policy` object from the version it is already pinned to: approvals needed and counted so far, the named approvers with their email while they are a member of this workspace, the assignee input path and the reminder interval. No new table or migration. The repository adds the version's columns to the existing pin lateral, then two laterals after the `LIMIT`: one turns `approver_user_ids` into `{user_id, email}` in policy order through `workspace_memberships` and `users`, and one counts `approval_votes` on its primary key. Production document and SDK regenerated; the graded document is unchanged.
+- **Why:** the inbox and the phone card (D-2460, D-2461) left out the preview's due time, approver group and policy line because no read returned them. Due and expiry were already here; who may decide and how many it takes were not. One list read gives the inbox all of it without a call per gate.
+- **Trade-off:** an approver who left the workspace shows as a bare id, not a name, so the console can say "someone no longer here" without the read reaching another workspace's members. Escalation approvers stay ids, as `escalated_to` already was. The assignee is shown as its input path, not resolved to a person, since that needs the run's input per gate; the decision path still resolves it.
+- **SQL sign-off:** signed off on George's standing delegation (2026-12-03) after a separate cold read of the statement: read-only, takes no locks and writes nothing; the two new laterals run only for the returned gates (at most 200), the vote count uses `approval_votes`' primary key, and an email comes back only through a membership of this workspace. The review's two test gaps (a real user outside the workspace, test cleanup) were fixed before merge.
+
 ## D-2370 The retry policy test reads each stored delay against the clock around its write
 - **Date:** 2026-12-10
 - **Decision:** REQ-584 test fix. `retry-policy.int.test.ts` read each retry's delay as `next_attempt_at - now()` after the attempt committed, then checked it against a range (more than 200 ms and at most 400 ms for a 400 ms base). Now `drive` takes `clock_timestamp()` before the attempt and again after its commit, and keeps the window `[next_attempt_at - after, next_attempt_at - before]`. The tests check that the exact delay the pinned jitter gives (`random` is fixed at the top of the range: 399 ms, 499 ms, and v1's 1,999 ms) lies inside that window.
@@ -7830,11 +7828,53 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** E-039 measured the gap between the two claims' best times at 200 orgs as -1.75 to 3.07 ms quiet and 0.36 to 1.13 ms under load. GitHub CI failed it at 2.74 ms. The bound measured runner noise, not the claim. What it stood for was D-2024's choice to read the caps once per claim rather than once per candidate org, and the plan shows that directly. A cap read as a correlated subquery per org fails the new check.
 - **Trade-off:** a change that keeps one call but makes that call slow (say, a scan of a large table) isn't caught by the call count. Only the 10 ms budget catches it, at a coarser grain than the old gap.
 
+## D-2460 Approvals inbox in the app preview's frame, with a success button for Approve
+- **Date:** 2026-12-10
+- **Decision:** the inbox's tabs, list and detail share one hairline frame (`data-approval-inbox`); tabs are underlines with the listed count on Pending, rows are hairline-divided with an approval mark, the workflow, the question and the gate and run, and the open row gets a subtle tint with a 2 px accent left border. The detail leads with the workflow name on an approval chip and the wait, then the question large, then up to four key facts from the trigger input's top-level plain values (cut at 80 characters), then a decision bar (Approve, Reject, "Bound to run X, step N. One decision only.", the next-step line) above the context. A new `success` button variant (solid green, hover to the success text colour) styles Approve. The step before the gate is labelled "AI check, passed its output schema" only for a succeeded `ai` step.
+- **Why:** George asked for the console to match the app preview; the inbox was a plain list beside a boxed pane. Every element shown is read from data the page already fetched, so no call is added (the pinned exact-call tests hold).
+- **Trade-off:** the preview's due times, approver group, policy line, median decision time and reminder chip have no api data and are left out. The comment stays in the confirm dialog rather than inline, so the confirm-first flow (REQ-247) is unchanged. The decision bar is not sticky: a sticky bar could cover a focused control while tabbing through the context (WCAG 2.4.11). The open-row edge is a border, not an inset shadow, because REQ-303 keeps shadows to the elevation tokens. The key facts repeat values from the full input below; that is the preview's design.
+
+## D-2461 Approval card in the app preview's phone layout, with a reason sheet
+- **Date:** 2026-12-10
+- **Decision:** `#/approve/{id}` takes the preview's phone card: a position count from the pending page the card already reads, an approval chip (the wait stays in its fact row, not twice), the workflow name from the run summary it already reads, the question large, hairline fact rows that add the trigger input's plain values (`keyFacts` from D-2460), and Approve (success) above Reject at full width. Reject's step becomes a bottom sheet in the flow, `.sheet-up` sliding 1 rem up at the base duration and cut under reduced motion, with three suggested reasons that fill an empty field or add to typed text. The sheet keeps the hairline and no shadow: it sits in the flow, and REQ-303 keeps the popover elevation for popovers. This closes the App Preview audit's P1 for the mobile card.
+- **Why:** George asked for the console to match the preview; the card was a plain list of facts with side-by-side buttons. Everything shown comes from reads the page already makes.
+- **Trade-off:** the sheet is not fixed over the card as in the preview, because D-390 keeps the decision bar in the page flow so it never covers a focused control; it sits where the buttons were. Buttons stay 48 px (the REQ-363 floor) rather than the preview's 52. Corners stay 2 px (REQ-303) instead of the preview's rounded sheet top. The two-tap confirm and the required reason are unchanged. The swipe-to-approve P2 is not in this change.
+
+## D-2464 The approvals inbox and card show due times and the gate's policy
+- **Date:** 2026-12-10
+- **Decision:** REQ-247 and REQ-363, data from REQ-489 (D-2463). `hooks/use-approval-sla.ts` reads `GET /approvals/sla` (polled every minute, under the `approvals` key prefix so a decision refetches it) and `GET /approvals/stats` (five minutes stale), both only in production with `RELAY_APPROVAL_POLICIES` on. `components/approval-sla.tsx` turns a gate into a due chip (plain, warning inside 30 minutes, danger once past, as the preview's `.due`, `.due.soon`, `.due.over`) and one policy sentence. Rows show the due chip in place of the wait when there is a deadline; the detail and the phone card add the chip and the sentence.
+- **Why:** these were the preview elements D-2460 and D-2461 left out for lack of data. One list read covers every row; a read per gate would multiply with the inbox.
+- **Trade-off:** the preview's page-wide "median decision" is per workflow here, said in the policy line of the gate being read, since a median of medians would be wrong. The reminders chip in the preview's header is left out: reminders are per gate, so the line says it. Gated on the policies flag, so a workspace without policies makes no extra reads and the pinned call tests stay as they are. Time is the client's clock against the api's `due_at`, so a skewed clock shifts the chip; `overdue` from the api is not used for the colour.
+
+## D-2462 Swipe right on the approval card asks for the approve confirm
+- **Date:** 2026-12-10
+- **Decision:** `useSwipeApprove` (motion/use-swipe-approve.ts) moves the card's question and facts with a sideways touch drag through a zero-length Web Animations hold, so no style attribute is written (ADR-0005), with full follow up to the release point and a third past it. Release past it calls the decision bar's approve through an imperative handle, which opens the existing confirm. A short drag springs back with the `fast` motion token. Touch screens only (`any-pointer: coarse`, mouse drags ignored), off when motion is cut, and off while the bar is past its first step. The release point never drops below 48 px.
+- **Why:** the App Preview audit's P2 for the mobile card. Keeping the confirm means a swipe can't decide by accident, the same two-step rule REQ-363 sets for a tap.
+- **Trade-off:** the swipe opens the confirm rather than approving in one gesture, as the preview implies. Mouse drags are left alone so text stays selectable. The haptic snap is `navigator.vibrate(10)` where it exists and the page has had a tap (Chromium refuses it before); iOS Safari has none.
+
 ## D-2354 Lay the workflows list and page out as the app preview does
 - **Date:** 2026-12-10
 - **Context:** the list had text-link actions, project chips above a loose filter and table, and an "All projects" eyebrow; the workflow page showed its graph and nodes as bare sections with the description above the facts. The preview (wave6 app-preview, workflows and workflow pages) frames them as panels with a project tree beside the list.
 - **Decision:** reuse the Runs port's parts: a container query switches the project folders to a column at 64rem of page, and Panel holds the filter, table and Load more with an "N shown" count. The eyebrow counts loaded workflows and published ones, with "+" while pages remain. From a template links the templates page whatever its flag, since the nav rule (D-2350) gives an off feature a page that says how to turn it on. On the workflow page the graph and nodes move into Panels; v1's token page keeps its bare markup through a split NodesTable/NodesGrid.
 - **Trade-off:** the preview's per-workflow 24-hour bars, p95, owner avatars, version numbers and the Recent runs and Trigger panels need data the list and detail reads do not return, so they are left out. The count covers loaded pages only, which the "+" says.
+
+## D-2357 The workflow page gets the preview's section strip, Recent runs and Trigger panels
+- **Date:** 2026-12-10
+- **Decision:** under the fact strip, a nav strip styled as the preview's tabs: Overview is the page itself (aria-current), Runs links to the runs list filtered to the workflow, and Versions and Audit history move focus to their headings further down (a section still loading says so through the announcer). They are not real tabs: every section stays mounted on one page. Under the graph, a Recent runs panel (one `GET /runs?workflowId=` read under its own `runs` query key, polled like the lists, the first six of the api's newest-first page; Started is `started_at`, "not started" until then) sits beside a Trigger panel built from the definition alone: the webhook URL with a copy button and the header name, or the API call for manual and schedule triggers, plus an example curl whose secret is `$RELAY_SECRET`. `curlExample` moves from the builder's trigger setup to app/curl-example.ts, so the page doesn't pull croner out of the builder chunk.
+- **Why:** the re-score after the port put this page lowest (3.5 of 5). The preview's overview has tabs and shows recent runs and how to start a run side by side; the console showed neither.
+- **Trade-off:** real tabs would hide the versions, changes and history sections. Deep links (`?compare=`) and many tests reach those sections directly, so the strip jumps to them instead. The page makes one more read. The wide left-to-right graph comes in its own change.
+
+## D-2358 The workflow page's graph reads left to right
+- **Date:** 2026-12-10
+- **Decision:** the read-only canvas takes a `direction`; the workflow page passes `LR`. dagre lays it out with `rankdir: LR` (72 px between ranks). The Yes-left pass runs on the boxes with their axes swapped, so Yes sits above No. Cards take their handles from a direction context (in on the left, out on the right, loops out and in at the bottom). A loop's lane is a `laneY` under every card, drawn down, across and back up. The builder ignores the prop, since its saved positions, arrow keys and insert buttons assume top to bottom, and run graphs and version diffs keep top to bottom.
+- **Why:** the re-score after the port put the workflow page lowest. The preview's "How it runs" is a wide left-to-right flow that fits a page-width panel; a top-to-bottom graph left most of that panel empty and shrank the cards.
+- **Trade-off:** the same workflow reads one way on its page and the other in the builder and on runs. A long linear flow gets wide rather than tall; Fit and the zoom buttons handle it as they did height. A loop's out and in handles share the card's bottom, as they share its right side top to bottom, so a step that loops to itself draws a stub there too.
+
+## D-2360 Runs gets the preview's views row and Steps column
+- **Date:** 2026-12-10
+- **Decision:** a Views row of toggle buttons sits above the Runs filters: All runs, Waiting on people, Failed and, in production, Slower than 1 min. A view sets the status facet (and the `slow` flag), keeps the other filters, and reads as pressed whenever the filters match it, so ticking Failed in the facet presses the Failed view too. Views are exclusive: picking Failed after Slower than 1 min drops the slow flag, and a mix such as Failed plus slow presses no view. Slower than 1 min sends `minDurationMs=60000` (D-2359) and fills in the last 24 hours when no range is set, from the button or, in production only, for a hand-written `slow=1` link, so the duration scan always has a window; picking Any time while slow is on keeps the 24 hours. Outside production a `slow=1` link changes nothing. Production rows get a Steps cell: an SVG bar of succeeded over written steps (danger when the run failed), as the preview draws it, with "2 of 3 steps succeeded" in its title and visually hidden for screen readers. The Created cell may now wrap its time under its date, so the extra column fits beside the facets at 1440 px without scrolling. The field is read with a shape check, like `retry`, so a graded or older api leaves the cell empty and the column is left out outside production.
+- **Why:** the re-score after the port named the views row and the Steps column as the Runs page's gap against the app preview.
+- **Trade-off:** views are not saved views; the existing Saved views list stays for that. Steps counts the step rows written so far, so a running run's bar grows and a branch never taken doesn't count. The slow view and the Steps cell need #1168's api fields.
 
 ## D-2445 The org access policy stays with owners and admins, one org at a time
 - **Date:** 2026-12-10
@@ -7847,6 +7887,7 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
 - **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
 - **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
+
 
 ## D-2406 Billing interval changes go through Relay's preview, prorated at the previewed second and invoiced at once
 - **Date:** 2026-12-10
@@ -7864,8 +7905,130 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** George asked for the screens to match the app preview; the builder was the one page still framed as stacked cards with text buttons, three rows of chrome above the canvas, and a 70vh canvas that left the page scrolling.
 - **Trade-off:** the console's own top bar stays above the builder's (the account menu, search and help live there), so the editor sits one bar lower than the preview. Steps stays in the middle (D-1981). Step cards and Steps rows keep their current look until the next change.
 
+## D-2444 The remove confirm reads its impact from the api, and Undo stays on the page
+- **Date:** 2026-12-10
+- **Decision:** Remove on Admin > Organization members first reads `GET /orgs/{slug}/members/{userId}/removal` and builds the confirm from it, one line per non-zero count, or shows the `blocked` reason with no confirm. After the delete, an Undo button replaces the removed row's place in the page (focus moves to it) and calls `POST .../restore` until the api's `undo_seconds` pass; a 404 from restore ends the offer.
+- **Why:** App Preview audit (members row, P1): removing the last person who can pass a gate should never be a surprise, and a wrong removal should be one click to take back. The impact read is fresh per confirm, so the counts match the moment it opens.
+- **Trade-off:** the Undo is held in console memory per org, not a toast: the api keeps it for 15 minutes, far longer than a toast. It survives leaving the page (the delete's success records it even after an unmount), the window starts when the delete succeeds rather than when the confirm opened, and a session end clears it. A reload drops it even though the api would still restore. The api keeps one undo per org, so a second removal replaces the first offer; a restore that answers 404 or `already_member` ends it.
+
+## D-2359 Production run rows count their steps, and the list filters by duration
+- **Date:** 2026-12-10
+- **Decision:** under the production profile, `GET /runs` rows gain `steps: { total, succeeded }`, counted from the page's step rows in one grouped read on `steps_run_seq_key`, and the list takes `minDurationMs`, which keeps finished runs whose `finished_at - started_at` is at least that long. Running runs are left out: they have no duration yet, as `duration_ms` already says. The graded schemas and `openapi.json` are untouched.
+- **Why:** the app preview's Runs list shows a Steps progress column and a "Slower than 1 min" view. The console could only get either by reading every run's trace, one request per row.
+- **Trade-off:** `total` counts the step rows written so far, not the steps a run will take, so a running run's bar grows as it goes and a branch never taken never counts. The duration filter has no index of its own: it rides the `created_at` keyset walk, so with no time range a page of slow runs can scan many fast ones; the console picks a 24 hour window when the view is chosen without one. A rare slow-run search over a whole workspace stays a seq-scan risk worth an expression index if it shows up in `pg_stat_statements`.
+
+## D-2356 Builder cards and Steps rows lead with a category tile
+- **Date:** 2026-12-10
+- **Decision:** in the builder (where the catalog gives each type a category) a step or trigger card's head is a 28 px tile with the category's icon on its hue, then a line with the category's words in the category's ink plus the type (and the id for a named step) in muted mono, over the step's name (sans) or id (mono). Steps rows use the same tile with the name or id over "category · type", borderless until hovered or selected. Read-only graphs, which read no catalog, keep their current cards (REQ-510).
+- **Why:** the app preview leads every card and row with a coloured tile and a category kicker; the console's cards led with a mono id and a small chip on the right, which read as debug output rather than steps.
+- **Trade-off:** the category words use the `--cat-*-fg` inks on the surface instead of on their own tile; measured on the surface they run 6.4:1 to 10.8:1 in light and 9.9:1 to 13.3:1 in dark, above 4.5:1, but styles.test checks them on the tile only.
+
+## D-2380 Check a pasted token before Continue
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit asks the token prompt to validate a pasted token at once and say whose it is. A bearer token names no person in graded mode, so "whose" has nothing to show.
+- **Decision:** on paste (never on typing) the prompt sends one `GET /workflows` with the pasted token through a new `bearer` request option, which neither stores the token nor clears the held one on a 401. A 401 shows "refused" under the field, marks it invalid and shakes it once; a 2xx says the api accepts it and glows the field once. Anything else (403, 5xx, no answer) says nothing, and Continue always tries the token as before. The prompt takes the app preview's frame: logo, one panel, dot grid.
+- **Trade-off:** a paste costs one extra list read. `/workflows` is the read a token tab makes first anyway, so it is the cheapest call every role can make.
+
+## D-2382 Ready integrations lead the catalog
+- **Date:** 2026-12-10
+- **Decision:** The Integrations page separates ready entries from the rest, preserving catalog order within each group. Ready integrations render under Connected with the group count, and non-ready integrations render under Catalog only when any remain.
+- **Why:** Operators scan this page to find what already works first, while the catalog still keeps every unavailable integration discoverable with its existing setup text.
+
+## D-2386 Setup wizard step strip and forward slide
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit asks the first-run wizard to keep typed values when going back, check the slug live, slide steps in the direction of travel and fill a progress bar.
+- **Decision:** add a four-step strip (an ordered list, current step marked, done steps filled, the current bar filling once) and slide each step 16 px in from the right. The wizard has no Back: the api owns the step (`PUT /workspace/setup` moves it forward only), so travel is always forward, and the name field already keeps the saved name. There is no slug on this wizard (the workspace name is free text), so there is nothing to check live.
+- **Trade-off:** the slide also plays when the wizard first opens, since each step remounts the wizard; it is one 240 ms entrance.
+
+## D-2387 Chaos demo counters as flashing tiles
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit wants Kill worker to flash the worker tile red, slide it out and draw a reclaim arrow from the other worker, plus a Replay button. The demo api reports only totals (kills, side effects, repeats, duplicates), not which worker held the run or which one took it over, so there is no worker tile or arrow to draw from real data.
+- **Decision:** show the totals as KPI tiles and flash a tile once when its number changes (the existing change flash, cut under reduced motion), so a kill and the repeat it causes are seen as they land. The duplicates tile is green at 0 and red above it; its words and number carry the verdict too.
+- **Trade-off:** no per-worker picture and no Replay. Both need the demo api to report workers and their takeovers; a picture made up in the console would show something that did not happen.
+
+## D-2385 The proof page leads with the duplicate count
+- **Date:** 2026-12-10
+- **Decision:** The generated proof page and markdown proof open with the graded gate's duplicate-count result from `gate-duplicates`, including the command, date, commit and record link before the claim list.
+- **Why:** App Preview audit: the strongest proof point should be visible before readers scan the full evidence table.
+- **Trade-off:** the lead is selected by one measured proof id, so a future graded-gate replacement must update that id instead of relying on wording.
+
+## D-2384 Needs attention rows name their next action
+- **Date:** 2026-12-10
+- **Decision:** The overview's Needs attention rows keep their title links and add one row action: Review for a waiting approval, Acknowledge for a failed or cancelled production run, and Open run for failed or cancelled runs elsewhere. Approval rows also say approving or rejecting lets the run continue, and the stats query keeps the previous chart data visible while the next range loads.
+- **Why:** The audit found that rows named the object but not what to do next, and range switches could replace the chart with a loading skeleton.
+- **Trade-off:** During a range switch, the previous chart stays visible under the new range control until the new stats arrive, so the chart label follows the data rather than the selected control for that short interval.
+
+## D-2389 Setup wizard Back step
+- **Date:** 2026-12-10
+- **Context:** D-2386 left the wizard without Back because `PUT /workspace/setup` only moved forward. The App Preview audit asks for Back with the typed values kept.
+- **Decision:** add a `back` write action that moves setup one step back (workflow to invite to sign-in to name) under the same version check as every other write, and refuse it with 409 on the first step, while paused and once complete. The name is stored in the setup state, so going back to the first step shows the saved name. The console shows Back after the first step and slides the step in from the left; the direction lives in the setup gate, since the wizard remounts per step.
+- **Trade-off:** going back to sign-in or invite asks the owner to confirm that step again; nothing done on it (an invitation already issued) is undone.
+
+## D-2388 Chaos demo worker tiles and takeover mark
+- **Date:** 2026-12-10
+- **Context:** The trial chaos demo counters showed only totals, so a visitor could kill a worker but not see which workers currently held leases or when another worker took their killed run over.
+- **Decision:** When the kill gate is enabled, `/demo/stats` adds the current worker lease holders from one read-only jobs query and the calling visitor's own most recent successful kill, keyed by token hash and capped in memory. The Try page renders worker tiles, marks a killed worker that no longer holds a lease, and calls out the worker that took the run over.
+- **Trade-off:** The last-kill memory is per controller process and resets with it, which keeps visitor run ids out of shared storage but means the mark is transient.
+
+## D-2383 Fade eval confusion counts by value
+- **Date:** 2026-12-10
+- **Decision:** REQ-283's eval run confusion cells fade in by value rank within each matrix: non-zero cells get a capped rank, the largest count starts first, ties keep the earliest rank, and zero cells stay unanimated. Reduced-motion settings cut the animation.
+- **Why:** the diagonal of a healthy classifier should read before the off-diagonal noise without changing the table's text, headers or poll keys.
+
+## D-2381 Admin settings search and section fade
+- **Date:** 2026-12-10
+- **Decision:** Settings > Admin keeps the left navigation in place while a labelled search field filters setting links by their visible label or group. Matching label text is marked in the link, the current result count is announced politely, and Escape clears the field without changing focus or the URL. Changing Admin sections keys a fade-in wrapper inside the right-hand section only, with the motion-cut rule removing the effect under reduced motion.
+- **Why:** Admin has enough settings that finding one by group or name is faster than scanning every link, and animating only the content pane confirms the section change without making the navigation feel unstable.
+- **Trade-off:** A group-label match keeps the whole group visible but only labels that contain the typed text are marked, so links in a matched group are not decorated unless their own text also matches.
+
+## D-2446 The interval switch is preview first, then apply that preview
+- **Date:** 2026-12-10
+- **Decision:** Plan and billing reads `GET /billing/prices`; with two prices it shows a Monthly/Yearly radio group. On the free or canceled plan the pick goes into Checkout. On an active plan, picking the other interval calls `POST /billing/preview` at once and shows one line (charge today, credit back, or credit left over). Only the Switch button under that line calls `POST /billing/change`, with the preview's `proration_date`. A refused change clears the preview, so the next pick reads afresh. With one price there's no toggle and Checkout names it; an api without the route gets the old body.
+- **Why:** App Preview audit (billing row, P1) and REQ-771 part four (D-2406): nobody should switch interval without seeing what it charges now, and the charge applied must be the one shown.
+- **Trade-off:** the preview is read on every pick of the other interval, a Stripe call each time; a past-due plan gets no toggle, since the api refuses both calls until it is paid. Checkout stays disabled until the prices read answers (a failed read shows its error instead), so a fast click can't skip the pick; only an api without the route sends the old body. The Switch click latches in a ref before the mutation starts, so a double click sends one change, and a change re-reads the prices, whose `current_interval` it moved.
+
+## D-2390 Run timeline Replay at 4x
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit asks for a Replay button that plays a run's waterfall again at 4x, so the story of a run can be shown in a demo.
+- **Decision:** a finished run's waterfall gets a ghost "Replay at 4x" button. Each press remounts the bars, which draw in with CSS from their own start: delay and length are the bar's place on the timeline times the run's length / 4, held between 0.6 s and 8 s so a sub-second run still reads and an hour-long one doesn't stall a demo. The timing is set with `style.setProperty` before paint (CSP allows CSSOM writes). No button while the run is going (its bars already draw in as they arrive) or when motion is reduced, since the replay is motion only.
+- **Trade-off:** the cap means a long run replays faster than 4x; the label stays "4x" because that is what a demo-length run gets.
+
+## D-2391 Budget alerts say what stops and link to the workflow
+- **Date:** 2026-12-10
+- **Context:** the App Preview audit asks budget alerts to link to the route that is over and show its fallback. Relay's budgets are per workspace and per workflow, not per AI route, and a budget has no fallback model: the worker stops an AI step whose held cost doesn't fit (REQ-417 part two).
+- **Decision:** a budget that is reached or projected to be, on the usage page and the overview, gets a line saying that AI steps under it stop before calling the model with `ai_budget_exceeded` and their runs fail, and a workflow budget links to its workflow. Budgets within their limit get neither.
+- **Trade-off:** no "change budget" link: only owners and admins can change one, and a link the reader can't use would mislead; the Admin AI page stays one click away in the nav.
+
+## D-2362 Per-workflow stats can count runs per hour
+- **Date:** 2026-12-10
+- **Decision:** `GET /stats/workflows` takes `hourly=true`, which adds `hourly: { total: int[], failed: int[] }` to each row, one entry per started hour from `from`. The counts come from the same statement and snapshot as the row's totals (a grouped CTE folded with `json_agg`), so the bars always add up to `runs.total`. With the flag the window is at most 48 hours. `/stats/failures` and the AI spend reads keep the window-only query, so they don't accept the flag.
+- **Why:** the app preview's Workflows list draws a 24 hour bar strip per workflow, with failure hours marked. Without per-hour counts the console would need one `/stats` call per row.
+- **Trade-off:** hours are UTC offsets from `from`, not wall-clock hours, so a window that doesn't start on the hour has bars that straddle hours. That is fine for a sparkline. The 48 hour cap bounds each row (at most 96 numbers); the response still grows with the number of workflows that ran in the window, as the route already did, so a workspace with thousands of active workflows gets a large body every 30 s poll. Longer trends belong to `/stats` with `bucket=day`. The slot count comes from Postgres at the bounds' microsecond precision, so it always matches the hour buckets.
+
+- **Decision:** under the production profile, `GET /runs` rows gain `steps: { total, succeeded }`, counted from the page's step rows in one grouped read on `steps_run_seq_key`, and the list takes `minDurationMs`, which keeps finished runs whose `finished_at - started_at` is at least that long. Running runs are left out: they have no duration yet, as `duration_ms` already says. The graded schemas and `openapi.json` are untouched.
+- **Why:** the app preview's Runs list shows a Steps progress column and a "Slower than 1 min" view. The console could only get either by reading every run's trace, one request per row.
+- **Trade-off:** `total` counts the step rows written so far, not the steps a run will take, so a running run's bar grows as it goes and a branch never taken never counts. The duration filter has no index of its own: it rides the `created_at` keyset walk, so with no time range a page of slow runs can scan many fast ones; the console picks a 24 hour window when the view is chosen without one. A rare slow-run search over a whole workspace stays a seq-scan risk worth an expression index if it shows up in `pg_stat_statements`.
+
+## D-2361 The run title shortens its id, and the timeline gets time marks
+- **Date:** 2026-12-10
+- **Decision:** the run page's h1 shows the id through `middleTruncate` (the list's IdCell rule), with the whole id visually hidden beside it and in the title attribute, so the accessible name stays "Run <id>". The waterfall's Timeline column header draws an SVG axis: `timelineTicks(from, to)` picks the first step from 0.2 s up to 2 h that gives at most six gaps (whole hours past that), labels the marks in s, m or h by the step, and places them as percentages of the window; the first mark anchors left and one at the end anchors right so neither is clipped.
+- **Why:** the port re-score named these two as the run page's gaps: a 26-character id pushed the status chip onto its own line, and the bars had no scale, so 4 s and 4 min looked the same.
+- **Trade-off:** sighted users read the full id in the tooltip or the Details list, not the title. The marks sit in the header row only, with no grid lines through the rows, to keep the table light.
+
 ## D-2407 Export my data is built at once, kept 7 days and served only to the person's session
 - **Date:** 2026-12-10
 - **Decision:** REQ-726 part three. `POST /account/export` calls an owner's function, `relay_create_account_export`, which gathers the person's account, links, terms acceptances, memberships, key metadata, sessions and up to 5,000 approval decisions into one jsonb document in the same transaction, stores it in `account_exports` for 7 days, and answers. The api role holds no grant on the table; `relay_account_exports` and `relay_account_export_document` return only the caller's own, unexpired rows. One export per person per hour, serialised by a per-user advisory lock taken before the user row (KEY SHARE); each create also deletes up to 100 lapsed exports, and the api's 10-minute account sweep deletes the rest through `relay_purge_account_exports`. Each download is audited (`account_data_downloaded`); the list is not. The outbox template CHECK is re-added `NOT VALID`, since it only adds a value, so the deploy doesn't scan every settled email under the table lock. It stays NOT VALID by design: every row written since is checked, and the rows before it hold only the older values. The ready email goes through the existing outbox in the same transaction, as a new `data_export` template whose link is the account page with the export id: no token, so the link alone downloads nothing.
 - **Why:** the App Preview audit asks for progress and an emailed link. A person's own data is small (the decisions cap bounds the largest part), so building it inside the request is simpler and safer than a job queue: the console shows progress while the request runs, and there is no half-built state to poll or clean up. Keeping the file lets the emailed link and a second device download the same snapshot. A link that needs the session can't leak data if the email is forwarded.
 - **Trade-off:** the request holds a transaction for the build, which for a person with thousands of decisions takes tens of milliseconds; a much larger export would need a job. The document is stored in Postgres, not object storage, so it counts toward database size for 7 days. Audit events about the person are not in it: they are the org's records, exported by org admins (REQ-767). A stolen session can make an export, as it can already read the account page; the emailed notice says to change the password if the person didn't ask for it.
+
+## D-2408 SQL and lock sign-off for migration 0200, approved by George
+- **Date:** 2026-12-11
+- **Decision:** a separate cold reviewer read every statement of `0200_account_exports.sql` over four rounds and raised no SQL objection. George approved the sign-off on that basis on 2026-12-11.
+  - The SECURITY DEFINER functions pin `search_path` with `pg_temp` last.
+  - EXECUTE is revoked from PUBLIC and granted only to `relay_api`, and the table has no api grant.
+  - The lock order (per-user advisory lock, then the users row KEY SHARE, then SKIP LOCKED deletes) can't deadlock against `relay_delete_account`. A two-connection test covers both orders.
+  - No hash, secret or token, and no other user's rows, reach the document.
+  - The 5,000-decision cap is exact.
+  - The outbox CHECK is re-added `NOT VALID`, so it doesn't scan under the lock.
+- **Why:** every SQL statement and lock change needs a hand read and sign-off before merge.
+- **Trade-off:** the line-by-line read was the reviewer's, not George's. Round 1's two blockers (lapsed exports never swept, downloads not audited) were fixed before sign-off, and the RUNBOOK undo is dry-run by a test.

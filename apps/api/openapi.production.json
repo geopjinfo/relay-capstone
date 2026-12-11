@@ -110755,6 +110755,15 @@
                   {
                     "type": "object",
                     "properties": {
+                      "action": { "type": "string", "enum": ["back"] },
+                      "version": { "type": "integer", "minimum": 0, "maximum": 2147483646 }
+                    },
+                    "required": ["action", "version"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
                       "action": { "type": "string", "enum": ["finish"] },
                       "version": { "type": "integer", "minimum": 0, "maximum": 2147483646 },
                       "choice": { "type": "string", "enum": ["showcase", "blank"] }
@@ -185810,6 +185819,13 @@
             "name": "workflowId",
             "required": false,
             "description": "Only this workflow; default every workflow with a run in the window"
+          },
+          {
+            "schema": { "type": "string", "enum": ["true"] },
+            "in": "query",
+            "name": "hourly",
+            "required": false,
+            "description": "Add each row's runs per hour of the window; the window is then at most 48 hours"
           }
         ],
         "security": [{ "bearer": [] }],
@@ -185922,6 +185938,32 @@
                             "type": "string",
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "hourly": {
+                            "description": "With hourly=true: one entry per started hour of the window, from `from` (REQ-250)",
+                            "type": "object",
+                            "properties": {
+                              "total": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "description": "Runs created in each hour, oldest first"
+                              },
+                              "failed": {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "description": "Of those, the ones that failed"
+                              }
+                            },
+                            "required": ["total", "failed"],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -251091,6 +251133,72 @@
                             "type": "array",
                             "items": { "type": "string" },
                             "description": "The backup approvers who may decide it now; empty until it escalates"
+                          },
+                          "policy": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "version": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "required_approvals": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "approvals": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991,
+                                    "description": "Approve votes counted so far"
+                                  },
+                                  "approvers": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "user_id": { "type": "string" },
+                                        "email": {
+                                          "description": "Null once the person is no longer a member of this workspace",
+                                          "type": ["string", "null"]
+                                        }
+                                      },
+                                      "required": ["user_id", "email"],
+                                      "additionalProperties": false
+                                    },
+                                    "description": "The policy's named approvers in its order; empty means any approver may decide"
+                                  },
+                                  "assignee_input_path": {
+                                    "description": "The run input path whose email also names an approver; null for none",
+                                    "type": ["string", "null"]
+                                  },
+                                  "remind_every_seconds": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 9007199254740991
+                                      },
+                                      { "type": "null" }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "version",
+                                  "required_approvals",
+                                  "approvals",
+                                  "approvers",
+                                  "assignee_input_path",
+                                  "remind_every_seconds"
+                                ],
+                                "additionalProperties": false
+                              },
+                              { "type": "null" }
+                            ],
+                            "description": "The pinned policy version: newest created no later than the run. Null when there is none, or when RELAY_APPROVAL_POLICIES is off and decisions ignore policies"
                           }
                         },
                         "required": [
@@ -251104,7 +251212,8 @@
                           "overdue",
                           "escalates_at",
                           "expires_at",
-                          "escalated_to"
+                          "escalated_to",
+                          "policy"
                         ],
                         "additionalProperties": false
                       }
@@ -382298,6 +382407,13 @@
             "name": "retrying",
             "required": false,
             "description": "Only running runs with a step waiting to retry after a failed attempt (REQ-369)"
+          },
+          {
+            "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$" },
+            "in": "query",
+            "name": "minDurationMs",
+            "required": false,
+            "description": "Only finished runs that took at least this long, started to finished (REQ-227)"
           }
         ],
         "security": [{ "bearer": [] }],
@@ -382420,6 +382536,26 @@
                               { "type": "null" }
                             ],
                             "description": "The step waiting to retry, while the run is running and one is; else null (REQ-369)"
+                          },
+                          "steps": {
+                            "type": "object",
+                            "properties": {
+                              "total": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Step rows the run has written, one per step executed"
+                              },
+                              "succeeded": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Of those, the ones that succeeded"
+                              }
+                            },
+                            "required": ["total", "succeeded"],
+                            "additionalProperties": false,
+                            "description": "How far the run got, counted from its step rows (REQ-227)"
                           }
                         },
                         "required": [
@@ -382433,7 +382569,8 @@
                           "started_at",
                           "finished_at",
                           "duration_ms",
-                          "retry"
+                          "retry",
+                          "steps"
                         ],
                         "additionalProperties": false
                       },

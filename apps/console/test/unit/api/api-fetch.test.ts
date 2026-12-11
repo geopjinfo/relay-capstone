@@ -36,6 +36,15 @@ describe('apiFetch', () => {
     expect(calls[0]?.headers.get('x-request-id')).toBe('req-1');
   });
 
+  it('REQ-038: bearer sends that token once and a 401 on it leaves the stored token', async () => {
+    const { client, tokens, calls } = setup({
+      'GET /workflows': () => apiError(401, 'unauthorized', 'bad token'),
+    });
+    await expect(client.request('/workflows', { bearer: 'pasted' })).rejects.toThrow('bad token');
+    expect(calls[0]?.headers.get('authorization')).toBe('Bearer pasted');
+    expect(tokens.get()).toBe('tok-123');
+  });
+
   it('REQ-050: uses a fresh request id per call', async () => {
     const { client, calls } = setup({
       'GET /runs': () => json(200, { runs: [], next_cursor: null }),

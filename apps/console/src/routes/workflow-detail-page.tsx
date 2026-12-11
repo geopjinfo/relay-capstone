@@ -1,5 +1,6 @@
 import { lazy, Suspense, type JSX } from 'react';
 import type { NodeDefinition, Workflow, WorkspaceRole } from '@relay/contract';
+import { useAnnounce } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { useSignedIn, useWorkspaceRole } from '../app/use-signed-in.js';
 import { buttonClass } from '../components/button.js';
@@ -12,9 +13,11 @@ import { Panel } from '../components/panel.js';
 import { ICON, Pencil } from '../components/icons.js';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { StatusChip } from '../components/status-chip.js';
+import { TAB, TAB_LIST } from '../components/tab-parts.js';
 import { TechnicalDetails } from '../components/technical-details.js';
 import { secretBindingsEnabled, useBootFlags } from '../hooks/use-profile.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
+import { WorkflowRecentRuns, WorkflowTrigger } from './workflow-overview-panels.js';
 
 // v2 only, so a lazy chunk: token tabs never load the audit table (REQ-244 budget).
 const AuditHistory = lazy(async () => {
@@ -149,6 +152,61 @@ function TokenDetail(props: { workflow: Workflow }): JSX.Element {
  * a fact strip, then the graph, with the nodes table and the JSON after it for those who need
  * them. A Simple view tucks the JSON away (REQ-359).
  */
+// The page's sections below the overview, each a heading the strip can take focus to.
+const JUMPS = [
+  ['Versions', 'workflow-versions-title'],
+  ['Audit history', 'audit-history-title'],
+] as const;
+
+/**
+ * The preview's tab strip over the workflow page (D-2357). Overview is this page; Runs opens the
+ * runs list filtered to the workflow; the rest move focus to their section further down, so
+ * every section stays on one page and the links and tests that reach them keep working.
+ */
+function SectionNav(props: { workflowId: string }): JSX.Element {
+  const announce = useAnnounce();
+  const jump = (id: string, label: string): void => {
+    const heading = document.getElementById(id);
+    // The sections load on their own; say so rather than leave a press doing nothing.
+    if (heading === null) {
+      announce('workflow-sections', `${label} is still loading. Try again in a moment.`);
+      return;
+    }
+    if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+    heading.focus();
+    heading.scrollIntoView({ block: 'start' });
+  };
+  return (
+    <nav aria-label="Workflow sections" className={`${TAB_LIST} mt-6`}>
+      <a
+        href={hrefFor({ name: 'workflow', workflowId: props.workflowId })}
+        aria-current="page"
+        className={`${TAB} border-accent! text-fg no-underline`}
+      >
+        Overview
+      </a>
+      <a
+        href={hrefFor({ name: 'runs', workflowId: props.workflowId })}
+        className={`${TAB} no-underline hover:text-fg`}
+      >
+        Runs
+      </a>
+      {JUMPS.map(([label, id]) => (
+        <button
+          key={id}
+          type="button"
+          className={`${TAB} font-normal text-fg-muted! hover:text-fg!`}
+          onClick={() => {
+            jump(id, label);
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 function SignedInDetail(props: { workflow: Workflow; canEdit: boolean }): JSX.Element {
   const { workflow } = props;
   const { definition } = workflow;
@@ -188,8 +246,9 @@ function SignedInDetail(props: { workflow: Workflow; canEdit: boolean }): JSX.El
         }
       />
       <FactStrip facts={facts} />
+      <SectionNav workflowId={workflow.id} />
       {/* Framed as the preview's "How it runs" panel (D-2354): graph, then what the flow does. */}
-      <div className="mt-6 grid gap-4">
+      <div className="mt-4 grid gap-4">
         <Panel
           titleId="workflow-graph-title"
           title="Graph"
@@ -213,6 +272,11 @@ function SignedInDetail(props: { workflow: Workflow; canEdit: boolean }): JSX.El
             </p>
           )}
         </Panel>
+        {/* Recent runs beside how a run starts, as the preview's overview pairs them (D-2357). */}
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
+          <WorkflowRecentRuns workflowId={workflow.id} />
+          <WorkflowTrigger workflow={workflow} />
+        </div>
         <Panel titleId="workflow-nodes-title" title="Nodes" flush>
           <div className="p-2">
             <NodesGrid nodes={definition.nodes} />
