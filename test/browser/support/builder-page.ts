@@ -112,10 +112,15 @@ export async function press(page: Page, key: string): Promise<void> {
   await page.waitForTimeout(40);
 }
 
-export async function tabTo(page: Page, want: RegExp, limit = 120): Promise<void> {
+export async function tabTo(
+  page: Page,
+  want: RegExp,
+  limit = 120,
+  key: 'Tab' | 'Shift+Tab' = 'Tab',
+): Promise<void> {
   const trail: string[] = [];
   for (let i = 0; i < limit; i++) {
-    await press(page, 'Tab');
+    await press(page, key);
     const now = await focused(page);
     if (want.test(now)) return;
     trail.push(now);

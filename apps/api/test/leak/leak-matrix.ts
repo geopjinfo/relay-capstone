@@ -223,6 +223,11 @@ export const LEAK_MATRIX: Readonly<Record<string, LeakCase>> = {
     'Account routes act on the signed-in person, not on a tenant.',
   ),
   'DELETE /account/totp': exempt('Account routes act on the signed-in person, not on a tenant.'),
+  'POST /account/export': exempt('Account routes act on the signed-in person, not on a tenant.'),
+  'GET /account/exports': exempt('Account routes act on the signed-in person, not on a tenant.'),
+  'GET /account/exports/{id}': exempt(
+    'Account routes act on the signed-in person, not on a tenant.',
+  ),
   'POST /integrations/slack/interactions': exempt(
     'Inbound vendor callback authenticated by the vendor signature, not a tenant token.',
   ),

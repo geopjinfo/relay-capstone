@@ -7808,7 +7808,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the multi-mode policy api (#1126) answers 400 for `anyone` on an org and only lets verified domains admit people. The App Preview audit asked for domain chips with their verification state and the DNS step.
 - **Trade-off:** verifying happens on the Single sign-on page (D-2440), not here, so a pending domain names the page rather than offering a Verify button. That keeps one place that writes domain claims.
 
-
 ## D-2463 The approval SLA read names each gate's pinned policy
 - **Date:** 2026-12-10
 - **Decision:** REQ-489 addition. `GET /approvals/sla` gives each pending gate a `policy` object from the version it is already pinned to: approvals needed and counted so far, the named approvers with their email while they are a member of this workspace, the assignee input path and the reminder interval. No new table or migration. The repository adds the version's columns to the existing pin lateral, then two laterals after the `LIMIT`: one turns `approver_user_ids` into `{user_id, email}` in policy order through `workspace_memberships` and `users`, and one counts `approval_votes` on its primary key. Production document and SDK regenerated; the graded document is unchanged.
@@ -7887,7 +7886,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
 - **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
 - **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
-
 
 ## D-2406 Billing interval changes go through Relay's preview, prorated at the previewed second and invoiced at once
 - **Date:** 2026-12-10
@@ -8020,3 +8018,37 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** the AI usage page was a long column of plain tables under a select, while the app preview shows a headline sentence, a KPI strip with sparklines, a spend chart beside insights and framed tables.
 - **Decision:** port it with the shared parts: `PageHeader`, `Panel`, `Spark` and a new `components/kpi-strip.tsx` (`KpiStrip`, `Kpi`), the joined tiles the overview draws, now reusable. The headline comes from the month's forecast (`leadText` in `app/ai-forecast.ts`). Spend by day becomes an SVG column chart drawn at two widths (a viewBox scales its text, so the phone gets its own); the day table stays as visually hidden text so every figure is still read out. The window select becomes a segmented button group like the overview's range picker. The forecast, flags and insights keep their region titles inside panels, so links and tests that name them still work.
 - **Trade-off:** the preview's cumulative month chart, fallback and schema repair tiles need data the ledger doesn't hold (no fallbacks or repairs, and the daily split covers the window, not the month), so the page charts daily spend for the window instead. Model and step tables sit side by side only on very wide screens; at 1440 px seven columns in half the width wrapped every number.
+
+- **Decision:** `GET /stats/workflows` takes `hourly=true`, which adds `hourly: { total: int[], failed: int[] }` to each row, one entry per started hour from `from`. The counts come from the same statement and snapshot as the row's totals (a grouped CTE folded with `json_agg`), so the bars always add up to `runs.total`. With the flag the window is at most 48 hours. `/stats/failures` and the AI spend reads keep the window-only query, so they don't accept the flag.
+- **Why:** the app preview's Workflows list draws a 24 hour bar strip per workflow, with failure hours marked. Without per-hour counts the console would need one `/stats` call per row.
+- **Trade-off:** hours are UTC offsets from `from`, not wall-clock hours, so a window that doesn't start on the hour has bars that straddle hours. That is fine for a sparkline. The 48 hour cap bounds each row (at most 96 numbers); the response still grows with the number of workflows that ran in the window, as the route already did, so a workspace with thousands of active workflows gets a large body every 30 s poll. Longer trends belong to `/stats` with `bucket=day`. The slot count comes from Postgres at the bounds' microsecond precision, so it always matches the hour buckets.
+
+## D-2363 The workflows list draws runs per hour as a bar strip
+- **Date:** 2026-12-10
+- **Decision:** the list's stats read adds `hourly=true` (D-2362) and the Runs, 24 h cell leads with a 64 by 16 px SVG of 24 bars: height is runs over the busiest hour with a 12% floor, an hour with any failed run is `fill-danger-solid`, an empty hour a 1 px `fill-border` line, the rest `fill-fg-subtle`. The row is read with a shape check (app/hourly-runs.ts), so an api without the field, or a malformed one, draws no strip and the counts stay. The workflow page's own stats read doesn't ask for hours.
+- **Why:** the port re-score named the bar strip as the Workflows list's main gap against the app preview; it shows at a glance which flows are busy, quiet or failing now.
+- **Trade-off:** the strip is aria-hidden: the counts in the same cell carry the numbers, and hour-by-hour values would be noise for a screen reader. The bars are UTC offsets from the window start, so they don't line up with clock hours. The list depends on #1171 being on main first; until then the production api refuses the flag and the 24 hour columns show their unknown state.
+
+## D-2364 The builder's title row joins the console's top bar
+- **Date:** 2026-12-11
+- **Context:** D-2355 kept the console's top bar above the builder's own bar, so the editor sat one bar lower than the app preview, with the page title said twice.
+- **Decision:** In focus mode the shell renders an empty slot in its top bar and hands it down through ShellSlotContext. The builder portals its title row there; outside the shell (component tests, a token tab) it draws the row in its own bar as before. The tools row stays in the page. The shell's page-title text is dropped in focus mode, since the crumb names the page. On a phone the product mark hides so the title row leads and the account controls wrap below it, keeping DOM order and visual order the same.
+- **Trade-offs:** Keyboard order now runs Publish, then search, live and account, then the tools row; the REQ-332 publish test walks back to Publish instead of counting two stops. Search, environment and the account menu stay in the bar, unlike the preview, since they are the only way to those features from the full-bleed page. The panes' height budget drops from 10.5rem to 7.5rem.
+
+## D-2407 Export my data is built at once, kept 7 days and served only to the person's session
+- **Date:** 2026-12-10
+- **Decision:** REQ-726 part three. `POST /account/export` calls an owner's function, `relay_create_account_export`, which gathers the person's account, links, terms acceptances, memberships, key metadata, sessions and up to 5,000 approval decisions into one jsonb document in the same transaction, stores it in `account_exports` for 7 days, and answers. The api role holds no grant on the table; `relay_account_exports` and `relay_account_export_document` return only the caller's own, unexpired rows. One export per person per hour, serialised by a per-user advisory lock taken before the user row (KEY SHARE); each create also deletes up to 100 lapsed exports, and the api's 10-minute account sweep deletes the rest through `relay_purge_account_exports`. Each download is audited (`account_data_downloaded`); the list is not. The outbox template CHECK is re-added `NOT VALID`, since it only adds a value, so the deploy doesn't scan every settled email under the table lock. It stays NOT VALID by design: every row written since is checked, and the rows before it hold only the older values. The ready email goes through the existing outbox in the same transaction, as a new `data_export` template whose link is the account page with the export id: no token, so the link alone downloads nothing.
+- **Why:** the App Preview audit asks for progress and an emailed link. A person's own data is small (the decisions cap bounds the largest part), so building it inside the request is simpler and safer than a job queue: the console shows progress while the request runs, and there is no half-built state to poll or clean up. Keeping the file lets the emailed link and a second device download the same snapshot. A link that needs the session can't leak data if the email is forwarded.
+- **Trade-off:** the request holds a transaction for the build, which for a person with thousands of decisions takes tens of milliseconds; a much larger export would need a job. The document is stored in Postgres, not object storage, so it counts toward database size for 7 days. Audit events about the person are not in it: they are the org's records, exported by org admins (REQ-767). A stolen session can make an export, as it can already read the account page; the emailed notice says to change the password if the person didn't ask for it.
+
+## D-2408 SQL and lock sign-off for migration 0200, approved by George
+- **Date:** 2026-12-11
+- **Decision:** a separate cold reviewer read every statement of `0200_account_exports.sql` over four rounds and raised no SQL objection. George approved the sign-off on that basis on 2026-12-11.
+  - The SECURITY DEFINER functions pin `search_path` with `pg_temp` last.
+  - EXECUTE is revoked from PUBLIC and granted only to `relay_api`, and the table has no api grant.
+  - The lock order (per-user advisory lock, then the users row KEY SHARE, then SKIP LOCKED deletes) can't deadlock against `relay_delete_account`. A two-connection test covers both orders.
+  - No hash, secret or token, and no other user's rows, reach the document.
+  - The 5,000-decision cap is exact.
+  - The outbox CHECK is re-added `NOT VALID`, so it doesn't scan under the lock.
+- **Why:** every SQL statement and lock change needs a hand read and sign-off before merge.
+- **Trade-off:** the line-by-line read was the reviewer's, not George's. Round 1's two blockers (lapsed exports never swept, downloads not audited) were fixed before sign-off, and the RUNBOOK undo is dry-run by a test.
