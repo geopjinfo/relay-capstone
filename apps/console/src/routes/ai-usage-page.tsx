@@ -152,7 +152,9 @@ function Tiles(props: { spend: AiSpend; days: readonly DaySpendRow[] | null }): 
           {count(total.cache_hits)} ({hitRate(total.cache_hits, total.calls)})
         </Kpi>
       )}
-      <Kpi label="Unpriced calls">{count(total.unpriced_calls)}</Kpi>
+      <Kpi label="Unpriced calls" spark={spark(days.map((d) => d.unpriced_calls))}>
+        {count(total.unpriced_calls)}
+      </Kpi>
     </KpiStrip>
   );
 }

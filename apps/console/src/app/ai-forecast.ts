@@ -91,10 +91,15 @@ export function leadText(f: AiSpendForecast): LeadText {
   const t = f.total;
   const spent = formatMicros(t.month_to_date_micros);
   const ws = f.budgets.find((b) => b.scope === 'workspace');
-  const heading =
+  // A month never ends below what it has already spent, whatever the projection says.
+  const projected =
     t.projected_micros === null
       ? null
-      : `about ${aboutDollars(t.projected_micros)} by ${formatDay(f.month_end)}`;
+      : BigInt(t.projected_micros) < BigInt(t.month_to_date_micros)
+        ? t.month_to_date_micros
+        : t.projected_micros;
+  const heading =
+    projected === null ? null : `about ${aboutDollars(projected)} by ${formatDay(f.month_end)}`;
   if (ws === undefined) {
     return {
       verdict: `${spent} spent on AI this month`,
@@ -104,21 +109,22 @@ export function leadText(f: AiSpendForecast): LeadText {
   }
   const limit = BigInt(ws.limit_micros);
   const budget = formatMicros(ws.limit_micros);
-  if (BigInt(t.month_to_date_micros) >= limit) {
+  // The budget's own status counts too, so the sentence never disagrees with its bar.
+  if (ws.status === 'hit' || BigInt(t.month_to_date_micros) >= limit) {
     return {
       verdict: 'AI spend has reached the budget',
       rest: `: ${spent} so far against ${budget}.`,
       tone: 'over',
     };
   }
-  if (heading === null || t.projected_micros === null) {
+  if (heading === null || projected === null) {
     return {
       verdict: `${spent} spent on AI this month`,
       rest: ` of the ${budget} budget.`,
       tone: 'none',
     };
   }
-  if (BigInt(t.projected_micros) >= limit) {
+  if (BigInt(projected) >= limit) {
     return {
       verdict: 'AI spend is heading past the budget',
       rest: `: ${spent} so far, ${heading}, against ${budget}.`,

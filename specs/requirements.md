@@ -4758,8 +4758,8 @@ Part four, the splits on the page (D-1383):
 
 Part five, the app preview layout (D-2490):
 
-- The page opens with a header (an "AI" eyebrow, the "AI usage" h1 and a "Budgets and routes" link to Admin AI) and one sentence on the month from the forecast: on track, heading past the budget, or budget reached, with the projection in whole dollars; without a workspace budget or a projection it says only what it knows. The colour of the verdict repeats the words.
-- The window is a segmented group named "Window" (1h, 24h, 7d, 30d, the chosen one pressed) beside Download CSV. The window's totals sit in one joined KPI strip, each with its trend by day once the splits load.
+- The page opens with a header (the eyebrow "AI · Model calls, tokens and cost", the "AI usage" h1 and, once the cost ledger is on, a "Budgets and routes" link to Admin AI) and one sentence on the month from the forecast: on track, heading past the budget, or budget reached (spend at the limit, or the api marking the workspace budget hit), with the projection in whole dollars and never below the spend so far; without a workspace budget or a projection it says only what it knows. The colour of the verdict repeats the words.
+- The window is a segmented group named "Window" (1h, 24h, 7d, 30d, the chosen one pressed) beside Download CSV. The window's totals sit in one joined KPI strip, each with its trend by day once the splits load and cover two days or more.
 - Spend by day is a column chart with dollar gridlines and the dearest day marked, beside last week's insights when those are on; the day table stays for assistive tech. Every block (workflows with a cost bar, models, steps, dearest runs, this month with budget bars, spend flags, past weeks) is a titled panel. A failed split read shows its error once, in the day panel.
 
 ### REQ-422 Exact-match cache for Relay's AI calls (v2 Could, G8, size S)

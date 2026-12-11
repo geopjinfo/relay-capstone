@@ -368,34 +368,34 @@ function Confusion(props: { matrix: EvalRunSummary['confusion'][number] }): JSX.
       caption={`Confusion for ${matrix.field}: expected by row, answered by column`}
       headers={['Expected', ...matrix.labels.map(label)]}
     >
-      {matrix.labels.map((expected, i) => (
-        <tr role="row" key={label(expected)}>
-          <th role="rowheader" scope="row" className="font-mono text-xs">
-            {label(expected)}
-          </th>
-          {(matrix.counts[i] ?? []).map((n, j) => {
-            const rank = ranks.get(`${String(i)}:${String(j)}`);
-            const row = matrix.counts[i] ?? [];
-            const heat = heatLevel(
-              n,
-              row.reduce((a, b) => a + b, 0),
-            );
-            return (
-              <td
-                role="cell"
-                key={label(matrix.labels[j] ?? null)}
-                className={`heat-cell text-center tabular-nums${rank === undefined ? '' : ' cell-fade'}`}
-                // Data attributes, not a style prop: the CSP allows no inline style (REQ-083).
-                data-fade-rank={rank}
-                data-heat={heat === 0 ? undefined : heat}
-                data-diag={i === j ? '' : undefined}
-              >
-                {count(n)}
-              </td>
-            );
-          })}
-        </tr>
-      ))}
+      {matrix.labels.map((expected, i) => {
+        const row = matrix.counts[i] ?? [];
+        const rowTotal = row.reduce((a, b) => a + b, 0);
+        return (
+          <tr role="row" key={label(expected)}>
+            <th role="rowheader" scope="row" className="font-mono text-xs">
+              {label(expected)}
+            </th>
+            {row.map((n, j) => {
+              const rank = ranks.get(`${String(i)}:${String(j)}`);
+              const heat = heatLevel(n, rowTotal);
+              return (
+                <td
+                  role="cell"
+                  key={label(matrix.labels[j] ?? null)}
+                  className={`heat-cell text-center tabular-nums${rank === undefined ? '' : ' cell-fade'}`}
+                  // Data attributes, not a style prop: the CSP allows no inline style (REQ-083).
+                  data-fade-rank={rank}
+                  data-heat={heat === 0 ? undefined : heat}
+                  data-diag={i === j ? '' : undefined}
+                >
+                  {count(n)}
+                </td>
+              );
+            })}
+          </tr>
+        );
+      })}
     </Table>
   );
 }
