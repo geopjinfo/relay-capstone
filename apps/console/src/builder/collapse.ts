@@ -13,18 +13,41 @@ export type Branch = 'Yes' | 'No';
 export const branchKey = (condition: string, branch: Branch): string =>
   `${condition}\u0000${branch}`;
 
+const adjacency = new WeakMap<readonly GraphEdge[], ReadonlyMap<string, readonly GraphEdge[]>>();
+
+/** Each card's links out, built once per edge list: a fold asks for it twice per branch. */
+export function adjacencyOf(
+  edges: readonly GraphEdge[],
+): ReadonlyMap<string, readonly GraphEdge[]> {
+  const known = adjacency.get(edges);
+  if (known !== undefined) return known;
+  const out = new Map<string, GraphEdge[]>();
+  for (const e of edges) {
+    const from = out.get(e.source);
+    if (from === undefined) out.set(e.source, [e]);
+    else from.push(e);
+  }
+  adjacency.set(edges, out);
+  return out;
+}
+
 function reach(from: string, edges: readonly GraphEdge[], skip: GraphEdge): Set<string> {
-  const out = new Map<string, string[]>();
-  for (const e of edges)
-    if (e !== skip) out.set(e.source, [...(out.get(e.source) ?? []), e.target]);
+  const out = adjacencyOf(edges);
   const seen = new Set<string>();
   const stack = [from];
   for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
     if (seen.has(id)) continue;
     seen.add(id);
-    stack.push(...(out.get(id) ?? []));
+    for (const e of out.get(id) ?? []) if (e !== skip) stack.push(e.target);
   }
   return seen;
+}
+
+/** A card's name in a link's accessible name, as graph-model says it. */
+function nameOf(graph: Graph, id: string): string {
+  const data = graph.nodes.find((n) => n.id === id)?.data;
+  if (data === undefined) return id;
+  return data.kind === 'missing' ? `missing ${data.label}` : data.label;
 }
 
 /**
@@ -88,7 +111,7 @@ function fold(graph: Graph, condition: string, branch: Branch): Graph {
       source: chip,
       ...(back ? { sourceHandle: BACK_OUT, targetHandle: BACK_IN } : {}),
       ...(back && label !== undefined ? { label } : {}),
-      ariaLabel: `${branch} branch of ${summary.data.after ?? ''}, hidden, to ${e.target}${back ? ', loops back' : ''}`,
+      ariaLabel: `${branch} branch of ${summary.data.after ?? ''}, hidden, to ${nameOf(graph, e.target)}${back ? ', loops back' : ''}`,
       data: { back, taken: false },
     });
   }
@@ -224,7 +247,7 @@ export function foldGroups(
         id: `${chip}\u0000${e.target}`,
         source: chip,
         ...(back ? { sourceHandle: BACK_OUT, targetHandle: BACK_IN } : {}),
-        ariaLabel: `Group ${group.name}, folded, to ${e.target}${back ? ', loops back' : ''}`,
+        ariaLabel: `Group ${group.name}, folded, to ${nameOf(shown, e.target)}${back ? ', loops back' : ''}`,
         data: { back, taken: false, ...(branch === undefined ? {} : { branch }) },
       });
     }
