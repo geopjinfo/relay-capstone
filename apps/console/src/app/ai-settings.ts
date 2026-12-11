@@ -1,5 +1,6 @@
 import type { AiBudget, AiBudgetKeyQuery, AiBudgetScope, AiBudgetUpdate } from '@relay/contract';
 import type { DataControls } from '../api/ai-settings.js';
+import { plural } from './format.js';
 
 /** The api's cap on one budget, $1,000,000,000, as AI_BUDGET_MAX_MICROS in the contract. */
 const BUDGET_MAX_MICROS = 1_000_000_000_000_000n;
@@ -165,8 +166,6 @@ interface HealthView {
     readonly p95Ms: number | null;
   };
 }
-
-const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 
 function percentText(rate: number): string {
   const percent = Math.round(rate * 100);
