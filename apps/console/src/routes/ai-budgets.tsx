@@ -12,7 +12,7 @@ import { hrefFor } from '../app/router.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { Meter } from '../components/meter.js';
-import { Panel,PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
+import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
 import { Time } from '../components/time.js';
 import { useAiBudgets } from '../hooks/use-ai-settings.js';
 import { useWorkflows } from '../hooks/use-workflows.js';

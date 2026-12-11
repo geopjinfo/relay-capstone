@@ -4,7 +4,10 @@ import type { JSX, Ref } from 'react';
  * A native `<meter>` (REQ-795, D-2606): it keeps the element's semantics and the colours in
  * global.css, and needs no inline style. `usage` warns as it fills; `remaining` warns as it empties.
  */
-export function Meter(props: {
+export function Meter({
+  ref,
+  ...props
+}: {
   label: string;
   value: number;
   max: number;
@@ -24,7 +27,7 @@ export function Meter(props: {
       : { high: props.max * 0.8, optimum: 0 };
   return (
     <meter
-      ref={props.ref}
+      ref={ref}
       aria-label={props.label}
       className={className}
       min={min}

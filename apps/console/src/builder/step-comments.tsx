@@ -1,5 +1,6 @@
 import { useId, useState, type JSX } from 'react';
 import type { StepComment, StepThread } from '@relay/contract';
+import { Badge } from '../components/badge.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { RelativeTime } from '../components/relative-time.js';
@@ -16,9 +17,9 @@ function CommentBody(props: { comment: StepComment; now: number }): JSX.Element 
         <span className="font-semibold text-fg">{c.yours ? `${c.author} (you)` : c.author}</span>
         <RelativeTime value={c.created_at} now={props.now} />
         {c.mentions_you && (
-          <span className="rounded-full border border-primary px-1.5 text-primary">
+          <Badge tone="info" corner="own" size="none" className="rounded-full px-1.5">
             Mentions you
-          </span>
+          </Badge>
         )}
       </p>
       <p className="m-0 text-sm whitespace-pre-wrap wrap-anywhere">{c.body}</p>
