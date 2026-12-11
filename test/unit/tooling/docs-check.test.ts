@@ -220,20 +220,23 @@ describe('CHANGELOG', () => {
     expect(checkVetted(root, 'main')).toEqual([]);
   });
 
-  it('REQ-577: a stale vetted date is a note that passes, while any other problem fails', () => {
+  it('REQ-577: a stale vetted date fails docs:check like any other problem (D-2730)', () => {
     expect(summarize({ changelog: [], vetted: ['docs/a.md is stale'] })).toEqual({
-      lines: ['pass  changelog', 'note  vetted', '      docs/a.md is stale'],
-      failed: false,
+      lines: ['pass  changelog', 'FAIL  vetted', '      docs/a.md is stale'],
+      failed: true,
     });
     expect(summarize({ links: ['x.md: dead link'], vetted: [] }).failed).toBe(true);
+    expect(summarize({ links: [], vetted: [] }).failed).toBe(false);
   });
 
-  it('REQ-577: a base it cannot read is noted per file instead of crashing the check', () => {
+  it('REQ-577: a base it cannot read fails the vetted check instead of crashing it', () => {
     const root = gitRepo();
     commit(root, { 'docs/x.md': '<!-- doc: vetted 2026-12-01 -->\nchanged\n' });
-    expect(checkVetted(root, 'no-such-ref')).toEqual([
+    const vetted = checkVetted(root, 'no-such-ref');
+    expect(vetted).toEqual([
       "can't diff against no-such-ref (128), so no vetted date was compared",
     ]);
+    expect(summarize({ vetted }).failed).toBe(true);
   });
 
   it('REQ-577: [Unreleased] runs to the next release heading, or the end of the file', () => {

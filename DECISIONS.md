@@ -8581,3 +8581,8 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Why:** the other drills keep the sync helpers unchanged, so only the drill that promises a clean interrupt takes on async calls. Cleanup without a signal means a second Ctrl-C cannot leave the stack at ten workers.
 - **Trade-off:** two helper sets live side by side until the other drills need the same interrupt; the Windows path of the test exercises the handler, not real signal delivery, which CI on Linux covers.
 
+## D-2730 docs:check fails on a stale vetted date
+- **Date:** 2026-12-11
+- **Context:** D-2644 left the vetted check report-only until the open PRs that predate it had landed, and said to drop `vetted` from `SOFT` then. The backend audit follow-up of 2026-12-11 asks for that now; its prerequisite PRs are on main.
+- **Decision:** `summarize` in `scripts/docs-check.mjs` treats every check the same: any problem prints `FAIL` and exits non-zero. `SOFT` and the `note` status are removed rather than left as an empty set, since no other check is report-only. No doc fails against current main, so no vetted date is moved.
+- **Trade-offs:** a branch cut before a doc edit on main can now fail when compared with an old base, and a base that can't be diffed fails instead of being noted; both are fixed by using the current base, which is what ci-local passes.
