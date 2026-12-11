@@ -4,6 +4,7 @@ import { z } from 'zod';
 const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
 // Long and without whitespace, so a placeholder or a pasted line break can't pass for one.
 const token = z.string().min(32).regex(/^\S+$/, 'no whitespace');
+const postgresUrl = z.url().refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL');
 const level = z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info');
 
 export class ConfigError extends Error {
@@ -63,7 +64,9 @@ export const CONTROLLER_ENV_SCHEMA = z.object({
   CHAOS_GATE_URL: z.url({ protocol: /^https?$/ }).default('http://chaos-gate:8097'),
   CHAOS_HOST: z.string().min(1).default('0.0.0.0'),
   CHAOS_PORT: int(1, 65_535).default(8_096),
-  DATABASE_URL: z.url().refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL'),
+  DATABASE_URL: postgresUrl,
+  // The mock GitHub ledger's own login, a member of relay_demo_mock (#1274); unset, DATABASE_URL.
+  RELAY_DEMO_LEDGER_DATABASE_URL: postgresUrl.optional(),
   // The demo's counters read its ledger (REQ-490).
   MOCK_WORLD_URL: z.url({ protocol: /^https?$/ }).default('http://mock-world:9210'),
   // How slowly the mock world answers, so a visitor can catch a step holding its lease. Below
@@ -107,6 +110,11 @@ export function loadGateConfig(env: Env = process.env) {
 export function loadControllerConfig(env: Env = process.env) {
   return parse(
     CONTROLLER_ENV,
-    withFiles(env, ['RELAY_CHAOS_TOKEN', 'CHAOS_GATE_TOKEN', 'RELAY_DEMO_GITHUB_TOKEN']),
+    withFiles(env, [
+      'RELAY_CHAOS_TOKEN',
+      'CHAOS_GATE_TOKEN',
+      'RELAY_DEMO_GITHUB_TOKEN',
+      'RELAY_DEMO_LEDGER_DATABASE_URL',
+    ]),
   );
 }

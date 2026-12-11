@@ -18,7 +18,7 @@ import {
 } from './visitor.js';
 import { loadShowcaseManifests, scriptFromManifests, scriptedModel } from './scripted-model.js';
 import { githubCallsFromManifests, mockGithub } from './mock-github.js';
-import { ensureMockLedger, pgMockLedger, pruneMockLedger } from './mock-ledger.js';
+import { checkMockLedger, pgMockLedger, pruneMockLedger } from './mock-ledger.js';
 import { emailRelay } from './email-outage.js';
 import { createLogger } from './logger.js';
 
@@ -70,11 +70,12 @@ const githubCalls = config.RELAY_DEMO_GITHUB_PORT > 0 ? githubCallsFromManifests
 if (config.RELAY_DEMO_GITHUB_PORT > 0 && githubCalls.length === 0)
   throw new Error(`no showcase GitHub calls under ${config.RELAY_DEMO_TEMPLATES_DIR}`);
 // Its ledger and key reservations live in Postgres, so a restart repeats nothing (REQ-574). Its
-// own pool: fifty repeats of one key wait on each other, not on the visitor routes' reads.
+// own pool: fifty repeats of one key wait on each other, not on the visitor routes' reads. On its
+// own login too where the deployment gives one, a member of relay_demo_mock only (#1274).
 const githubPool =
   config.RELAY_DEMO_GITHUB_PORT > 0 && config.RELAY_DEMO_GITHUB_TOKEN !== undefined
     ? new pg.Pool({
-        connectionString: config.DATABASE_URL,
+        connectionString: config.RELAY_DEMO_LEDGER_DATABASE_URL ?? config.DATABASE_URL,
         max: 4,
         statement_timeout: 5_000,
         connectionTimeoutMillis: 2_000,
@@ -85,7 +86,7 @@ githubPool?.on('error', (err) => {
 });
 let stopPrune = (): void => undefined;
 if (githubPool !== undefined) {
-  await ensureMockLedger(githubPool);
+  await checkMockLedger(githubPool);
   const prune = (): void => {
     pruneMockLedger(githubPool, 24).then(
       (n) => {
