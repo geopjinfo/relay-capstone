@@ -3965,6 +3965,7 @@ Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and
 - With connections off nothing changes, and the graded `http_request` is unchanged.
 - Lint (#1271, D-2714): with `RELAY_CONNECTIONS` on, `POST /workflows/validate` warns `template_unknown_field` on a read of `fields.<name>` that the step's `response` mapping doesn't map, naming at most 10 mapped keys and counting the rest; with it off, `response` is `unknown_param` and the read isn't linted. A read of a mapped key is clean. A `fields` read from a step with no mapping warns that the step's output has no `fields`.
 - The builder (#1271): the `query` rules apply when its values hold templates; a size cap that isn't a number is refused inline and never stored, and the field accepts exactly the decimals the engine does (`2048.0` and `2e3` are whole, `1.5` isn't). The console's parity test takes the param list from the engine's table, so an engine param the builder doesn't draw has to be named there.
+- Review follow-ups (#1284, D-2738): the key list is tested at 9 and 10 mapped keys (all named, no count) and at 11 (`and 1 more`); `POST /workflows/validate` with `RELAY_CONNECTIONS` on is tested for a mapped read (clean) and a read from a step with no mapping (warns) against the api's own catalog; the decimal parity test uses the size-cap field the builder builds, not a copy.
 
 ### REQ-464 Approval by email link, part one: confirm API (v2 Should, G10, size S, GR)
 

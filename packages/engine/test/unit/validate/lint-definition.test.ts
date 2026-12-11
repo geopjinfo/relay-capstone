@@ -332,6 +332,25 @@ describe('lint for the builder (REQ-312, D-532)', () => {
           .join(', ')} and 40 more`,
       );
     });
+
+    // The cap's edge: 10 keys are all named with no count, the 11th is the first one counted.
+    it.each([
+      [9, '"k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8"'],
+      [10, '"k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9"'],
+      [11, '"k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9" and 1 more'],
+    ])('REQ-465: a mapping of %i keys names them as the cap allows', (length, named) => {
+      const keys = Array.from({ length }, (_, i) => `k${String(i)}`);
+      const [finding] = lintDefinition(
+        flow(
+          { response: Object.fromEntries(keys.map((k) => [k, '/x'])) },
+          '{{nodes.a.output.fields.nope}}',
+        ),
+        { catalog, httpRequestParams: true },
+      );
+      expect(finding?.message).toBe(
+        `{{nodes.a.output.fields.nope}} reads response field "nope", but the response mapping of "a" maps ${named}`,
+      );
+    });
   });
 
   it('REQ-312: approval_context_missing when the sensitive step uses data the approver never sees', () => {

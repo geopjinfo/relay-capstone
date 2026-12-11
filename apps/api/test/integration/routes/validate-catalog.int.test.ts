@@ -419,27 +419,32 @@ describe('validate send lint with connections (REQ-481)', () => {
 });
 
 describe('validate http_request fields lint (REQ-465, #1271)', () => {
-  const def = base('wf_v_http_fields', [
-    {
-      id: 'a',
-      type: 'http_request',
-      params: {
-        method: 'GET',
-        url: 'https://api.example/orders',
-        response: { order_id: '/data/id' },
+  const def = (response: Record<string, unknown> | undefined, read: string) =>
+    base('wf_v_http_fields', [
+      {
+        id: 'a',
+        type: 'http_request',
+        params: {
+          method: 'GET',
+          url: 'https://api.example/orders',
+          ...(response === undefined ? {} : { response }),
+        },
+        next: 'b',
       },
-      next: 'b',
-    },
-    {
-      id: 'b',
-      type: 'notify',
-      params: { channel: 'chat', to: '#x', message: '{{nodes.a.output.fields.ordr_id}}' },
-      next: null,
-    },
-  ]);
-  const check = async (h: ApiHarness) => {
+      {
+        id: 'b',
+        type: 'notify',
+        params: { channel: 'chat', to: '#x', message: read },
+        next: null,
+      },
+    ]);
+  const check = async (
+    h: ApiHarness,
+    response: Record<string, unknown> | undefined = { order_id: '/data/id' },
+    read = '{{nodes.a.output.fields.ordr_id}}',
+  ) => {
     const got = ValidateResponse.parse(
-      JSON.parse((await post(h, '/workflows/validate', def)).body),
+      JSON.parse((await post(h, '/workflows/validate', def(response, read))).body),
     );
     return {
       errors: got.errors.map((e) => [e.code, e.path]),
@@ -447,23 +452,42 @@ describe('validate http_request fields lint (REQ-465, #1271)', () => {
     };
   };
 
-  it('REQ-465: with RELAY_CONNECTIONS on, a read of a key the mapping lacks is linted', async () => {
-    const h = await startApi({
-      env: {
-        RELAY_PROFILE: 'production',
-        RELAY_SECRETS: 'true',
-        RELAY_CONNECTIONS: 'true',
-        RELAY_SECRETS_KEK: Buffer.alloc(32, 4).toString('base64'),
-      },
+  describe('with RELAY_CONNECTIONS on', () => {
+    let on: ApiHarness;
+    beforeAll(async () => {
+      on = await startApi({
+        env: {
+          RELAY_PROFILE: 'production',
+          RELAY_SECRETS: 'true',
+          RELAY_CONNECTIONS: 'true',
+          RELAY_SECRETS_KEK: Buffer.alloc(32, 4).toString('base64'),
+        },
+      });
     });
-    try {
-      expect(await check(h)).toEqual({
+    afterAll(async () => {
+      await on.close();
+    });
+
+    it('REQ-465: with RELAY_CONNECTIONS on, a read of a key the mapping lacks is linted', async () => {
+      expect(await check(on)).toEqual({
         errors: [],
         lint: [['template_unknown_field', 'b', 'message']],
       });
-    } finally {
-      await h.close();
-    }
+    });
+
+    // The api's own catalog, not a copied output list, decides these two (#1284).
+    it('REQ-465: with RELAY_CONNECTIONS on, a read of a mapped key is clean', async () => {
+      expect(
+        await check(on, { order_id: '/data/id' }, '{{nodes.a.output.fields.order_id}}'),
+      ).toEqual({ errors: [], lint: [] });
+    });
+
+    it('REQ-465: with RELAY_CONNECTIONS on, a fields read from a step with no mapping is linted', async () => {
+      expect(await check(on, undefined, '{{nodes.a.output.fields.x}}')).toEqual({
+        errors: [],
+        lint: [['template_unknown_field', 'b', 'message']],
+      });
+    });
   });
 
   it('REQ-465: with RELAY_CONNECTIONS off, response is unknown and the read goes unlinted', async () => {
