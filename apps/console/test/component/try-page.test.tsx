@@ -138,7 +138,7 @@ describe('#/try (hosted trial)', () => {
                   step_seq: 2,
                   node_id: 'finance_gate',
                   type: 'approval',
-                  status: 'running',
+                  status: 'waiting',
                 }),
               ],
             }),
@@ -156,7 +156,7 @@ describe('#/try (hosted trial)', () => {
     const rows = within(panel).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringMatching(/^1\.is_large.*Succeeded/),
-      expect.stringMatching(/^2\.finance_gate.*Running/),
+      expect.stringMatching(/^2\.finance_gate.*Waiting/),
     ]);
     expect(await axeViolations(container)).toEqual([]);
   });
