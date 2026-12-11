@@ -20,6 +20,7 @@ import {
   type AuthOperation,
   type OperationField,
 } from './call-operation.js';
+import { withHttpRequestExtras } from './http-request-params.js';
 import { OperationPicker, PIN_PARAMS } from './operation-picker.js';
 import { useConnectionCatalog } from './use-idempotency.js';
 import { usePinnedOperation } from './use-operations.js';
@@ -406,7 +407,12 @@ export function StepForm(props: {
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
-  const entry = catalog.state === 'ready' ? catalog.node : undefined;
+  // Production with connections on only; elsewhere the api refuses these params (REQ-465).
+  const connections = useConnectionCatalog();
+  const entry =
+    catalog.state === 'ready' && catalog.node !== undefined
+      ? withHttpRequestExtras(catalog.node, connections.on)
+      : undefined;
   const fields = entry === undefined ? [] : formFields(entry);
   const unlisted = entry === undefined ? [] : unlistedParams(entry, node.params);
   // Read defensively, like the rest of the catalog: an older api may not send the list.
@@ -439,7 +445,6 @@ export function StepForm(props: {
     [...CONDITION_PARAMS].every((k) => fields.some((f) => f.key === k));
   // An imported operation's pin is chosen in the picker, never typed (REQ-494).
   const pinned = usePinnedOperation(node.type === 'call_operation' ? pinIn(node.params) : null);
-  const connections = useConnectionCatalog();
   const picked =
     node.type === 'call_operation' && props.onParams !== undefined && entry !== undefined;
   // Until the operation loads, or when it can't, the plain JSON fields stay.
