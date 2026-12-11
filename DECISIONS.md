@@ -8267,3 +8267,8 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the notice described the old single gateway switch, which no longer matches what the gateway does, and a privacy notice has to say what is stored, whose choice it is and who can read it.
 - **Trade-off:** a new privacy version for a wording change; sign-up records terms acceptance only, so nobody has to accept it again.
 
+## D-2700 The switcher owes focus after the org picker until it is placed, not for 3 seconds
+- **Date:** 2026-12-11
+- **Decision:** when the org picker closes, the switcher records that its button owes focus and spends it on the first button placed after any switch settles, in place of the 3 s wall-clock window it had. The debt is kept per app, keyed by its query client, rather than in module variables. The default route select (REQ-416) now waits for the route list as well as the saved default.
+- **Why:** a switch drops every cached read, so the menu remounts only once the org list is read again; on a busy machine that took longer than 3 s and the button never got focus. Module variables also carried a half-spent debt from one rendered app into the next.
+- **Trade-off:** if a switch never remounts the menu, the debt stays until the next placement of the button, which then takes focus once.

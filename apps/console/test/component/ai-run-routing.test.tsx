@@ -124,6 +124,30 @@ describe('REQ-416: routes for runs in Admin > AI', () => {
     ]);
   });
 
+  it('REQ-416: the route select waits for the route list instead of offering only No default', async () => {
+    let release = (): void => undefined;
+    const listed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    open({
+      'GET /ai/routes': async () => {
+        await listed;
+        return json(200, [route('fast'), route('smart'), route('old', true)]);
+      },
+    });
+    const runs = await section();
+    const card = within(await runs.findByRole('form', { name: 'Default route for new AI steps' }));
+    expect(card.queryByRole('combobox', { name: 'Route' })).not.toBeInTheDocument();
+    expect(card.queryByRole('button', { name: 'Save default route' })).not.toBeInTheDocument();
+    release();
+    const select = await card.findByRole('combobox', { name: 'Route' });
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['No default', 'fast', 'smart']);
+  });
+
   it('REQ-416: a stale version shows the refusal and reloads the default route', async () => {
     const user = userEvent.setup();
     let reads = 0;

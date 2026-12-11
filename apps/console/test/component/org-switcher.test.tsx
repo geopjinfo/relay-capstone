@@ -3,7 +3,7 @@ import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { MyOrgs } from '@relay/contract';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderSignedIn } from '../support/render.js';
@@ -13,6 +13,7 @@ import { cacheWorkspace } from '../../src/app/query-client.js';
 
 afterEach(() => {
   clearFreshSignIn();
+  vi.useRealTimers();
 });
 
 const MY_ORGS: MyOrgs = {
@@ -258,6 +259,40 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
       expect(workspaceOf(view.calls, '/runs')).toBe('ws_9');
     });
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('REQ-731: a pick from the org picker still focuses the menu when the re-read is slow', async () => {
+    const user = userEvent.setup();
+    markFreshSignIn(true);
+    let picked = false;
+    let held = 0;
+    let release = (): void => undefined;
+    const reread = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    open({
+      'GET /me/orgs': async () => {
+        if (picked) {
+          held += 1;
+          await reread;
+        }
+        return json(200, MY_ORGS);
+      },
+    });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Choose an organization' });
+    await user.click(within(dialog).getByRole('radio', { name: /Ada \(personal\)/ }));
+    picked = true;
+    await user.click(within(dialog).getByRole('button', { name: 'Open' }));
+    await waitFor(() => {
+      expect(held).toBeGreaterThan(0);
+    });
+    // A busy run can take seconds to re-read the list; the hand-over must not run out meanwhile.
+    vi.setSystemTime(Date.now() + 10_000);
+    release();
+    const moved = await switcher(/Ada \/ Main/);
+    await waitFor(() => {
+      expect(moved).toHaveFocus();
+    });
   });
 
   it('REQ-731: keeping the last used org, or cancelling, stays where the console opened', async () => {
