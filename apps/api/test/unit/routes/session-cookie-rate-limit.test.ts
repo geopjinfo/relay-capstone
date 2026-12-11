@@ -14,7 +14,12 @@ import {
 const minted = mintSessionToken();
 const cookie = sessionCookie(minted.token, 60).split(';')[0] ?? '';
 
-function harness(opts: { limiter: boolean; verdict?: RateVerdict; known?: boolean }) {
+function harness(opts: {
+  limiter: boolean;
+  verdict?: RateVerdict;
+  known?: boolean;
+  lookupFails?: boolean;
+}) {
   const finds: string[] = [];
   const checks: [RateScope, string][] = [];
   const events: string[] = [];
@@ -37,6 +42,7 @@ function harness(opts: { limiter: boolean; verdict?: RateVerdict; known?: boolea
         find(hash) {
           // The tenant it runs in is the one the session's lifetimes are read in.
           finds.push(currentWorkspaceId());
+          if (opts.lookupFails === true) return Promise.reject(new Error('session store down'));
           const known = (opts.known ?? true) && hash.equals(minted.tokenSha256);
           return Promise.resolve(known ? { sessionId: 'ses_1', userId: 'usr_1' } : null);
         },
@@ -73,23 +79,41 @@ describe('sessionCookieRateLimit (REQ-787)', () => {
     expect(h.events).toEqual(['rate_limited:session']);
   });
 
-  it('REQ-787: no cookie, an unknown session, single mode or no limiter count nothing', async () => {
+  it('REQ-787: a request without a cookie is not looked up or counted', async () => {
     setTenancyMode('multi');
-    const bare = harness({ limiter: true });
-    expect((await bare.app.inject({ url: '/me/orgs' })).statusCode).toBe(200);
-    expect(bare.finds).toEqual([]);
-    const unknown = harness({ limiter: true, known: false });
-    expect((await unknown.app.inject({ url: '/me/orgs', headers: { cookie } })).statusCode).toBe(
-      200,
-    );
-    expect(unknown.checks).toEqual([]);
-    const off = harness({ limiter: false });
-    await off.app.inject({ url: '/me/orgs', headers: { cookie } });
-    expect(off.finds).toEqual([]);
+    const h = harness({ limiter: true });
+    expect((await h.app.inject({ url: '/me/orgs' })).statusCode).toBe(200);
+    expect(h.finds).toEqual([]);
+    expect(h.checks).toEqual([]);
+  });
+
+  it('REQ-787: a cookie that finds no session is left to the controller and not counted', async () => {
+    setTenancyMode('multi');
+    const h = harness({ limiter: true, known: false });
+    expect((await h.app.inject({ url: '/me/orgs', headers: { cookie } })).statusCode).toBe(200);
+    expect(h.checks).toEqual([]);
+  });
+
+  it('REQ-787: with rate limits off nothing is looked up', async () => {
+    setTenancyMode('multi');
+    const h = harness({ limiter: false });
+    await h.app.inject({ url: '/me/orgs', headers: { cookie } });
+    expect(h.finds).toEqual([]);
+  });
+
+  it('REQ-787: single mode is not counted', async () => {
     setTenancyMode('single');
-    const single = harness({ limiter: true });
-    await single.app.inject({ url: '/me/orgs', headers: { cookie } });
-    expect(single.finds).toEqual([]);
-    expect(single.checks).toEqual([]);
+    const h = harness({ limiter: true });
+    await h.app.inject({ url: '/me/orgs', headers: { cookie } });
+    expect(h.finds).toEqual([]);
+    expect(h.checks).toEqual([]);
+  });
+
+  it('REQ-787: a failed session lookup fails the request closed, as sessionAuth does', async () => {
+    setTenancyMode('multi');
+    const h = harness({ limiter: true, lookupFails: true });
+    const res = await h.app.inject({ url: '/me/orgs', headers: { cookie } });
+    expect(res.statusCode).toBe(500);
+    expect(h.checks).toEqual([]);
   });
 });
