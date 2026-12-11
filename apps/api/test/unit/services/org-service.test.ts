@@ -192,6 +192,42 @@ describe('org service (REQ-730, REQ-731)', () => {
     expect(multi.calls.filter(([name]) => name === 'createOrg')).toHaveLength(1);
   });
 
+  it('REQ-734: only an owner can clear the personal flag, and an already-team no-op is refused', async () => {
+    const owner: OrgAccess = {
+      orgId: 'org_a',
+      slug: 'acme',
+      name: 'A',
+      role: 'owner',
+      personal: true,
+    };
+    const owned = repo({ access: owner });
+    const madeTeam = await createOrgService({
+      orgs: owned.orgs,
+      multi: () => true,
+      newId,
+    }).updateOrg(ANA, 'acme', { personal: false });
+    expect(madeTeam.ok).toBe(true);
+
+    const admin = repo({ access: { ...owner, role: 'admin' } });
+    const refused = await createOrgService({
+      orgs: admin.orgs,
+      multi: () => true,
+      newId,
+    }).updateOrg(ANA, 'acme', { personal: false });
+    expect(refused.ok ? null : refused.error.code).toBe('forbidden');
+
+    const team = repo({ access: { ...owner, personal: false } });
+    const noOp = await createOrgService({
+      orgs: team.orgs,
+      multi: () => true,
+      newId,
+    }).updateOrg(ANA, 'acme', { personal: false });
+    expect(noOp.ok ? null : noOp.error).toMatchObject({
+      code: 'invalid_request',
+      message: 'change at least one field',
+    });
+  });
+
   it("REQ-730: a workspace change needs an org admin; a missing workspace and a stranger's org read as missing", async () => {
     const admin: OrgAccess = {
       orgId: 'org_a',

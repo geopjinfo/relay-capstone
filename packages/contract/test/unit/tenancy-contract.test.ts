@@ -195,6 +195,12 @@ describe('v3 org contract', () => {
     expect(OrgUpdate.safeParse({ archived: true }).success).toBe(false);
   });
 
+  it('REQ-734: the org update accepts personal false only', () => {
+    expect(OrgUpdate.safeParse({ personal: false }).success).toBe(true);
+    expect(OrgUpdate.safeParse({ name: 'Acme EU', personal: false }).success).toBe(true);
+    expect(OrgUpdate.safeParse({ personal: true }).success).toBe(false);
+  });
+
   it('REQ-731: the switcher lists orgs with their workspaces and the last used pair', () => {
     const parsed = MyOrgs.parse({
       orgs: [

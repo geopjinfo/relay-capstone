@@ -38,6 +38,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Evals confusion matrices now fade non-zero counts in largest first, while zero cells and reduced-motion views show at once (REQ-283, D-2383).
 
 ### Added
+- Personal org to team (REQ-734, D-2501): `PATCH /orgs/{slug}` takes `personal: false` from the owner, with or without a new name and address, and an org's first invite clears the flag too, audited as `org_made_team`. Admin > Organization members shows a personal org's owner a Make this a team card before the invite form. Migration 0201 replaces `relay_update_org` and `relay_create_org_invite`.
 - Export my data (REQ-726, D-2407): `POST /account/export` builds a JSON file of the signed-in person's account, sign-ins, memberships, key metadata, sessions and approval decisions, kept 7 days and at most one an hour, and emails a notice in multi mode; `GET /account/exports` lists them and `GET /account/exports/{id}` downloads one. Migration 0200 adds `account_exports`.
 - The account menu shows who is signed in, lets you pick System, Light or Dark in place, and gives Account, Appearance and Sign out icons, like the app preview (REQ-241, D-2365).
 - Prompt capture in the console (REQ-424, D-2472): owners and admins can turn prompt capture on (after a confirm) or off on the AI request log and choose 7, 14 or 30 days. Each call row gets Show prompt, which reads that call's stored text on click and is audited by the api.

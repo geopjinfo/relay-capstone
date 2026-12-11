@@ -233,6 +233,14 @@ export async function createOrg(client: ApiClient, body: SpaceCreate): Promise<v
   await client.request('/orgs', { method: 'POST', body });
 }
 
+export async function makeOrgTeam(
+  client: ApiClient,
+  orgSlug: string,
+  body: SpaceCreate,
+): Promise<void> {
+  await client.request(orgPath(orgSlug), { method: 'PATCH', body: { ...body, personal: false } });
+}
+
 export async function renameWorkspace(
   client: ApiClient,
   orgSlug: string,
