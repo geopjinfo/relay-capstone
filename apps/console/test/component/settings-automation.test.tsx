@@ -126,6 +126,29 @@ async function checkConfirmation(
   await user.keyboard('{Enter}');
 }
 
+it('REQ-437: Secrets uses a preview table and write-only callout', async () => {
+  renderSignedIn({
+    hash: '#/settings/secrets',
+    routes: {
+      'GET /secrets': () =>
+        json(200, {
+          secrets: [{ name: 'DEPLOY', current_version: 1, versions: 2, updated_at: DATE }],
+        }),
+    },
+  });
+  const list = await screen.findByRole('region', { name: 'Secrets table' });
+  expect(within(list).getByRole('columnheader', { name: 'Value' })).toBeInTheDocument();
+  expect(within(list).getByText('DEPLOY')).toHaveClass('font-mono');
+  expect(within(list).getByText('•••• write-only')).toHaveClass('font-mono');
+  expect(screen.getByText(/Values can be replaced but never read back/)).toBeInTheDocument();
+  const save = screen.getByRole('button', { name: 'Save secret version' });
+  const createPanel = save.closest('[data-panel]');
+  expect(createPanel).not.toBeNull();
+  expect(
+    within(createPanel as HTMLElement).getByRole('heading', { name: 'Create a secret' }),
+  ).toBeInTheDocument();
+});
+
 it.each(['light', 'dark'])(
   'REQ-252: Secrets writes and revokes versions by keyboard in %s',
   async (color) => {
@@ -195,6 +218,26 @@ it.each(['light', 'dark'])(
   },
 );
 
+it('REQ-437: Inbound webhooks shows a preview callout and trigger table', async () => {
+  renderSignedIn({
+    hash: '#/settings/inbound-webhooks',
+    routes: {
+      'GET /catalog/workflows?limit=50': () =>
+        json(200, {
+          workflows: [{ ...PUBLISHED, trigger: { type: 'webhook', path: '/hooks/nightly' } }],
+          next_cursor: null,
+        }),
+    },
+  });
+  expect(await screen.findByText(/Publish a workflow with a webhook trigger/)).toBeInTheDocument();
+  const list = screen.getByRole('region', { name: 'Inbound table' });
+  expect(within(list).getByRole('columnheader', { name: 'Workflow' })).toBeInTheDocument();
+  expect(within(list).getByRole('columnheader', { name: 'Endpoint' })).toBeInTheDocument();
+  expect(
+    within(list).getByText(new URL('/hooks/nightly', window.location.origin).href),
+  ).toHaveClass('font-mono');
+});
+
 it.each(['light', 'dark'])(
   'REQ-252: Inbound webhooks copies the serving URL by keyboard in %s',
   async (color) => {
@@ -224,6 +267,24 @@ it.each(['light', 'dark'])(
     expect(calls.some((call) => call.path.startsWith('/hooks/'))).toBe(false);
   },
 );
+
+it('REQ-437: Outbound webhooks uses create and list panels', async () => {
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: { 'GET /webhooks': () => json(200, { webhooks: [WEBHOOK] }) },
+  });
+  const create = await screen.findByRole('form', { name: 'Create webhook' });
+  const createPanel = create.closest('[data-panel]');
+  expect(createPanel).not.toBeNull();
+  expect(
+    within(createPanel as HTMLElement).getByRole('heading', { name: 'Create webhook endpoint' }),
+  ).toBeInTheDocument();
+  const list = screen.getByRole('region', { name: 'Outbound table' });
+  expect(within(list).getByRole('columnheader', { name: 'Endpoint' })).toBeInTheDocument();
+  expect(within(list).getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
+  expect(within(list).getByText(WEBHOOK.url)).toHaveClass('font-mono');
+  expect(within(list).getByText('Enabled')).toBeInTheDocument();
+});
 
 it.each(['light', 'dark'])(
   'REQ-252: Outbound webhooks copies a rotated secret once and redelivers in %s',
@@ -282,6 +343,23 @@ it.each(['light', 'dark'])(
     );
   },
 );
+
+it('REQ-437: Schedules uses a preview table with cron and state chips', async () => {
+  renderSignedIn({
+    hash: '#/settings/schedules',
+    routes: {
+      'GET /catalog/workflows?limit=50': () =>
+        json(200, { workflows: [PUBLISHED], next_cursor: null }),
+      'GET /workflows/nightly/schedule': () => json(200, SCHEDULE),
+    },
+  });
+  const list = await screen.findByRole('region', { name: 'Schedules table' });
+  expect(within(list).getByRole('columnheader', { name: 'Workflow' })).toBeInTheDocument();
+  expect(within(list).getByRole('columnheader', { name: 'When' })).toBeInTheDocument();
+  expect(await within(list).findByText(SCHEDULE.cron)).toHaveClass('font-mono');
+  expect(within(list).getByText('Active')).toBeInTheDocument();
+  expect(within(list).getByRole('button', { name: 'Pause schedule' })).toBeInTheDocument();
+});
 
 it.each(['light', 'dark'])(
   'REQ-252: Schedules reads, pauses and resumes by keyboard in %s',
@@ -513,7 +591,7 @@ it('REQ-252: Outbound webhooks validates creation and edits, disables and enable
   await user.clear(description);
   await user.type(description, 'Updated receiver');
   await user.click(edit.getByRole('button', { name: 'Save webhook' }));
-  expect(await screen.findByRole('heading', { name: 'Updated receiver' })).toBeInTheDocument();
+  expect(await screen.findByText('Updated receiver')).toBeInTheDocument();
   expect(calls.find(({ method }) => method === 'PATCH')?.body).toContain(
     '"description":"Updated receiver"',
   );
@@ -686,9 +764,12 @@ it('REQ-440: a channel shows its kind, keeps its kind on edit and sends a test m
         json(202, { ...DELIVERY, event_type: 'notification.test', state: 'pending', attempts: 0 }),
     },
   });
-  const channel = (await screen.findByText('Teams channel')).closest('li');
-  const disabled = screen.getByText('Signed webhook').closest('li');
-  if (channel === null || disabled === null) throw new Error('missing rows');
+  const channel = (await screen.findByText(/Teams channel/)).closest('tr');
+  const disabled = screen
+    .getAllByText(/Signed webhook/)
+    .map((match) => match.closest('tr'))
+    .find((row): row is HTMLTableRowElement => row !== null);
+  if (channel === null || disabled === undefined) throw new Error('missing rows');
   expect(within(disabled).queryByRole('button', { name: 'Send test' })).toBeNull();
   await user.click(within(channel).getByRole('button', { name: 'Edit webhook' }));
   const edit = within(screen.getByRole('form', { name: 'Edit webhook' }));
@@ -706,7 +787,7 @@ it('REQ-440: a channel shows its kind, keeps its kind on edit and sends a test m
   const queued = 'Test message queued. Check the deliveries in a few seconds.';
   const live = document.querySelector('[aria-live="polite"]');
   await user.click(within(channel).getByRole('button', { name: 'Send test' }));
-  expect(await within(channel).findByText(queued)).toBeInTheDocument();
+  expect(await screen.findByText(queued, { selector: 'td' })).toBeInTheDocument();
   await waitFor(() => {
     expect(live?.textContent).toBe(queued);
   });
@@ -739,11 +820,11 @@ it('REQ-440: the queued note goes once Undo disables the endpoint', async () => 
   });
   await user.click(await screen.findByRole('button', { name: 'Enable webhook' }));
   await user.click(await screen.findByRole('button', { name: 'Send test' }));
-  expect(await screen.findByText(/^Test message queued/, { selector: 'li p' })).toBeVisible();
+  expect(await screen.findByText(/^Test message queued/, { selector: 'td' })).toBeVisible();
   const notices = within(screen.getByRole('region', { name: 'Notifications' }));
   await user.click(notices.getByRole('button', { name: 'Undo' }));
   expect(await screen.findByRole('button', { name: 'Enable webhook' })).toBeInTheDocument();
-  expect(screen.queryByText(/^Test message queued/, { selector: 'li p' })).toBeNull();
+  expect(screen.queryByText(/^Test message queued/, { selector: 'td' })).toBeNull();
 });
 
 it('REQ-440: a refused test send is shown and the row is read again', async () => {
@@ -1210,7 +1291,7 @@ it('REQ-252: a catalog of webhook workflows shows no published schedules', async
     },
   });
   expect(await screen.findByText('No published schedules yet.')).toBeInTheDocument();
-  expect(screen.queryByLabelText('Scheduled workflow')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /schedule/i })).not.toBeInTheDocument();
 });
 
 it('REQ-252: switching schedules shows missing details and preserves a schedule after a pause conflict', async () => {
@@ -1230,11 +1311,12 @@ it('REQ-252: switching schedules shows missing details and preserves a schedule 
       'POST /workflows/nightly/schedule/pause': () => pauseResponse.promise,
     },
   });
-  const selector = await screen.findByLabelText('Scheduled workflow');
-  await user.selectOptions(selector, 'weekly');
   expect(await screen.findByText(/^This schedule is unavailable/)).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Pause schedule' })).not.toBeInTheDocument();
-  await user.selectOptions(selector, 'nightly');
+  const weeklyRow = screen.getByText('Weekly deploy').closest('tr');
+  if (weeklyRow === null) throw new Error('missing weekly row');
+  expect(
+    within(weeklyRow).queryByRole('button', { name: 'Pause schedule' }),
+  ).not.toBeInTheDocument();
   const pause = await screen.findByRole('button', { name: 'Pause schedule' });
   expect(screen.getByText('Allow overlapping runs')).toBeInTheDocument();
   expect(screen.getByText('Skip missed runs')).toBeInTheDocument();
@@ -1845,7 +1927,7 @@ it('REQ-463: an email channel shows its address and edits it without the mailto 
       'PATCH /webhooks/whk_1': () => json(200, { ...email, url: 'mailto:oncall@example.com' }),
     },
   });
-  const row = (await screen.findByText('Email channel')).closest('li');
+  const row = (await screen.findByText(/Email channel/)).closest('tr');
   if (row === null) throw new Error('missing row');
   expect(within(row).getByText('mailto:ops@example.com')).toBeInTheDocument();
   await user.click(within(row).getByRole('button', { name: 'Edit webhook' }));

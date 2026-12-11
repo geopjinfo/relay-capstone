@@ -8042,3 +8042,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 ## D-2483 Workspace settings sections take the app preview's panels
 
 Limits, sign-in and security, features, system health, data retention, organization and projects now use Panel like the rest of the ported console. Each setting stays an article with its own heading (h3 inside the panel) so the per-setting labels and tests keep working; boot settings stay a separate read-only panel because they cannot be changed from the console. Features is one framed list rather than a panel per feature, since the page has dozens of rows and a bar per row would double its height.
+
+## D-2482 Admin automation sections take the app preview's panels
+
+API keys, secrets, inbound webhooks, outbound webhooks and schedules list their items as flush table panels, with create forms in their own panels, one-time credentials in strong bordered blocks and the write-only and inbound notes as callouts. Expanded outbound delivery and edit details reuse their existing views inside the row, so labels and flows stay the same.
+
+Schedules list every published schedule in one table, as the preview does, instead of a workflow picker. That reads each scheduled workflow's schedule (one GET per row, at most the 50 workflows the catalog page returns), which is fine for a workspace's handful of schedules; a list endpoint for schedules would replace it if that grows.
