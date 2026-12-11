@@ -605,10 +605,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     attempt: number,
     settings: AiBudgetHolds,
     scope: HoldScope,
+    routed: boolean,
   ): Promise<StepResult | null> {
     const req = attemptHold(holdInput(planned), settings, lease.leaseMs, {
       stepSeq: planned.stepSeq,
       attempt,
+      routed,
     });
     const res = await ctx.exclusive(() =>
       uow.transaction(async (repos) => {
@@ -1244,7 +1246,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       planned.result === undefined
     ) {
       // A routed node ignores its per-node model, as the executor does (D-1643): its hold is
-      // priced at AI_MODEL until holds can price a route's steps (#594).
+      // priced at the dearest priced model, never below AI_MODEL (#594, D-2673).
       const choice =
         routeOf(p.run, planned) === undefined
           ? modelFor(
@@ -1271,6 +1273,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
               attempt,
               { ...holdSettings, model: choice.model },
               { budgets: deps.aiBudgets !== undefined, plan: planHold },
+              routeOf(p.run, planned) !== undefined,
             );
       if (refused !== null) return commitResult(lease, ctx, p, planned, refused, attempt, null);
     }

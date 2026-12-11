@@ -5,11 +5,13 @@ import type { Database } from '../schema/tables.js';
 import type { AiBudgetScope } from './ai-budget-repository.js';
 import { leaseHeld, requireLease } from './lease-guard.js';
 
-/** What one ai step attempt can spend at most, in tokens, priced at the model it asks for. */
+/** What one ai step attempt can spend at most, in tokens, priced at the model it can reach. */
 export interface HoldRequest {
   readonly stepSeq: number;
   readonly attempt: number;
   readonly model: string;
+  /** Routed: the route can send the call to any model, so it is priced at the dearest (#594). */
+  readonly routed: boolean;
   readonly promptTokens: number;
   readonly completionTokens: number;
   /** How long the hold counts if nothing drops it: a crash or a lost lease. */
@@ -137,15 +139,7 @@ export function createAiBudgetHoldRepository(db: Kysely<Database>): AiBudgetHold
                  coalesce(sum(hold_micros) FILTER (WHERE workflow_id = ${wf}), 0) AS wf,
                  coalesce(sum(hold_micros) FILTER (WHERE run_id = ${lease.runId}), 0) AS run
           FROM others
-        ), price AS (
-          SELECT ceil((${req.promptTokens}::numeric * input_per_million_micros
-                       + ${req.completionTokens}::numeric * output_per_million_micros) / 1000000
-                 )::bigint AS micros
-          FROM ai_prices
-          WHERE model = ${req.model} AND effective_from <= now()
-          ORDER BY effective_from DESC
-          LIMIT 1
-        )
+        ), price AS (${priceQuery(req)})
         SELECT b.scope, b.workflow_id, b.limit_micros::text,
           (CASE b.scope WHEN 'workspace' THEN s.ws WHEN 'workflow' THEN s.wf ELSE s.run END)::text
             AS spent,
@@ -199,16 +193,29 @@ export function createAiBudgetHoldRepository(db: Kysely<Database>): AiBudgetHold
   };
 }
 
-/** The attempt's price at its model in force; a model with no price holds nothing. */
+/**
+ * The attempt's price in force, as one `micros` row: at its own model, or when routed at the
+ * dearest model priced now, its own included (D-2673). No row when nothing is priced.
+ */
+function priceQuery(req: HoldRequest) {
+  return sql<{ micros: string }>`
+    SELECT ceil((${req.promptTokens}::numeric * p.input_per_million_micros
+                 + ${req.completionTokens}::numeric * p.output_per_million_micros) / 1000000
+           )::bigint AS micros
+    FROM (
+      SELECT DISTINCT ON (model) input_per_million_micros, output_per_million_micros
+      FROM ai_prices
+      WHERE (${req.routed}::boolean OR model = ${req.model}) AND effective_from <= now()
+      ORDER BY model, effective_from DESC
+    ) p
+    ORDER BY micros DESC
+    LIMIT 1`;
+}
+
+/** The attempt's price at the model it can reach; a model with no price holds nothing. */
 async function priceOf(db: Kysely<Database>, req: HoldRequest): Promise<string> {
   const res = await sql<{ micros: string }>`
-    SELECT ceil((${req.promptTokens}::numeric * input_per_million_micros
-                 + ${req.completionTokens}::numeric * output_per_million_micros) / 1000000
-           )::bigint::text AS micros
-    FROM ai_prices
-    WHERE model = ${req.model} AND effective_from <= now()
-    ORDER BY effective_from DESC
-    LIMIT 1`.execute(db);
+    SELECT micros::text AS micros FROM (${priceQuery(req)}) price`.execute(db);
   return res.rows[0]?.micros ?? '0';
 }
 

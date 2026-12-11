@@ -482,13 +482,12 @@ describe('routed ai steps (REQ-416 part three)', () => {
     });
   });
 
-  it('REQ-416: with per-node models on, a routed node calls its route and an unrouted node its pinned model, each held at what it calls', async () => {
+  it('REQ-416: with per-node models on, a routed node calls its route and an unrouted node its pinned model, each held within budget', async () => {
     await storeRunKey(1);
     await db.pool.query(
       `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
        VALUES ('alpha-small', now() - interval '1 day', 1000000, 1000000, 'test'),
-              ('node-model-b', now() - interval '1 day', 1000000, 1000000, 'test'),
-              ('route-pricey', now() - interval '1 day', 1000000000, 1000000000, 'test')
+              ('node-model-b', now() - interval '1 day', 1000000, 1000000, 'test')
        ON CONFLICT DO NOTHING`,
     );
     await db.pool.query(
@@ -500,8 +499,8 @@ describe('routed ai steps (REQ-416 part three)', () => {
       const def: WorkflowDefinition = { ...routed(), id: `wf_routed_models_${String(seq)}` };
       const both: WorkflowDefinition = { ...def, ai_routes: { first: 'smart' } };
       const nodeModels: NodeModels = {
-        // The routed node's own model is allowed but too pricey for the budget, so the run
-        // getting through shows its hold isn't priced at that model (D-1643).
+        // The routed node's own model is pinned but never called (D-1643). It has no price row:
+        // a routed hold is priced at the dearest priced model (D-2673), tested on its own below.
         byNode: new Map([
           [nodeModelKey(both.id, 'first'), 'route-pricey'],
           [nodeModelKey(both.id, 'second'), 'node-model-b'],
@@ -541,7 +540,7 @@ describe('routed ai steps (REQ-416 part three)', () => {
     }
   });
 
-  it('REQ-416: a routed node is still held at AI_MODEL, so a budget below that hold stops it before any call', async () => {
+  it('REQ-416, REQ-417: a routed node is held at least at AI_MODEL, so a budget below that hold stops it before any call', async () => {
     await storeRunKey(1);
     await db.pool.query(
       `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
@@ -578,6 +577,57 @@ describe('routed ai steps (REQ-416 part three)', () => {
     } finally {
       await db.pool.query('DELETE FROM ai_budgets');
       await db.pool.query('DELETE FROM ai_budget_holds');
+    }
+  });
+
+  it('REQ-416, REQ-417: a routed node is held at the dearest priced model, so a budget that fits AI_MODEL but not that stops it', async () => {
+    await storeRunKey(1);
+    await db.pool.query(
+      `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
+       VALUES ('alpha-small', now() - interval '1 day', 1000000, 1000000, 'test')
+       ON CONFLICT DO NOTHING`,
+    );
+    seq += 1;
+    const both: WorkflowDefinition = {
+      ...routed(),
+      id: `wf_routed_dearest_${String(seq)}`,
+      ai_routes: { first: 'smart' },
+    };
+    // An alpha-small attempt holds a few thousand micros at most; at route-dearest's price it is
+    // a thousand times that, so only a hold priced at the dearest model is refused.
+    await db.pool.query(
+      `INSERT INTO ai_budgets (workspace_id, scope, workflow_id, limit_micros)
+       VALUES ('ws_default', 'workflow', $1, 100000)`,
+      [both.id],
+    );
+    const budgets = { aiBudgets: { model: 'alpha-small', maxTokens: 256, timeoutMs: 15_000 } };
+    try {
+      // With nothing priced above AI_MODEL, the routed node's hold fits as it did before.
+      const before = new Gateway('2');
+      const fits = await trigger(both);
+      await service(before, undefined, true, budgets).runHandler(await claim(fits), ctx());
+      expect((await runOf(fits))?.status).toBe('succeeded');
+
+      await db.pool.query(
+        `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
+         VALUES ('route-dearest', now() - interval '1 day', 1000000000, 1000000000, 'test')`,
+      );
+      const gateway = new Gateway('2');
+      const runId = await trigger(both);
+      await service(gateway, undefined, true, budgets).runHandler(await claim(runId), ctx());
+      expect(gateway.requests).toEqual([]);
+      const run = await db.pool.query<{ status: string; error: unknown }>(
+        'SELECT status, error FROM runs WHERE id = $1',
+        [runId],
+      );
+      expect(run.rows[0]).toMatchObject({
+        status: 'failed',
+        error: { code: 'ai_budget_exceeded', node_id: 'first' },
+      });
+    } finally {
+      await db.pool.query('DELETE FROM ai_budgets');
+      await db.pool.query('DELETE FROM ai_budget_holds');
+      await db.pool.query(`DELETE FROM ai_prices WHERE model = 'route-dearest'`);
     }
   });
 });

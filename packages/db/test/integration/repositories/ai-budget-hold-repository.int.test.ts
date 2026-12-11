@@ -67,6 +67,7 @@ const req = (over: Partial<HoldRequest> = {}): HoldRequest => ({
   stepSeq: 1,
   attempt: 1,
   model: 'hold-model',
+  routed: false,
   promptTokens: 300,
   completionTokens: 200,
   ttlMs: 60_000,
@@ -133,6 +134,53 @@ describe('ai budget hold repository', () => {
       heldMicros: '250',
       holdMicros: '500',
     });
+  });
+
+  it('REQ-416, REQ-417: a routed attempt holds at the dearest model priced now, an unrouted one at its own', async () => {
+    // The dearest price in force: a later price replaces an earlier one, and one not yet in force
+    // doesn't count.
+    await db.pool.query(
+      `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
+       VALUES ('dear-model', now() - interval '1 day', 3000000, 5000000, 'test'),
+              ('dear-model', now() + interval '1 day', 90000000, 90000000, 'test'),
+              ('was-dearer', now() - interval '2 days', 40000000, 40000000, 'test'),
+              ('was-dearer', now() - interval '1 day', 0, 0, 'test')`,
+    );
+    await budget('workspace', '', 1_000);
+    const lease = await claimed();
+    expect((await hold(lease)).outcome).toEqual({ kind: 'held', holdMicros: '500' });
+    // 300 prompt tokens at $3 and 200 completion tokens at $5 a million.
+    expect((await hold(lease, req({ routed: true }))).outcome).toMatchObject({
+      kind: 'exceeded',
+      scope: 'workspace',
+      holdMicros: '1900',
+    });
+    await db.pool.query('DELETE FROM ai_budgets');
+    await budget('workspace', '', 2_000);
+    expect((await hold(lease, req({ routed: true }))).outcome).toEqual({
+      kind: 'held',
+      holdMicros: '1900',
+    });
+    expect(await holds()).toEqual([{ run_id: lease.runId, hold_micros: '1900' }]);
+  });
+
+  it('REQ-416, REQ-417: a routed attempt never holds less than its own model', async () => {
+    await db.pool.query(
+      `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
+       VALUES ('top-model', now() - interval '1 day', 10000000, 10000000, 'test')`,
+    );
+    try {
+      await budget('workspace', '', 10_000);
+      const lease = await claimed();
+      const own = req({ model: 'top-model' });
+      expect((await hold(lease, own)).outcome).toEqual({ kind: 'held', holdMicros: '5000' });
+      expect((await hold(lease, { ...own, routed: true })).outcome).toEqual({
+        kind: 'held',
+        holdMicros: '5000',
+      });
+    } finally {
+      await db.pool.query(`DELETE FROM ai_prices WHERE model = 'top-model'`);
+    }
   });
 
   it('REQ-417: a retry of the same attempt replaces its own hold instead of counting it twice', async () => {
