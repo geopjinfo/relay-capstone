@@ -18,6 +18,7 @@ import { Meter } from '../../components/meter.js';
 import { Panel } from '../../components/panel.js';
 import { Time } from '../../components/time.js';
 import { Avatar } from '../../components/user-menu.js';
+import { SETTINGS_CARD } from '../settings-controls.js';
 import {
   currentOrgSlug,
   useActiveWorkspace,
