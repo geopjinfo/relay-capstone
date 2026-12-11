@@ -8639,6 +8639,13 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Why:** 10 is enough to spot a typo against the keys an author usually maps, and the warning stays one line in the builder's issue list. The no-mapping warning is a true finding, not a false positive.
 - **Trade-off:** an author with a long mapping sees only part of it in the warning and reads the rest from the step itself.
 
+## D-2738 The #1284 follow-ups are tests only, and the lint has one CHANGELOG line
+- **Date:** 2026-12-12
+- **Context:** REQ-465, #1271. The reviews of #1284 asked for the key-list cap at 9, 10 and 11 keys, the mapped and no-mapping reads through the validate route, and the decimal parity test on the builder's real size-cap field; the lint was listed under both Added and Changed in [Unreleased].
+- **Decision:** each is a new or reworked test and none found a defect, so `lint-definition.ts` is unchanged. The parity test builds the field with `withHttpRequestExtras`, `formFields` and `withHttpRequestChecks`, as `step-form.tsx` does, rather than adding a helper to the console. The connections-on api cases share one harness. The lint keeps its Added line, which now carries the 10-key cap; the stale Changed copy and the tests-only Changed line go, replaced by one line for these tests.
+- **Why:** these tests protect behaviour that already works, so no product code needed to change. Calling the same three functions the form uses covers a change to the field's kind or check without a new export.
+- **Trade-off:** if `step-form.tsx` stops building its fields from those three functions, the parity test no longer follows it; the component test still covers the drawn field for `1.5` and non-numbers.
+
 ## D-2726 The last pure helpers leave the api's services folder
 - **Date:** 2026-12-11
 - **Context:** D-2628 left `account-email-templates`, `recovery-plan` and `workspace-key` in `apps/api/src/services/` until the open PRs editing them landed; they have. The backend audit follow-up list asked for them and any other pure helper the services-naming list still counts.

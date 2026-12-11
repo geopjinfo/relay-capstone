@@ -4,13 +4,18 @@ import '../support/react-flow.js';
 import '../support/builder-chunk.js';
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { WorkflowDefinition, type CatalogNode } from '@relay/contract';
 import { json } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
 import { renderSignedIn } from '../support/render.js';
 
 const WF = 'wf_support_triage';
+
+// The JSON view is a remembered preference; clearing it keeps each test starting on the form.
+afterEach(() => {
+  window.localStorage.removeItem('relay.builder.json_view');
+});
 
 // The pack's http_request as the catalog lists it: none of the production-only params.
 const HTTP: CatalogNode = {
@@ -95,8 +100,7 @@ async function definitionParams(user: ReturnType<typeof userEvent.setup>) {
   const toggle = within(screen.getByRole('toolbar', { name: 'Edit' })).getByRole('button', {
     name: 'JSON',
   });
-  // The JSON view is a remembered preference, so an earlier test may have left it open.
-  if (toggle.getAttribute('aria-pressed') !== 'true') await user.click(toggle);
+  await user.click(toggle);
   const box = screen.getByRole('textbox', { name: 'Definition JSON' });
   const { nodes } = WorkflowDefinition.parse(
     JSON.parse(box instanceof HTMLTextAreaElement ? box.value : ''),
