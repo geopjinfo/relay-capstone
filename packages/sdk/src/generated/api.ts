@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 83a9ef51b60127df7aa4d73f8e8edce3a5ee135c67a4bd16bbac80f2541f404b, body 31f8305bbafeb852e32a34a7665a907090bb926814b0c40391af2031a5743154.
+// Stamp: source 15ccb7d10a10470538370af656090316604d06b630e73241d56bc23fa70be8c1, body c781740895751a93056c9989fcf2b573f26187881d017a2722f14f8aa20548ac.
 
 export interface paths {
   '/account': {
@@ -39925,6 +39925,7 @@ export interface components {
       | 'sso_required'
       | 'already_member'
       | 'invite_limit_reached'
+      | 'verified_sign_in_not_configured'
       | 'template_limit_reached'
       | 'template_preview_stale'
       | 'template_needs_sample'
