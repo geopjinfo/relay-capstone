@@ -10,7 +10,9 @@ import {
   checkLimitations,
   checkLinks,
   checkTraceability,
+  checkVetted,
   docsCheck,
+  summarize,
   unreleased,
 } from '../../../scripts/docs-check.mjs';
 
@@ -40,6 +42,7 @@ describe('docs:check on this repo', () => {
     expect(docsCheck(repo, null)).toEqual({
       traceability: [],
       changelog: [],
+      vetted: [],
       links: [],
       limitations: [],
     });
@@ -163,6 +166,44 @@ describe('CHANGELOG', () => {
         '# Changelog\n\n## [Unreleased]\n\n### Added\n- new\n- old\n\n## [1.0.0]\n- first, fixed\n',
     });
     expect(checkChangelog(root, 'main')).toEqual([]);
+  });
+
+  it('REQ-577: a vetted doc edited since the base needs a new vetted date; logs and new files are exempt', () => {
+    const root = gitRepo();
+    const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args]);
+    git('checkout', '-q', 'main');
+    commit(root, {
+      'docs/guide.md': '<!-- doc: vetted 2026-12-01 -->\n# Guide\n',
+      'DECISIONS.md': '<!-- doc: vetted 2026-12-01 -->\n# Decisions\n',
+    });
+    git('checkout', '-q', '-B', 'feature/x');
+    commit(root, {
+      'docs/new.md': '<!-- doc: vetted 2026-12-01 -->\n# New\n',
+      'DECISIONS.md': '<!-- doc: vetted 2026-12-01 -->\n# Decisions\n- D-1\n',
+    });
+    expect(checkVetted(root, 'main')).toEqual([]);
+    commit(root, { 'docs/guide.md': '<!-- doc: vetted 2026-12-01 -->\n# Guide\nMore.\n' });
+    expect(checkVetted(root, 'main')).toEqual([
+      'docs/guide.md changed since main but is still vetted 2026-12-01',
+    ]);
+    commit(root, { 'docs/guide.md': '<!-- doc: vetted 2026-12-11 -->\n# Guide\nMore.\n' });
+    expect(checkVetted(root, 'main')).toEqual([]);
+  });
+
+  it('REQ-577: a stale vetted date is a note that passes, while any other problem fails', () => {
+    expect(summarize({ changelog: [], vetted: ['docs/a.md is stale'] })).toEqual({
+      lines: ['pass  changelog', 'note  vetted', '      docs/a.md is stale'],
+      failed: false,
+    });
+    expect(summarize({ links: ['x.md: dead link'], vetted: [] }).failed).toBe(true);
+  });
+
+  it('REQ-577: a base it cannot read is noted per file instead of crashing the check', () => {
+    const root = gitRepo();
+    commit(root, { 'docs/x.md': '<!-- doc: vetted 2026-12-01 -->\nchanged\n' });
+    expect(checkVetted(root, 'no-such-ref')).toEqual([
+      "can't diff against no-such-ref (128), so no vetted date was compared",
+    ]);
   });
 
   it('REQ-577: [Unreleased] runs to the next release heading, or the end of the file', () => {

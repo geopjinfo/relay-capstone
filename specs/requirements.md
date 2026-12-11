@@ -535,6 +535,7 @@ Criteria from SAD §13.1 (cross-cutting concerns). Entries still marked proposal
 
 ### REQ-068 Type-safety lint rules enforced (G, SAD §13.1.7, CODING_STANDARDS §4)
 - The ESLint config turns on typescript-eslint `strict-type-checked` plus the rules in CODING_STANDARDS §4 item 4 as errors, and bans `sql.raw` under `src/`.
+- Files under any `src/` export by name only: a default export, direct or re-exported, fails lint (CODING_STANDARDS §5).
 - `pnpm lint` fails on an explicit `any`, a non-null `!`, a `@ts-ignore`, an `as` cast other than `as const` without a disable comment, a floating promise and a non-exhaustive switch. CI runs `pnpm lint` on every PR.
 
 ### REQ-069 Readiness endpoint (G, SAD §13.1.6, §17)
@@ -740,6 +741,7 @@ Depends on REQ-208. Decision D-730.
 - Every relative link in the repo's Markdown (outside `pack/`) points at a file that exists, and an anchor into a Markdown file matches one of its headings as GitHub builds them.
 - Each README known limitation carries the v2 outcome and REQs from the plan's limitations table as `<!-- v2: <outcome>; REQ-... -->`. Once every REQ it names is done, the bullet must be revised for the production profile and the tag marked `; updated` (D-278).
 - `pnpm ci:local` runs it with its base; no Actions workflow changes.
+- A Markdown file with a vetted header that changed since the base carries a new vetted date; logs and generated pages (CHANGELOG, DECISIONS, EXPERIMENTS, the spec, traceability, proof) are exempt. Reported as a note, not a failure, until D-2644 turns it on.
 
 ### REQ-578 Wiki rebuild script (v2 Should, G0)
 - `pnpm wiki:build --out <dir>` writes every wiki page from main: README sections as pages, RUNBOOK, DEMO and the verification report whole, and an Architecture page that ends with a map of every SAD section. Home and the sidebar are generated.
@@ -754,7 +756,7 @@ Depends on REQ-208. Decision D-730.
 
 ### REQ-205 Close the fired triggers (v2 Must, G0)
 - `pnpm.onlyBuiltDependencies` in the root `package.json` allows install scripts for `esbuild` only, and `pnpm install --frozen-lockfile` still passes.
-- `pnpm ci:local` runs `req:coverage --strict`, so a Must Have with no test fails the gate.
+- `pnpm ci:local` runs `req:coverage --strict`, so a Must Have with no test fails the gate. It counts the graded Musts and every v2 and v3 Must, except a Must whose traceability row is `manual` (D-2643).
 - A nightly GitHub workflow runs `pnpm gate:graded` in full (graded suite, images, stack, smoke, duplication check, kill -9 and two-worker drills) on main, and can be started by hand.
 - `pnpm db:backup [dir]` writes `relay-<UTC>.dump` with `pg_dump -Fc`, checks it with `pg_restore --list`, and keeps it at mode 0600 in a 0700 directory; an empty dump fails and leaves nothing. `backups/` is gitignored.
 - `pnpm db:restore <file> --yes` drops the volume, restores into Postgres alone, then starts the stack; without `--yes`, or with a missing or empty file, it changes nothing.

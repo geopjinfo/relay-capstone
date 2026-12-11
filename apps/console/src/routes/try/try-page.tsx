@@ -468,5 +468,3 @@ export function TryPage(props: { client: ApiClient; visitors: VisitorStore }): J
     </main>
   );
 }
-
-export default TryPage;
