@@ -35,7 +35,7 @@ export function recoveryRoutes(controller: RecoveryController): RouteRegistrar {
       },
       async (req, reply) => {
         void reply.header('Cache-Control', 'no-store');
-        return sendResult(reply, await controller.preview(req.params.runId));
+        return sendResult(reply, await controller.preview(req.params.runId, auditSourceFor(req)));
       },
     );
     app.post(

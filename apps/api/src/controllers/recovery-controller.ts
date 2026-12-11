@@ -25,8 +25,8 @@ const missing = (runId: string) =>
 
 export function createRecoveryController(service: RecoveryService) {
   return {
-    async preview(runId: string): Promise<PreviewResponse> {
-      const result = await service.recover(runId, { kind: 'preview' });
+    async preview(runId: string, actor: AuditSource): Promise<PreviewResponse> {
+      const result = await service.recover(runId, { kind: 'preview', actor });
       return result.ok ? { status: 200, body: result.value.plan } : missing(runId);
     },
 
