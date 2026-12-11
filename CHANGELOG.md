@@ -19,6 +19,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Needs attention rows now say their next step and carry one action button: Review approvals, Acknowledge production failures or cancellations, and Open run elsewhere (REQ-248, D-2384).
 
 ### Added
+- The builder folds its title row into the console's top bar, so the editor has one bar like the app preview, and the canvas panes gain that row's height (REQ-315, D-2364).
 - Workflows list: a 24 hour bar strip per workflow in the Runs, 24 h cell, failure hours in the danger ink, as in the app preview (REQ-250).
 - Run page: the title shortens a long run id in the middle, and the step timeline gets time marks from the run's start, as in the app preview (REQ-245).
 - Runs list views row (All runs, Waiting on people, Failed, Slower than 1 min) and a Steps progress cell on production rows, as in the app preview (REQ-246, REQ-227).
