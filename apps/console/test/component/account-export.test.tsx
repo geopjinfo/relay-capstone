@@ -143,4 +143,41 @@ describe('v3 export my data (REQ-726)', () => {
     });
     expect(screen.queryByRole('region', { name: 'Export my data' })).not.toBeInTheDocument();
   });
+
+  it('REQ-726: a failed list read offers a retry before any new export', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    open({
+      'GET /account/exports': () =>
+        fail ? apiError(500, 'internal', 'Something broke') : json(200, { exports: [OLD] }),
+    });
+    await pageHeading('Account');
+    const region = await shown();
+    expect(await region.findByText(/Something broke/)).toBeInTheDocument();
+    expect(region.queryByRole('button', { name: 'Export my data' })).not.toBeInTheDocument();
+    fail = false;
+    await user.click(region.getByRole('button', { name: 'Try again' }));
+    expect(await region.findByRole('button', { name: 'Export my data' })).toBeEnabled();
+    expect(region.getByRole('list', { name: 'Your exports' })).toBeInTheDocument();
+  });
+
+  it('REQ-726: account edits leave the export list alone, and it leaves the cache with the page', async () => {
+    const view = open({ 'GET /account/exports': () => json(200, { exports: [OLD] }) });
+    await pageHeading('Account');
+    await (await shown()).findByRole('list', { name: 'Your exports' });
+    const reads = () => view.calls.filter((c) => c.path === '/account/exports').length;
+    const before = reads();
+    await view.queryClient.invalidateQueries({ queryKey: ['account'] });
+    await waitFor(() => {
+      expect(view.calls.filter((c) => c.path === '/account').length).toBeGreaterThan(1);
+    });
+    expect(reads()).toBe(before);
+    window.location.hash = '#/settings/appearance';
+    await pageHeading('Appearance');
+    await waitFor(() => {
+      expect(view.queryClient.getQueryCache().findAll({ queryKey: ['account-exports'] })).toEqual(
+        [],
+      );
+    });
+  });
 });

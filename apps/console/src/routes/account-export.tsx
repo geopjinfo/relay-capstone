@@ -84,22 +84,27 @@ export function ExportCard(props: { asked: string | null }): JSX.Element {
           The export from that email has expired or belongs to another account. Make a new one.
         </p>
       )}
-      <div>
-        <Button
-          variant="secondary"
-          disabled={create.isPending}
-          onClick={() => {
-            setMade(null);
-            create.mutate(undefined, {
-              onSuccess: (file) => {
-                setMade({ emailed: file.emailed });
-              },
-            });
-          }}
-        >
-          {create.isPending ? 'Preparing your export...' : 'Export my data'}
-        </Button>
-      </div>
+      {exports.isError ? (
+        // Without the list a new file couldn't be seen or downloaded here, so read it first.
+        <ErrorBanner error={exports.error} onRetry={() => void exports.refetch()} />
+      ) : (
+        <div>
+          <Button
+            variant="secondary"
+            disabled={create.isPending}
+            onClick={() => {
+              setMade(null);
+              create.mutate(undefined, {
+                onSuccess: (file) => {
+                  setMade({ emailed: file.emailed });
+                },
+              });
+            }}
+          >
+            {create.isPending ? 'Preparing your export...' : 'Export my data'}
+          </Button>
+        </div>
+      )}
       <p className="m-0" role="status">
         {create.isPending
           ? 'Gathering your data. This can take a minute; keep this page open.'
@@ -110,9 +115,6 @@ export function ExportCard(props: { asked: string | null }): JSX.Element {
               : 'Your export is ready below.'}
       </p>
       {create.error !== null && <ErrorBanner error={create.error} />}
-      {exports.isError && (
-        <ErrorBanner error={exports.error} onRetry={() => void exports.refetch()} />
-      )}
       {list.length > 0 && (
         <ul className="m-0 grid list-none gap-2 p-0" aria-label="Your exports">
           {list.map((file) => (

@@ -127,6 +127,8 @@ export function useAccountExports(enabled: boolean) {
     queryFn: ({ signal }) => listAccountExports(client, signal),
     enabled,
     retry: false,
+    // Private file ids and sizes: gone from the cache once the card unmounts.
+    gcTime: 0,
   });
 }
 
