@@ -8251,3 +8251,7 @@ Operator orgs get a KPI strip and a flush table. The table keeps every column RE
 Appearance gets a page head and one panel of rows. The preview draws each choice as a segmented button group; the console keeps its selects, because the choices are saved and announced per select (SavedMark), Shift+D and other tabs update them, and the keyboard tests and the browser theme test drive them as selects. The panel is titled "On this device" because the choices live in this browser's storage, not on the account as the preview says.
 
 The setup wizard becomes a centred card whose top row is the numbered step list, as in the preview. Each step still reads "Step N of 4: name" to screen readers; the number is visible and the rest of that phrase is visually hidden.
+
+## D-2484 Signed-out pages take the app preview's split frame
+
+Sign-in, sign-up, verify, reset and invite share one AuthFrame: the brand and a narrow form column on the left and, from `lg` up, a decorative trace of a refund run on a dot grid on the right (aria-hidden, static, bars placed with literal classes rather than inline styles). Headings, labels, the reset step strip and the move of focus to a new heading on a step swap stay as they were. Sign-in gains the preview's one-line tagline under its heading. The art is hidden on phones, so small screens stay on the form. The frame pushed the first bundle over its 200 KB budget, so the shell now loads the sign-in page lazily (a signed-in visit never needs it), which brings the first bundle to about 196 KB.

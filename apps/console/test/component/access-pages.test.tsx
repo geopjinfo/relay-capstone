@@ -68,6 +68,17 @@ const body = (call: { body: string | null } | undefined): unknown =>
   JSON.parse(call?.body ?? 'null');
 
 describe('v3 sign-up (REQ-720)', () => {
+  it('REQ-720: sign-up uses the split auth preview frame', async () => {
+    await open('#/signup', { 'GET /auth/options': () => json(200, OPTIONS) });
+    const heading = await screen.findByRole('heading', { name: 'Create your Relay account' });
+    expect(heading.closest('[data-auth-content]')).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'relay' })).toHaveTextContent('relay');
+    const art = document.querySelector('[data-auth-art][aria-hidden="true"]');
+    expect(art).not.toBeNull();
+    expect(art).toHaveTextContent('LIVE TRACE · RUN C21F09AA · REFUND $340.00');
+    expect(art).toHaveTextContent('Your first run · about 3 minutes');
+  });
+
   it('REQ-720: signs up with email and password, sends the terms version and shows check your inbox', async () => {
     const user = userEvent.setup();
     const view = await open('#/signup', {
@@ -354,6 +365,13 @@ describe('v3 provider sign-up (REQ-722)', () => {
 });
 
 describe('v3 email verification (REQ-721)', () => {
+  it('REQ-721: verification uses the split auth preview frame', async () => {
+    await open('#/verify?email=ada%40example.com', {});
+    const heading = await screen.findByRole('heading', { name: 'Check your inbox' });
+    expect(heading.closest('[data-auth-content]')).not.toBeNull();
+    expect(document.querySelector('[data-auth-art][aria-hidden="true"]')).not.toBeNull();
+  });
+
   it('REQ-721: the emailed link spends its token once and drops it from the address bar', async () => {
     const view = await open(`#/verify?token=${TOKEN}`, {
       'POST /signup/verify': () => new Response(null, { status: 204 }),
@@ -424,6 +442,14 @@ describe('v3 email verification (REQ-721)', () => {
 });
 
 describe('v3 password reset (REQ-723)', () => {
+  it('REQ-723: reset keeps its step strip inside the split auth preview frame', async () => {
+    await open('#/reset', {});
+    const heading = await screen.findByRole('heading', { name: 'Reset your password' });
+    expect(heading.closest('[data-auth-content]')).not.toBeNull();
+    expect(screen.getByLabelText('Reset progress')).toBeInTheDocument();
+    expect(document.querySelector('[data-auth-art][aria-hidden="true"]')).not.toBeNull();
+  });
+
   it('REQ-723: asking for a link answers the same whether or not the account exists', async () => {
     const user = userEvent.setup();
     const view = await open('#/reset', { 'POST /auth/reset': () => json(202, null) });
@@ -501,6 +527,15 @@ describe('v3 password reset (REQ-723)', () => {
 
 describe('v3 accept invite (REQ-732)', () => {
   const path = `/invites/${INVITE}`;
+
+  it('REQ-732: invite uses the split auth preview frame', async () => {
+    await open(`#/invite/${INVITE}`, {
+      [`GET ${path}`]: () => json(200, PREVIEW),
+    });
+    const heading = await screen.findByRole('heading', { name: 'Join Acme on Relay' });
+    expect(heading.closest('[data-auth-content]')).not.toBeNull();
+    expect(document.querySelector('[data-auth-art][aria-hidden="true"]')).not.toBeNull();
+  });
 
   it('REQ-732: an invite opens provider sign-up on an invite-only install', async () => {
     const user = userEvent.setup();
