@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import { loadControllerConfig } from '../../../apps/chaos/src/config.js';
 import { loadWorkerConfig } from '../../../apps/worker/src/config.js';
 
 // REQ-719 (D-2195, D-2196): the demo account as an org on the shared multi-mode stack, and the
@@ -27,6 +28,7 @@ const TRIAL_ENV = {
   RELAY_DEMO_ACCOUNT_EMAIL: 'demo@trial.example',
   RELAY_CHAOS_TOKEN: 'c'.repeat(40),
   RELAY_DEMO_GITHUB_TOKEN: 'h'.repeat(40),
+  RELAY_DEMO_LEDGER_DB_PASSWORD: 'l'.repeat(32),
 };
 const VPS_FILES = [
   'compose.yaml',
@@ -298,6 +300,16 @@ describe("REQ-719 part three: the demo org's model and GitHub steps on the share
     expect(envOf('trial-chaos')['CHAOS_GATE_TOKEN']).toBeUndefined();
     const aliases = record(record(chaos['networks'])['default'])['aliases'];
     expect(aliases).toEqual(['mock-github']);
+  });
+
+  it("REQ-719: the mock GitHub's ledger connects as its own relay_demo_mock login, and compose refuses without its password", () => {
+    const loaded = loadControllerConfig(strings(envOf('trial-chaos')));
+    expect(loaded.RELAY_DEMO_LEDGER_DATABASE_URL).toBe(
+      `postgres://relay_demo_mock_login:${'l'.repeat(32)}@postgres:5432/relay`,
+    );
+    const out = config(multi, { ...TRIAL_ENV, RELAY_DEMO_LEDGER_DB_PASSWORD: '' });
+    expect(out.status).not.toBe(0);
+    expect(out.stderr).toContain('RELAY_DEMO_LEDGER_DB_PASSWORD');
   });
 
   it('REQ-719: the demo workspace gets the GITHUB_TOKEN the mock GitHub expects, after the org exists and before the api starts', () => {

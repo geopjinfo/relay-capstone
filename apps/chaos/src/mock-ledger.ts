@@ -6,7 +6,8 @@ import type pg from 'pg';
  * request with an Idempotency-Key reserves the key in the same transaction that stores its
  * answer: a repeat waits for the first to commit, then gets the stored answer. A crash before the
  * commit leaves nothing, so the retry runs once; a crash after it leaves the answer to replay.
- * The schema is the controller's own and demo-only; no Relay migration knows it.
+ * Migration 0209 makes the demo-only schema and the relay_demo_mock role that can use it, so the
+ * controller connects as a login that owns nothing and can't reach Relay's tables (#1274).
  */
 export interface LedgerEntry {
   readonly idempotencyKey: string | undefined;
@@ -29,24 +30,23 @@ export interface MockLedger {
 
 type Queryable = Pick<pg.Pool, 'query'>;
 
-export async function ensureMockLedger(pool: Queryable): Promise<void> {
-  // One simple query with several statements runs as one transaction, so the lock covers the DDL
-  // and two controllers starting together don't race on it.
-  await pool.query(`
-    SELECT pg_advisory_xact_lock(hashtextextended('demo_mock.github_calls', 0));
-    CREATE SCHEMA IF NOT EXISTS demo_mock;
-    CREATE TABLE IF NOT EXISTS demo_mock.github_calls (
-      id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-      idempotency_key text UNIQUE,
-      method text NOT NULL,
-      path text NOT NULL,
-      request_hash text NOT NULL,
-      status integer NOT NULL,
-      body jsonb,
-      sample text NOT NULL,
-      created_at timestamptz NOT NULL DEFAULT now()
+/** Stops the controller at start when the ledger is missing or its login can't use it. */
+export async function checkMockLedger(pool: Queryable): Promise<void> {
+  const res = await pool.query<{ found: boolean; usable: boolean | null }>(
+    `SELECT t IS NOT NULL AS found,
+            has_table_privilege(t, 'SELECT') AND has_table_privilege(t, 'INSERT')
+              AND has_table_privilege(t, 'DELETE') AS usable
+       FROM (SELECT to_regclass('demo_mock.github_calls') AS t) AS ledger`,
+  );
+  const row = res.rows[0];
+  if (row?.found !== true)
+    throw new Error(
+      'demo_mock.github_calls is missing: apply migration 0209 before starting the controller',
     );
-  `);
+  if (row.usable !== true)
+    throw new Error(
+      'the ledger login lacks SELECT, INSERT or DELETE on demo_mock.github_calls: make it a member of relay_demo_mock',
+    );
 }
 
 /** Stable across key order, so a client that reorders fields still matches its first request. */

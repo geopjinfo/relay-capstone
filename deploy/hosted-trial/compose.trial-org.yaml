@@ -65,7 +65,8 @@ services:
   # The demo org's scripted model and mock GitHub, as account-chaos is for the account stack
   # (REQ-719 part three). No gate, so no kill switch; no email relay or order reset either. No
   # published port, and the SSRF guard denies it to every tenant except the demo org's listed
-  # mock-github:9213. Its GitHub ledger is the demo_mock schema, hence the owner's login.
+  # mock-github:9213. Its GitHub ledger (demo_mock, migration 0209) has its own login, a member of
+  # relay_demo_mock only; the owner's login stays for its lease reads (RUNBOOK "Database roles").
   trial-chaos:
     image: relay-chaos:local
     build:
@@ -86,6 +87,7 @@ services:
       RELAY_DEMO_MODEL_PORT: "9212"
       RELAY_DEMO_GITHUB_PORT: "9213"
       RELAY_DEMO_GITHUB_TOKEN: ${RELAY_DEMO_GITHUB_TOKEN:?set RELAY_DEMO_GITHUB_TOKEN for the demo org}
+      RELAY_DEMO_LEDGER_DATABASE_URL: postgres://relay_demo_mock_login:${RELAY_DEMO_LEDGER_DB_PASSWORD:?set RELAY_DEMO_LEDGER_DB_PASSWORD for the demo org's ledger login}@postgres:5432/relay
     depends_on:
       postgres: { condition: service_healthy }
     networks:
