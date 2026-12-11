@@ -346,7 +346,7 @@ async function compareRuns(options, files) {
   const actual = await hashOf([...crashWave, ...drainWave]);
   if (expected !== actual)
     throw new Error(`ledger hash mismatch: one=${expected}, scaled=${actual}`);
-  return `seed=${seed} runs=${runs} per pass workers=1→3→10→1 hash=${actual} duplicates=0 kill_reclaims=${killed.size}drain_reclaims=0 handed_back=${handedBack.length}`;
+  return `seed=${seed} runs=${runs} per pass workers=1→3→10→1 hash=${actual} duplicates=0 kill_reclaims=${killed.size} drain_reclaims=0 handed_back=${handedBack.length}`;
 }
 
 const errorText = (error) => (error instanceof Error ? error.message : String(error));
