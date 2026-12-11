@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-12-05 -->
+<!-- doc: vetted 2026-12-11 -->
 # Relay software architecture
 
 This is how Relay is built: the processes, the modules inside them, the tables, the crash windows and why each one is safe. Everything in the graded core is built and tagged `v1.0-graded`; the code, its tests and [DECISIONS.md](../../DECISIONS.md) win where this doc lags. Code sketches show the shape of the real interfaces and may leave fields out. Anything still marked "deferred", "not built" or "open" in section 17 is exactly that.
