@@ -82,7 +82,7 @@ describe('OIDC session policy', () => {
   });
 
   it.each([undefined, 10_800])(
-    'REQ-436: OIDC uses the effective lifetime at start and callback unless overridden (%s)',
+    'REQ-436: OIDC sends the override or the lifetime at start and checks the stricter at callback (%s)',
     async (override) => {
       const issuer = new URL('https://idp.example.test');
       const settings = {
@@ -120,7 +120,8 @@ describe('OIDC session policy', () => {
 
       absoluteSeconds = 3_600;
       await service.finish({ callbackQuery: 'code=example', flow: started.flow, userAgent: null });
-      expect(grant.mock.lastCall?.[2]).toMatchObject({ maxAge: override ?? 3_600 });
+      // The lowered lifetime applies at the callback even when the override is set.
+      expect(grant.mock.lastCall?.[2]).toMatchObject({ maxAge: 3_600 });
     },
   );
 
@@ -150,8 +151,8 @@ describe('OIDC session policy', () => {
           ...(override === undefined
             ? {}
             : {
-                freshnessSeconds: (f: { maxAgeSeconds: number }) =>
-                  Math.min(f.maxAgeSeconds, override),
+                freshnessSeconds: (f: { maxAgeSeconds: number }, lifetime: number) =>
+                  Math.min(f.maxAgeSeconds, override, lifetime),
               }),
           // The admin lowers the lifetime while the provider is answering.
           finish: () => {
@@ -230,18 +231,18 @@ describe('OIDC session policy', () => {
       expect(created).toEqual([new Date(NOW + 3_600_000)]);
     });
 
-    it('REQ-436: an OIDC freshness override, not the new lifetime, governs the re-check', async () => {
+    it('REQ-436: a lowered lifetime governs the re-check even with an OIDC freshness override', async () => {
       const { service, created } = setup(5_400, 10_800);
       await expect(
         service.finish({ callbackQuery: 'code=x', flow, userAgent: null }),
-      ).resolves.toMatchObject({ ok: true });
-      expect(created).toEqual([new Date(NOW + 3_600_000)]);
+      ).resolves.toMatchObject({ ok: false, reason: 'failed' });
+      expect(created).toEqual([]);
     });
   });
 
   it.each([
     [undefined, 3_600],
-    [10_800, 10_800],
+    [10_800, 3_600],
   ])(
     'REQ-436: the OIDC adapter checks freshness against the stricter of max_age and the policy (%s)',
     (override, expected) => {

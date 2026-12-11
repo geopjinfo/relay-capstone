@@ -2007,7 +2007,7 @@ apps/api/test/unit/services/login-service.test.ts > refusal writes in flight > R
 apps/api/test/unit/services/members-service.test.ts > REQ-435: even an owner cannot remove or demote the last owner
 apps/api/test/unit/services/members-service.test.ts > REQ-435: only owners can assign or change ownership
 apps/api/test/unit/services/members-service.test.ts > REQ-435: removal by $actorRole with a $inviteRole invitation (active=$active)
-apps/api/test/unit/services/oidc-login-service.test.ts > OIDC session policy > REQ-436: OIDC uses the effective lifetime at start and callback unless overridden (%s)
+apps/api/test/unit/services/oidc-login-service.test.ts > OIDC session policy > REQ-436: OIDC sends the override or the lifetime at start and checks the stricter at callback (%s)
 apps/api/test/unit/services/oidc-login-service.test.ts > OIDC session policy > REQ-436: a callback on another replica enforces the freshness limit sent to the provider
 apps/api/test/unit/services/oidc-login-service.test.ts > OIDC session policy > REQ-436: a settings lookup failure redirects the browser and clears the OIDC flow
 apps/api/test/unit/services/operation-reads.test.ts > pinnedOperationReads > REQ-494: a failed read returns nothing, so publish goes on unchecked
