@@ -433,7 +433,15 @@ function boundaryBlocks() {
   const blocks = [
     {
       files: ['**/src/**/*.{ts,tsx}'],
-      rules: { ...syntax(...PROCESS_ENV), ...imports([...BASE, NO_NL]) },
+      rules: {
+        ...syntax(...PROCESS_ENV),
+        ...imports([...BASE, NO_NL]),
+        // Named exports only, so a rename is one grep (CODING_STANDARDS §5).
+        'no-restricted-exports': [
+          'error',
+          { restrictDefaultExports: { direct: true, named: true, defaultFrom: true } },
+        ],
+      },
     },
     // Only an app's config.ts reads env; a package never does.
     { files: ['apps/*/src/config.ts'], rules: syntax() },

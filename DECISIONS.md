@@ -8030,3 +8030,22 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** D-2355 kept the console's top bar above the builder's own bar, so the editor sat one bar lower than the app preview, with the page title said twice.
 - **Decision:** In focus mode the shell renders an empty slot in its top bar and hands it down through ShellSlotContext. The builder portals its title row there; outside the shell (component tests, a token tab) it draws the row in its own bar as before. The tools row stays in the page. The shell's page-title text is dropped in focus mode, since the crumb names the page. On a phone the product mark hides so the title row leads and the account controls wrap below it, keeping DOM order and visual order the same.
 - **Trade-offs:** Keyboard order now runs Publish, then search, live and account, then the tools row; the REQ-332 publish test walks back to Publish instead of counting two stops. Search, environment and the account menu stay in the bar, unlike the preview, since they are the only way to those features from the full-bleed page. The panes' height budget drops from 10.5rem to 7.5rem.
+
+## D-2643 `req:coverage` counts v2 and v3 Musts
+- **Date:** 2026-12-11
+- **Context:** `scripts/req-coverage.mjs` matched only headings marked `(M`, the 53 graded Musts. The 223 v2 and 55 v3 Musts were never counted, so a new one with no test passed `--strict`. Every non-doc v2 and v3 Must has a test today; the seven without one (REQ-206, 208, 310, 552, 640, 700, 786) are docs or ADRs whose traceability row is `manual` and names its evidence.
+- **Decision:** Count `(M`, `(v2 Must` and `(v3 Must` headings, minus any id whose traceability row status is `manual`. docs:check already makes a manual row name its proof, so the two checks together leave no Must unproved.
+- **Trade-offs:** A Must could be marked manual to dodge the count; the traceability row then has to name a drill or doc, which review sees.
+
+## D-2644 docs:check notes stale vetted dates, report-only for now
+- **Date:** 2026-12-11
+- **Context:** PLAYBOOK section 12 says to update a doc's vetted date when a reviewed change lands. Nothing checked it, and PLAYBOOK, CODING_STANDARDS and PROJECT_PROFILE were edited on 2026-12-10 while still dated late November.
+- **Decision:** `docs:check` compares each modified Markdown file's vetted date with the base's and lists the ones that didn't move, leaving out logs and generated pages (CHANGELOG, DECISIONS, EXPERIMENTS, the spec, traceability, proof). It prints `note` and doesn't fail yet, because the open PRs that predate the rule would bounce at the gates. Turn it into a failure (drop `vetted` from `SOFT` in `scripts/docs-check.mjs`) once the v3 lanes have landed.
+- **Trade-offs:** A note is easy to ignore; the gate reads the docs:check output on every batch, so it sees it.
+
+## D-2645 Named exports only, checked by lint
+- **Date:** 2026-12-11
+- **Context:** CODING_STANDARDS section 5 says named exports only, so renames are greppable. Four console pages used a default export for `React.lazy`, and no rule caught it.
+- **Decision:** ESLint's `no-restricted-exports` with `restrictDefaultExports` (direct, named, re-exported) on every `src/` file. The four pages export by name and their `lazy` calls map the named export, as `route-tree.tsx` already does for the other v2 pages. `.gitattributes` marks the generated OpenAPI documents, the SDK's generated client and the proof page `linguist-generated`, so GitHub collapses them in PR diffs (D-2641 counts PR size without them).
+- **Trade-offs:** Config files at a package root (`vite.config.ts`) still default-export, as their tools require; the rule only covers `src/`.
+

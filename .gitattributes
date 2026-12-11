@@ -1,0 +1,5 @@
+# Generated from the routes and the OpenAPI documents; GitHub collapses them in diffs.
+apps/api/openapi.json linguist-generated=true
+apps/api/openapi.production.json linguist-generated=true
+packages/sdk/src/generated/** linguist-generated=true
+docs/proof.md linguist-generated=true

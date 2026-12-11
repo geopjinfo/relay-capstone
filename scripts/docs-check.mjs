@@ -82,6 +82,32 @@ export function checkChangelog(root, base) {
   ];
 }
 
+// Logs and generated pages change in nearly every PR; their review is the PR's, not a dated read.
+const UNDATED = new Set([
+  'CHANGELOG.md',
+  'DECISIONS.md',
+  'EXPERIMENTS.md',
+  'specs/requirements.md',
+  'docs/traceability.md',
+  'docs/proof.md',
+]);
+const VETTED = /<!-- doc: vetted (\d{4}-\d{2}-\d{2}) -->/;
+
+/** A vetted doc whose text changed since `base` carries a new vetted date (PLAYBOOK section 12). */
+export function checkVetted(root, base) {
+  const changed = git(root, ['diff', '--name-only', '--diff-filter=M', `${base}...HEAD`])
+    .split('\n')
+    .filter((f) => f.endsWith('.md') && !f.startsWith('pack/') && !UNDATED.has(f));
+  const problems = [];
+  for (const f of changed) {
+    const before = VETTED.exec(git(root, ['show', `${base}:${f}`]))?.[1];
+    const after = VETTED.exec(readFileSync(join(root, f), 'utf8'))?.[1];
+    if (before !== undefined && after === before)
+      problems.push(`${f} changed since ${base} but is still vetted ${before}`);
+  }
+  return problems;
+}
+
 /** GitHub's heading anchor: lower case, punctuation dropped, spaces to hyphens, -1, -2 for repeats. */
 export function anchorsOf(markdown) {
   const anchors = new Set();
@@ -192,6 +218,7 @@ export function docsCheck(root, base) {
   return {
     traceability: checkTraceability(root),
     changelog: base === null ? [] : checkChangelog(root, base),
+    vetted: base === null ? [] : checkVetted(root, base),
     links: checkLinks(root, markdown),
     limitations: checkLimitations(
       readFileSync(join(root, 'README.md'), 'utf8'),
@@ -200,6 +227,8 @@ export function docsCheck(root, base) {
   };
 }
 
+const SOFT = new Set(['vetted']);
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const i = process.argv.indexOf('--base');
   const base = i > 0 ? (process.argv[i + 1] ?? 'main') : 'main';
@@ -207,9 +236,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const results = docsCheck(root, base);
   let failed = false;
   for (const [name, problems] of Object.entries(results)) {
-    console.log(`${problems.length === 0 ? 'pass' : 'FAIL'}  ${name}`);
+    // Report-only until the open PRs that predate it have landed (D-2644).
+    const soft = SOFT.has(name);
+    console.log(`${problems.length === 0 ? 'pass' : soft ? 'note' : 'FAIL'}  ${name}`);
     for (const p of problems) console.log(`      ${p}`);
-    if (problems.length > 0) failed = true;
+    if (problems.length > 0 && !soft) failed = true;
   }
   if (failed) process.exit(1);
 }

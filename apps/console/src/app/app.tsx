@@ -24,9 +24,15 @@ import { applyStoredPreferences } from './settings.js';
 import { SessionsContext } from './shell.js';
 
 // Loaded only on `#/try`, so the console's first load is unchanged (REQ-244).
-const TryPage = lazy(() => import('../routes/try/try-page.js'));
+const TryPage = lazy(async () => {
+  const module = await import('../routes/try/try-page.js');
+  return { default: module.TryPage };
+});
 // Sign-up, verify, reset and invite (v3 T2/T3) load only on their own addresses, as `#/try` does.
-const AccessPages = lazy(() => import('../routes/access/access-pages.js'));
+const AccessPages = lazy(async () => {
+  const module = await import('../routes/access/access-pages.js');
+  return { default: module.AccessPages };
+});
 
 /** `#/try` is the hosted trial (REQ-486): outside the router and the sign-in gate. */
 const TRY_HASH = /^#\/try\/?$/;

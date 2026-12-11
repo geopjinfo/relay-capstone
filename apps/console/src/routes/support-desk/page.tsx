@@ -161,7 +161,7 @@ const VIEWS = [
 type View = (typeof VIEWS)[number]['id'];
 
 // A two-tab list of its own: Base UI Tabs here split its shared code out of the first-load chunk.
-export default function SupportDeskPage(): JSX.Element {
+export function SupportDeskPage(): JSX.Element {
   const [tab, setTab] = useState<View>('tickets');
   const base = useId();
   const tabs = useRef(new Map<View, HTMLButtonElement>());
