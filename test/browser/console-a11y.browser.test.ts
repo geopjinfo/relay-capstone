@@ -97,7 +97,11 @@ const screens: Screen[] = [
   { path: '/settings/admin/members', heading: 'Members and roles', ready: 'tbody tr' },
   { path: '/settings/admin/api-keys', heading: 'API keys', ready: 'main form' },
   { path: '/settings/admin/secrets', heading: 'Secrets', ready: 'main form' },
-  { path: '/settings/admin/inbound-webhooks', heading: 'Inbound webhooks', ready: 'main li h2' },
+  {
+    path: '/settings/admin/inbound-webhooks',
+    heading: 'Inbound webhooks',
+    ready: (page) => page.getByRole('region', { name: 'Inbound table' }),
+  },
   { path: '/settings/admin/outbound-webhooks', heading: 'Outbound webhooks', ready: 'main form' },
   {
     path: '/settings/admin/schedules',

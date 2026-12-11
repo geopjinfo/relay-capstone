@@ -137,6 +137,25 @@ it('REQ-252, REQ-084: API keys can be created, copied once by keyboard, audited 
   expect(await screen.findByText('Revoked')).toBeInTheDocument();
 });
 
+it('REQ-437: API keys uses preview panels and a table list', async () => {
+  renderSignedIn({
+    hash: '#/settings/api-keys',
+    routes: { 'GET /api-keys': () => json(200, { api_keys: [KEY] }) },
+  });
+  const list = await screen.findByRole('region', { name: 'API keys table' });
+  expect(within(list).getByRole('columnheader', { name: 'Name' })).toBeInTheDocument();
+  expect(within(list).getByRole('columnheader', { name: 'Scopes' })).toBeInTheDocument();
+  expect(within(list).getByText('runs:read')).toHaveClass('font-mono');
+  const create = screen.getByRole('button', { name: 'Create API key' });
+  const createPanel = create.closest<HTMLElement>('[data-panel]');
+  expect(createPanel).not.toBeNull();
+  expect(
+    within(createPanel ?? document.createElement('div')).getByRole('heading', {
+      name: 'Create an API key',
+    }),
+  ).toBeInTheDocument();
+});
+
 it('REQ-252: leaving while key creation is pending requires confirmation and discards a late key', async () => {
   const user = userEvent.setup();
   let release: () => void = () => undefined;
