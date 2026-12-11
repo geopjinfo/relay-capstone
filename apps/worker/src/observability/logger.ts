@@ -8,7 +8,7 @@ export type { Logger } from 'pino';
 /** The placeholder in logs and API responses alike (SAD 11, REQ-021). */
 export const REDACTED = '[Redacted]';
 
-// SAD section 11, the same list as the api's. A pino `*` matches exactly one level, hence the
+// SAD section 11, the same list as the api's (a tooling test keeps them equal). A pino `*` matches exactly one level, hence the
 // nested paths.
 export const REDACT_PATHS = [
   'req.headers.authorization',
@@ -30,10 +30,21 @@ export const REDACT_PATHS = [
   '*.aiApiKey',
   'relayDemoToken',
   '*.relayDemoToken',
+  // Every header of an http node, credential or not: a log line is never the place to read them.
+  'nodes[*].params.headers',
+  '*.nodes[*].params.headers',
+  '*.*.nodes[*].params.headers',
   'password',
   '*.password',
   // Postgres puts up to ~30 characters of the offending JSON in an error's `where`.
   'err.where',
+  // A visitor's own model key (REQ-653): the worker never reads it today, but the two lists stay
+  // equal so a path added to one can't be missed in the other.
+  'req.headers["x-relay-provider-key"]',
+  'headers["x-relay-provider-key"]',
+  '*.headers["x-relay-provider-key"]',
+  'providerKey',
+  '*.providerKey',
 ];
 
 /**

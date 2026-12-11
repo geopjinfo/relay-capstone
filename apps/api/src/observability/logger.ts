@@ -8,7 +8,7 @@ export type { Logger } from 'pino';
 /** The one placeholder for redacted values, in logs and in API responses alike (SAD 11). */
 export const REDACTED = '[Redacted]';
 
-// SAD section 11, the same list as the worker's. A pino `*` matches exactly one level, hence the
+// SAD section 11, the same list as the worker's (a tooling test keeps them equal). A pino `*` matches exactly one level, hence the
 // nested paths.
 export const REDACT_PATHS = [
   'req.headers.authorization',
