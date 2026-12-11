@@ -15,7 +15,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
-- Shutdown cancels outbound calls that used a signal nothing could abort (REQ-073, D-2662): the api's connection checks, spec fetch, gateway admin, Stripe and Turnstile calls end once the server has drained, prism-lite's provider calls end on stop, and the clients package now requires a signal. A failed OAuth2 lease release (REQ-466) is logged as a warning instead of swallowed.
+- Shutdown cancels outbound calls that used a signal nothing could abort (REQ-073, D-2662): the api's connection checks, spec fetch, gateway admin, Stripe and Turnstile calls take a process signal that aborts once the server has drained, so only calls outside a request (usage-rollup meter events and similar) are cut short, while a call inside a request still runs to its own timeout or the drain deadline, prism-lite's provider calls end on stop, and the clients package now requires a signal. A failed OAuth2 lease release (REQ-466) is logged as a warning instead of swallowed.
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed

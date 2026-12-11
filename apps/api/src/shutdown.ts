@@ -7,8 +7,8 @@ export interface ShutdownDeps {
   readonly logger: Logger;
   /** Stops accepting connections and waits for in-flight requests (fastify.close()). */
   readonly closeServer: () => Promise<void>;
-  /** Aborts the outbound calls no request owns, once the server has drained. */
-  readonly cancelOutbound?: () => void;
+  /** Aborts the outbound calls outside any request, once the server has drained. */
+  readonly cancelOutbound: () => void;
   /** The pool, then the OTel SDK once it exists, in that order. */
   readonly closeResources: readonly (() => Promise<void>)[];
   readonly exit: (code: number) => void;
@@ -42,7 +42,7 @@ export function createShutdown(deps: ShutdownDeps): (signal: string) => Promise<
       return;
     }
     // In-flight requests have drained; what still calls out belongs to a background job.
-    deps.cancelOutbound?.();
+    deps.cancelOutbound();
     // Each one, in order, even after a failure: a pool that throws must not lose the spans.
     for (const close of deps.closeResources) {
       try {

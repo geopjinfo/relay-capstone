@@ -74,6 +74,7 @@ describe('api drain against a real listener', () => {
       drainMs: 5_000,
       logger: pino({ level: 'silent' }),
       closeServer: () => app.close(),
+      cancelOutbound: () => undefined,
       closeResources: [
         () => {
           events.push('pool closed');
