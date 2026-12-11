@@ -5,7 +5,7 @@ import { markFreshSignIn } from '../app/fresh-sign-in.js';
 import { pendingInvite, rememberInvite } from '../app/pending-invite.js';
 import { Button, buttonClass } from '../components/button.js';
 import { ProviderLink } from '../components/provider-link.js';
-import { AuthFrame, AuthTitle } from './access/access-shared.js';
+import { AuthFrame, AuthTitle } from './access/auth-frame.js';
 import { useSignInExtras } from '../hooks/use-access.js';
 import { useSignIn } from '../hooks/use-sign-in.js';
 

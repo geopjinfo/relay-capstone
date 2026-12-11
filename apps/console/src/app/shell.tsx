@@ -29,7 +29,6 @@ import {
 import { useOperatorNav } from '../hooks/use-operator-nav.js';
 import { useToken } from '../hooks/use-token.js';
 import { clearRunLink, handleSkippedTransitions, nameRunLink } from '../motion/transitions.js';
-import { SignInPage } from '../routes/sign-in-page.js';
 import { SetupGate } from '../routes/setup-context.js';
 import { TokenPage } from '../routes/token-page.js';
 import { LiveIndicator } from '../components/live-indicator.js';
@@ -53,6 +52,12 @@ import {
 
 // Base UI's menu and its positioning code only matter once someone is signed in, so they load
 // after the first paint instead of with every page (REQ-244 budget).
+
+// Signed-in visits never need the sign-in page, so it stays out of the first bundle (REQ-088).
+const SignInPage = lazy(async () => {
+  const module = await import('../routes/sign-in-page.js');
+  return { default: module.SignInPage };
+});
 const UserMenu = lazy(async () => {
   const m = await import('../components/user-menu.js');
   return { default: m.UserMenu };
@@ -202,30 +207,33 @@ export function Shell(): JSX.Element {
     if (session.status === 'checking' || session.status === 'token_only') return tokenPage;
     if (!inConsole) {
       return (
-        <SignInPage
-          methods={session.methods}
-          ended={!enrolmentRefused && session.status === 'signed_out' && session.ended}
-          error={route.name === 'sign_in' ? route.error : null}
-          onSignedIn={(view, runEventSession) => {
-            // An invite waiting on this sign-in opens next (D-2127). It lives outside the
-            // router, so the address moves first and the sign-in redirect below stands aside.
-            const invite = takePendingInvite();
-            if (invite !== null) window.location.hash = `#/invite/${encodeURIComponent(invite)}`;
-            sessions.set({
-              status: 'signed_in',
-              methods: session.methods,
-              session: view,
-              runEventSession,
-            });
-            if (invite === null && route.name === 'sign_in') {
-              void router.navigate({ to: '/', replace: true });
-            }
-          }}
-          onUseToken={() => {
-            sessions.set({ status: 'token_only' });
-            if (route.name === 'sign_in') void router.navigate({ to: '/workflows', replace: true });
-          }}
-        />
+        <Suspense fallback={null}>
+          <SignInPage
+            methods={session.methods}
+            ended={!enrolmentRefused && session.status === 'signed_out' && session.ended}
+            error={route.name === 'sign_in' ? route.error : null}
+            onSignedIn={(view, runEventSession) => {
+              // An invite waiting on this sign-in opens next (D-2127). It lives outside the
+              // router, so the address moves first and the sign-in redirect below stands aside.
+              const invite = takePendingInvite();
+              if (invite !== null) window.location.hash = `#/invite/${encodeURIComponent(invite)}`;
+              sessions.set({
+                status: 'signed_in',
+                methods: session.methods,
+                session: view,
+                runEventSession,
+              });
+              if (invite === null && route.name === 'sign_in') {
+                void router.navigate({ to: '/', replace: true });
+              }
+            }}
+            onUseToken={() => {
+              sessions.set({ status: 'token_only' });
+              if (route.name === 'sign_in')
+                void router.navigate({ to: '/workflows', replace: true });
+            }}
+          />
+        </Suspense>
       );
     }
   }
