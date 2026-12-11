@@ -1,8 +1,15 @@
 import { Combobox } from '@base-ui/react/combobox';
 import { useRouter } from '@tanstack/react-router';
 import type { MyOrgs } from '@relay/contract';
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { clearFreshSignIn, isFreshSignIn } from '../app/fresh-sign-in.js';
+import {
+  findWorkspaceAddress,
+  replaceWorkspaceSearch,
+  workspaceAddress,
+  workspaceAddressForId,
+  workspaceSearchFromLocation,
+} from '../app/workspace-address.js';
 import {
   currentSpace,
   useActiveWorkspace,
@@ -32,6 +39,19 @@ const LIST = 'max-h-[calc(70vh-5rem)] overflow-auto';
 const matchesQuery = (name: string, query: string): boolean =>
   name.toLocaleLowerCase().includes(query.toLocaleLowerCase());
 
+// Only a link to another workspace opens it, so it loads then and stays out of the first paint
+// (REQ-244).
+const WorkspaceLinkDialog = lazy(async () => {
+  const m = await import('./workspace-link-dialog.js');
+  return { default: m.WorkspaceLinkDialog };
+});
+
+function focusPageHeading(): void {
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLElement>('main h1')?.focus();
+  });
+}
+
 /**
  * The header's org and workspace switcher (REQ-731, D-2295): a search box over every org the user
  * is in with its workspaces (archived ones greyed and not pickable), the current one checked,
@@ -48,6 +68,12 @@ export function OrgSwitcher(): JSX.Element | null {
   const [openMenu, setOpenMenu] = useState(false);
   const [afterClose, setAfterClose] = useState<'org' | 'workspace' | null>(null);
   const [query, setQuery] = useState('');
+  // The last link address this tab answered (Switch or Stay here), so it asks once (D-2500).
+  const [answered, setAnswered] = useState<string | null>(null);
+  const [, setArrived] = useState<string | null>(null);
+  const linkedAddress = workspaceSearchFromLocation();
+  const linkedMatch = orgs.data ? findWorkspaceAddress(orgs.data, linkedAddress) : null;
+  const linkedUsable = linkedMatch !== null && !linkedMatch.workspace.archived;
   const here = orgs.data ? currentSpace(orgs.data, active) : null;
   const createWorkspace = useCreateWorkspace(here?.org.slug ?? null);
   const createOrg = useCreateOrg();
@@ -76,7 +102,32 @@ export function OrgSwitcher(): JSX.Element | null {
     element.focus();
     if (!switching) focusMenuUntil = 0;
   }, []);
-  useSettleWorkspace(orgs.data);
+  useSettleWorkspace(orgs.data, active === null && linkedUsable ? linkedMatch.workspace.id : null);
+  // Derived, not stored: a link asks only while its `in` differs from this tab's workspace and
+  // hasn't been answered here (D-2500).
+  const current = here?.workspace ? workspaceAddress(here.org, here.workspace) : null;
+  const adopting = active === null && linkedUsable;
+  const sameSpace = linkedUsable && linkedMatch.workspace.id === here?.workspace?.id;
+  const prompt =
+    linkedAddress !== null &&
+    current !== null &&
+    linkedAddress !== current &&
+    linkedAddress !== answered &&
+    !adopting &&
+    !sameSpace
+      ? linkedAddress
+      : null;
+  useEffect(() => {
+    if (current === null || prompt !== null || adopting) return;
+    replaceWorkspaceSearch(current);
+    // A navigation drops the search value, so put it back after each one; one that brings a
+    // different workspace's address re-renders so the link is weighed like a fresh load.
+    return router.subscribe('onResolved', () => {
+      const linked = workspaceSearchFromLocation();
+      if (linked === null || linked === current) replaceWorkspaceSearch(current);
+      else setArrived(linked);
+    });
+  }, [router, current, prompt, adopting]);
 
   if (!orgs.data || here === null || switchTo === null) return null;
   const data = orgs.data;
@@ -86,6 +137,8 @@ export function OrgSwitcher(): JSX.Element | null {
     // The overview is the one page sure to exist in the new workspace. Leave first: a page still
     // mounted when the cache moves would read its own ids in the new workspace, and 404.
     const move = (): void => {
+      const nextAddress = workspaceAddressForId(data, workspaceId);
+      if (nextAddress !== null) replaceWorkspaceSearch(nextAddress);
       switching = false;
       switchTo(workspaceId);
     };
@@ -105,6 +158,7 @@ export function OrgSwitcher(): JSX.Element | null {
       return { org, workspaces };
     })
     .filter((org) => org.workspaces.length > 0);
+  const prompted = prompt === null ? null : findWorkspaceAddress(data, prompt);
   // Moves in only once the re-read list has what was made: a pick the list lacks would be
   // dropped as unusable. A list that lags gets a word instead of a silent close.
   const enterOnceListed = (name: string, pick: (fresh: MyOrgs) => string | null): void => {
@@ -230,7 +284,27 @@ export function OrgSwitcher(): JSX.Element | null {
           </Combobox.Positioner>
         </Combobox.Portal>
       </Combobox.Root>
-      {asking && data.orgs.length > 1 && creating === null && (
+      {prompt !== null && here.workspace !== null && (
+        <Suspense fallback={null}>
+          <WorkspaceLinkDialog
+            linked={prompted}
+            current={{ org: here.org, workspace: here.workspace }}
+            onSwitch={() => {
+              if (prompted === null || prompted.workspace.archived) return;
+              setAnswered(prompt);
+              switchTo(prompted.workspace.id);
+              focusPageHeading();
+            }}
+            onStay={() => {
+              if (here.workspace !== null)
+                replaceWorkspaceSearch(workspaceAddress(here.org, here.workspace));
+              setAnswered(prompt);
+              focusPageHeading();
+            }}
+          />
+        </Suspense>
+      )}
+      {asking && data.orgs.length > 1 && creating === null && prompt === null && (
         <OrgPicker
           orgs={data}
           current={here.org.id}
