@@ -1,5 +1,10 @@
 import { flagOn, type ResolvedFlag } from '@relay/contract';
-import { EXTENSION_CATALOG_FILE, extensionFileWithout, FIRST_PARTY_ORIGINS, isJsonObject } from '@relay/engine';
+import {
+  EXTENSION_CATALOG_FILE,
+  extensionFileWithout,
+  FIRST_PARTY_ORIGINS,
+  isJsonObject,
+} from '@relay/engine';
 
 /** The catalog files the api loaded at startup, as read; main.ts passes them (REQ-222). */
 export interface CatalogFiles {
