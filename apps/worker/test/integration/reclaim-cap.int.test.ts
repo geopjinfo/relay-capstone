@@ -119,7 +119,8 @@ describe('reclaim cap', () => {
   it('REQ-645: on a slow connection, every runnable lease in a batch with capped jobs is still live when handed out', async () => {
     const capped = await runAtCap(null);
     const allowed = await insertQueuedRun(db.pool, { workflowId: wf });
-    // Every transaction after the claim starts late, so ending the capped job outlasts the lease.
+    const alsoAllowed = await insertQueuedRun(db.pool, { workflowId: wf });
+    // Every transaction after the claim starts late; serial renewals would let the first lease lapse.
     let calls = 0;
     const slow: UnitOfWork<Repositories> = {
       async transaction(fn) {
@@ -132,12 +133,20 @@ describe('reclaim cap', () => {
       { owner: 'w-slow', leaseMs: 1_000, heartbeatMs: 250, maxReclaims: 10 },
       { log: pino({ level: 'silent' }) },
     );
-    expect((await service.claimMany(2)).map((lease) => lease.runId)).toEqual([allowed]);
-    const { rows } = await db.pool.query<{ live: boolean }>(
-      `SELECT lease_expires_at > now() AS live FROM jobs WHERE run_id = $1 AND lease_owner = 'w-slow'`,
-      [allowed],
+    const claimed = await service.claimMany(3);
+    expect(claimed.map((lease) => lease.runId)).toEqual([allowed, alsoAllowed]);
+    const { rows } = await db.pool.query<{ run_id: string; live: boolean }>(
+      `SELECT run_id, lease_expires_at > now() AS live
+         FROM jobs
+        WHERE run_id = ANY($1::text[]) AND lease_owner = 'w-slow'
+        ORDER BY run_id`,
+      [claimed.map((lease) => lease.runId).sort()],
     );
-    expect(rows).toEqual([{ live: true }]);
+    expect(rows).toEqual(
+      claimed
+        .map((lease) => ({ run_id: lease.runId, live: true }))
+        .sort((a, b) => a.run_id.localeCompare(b.run_id)),
+    );
     expect((await readFailed(capped)).job.state).toBe('done');
   });
 

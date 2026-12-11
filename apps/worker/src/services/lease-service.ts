@@ -248,21 +248,29 @@ export function createLeaseService(
    * is kept, as a failed heartbeat is, and its heartbeat tries again.
    */
   async function renewed(batch: readonly ClaimedLease[]): Promise<ClaimedLease[]> {
-    const live: ClaimedLease[] = [];
-    for (const lease of batch) {
-      try {
+    const renewals = await Promise.allSettled(
+      batch.map(async (lease) => {
         await inWorkspace(lease.workspaceId, () => heartbeat(lease));
-        live.push(lease);
-      } catch (err) {
-        const lost = err instanceof LeaseLostError;
-        if (!lost) live.push(lease);
-        deps.log.warn(
-          { run_id: lease.runId, lease_version: lease.leaseVersion, err },
-          lost
-            ? 'lease lapsed while the batch ended capped runs; another worker holds it'
-            : 'renewing a batch lease after ending capped runs failed; its heartbeat retries',
-        );
+        return lease;
+      }),
+    );
+    const live: ClaimedLease[] = [];
+    for (const [index, renewal] of renewals.entries()) {
+      const lease = batch[index];
+      if (lease === undefined) continue;
+      if (renewal.status === 'fulfilled') {
+        live.push(renewal.value);
+        continue;
       }
+      const err = renewal.reason;
+      const lost = err instanceof LeaseLostError;
+      if (!lost) live.push(lease);
+      deps.log.warn(
+        { run_id: lease.runId, lease_version: lease.leaseVersion, err },
+        lost
+          ? 'lease lapsed while the batch ended capped runs; another worker holds it'
+          : 'renewing a batch lease after ending capped runs failed; its heartbeat retries',
+      );
     }
     return live;
   }
