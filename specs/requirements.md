@@ -624,6 +624,7 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - The committed `openapi.json` matches the generated document, and it lists every fixed route from the contract. A route change without a snapshot update fails the test.
 - Every code in the service failure union has a status in `error-map.ts` and a row in the error catalogue.
 - Publish, approve, reject and cancel with `Content-Type: application/json` and an empty body return 2xx, not 400.
+- The committed `openapi.production.json` shares schemas through `components.schemas` (D-2626): the error body (`ApiError`) and the error-code enum (`ApiErrorCode`) appear once each, no inline schema of 200 bytes or more appears twice, and every `$ref` resolves to a component. `openapi.json` stays byte-identical.
 
 ### REQ-086 Second crash-window drill (G, EG §2 extra check, SAD §13 test strategy, PLAYBOOK §4)
 - For each side effect of `wf_slow_fulfillment`, a worker killed with `SIGKILL` right after that call returns and before its checkpoint is replaced by a new worker, and the run ends `succeeded`.
