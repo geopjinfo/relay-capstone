@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source 83a9ef51b60127df7aa4d73f8e8edce3a5ee135c67a4bd16bbac80f2541f404b, body 31f8305bbafeb852e32a34a7665a907090bb926814b0c40391af2031a5743154.
+// Stamp: source 96e47048ae359cc79193e0dab4255a3b8a989e46e03772133bf1003963f35d7f, body d15e0edae11c1b623059972957df3dc8480e051b9cf0c5c4bb9410c1165cdd54.
 
 export interface paths {
   '/account': {
@@ -25598,7 +25598,7 @@ export interface paths {
           'application/json': {
             apply: boolean;
             document: components['schemas']['Shared_8034401617b9'];
-            versions?: components['schemas']['Shared_a40ea8fab10b'];
+            versions?: components['schemas']['Shared_eda3d28d8615'];
           };
         };
       };
@@ -25625,7 +25625,7 @@ export interface paths {
                   | 'publish_requires_review';
                 version: number;
               }[];
-              versions: components['schemas']['Shared_a40ea8fab10b'];
+              versions: components['schemas']['Shared_eda3d28d8615'];
             };
           };
         };
@@ -26670,7 +26670,7 @@ export interface paths {
             before: components['schemas']['Shared_33bf769891c9'];
             /** @enum {string} */
             section: 'limits' | 'security';
-            versions: components['schemas']['Shared_a40ea8fab10b'];
+            versions: components['schemas']['Shared_eda3d28d8615'];
           };
         };
       };
@@ -41486,9 +41486,6 @@ export interface components {
      * @description UTC, with microseconds
      */
     Shared_a6fc2fabe001: string;
-    Shared_a40ea8fab10b: {
-      [key: string]: number;
-    };
     Shared_a58adc27dba5: unknown;
     /** @description Sends the source already made. The new run carries them and never sends them again */
     Shared_a82e7e864a24: {
@@ -42128,6 +42125,15 @@ export interface components {
     };
     Shared_e815776c08bc: {
       documents: components['schemas']['Shared_b927c23469f0'][];
+    };
+    Shared_eda3d28d8615: {
+      api_key?: number;
+      hook_ip?: number;
+      hook_workflow?: number;
+      publish_requires_review?: number;
+      require_totp_for_admins?: number;
+      session_absolute_hours?: number;
+      session_idle_minutes?: number;
     };
     Shared_ef8e0596fe2a: {
       body?: unknown;

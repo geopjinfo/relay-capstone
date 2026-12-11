@@ -10,6 +10,26 @@ describe('client types', () => {
     );
   });
 
+  it('REQ-444: settings rollback and import name each setting key in their versions maps', () => {
+    type Versions = RequestBody<'/settings/runtime/rollback', 'post'>['versions'];
+    expectTypeOf<Versions>().toEqualTypeOf<{
+      api_key?: number;
+      hook_ip?: number;
+      hook_workflow?: number;
+      publish_requires_review?: number;
+      require_totp_for_admins?: number;
+      session_absolute_hours?: number;
+      session_idle_minutes?: number;
+    }>();
+    expectTypeOf<
+      NonNullable<RequestBody<'/settings/import', 'post'>['versions']>
+    >().toEqualTypeOf<Versions>();
+    // A misspelled key no longer compiles.
+    // @ts-expect-error hook_ips is not a setting key
+    const typo: Versions = { hook_ips: 1 };
+    expect(typo).toEqual({ hook_ips: 1 });
+  });
+
   it('REQ-228: the Bearer token goes on every request and the base URL loses its trailing slash', async () => {
     const seen: Request[] = [];
     const client = createRelayClient({

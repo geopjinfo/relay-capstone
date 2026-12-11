@@ -6,6 +6,20 @@ import { RuntimeSettingKey } from './settings.js';
 // first load (REQ-088, REQ-444).
 const SettingVersion = z.int().check(z.minimum(0), z.maximum(2_147_483_647));
 
+// Named key by key rather than as a record, so the OpenAPI document lists the keys and the SDK
+// types them instead of `{ [key: string]: number }` (#388). The `satisfies` keeps it in step
+// with RuntimeSettingKey.
+const versionShape = {
+  hook_ip: z.optional(SettingVersion),
+  hook_workflow: z.optional(SettingVersion),
+  api_key: z.optional(SettingVersion),
+  session_idle_minutes: z.optional(SettingVersion),
+  session_absolute_hours: z.optional(SettingVersion),
+  require_totp_for_admins: z.optional(SettingVersion),
+  publish_requires_review: z.optional(SettingVersion),
+} satisfies Record<RuntimeSettingKey, unknown>;
+const SettingVersions = z.strictObject(versionShape);
+
 export const RuntimeSettingParams = z.object({ key: RuntimeSettingKey });
 
 export const SettingRollback = z.strictObject({
@@ -18,7 +32,7 @@ export const SettingsRollback = z.strictObject({
   section: z.enum(['limits', 'security']),
   before: z.iso.datetime(),
   // The observed version of each setting in the section; the api checks every one is named.
-  versions: z.partialRecord(RuntimeSettingKey, SettingVersion),
+  versions: SettingVersions,
 });
 export type SettingsRollback = z.infer<typeof SettingsRollback>;
 
@@ -35,7 +49,7 @@ export const SettingsImport = z.strictObject({
   document: SettingsDocument,
   apply: z.boolean(),
   // The observed version of every key in the document; required to apply.
-  versions: z.optional(z.partialRecord(RuntimeSettingKey, SettingVersion)),
+  versions: z.optional(SettingVersions),
 });
 export type SettingsImport = z.infer<typeof SettingsImport>;
 
@@ -48,6 +62,6 @@ export const SettingsImportChange = z.object({
 export const SettingsImportResult = z.object({
   applied: z.boolean(),
   changes: z.array(SettingsImportChange),
-  versions: z.partialRecord(RuntimeSettingKey, SettingVersion),
+  versions: SettingVersions,
 });
 export type SettingsImportResult = z.infer<typeof SettingsImportResult>;

@@ -3360,22 +3360,6 @@
         "required": ["run_id", "status", "cancel_requested_at"],
         "additionalProperties": false
       },
-      "Shared_a40ea8fab10b": {
-        "type": "object",
-        "propertyNames": {
-          "type": "string",
-          "enum": [
-            "hook_ip",
-            "hook_workflow",
-            "api_key",
-            "session_idle_minutes",
-            "session_absolute_hours",
-            "require_totp_for_admins",
-            "publish_requires_review"
-          ]
-        },
-        "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
-      },
       "Shared_a58adc27dba5": {
         "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
       },
@@ -4762,6 +4746,19 @@
           "created_at",
           "run_status"
         ],
+        "additionalProperties": false
+      },
+      "Shared_eda3d28d8615": {
+        "type": "object",
+        "properties": {
+          "hook_ip": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+          "hook_workflow": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+          "api_key": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+          "session_idle_minutes": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+          "session_absolute_hours": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+          "require_totp_for_admins": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+          "publish_requires_review": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+        },
         "additionalProperties": false
       },
       "Shared_ef8e0596fe2a": {
@@ -12806,7 +12803,7 @@
                 "properties": {
                   "section": { "type": "string", "enum": ["limits", "security"] },
                   "before": { "$ref": "#/components/schemas/Shared_33bf769891c9" },
-                  "versions": { "$ref": "#/components/schemas/Shared_a40ea8fab10b" }
+                  "versions": { "$ref": "#/components/schemas/Shared_eda3d28d8615" }
                 },
                 "required": ["section", "before", "versions"],
                 "additionalProperties": false
@@ -12947,7 +12944,7 @@
                 "properties": {
                   "document": { "$ref": "#/components/schemas/Shared_8034401617b9" },
                   "apply": { "type": "boolean" },
-                  "versions": { "$ref": "#/components/schemas/Shared_a40ea8fab10b" }
+                  "versions": { "$ref": "#/components/schemas/Shared_eda3d28d8615" }
                 },
                 "required": ["document", "apply"],
                 "additionalProperties": false
@@ -13017,7 +13014,7 @@
                         "additionalProperties": false
                       }
                     },
-                    "versions": { "$ref": "#/components/schemas/Shared_a40ea8fab10b" }
+                    "versions": { "$ref": "#/components/schemas/Shared_eda3d28d8615" }
                   },
                   "required": ["applied", "changes", "versions"],
                   "additionalProperties": false
