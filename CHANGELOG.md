@@ -17,6 +17,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Fixed
 - An org session policy that tightens now ends expired sessions of members in every workspace of the org, not only the workspace that made the change, and a workspace change ends only its own members' sessions, bound in the SQL (REQ-436, D-2666, #373, #376). Migration 0200 adds `relay_expire_org_sessions`.
 - Lowering `RELAY_SESSION_IDLE_MINUTES` or `RELAY_SESSION_ABSOLUTE_HOURS` and later raising it no longer revives a session that was already past the lower limit at start: the api ends sessions past the env limits when it starts (REQ-436, D-2666, #343).
+- An OIDC or SAML callback reads the session policy again after the provider answers: a sign-in older than the stricter of the flow's `max_age` and the current policy is refused, and the session gets the current limits, so a lifetime lowered while the token exchange was pending applies (REQ-436, #344).
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed

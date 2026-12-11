@@ -123,6 +123,149 @@ describe('OIDC session policy', () => {
       expect(grant.mock.lastCall?.[2]).toMatchObject({ maxAge: override ?? 3_600 });
     },
   );
+
+  describe('a policy tightened during the token exchange', () => {
+    const NOW = 1_800_000_000_000;
+    const user = {
+      id: 'usr_fresh',
+      email: 'pat@example.test',
+      displayName: null,
+      disabledAt: null,
+    };
+    const flow = {
+      state: 's'.repeat(43),
+      nonceSeed: 'n'.repeat(43),
+      codeVerifier: 'v'.repeat(43),
+      maxAgeSeconds: 7_200,
+    };
+    const unused = (): Promise<never> => Promise.reject(new Error('not used by this test'));
+
+    function setup(authAgeSeconds: number, override?: number) {
+      let absoluteSeconds = 7_200;
+      const created: Date[] = [];
+      const service = createOidcLoginService({
+        provider: {
+          begin: unused,
+          // As the OIDC adapter does with RELAY_OIDC_MAX_AGE_SECONDS set.
+          ...(override === undefined
+            ? {}
+            : {
+                freshnessSeconds: (f: { maxAgeSeconds: number }) =>
+                  Math.min(f.maxAgeSeconds, override),
+              }),
+          // The admin lowers the lifetime while the provider is answering.
+          finish: () => {
+            absoluteSeconds = 3_600;
+            return Promise.resolve({
+              issuer: 'https://idp.example.test',
+              subject: 'sub-fresh',
+              email: user.email,
+              emailVerified: true,
+              name: null,
+              mfa: true,
+              hostedDomain: null,
+              groups: [],
+              authTimeMs: NOW - authAgeSeconds * 1_000,
+            });
+          },
+        },
+        lifetimes: DEFAULT_SESSION_LIFETIMES,
+        lifetimesFor: () => Promise.resolve({ idleSeconds: 1_800, absoluteSeconds }),
+        now: () => NOW,
+        sampler: { take: () => ({ write: false, skipped: 0 }) },
+        uow: {
+          transaction: (fn) =>
+            fn({
+              users: {
+                findByIdentity: () => Promise.resolve(user),
+                findLoginCandidate: unused,
+                acceptTotpStep: unused,
+                get: unused,
+                hasTotp: unused,
+                findByEmail: unused,
+                linkIdentity: unused,
+                createLocal: unused,
+                createSsoOnly: unused,
+                totpSecrets: unused,
+                storeTotp: unused,
+              },
+              access: { accessOf: () => Promise.resolve(null), syncRole: unused },
+              sessions: {
+                create: (s) => {
+                  created.push(s.expiresAt);
+                  return Promise.resolve({
+                    id: s.id,
+                    userId: s.userId,
+                    method: s.method,
+                    createdAt: new Date(NOW),
+                    lastSeenAt: new Date(NOW),
+                    expiresAt: s.expiresAt,
+                  });
+                },
+                findActive: unused,
+                touch: unused,
+                deleteByToken: unused,
+              },
+              audit: { append: () => Promise.resolve() },
+              orgSso: { enforcedOrgFor: () => Promise.resolve(null) },
+            }),
+        },
+      });
+      return { service, created };
+    }
+
+    it('REQ-436: refuses a provider sign-in older than the policy read after the exchange', async () => {
+      const { service, created } = setup(5_400);
+      await expect(
+        service.finish({ callbackQuery: 'code=x', flow, userAgent: null }),
+      ).resolves.toMatchObject({ ok: false, reason: 'failed' });
+      expect(created).toEqual([]);
+    });
+
+    it('REQ-436: issues the session with the limits read after the exchange', async () => {
+      const { service, created } = setup(600);
+      await expect(
+        service.finish({ callbackQuery: 'code=x', flow, userAgent: null }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(created).toEqual([new Date(NOW + 3_600_000)]);
+    });
+
+    it('REQ-436: an OIDC freshness override, not the new lifetime, governs the re-check', async () => {
+      const { service, created } = setup(5_400, 10_800);
+      await expect(
+        service.finish({ callbackQuery: 'code=x', flow, userAgent: null }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(created).toEqual([new Date(NOW + 3_600_000)]);
+    });
+  });
+
+  it.each([
+    [undefined, 3_600],
+    [10_800, 10_800],
+  ])(
+    'REQ-436: the OIDC adapter checks freshness against the stricter of max_age and the policy (%s)',
+    (override, expected) => {
+      const provider = createOidcProvider({
+        issuer: new URL('https://idp.example.test'),
+        clientId: 'relay',
+        clientSecret: 'secret',
+        redirectUrl: new URL('https://relay.example.test/auth/oidc/callback'),
+        allowInsecure: false,
+        timeoutMs: 1_000,
+        mfa: 'amr',
+        ...(override === undefined ? {} : { maxAgeSeconds: override }),
+      });
+      const flow = {
+        state: 's'.repeat(43),
+        nonceSeed: 'n'.repeat(43),
+        codeVerifier: 'v'.repeat(43),
+        maxAgeSeconds: override ?? 14_400,
+      };
+      expect(provider.freshnessSeconds?.(flow, 3_600)).toBe(expected);
+      // A flow bound to less than the policy keeps its own limit.
+      expect(provider.freshnessSeconds?.({ ...flow, maxAgeSeconds: 600 }, 3_600)).toBe(600);
+    },
+  );
 });
 
 describe('install-wide OIDC under org SSO enforcement (REQ-736 part three)', () => {
@@ -149,6 +292,7 @@ describe('install-wide OIDC under org SSO enforcement (REQ-736 part three)', () 
             mfa: true,
             hostedDomain: null,
             groups: [],
+            authTimeMs: Date.now(),
           }),
       },
       lifetimes: DEFAULT_SESSION_LIFETIMES,

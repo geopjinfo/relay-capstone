@@ -13,6 +13,7 @@ const ACCOUNT: OidcAccount = {
   mfa: true,
   hostedDomain: null,
   groups: [],
+  authTimeMs: Date.now(),
 };
 const LIFETIMES = { idleSeconds: 600, absoluteSeconds: 3_600 };
 

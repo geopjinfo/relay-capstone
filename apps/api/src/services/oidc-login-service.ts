@@ -74,6 +74,10 @@ function describe(err: Error): string {
   return err.cause instanceof Error ? `${err.message}: ${err.cause.message}` : err.message;
 }
 
+// The larger of the adapters' clock allowances (openid-client 30 s, SAML 60 s), so an unchanged
+// policy never refuses what the exchange accepted.
+const AUTH_TIME_SKEW_MS = 60_000;
+
 const refuse = (reason: OidcFailureReason, detail: string, userId?: string): OidcOutcome => ({
   ok: false,
   reason,
@@ -168,18 +172,26 @@ export function createOidcLoginService(deps: {
   // The sign-in itself; finish() above adds the refusal's audit row.
   async function finish(attempt: Parameters<OidcLoginService['finish']>[0]): Promise<OidcOutcome> {
     if (attempt.flow === null) return refuse('failed', 'no sign-in in progress');
-    const lifetimes = await lifetimesFor();
+    const atExchange = await lifetimesFor();
     let account: OidcAccount;
     try {
       account = await deps.provider.finish(
         attempt.callbackQuery,
         attempt.flow,
-        lifetimes.absoluteSeconds,
+        atExchange.absoluteSeconds,
       );
     } catch (err) {
       if (err instanceof OidcUnavailableError) return refuse('unavailable', describe(err));
       if (err instanceof OidcRejectedError) return refuse('failed', describe(err));
       throw err;
+    }
+    // A slow provider can outlast a policy change, so read it again and check and issue with it.
+    const lifetimes = await lifetimesFor();
+    const freshFor =
+      deps.provider.freshnessSeconds?.(attempt.flow, lifetimes.absoluteSeconds) ??
+      Math.min(attempt.flow.maxAgeSeconds, lifetimes.absoluteSeconds);
+    if (now() - account.authTimeMs > freshFor * 1_000 + AUTH_TIME_SKEW_MS) {
+      return refuse('failed', 'provider sign-in is older than the current session policy allows');
     }
     // Before any lookup: an SSO sign-in has no factor in Relay, so the provider's is the only
     // second factor there is (ASVS 6.8.4). That holds for a local user linked by hand too.

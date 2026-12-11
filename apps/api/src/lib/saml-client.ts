@@ -327,6 +327,7 @@ export function createSamlProvider(
         mfa: s.mfa === 'idp' || methods.some((m) => s.mfaContexts.includes(m)),
         hostedDomain: null,
         groups: [],
+        authTimeMs: statement.instantMs,
       } satisfies OidcAccount;
     },
   };
