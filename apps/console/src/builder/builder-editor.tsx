@@ -554,11 +554,9 @@ export function BuilderEditor(props: {
     setHistory((h) => record(h, { ...h.present, notes: change(h.present.notes) }, typing));
   };
   const step = (move: typeof undo, verb: string): void => {
-    setHistory((h) => {
-      const next = move(h);
-      setStatus(next === h ? `Nothing to ${verb.toLowerCase()}.` : `${verb} done.`);
-      return next;
-    });
+    const next = move(history);
+    setStatus(next === history ? `Nothing to ${verb.toLowerCase()}.` : `${verb} done.`);
+    setHistory(next);
   };
   const openPalette = (edge: EdgeRef): void => {
     if (catalog.isError) void catalog.refetch();
