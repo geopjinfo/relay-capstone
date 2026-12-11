@@ -15,6 +15,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Billing routes in multi mode now require the signed-in user to own the org, not just the workspace, before reading or changing the org subscription (REQ-771, REQ-733, D-2664).
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed

@@ -5,12 +5,14 @@ import type {
   ProjectCapColumn,
   WorkspaceRoleColumn,
 } from '../schema/tables.js';
+import type { OrgRoleColumn } from './org-repository.js';
 import type { WorkspaceScope } from './tenancy.js';
 import { lockWorkspaceMembers } from './workspace-membership-lock.js';
 
 export type WorkspaceRole = WorkspaceRoleColumn;
 export type GrantRole = GrantRoleColumn;
 export type ProjectCap = ProjectCapColumn;
+export type OrgRole = OrgRoleColumn;
 
 /** One member's project grant, as the admin list shows it (REQ-451, D-1183). */
 export interface ProjectGrant {
@@ -39,6 +41,8 @@ export type GrantOutcome = 'granted' | 'not_member' | 'no_workflow';
 export interface AccessRepository {
   /** The user's role and grants in the scope's workspace; null when they are not a member. */
   accessOf(userId: string): Promise<WorkspaceAccess | null>;
+  /** The user's role in the scope workspace's org; null when they are not an org member. */
+  orgRoleOf(userId: string): Promise<OrgRole | null>;
   /** The workflow a run belongs to, for a grant check; null when there is no such run. */
   workflowOfRun(runId: string): Promise<string | null>;
   /** The workflow an approval's run belongs to; null when there is no such approval. */
@@ -166,6 +170,17 @@ export function createAccessRepository(
           grants.set(r.workflow_id, r.grant_role);
       }
       return { role: first.role, grants, caps: await capsOf(userId) };
+    },
+
+    async orgRoleOf(userId) {
+      const row = await db
+        .selectFrom('org_memberships as m')
+        .innerJoin('workspaces as w', 'w.org_id', 'm.org_id')
+        .select('m.role')
+        .where('w.id', '=', workspaceId)
+        .where('m.user_id', '=', userId)
+        .executeTakeFirst();
+      return row?.role ?? null;
     },
 
     async workflowOfRun(runId) {

@@ -94,6 +94,12 @@ async function notFound(reply: FastifyReply): Promise<void> {
 }
 
 const WORKSPACE_ID = /^ws_[A-Za-z0-9_-]{1,64}$/;
+const BILLING_OWNER_ONLY = 'Billing requires a signed-in org owner session';
+
+/** Multi-mode billing is the org's (REQ-733, D-2664); no org role reader means no. */
+async function isOrgOwner(access: AccessResolver, userId: string): Promise<boolean> {
+  return access.orgRoleOf !== undefined && (await access.orgRoleOf(userId)) === 'owner';
+}
 
 /** The workspace a multi-mode session names, or null when the header is absent or malformed. */
 function requestedWorkspace(req: FastifyRequest): string | null {
@@ -388,6 +394,10 @@ async function sessionAuth(
     events?.record(req, 'session_forbidden', { reason: `${verdict.reason}:${route.action}` });
     return forbidden(reply, denialMessage(verdict, route.action));
   }
+  if (multi && route.action === 'billing:manage' && !(await isOrgOwner(access, found.userId))) {
+    events?.record(req, 'session_forbidden', { reason: 'org_role:billing:manage' });
+    return forbidden(reply, BILLING_OWNER_ONLY);
+  }
   // Only an allowed request counts as use, so a removed member's polling tab still idles out.
   sessions.touch(found.sessionId);
   if (multi) sessions.rememberWorkspace?.(found.userId, access.workspaceId);
@@ -402,7 +412,8 @@ async function sessionAuth(
     const enrolNow = await sessions.requiresTotpEnrolment?.(again.userId, now.role);
     if (enrolNow !== undefined && enrolNow !== false) return false;
     const fresh: Actor = { ...actor, role: now.role, grants: now.grants, caps: now.caps };
-    return decide(fresh, route.action, checked).allowed;
+    if (!decide(fresh, route.action, checked).allowed) return false;
+    return route.action !== 'billing:manage' || !multi || (await isOrgOwner(access, again.userId));
   });
 }
 

@@ -5,6 +5,9 @@ import {
   BillingRedirect,
   BillingState,
   CreatedApiKey,
+  ErrorBody,
+  WORKSPACE_HEADER,
+  type OrgRole,
   type WorkspaceRole,
 } from '@relay/contract';
 import {
@@ -21,6 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-token.js';
 import type { BillingGateway } from '../../../src/services/billing-service.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
+import { setTenancyMode } from '../../../src/tenancy/request-tenant.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 // REQ-771 part three: the real wiring on a relay_api login, with Stripe faked at the gateway.
@@ -91,7 +95,10 @@ beforeAll(async () => {
   ownerSession = await member('owner');
 });
 
-async function member(role: WorkspaceRole): Promise<Record<string, string>> {
+async function member(
+  role: WorkspaceRole,
+  opts: { readonly orgRole?: OrgRole; readonly workspaceHeader?: boolean } = {},
+): Promise<Record<string, string>> {
   const made = await createUserAdminService({
     uow: createUnitOfWork(owner.db, (ex) => ({
       users: createUserRepository(ex),
@@ -106,7 +113,7 @@ async function member(role: WorkspaceRole): Promise<Record<string, string>> {
     email: `billing-${randomUUID()}@example.com`,
     displayName: null,
     orgId: DEFAULT_ORG_ID,
-    orgRole: 'member',
+    orgRole: opts.orgRole ?? 'member',
     workspaceId: DEFAULT_WORKSPACE_ID,
     workspaceRole: role,
   });
@@ -120,7 +127,11 @@ async function member(role: WorkspaceRole): Promise<Record<string, string>> {
     expiresAt: new Date(Date.now() + 3_600_000),
     userAgent: null,
   });
-  return { cookie: `__Host-relay_session=${minted.token}`, 'x-relay-csrf': '1' };
+  return {
+    cookie: `__Host-relay_session=${minted.token}`,
+    'x-relay-csrf': '1',
+    ...(opts.workspaceHeader ? { [WORKSPACE_HEADER]: DEFAULT_WORKSPACE_ID } : {}),
+  };
 }
 afterAll(async () => {
   await h.close();
@@ -263,6 +274,57 @@ describe('billing routes (REQ-771 part three)', () => {
     expect(key.statusCode, key.body).toBe(201);
     const bearer = { authorization: `Bearer ${CreatedApiKey.parse(key.json()).key}` };
     expect((await post('/billing/portal', undefined, bearer)).statusCode).toBe(403);
+  });
+
+  it('REQ-771, REQ-733: multi mode lets an org owner read and start billing', async () => {
+    setTenancyMode('multi');
+    try {
+      await owner.tdb.pool.query(
+        `UPDATE org_billing
+         SET stripe_customer_id = NULL, stripe_subscription_id = NULL, status = 'none'
+         WHERE org_id = 'org_default'`,
+      );
+      const orgOwner = await member('owner', { orgRole: 'owner', workspaceHeader: true });
+      const state = await h.app.inject({ method: 'GET', url: '/billing', headers: orgOwner });
+      expect(state.statusCode, state.body).toBe(200);
+      expect(BillingState.parse(state.json())).toEqual({
+        status: 'none',
+        past_due_since: null,
+        has_customer: false,
+      });
+      const checkout = await post('/billing/checkout', { plan_key: 'team' }, orgOwner);
+      expect(checkout.statusCode, checkout.body).toBe(200);
+      expect(BillingRedirect.parse(checkout.json()).url).toContain('checkout.stripe.com');
+    } finally {
+      setTenancyMode('single');
+    }
+  });
+
+  it('REQ-771, REQ-733: multi mode refuses workspace owners who are not org owners', async () => {
+    setTenancyMode('multi');
+    try {
+      for (const orgRole of ['admin', 'member'] as const) {
+        const headers = await member('owner', { orgRole, workspaceHeader: true });
+        const attempts = [
+          h.app.inject({ method: 'GET', url: '/billing', headers }),
+          h.app.inject({ method: 'GET', url: '/billing/prices', headers }),
+          post('/billing/checkout', { plan_key: 'team' }, headers),
+          post('/billing/portal', undefined, headers),
+          post('/billing/preview', { plan_key: 'team', interval: 'year' }, headers),
+          post(
+            '/billing/change',
+            { plan_key: 'team', interval: 'year', proration_date: Math.floor(Date.now() / 1000) },
+            headers,
+          ),
+        ];
+        for (const res of await Promise.all(attempts)) {
+          expect(res.statusCode, res.body).toBe(403);
+          expect(ErrorBody.parse(res.json()).error.code).toBe('forbidden');
+        }
+      }
+    } finally {
+      setTenancyMode('single');
+    }
   });
 
   it('REQ-771: the routes are absent without a Stripe key', async () => {
