@@ -175,7 +175,11 @@ export function airtableFindRecordsExecutor(deps: { client: SideEffectClient }):
         const truncated = isJsonObject(body) && typeof body['offset'] === 'string';
         const records: unknown[] = [];
         for (const item of listed) {
-          if (!isJsonObject(item) || typeof item['id'] !== 'string' || !isJsonObject(item['fields']))
+          if (
+            !isJsonObject(item) ||
+            typeof item['id'] !== 'string' ||
+            !isJsonObject(item['fields'])
+          )
             continue;
           const fields = item['fields'];
           if (!wanted.every(([name, value]) => fieldEquals(fields, name, value))) continue;

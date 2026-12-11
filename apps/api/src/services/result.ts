@@ -15,7 +15,7 @@ export type Result<T> =
 // The same words as any other internal error, so the reply doesn't say which service failed.
 export const INTERNAL_ERROR_MESSAGE = 'Internal error';
 
-export const ok =<T>(value: T): Result<T> => ({ ok: true, value });
+export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 
 export function fail<T = never>(
   code: ApiErrorCode,

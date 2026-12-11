@@ -2,13 +2,7 @@ import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { SideEffectClient } from '../ports/side-effect-client.js';
 import type { StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
-import {
-  authorization,
-  badName,
-  FIRST_PARTY_ORIGINS,
-  refused,
-  scalarText,
-} from './first-party.js';
+import { authorization, badName, FIRST_PARTY_ORIGINS, refused, scalarText } from './first-party.js';
 import { isJsonObject } from '../json-object.js';
 import { sendFailureOnce, sentRecord } from './http-call.js';
 
