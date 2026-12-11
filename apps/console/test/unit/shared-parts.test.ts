@@ -58,3 +58,31 @@ describe('dialog frame (REQ-795)', () => {
     expect(local).toEqual([]);
   });
 });
+
+// Screens another change is restyling; each moves to components/field.ts as it lands.
+const FIELD_WAIVED = new Set([
+  'routes/ai-requests-page.tsx',
+  'routes/audit-page.tsx',
+  'routes/org/org-audit-page.tsx',
+  'routes/tenant-secrets.tsx',
+  'routes/use-template-page.tsx',
+]);
+
+describe('field classes (REQ-795)', () => {
+  it('REQ-795: no file keeps its own input, label or field class constant', () => {
+    const local = files
+      // A shared component may name its own internals; the settings forms keep their own home.
+      .filter((f) => !f.path.startsWith('components/') && f.path !== 'routes/settings-controls.tsx')
+      .filter((f) => !FIELD_WAIVED.has(f.path))
+      .filter((f) => /\bconst\s+[A-Z_]*(?:INPUT|LABEL|FIELD)\s*=\s*['"`]/.test(f.text))
+      .map((f) => f.path);
+    expect(local).toEqual([]);
+  });
+
+  it('REQ-795: the waiver list only names files that still need it', () => {
+    for (const path of FIELD_WAIVED) {
+      const file = files.find((f) => f.path === path);
+      expect(file?.text ?? '', path).toMatch(/\bconst\s+[A-Z_]*(?:INPUT|LABEL|FIELD)\s*=\s*['"`]/);
+    }
+  });
+});

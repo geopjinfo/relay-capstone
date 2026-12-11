@@ -25,10 +25,10 @@ import { Skeleton } from './skeleton.js';
 import { useUndoToast } from './undo-toast.js';
 import { TriggerRun } from './trigger-run.js';
 import { Time } from './time.js';
+import { FILTER_LABEL } from './field.js';
 
 const TERM = 'text-fg-muted';
 const VALUE = 'm-0 min-w-0 tabular-nums';
-const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 
 /** The last 24 hours of one workflow's runs (REQ-250, D-410). A failure is one quiet line. */
@@ -195,7 +195,7 @@ function Changes(props: {
     );
   }
   const picker = (side: 'from' | 'to', label: string): JSX.Element => (
-    <label className={LABEL}>
+    <label className={FILTER_LABEL}>
       {label}
       <select
         className={CONTROL}
