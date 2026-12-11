@@ -259,8 +259,31 @@ function SuitePanel(props: {
   );
 }
 
+const MAX_CONFUSION_FADE_RANK = 12;
+
+function confusionFadeRanks(counts: readonly (readonly number[])[]): Map<string, number> {
+  const cells = counts.flatMap((row, i) =>
+    row.map((value, j) => ({ key: `${String(i)}:${String(j)}`, value })),
+  );
+  const ranks = new Map<string, number>();
+  let previous: number | undefined;
+  let rank = 0;
+  cells
+    .filter((cell) => cell.value > 0)
+    .sort((a, b) => b.value - a.value)
+    .forEach((cell, index) => {
+      if (cell.value !== previous) {
+        rank = index;
+        previous = cell.value;
+      }
+      ranks.set(cell.key, Math.min(rank, MAX_CONFUSION_FADE_RANK));
+    });
+  return ranks;
+}
+
 function Confusion(props: { matrix: EvalRunSummary['confusion'][number] }): JSX.Element {
   const { matrix } = props;
+  const ranks = confusionFadeRanks(matrix.counts);
   const label = (l: string | null): string => (l === null ? 'other' : l);
   return (
     <Table
@@ -272,11 +295,20 @@ function Confusion(props: { matrix: EvalRunSummary['confusion'][number] }): JSX.
           <th role="rowheader" scope="row" className="font-mono text-xs">
             {label(expected)}
           </th>
-          {(matrix.counts[i] ?? []).map((n, j) => (
-            <td role="cell" key={label(matrix.labels[j] ?? null)} className="tabular-nums">
-              {count(n)}
-            </td>
-          ))}
+          {(matrix.counts[i] ?? []).map((n, j) => {
+            const rank = ranks.get(`${String(i)}:${String(j)}`);
+            return (
+              <td
+                role="cell"
+                key={label(matrix.labels[j] ?? null)}
+                className={rank === undefined ? 'tabular-nums' : 'tabular-nums cell-fade'}
+                // A data attribute, not a style prop: the CSP allows no inline style (REQ-083).
+                data-fade-rank={rank}
+              >
+                {count(n)}
+              </td>
+            );
+          })}
         </tr>
       ))}
     </Table>

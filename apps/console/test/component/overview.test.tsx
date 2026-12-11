@@ -477,6 +477,28 @@ describe('overview (signed in, REQ-248)', () => {
     expect(cells(24)).toEqual(['4', '0', '0', '1', '3', '0', '0']);
   });
 
+  it('REQ-248: switching range keeps the previous chart while the next stats load', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '',
+      routes: routes({
+        [`GET ${STATS_7D}`]: () => new Promise<Response>(() => {}),
+        [`GET /runs?status=failed%2Ccancelled&createdFrom=${enc(FROM_7D)}`]: () =>
+          json(200, runs([])),
+      }),
+    });
+    expect(
+      await screen.findByRole('list', { name: 'Runs created in the last 24 hours, per hour' }),
+    ).toBeDefined();
+
+    await user.click(screen.getByRole('link', { name: '7 days' }));
+
+    expect(
+      screen.getByRole('list', { name: 'Runs created in the last 24 hours, per hour' }),
+    ).toBeDefined();
+    expect(screen.queryByText('Loading…')).toBeNull();
+  });
+
   it('REQ-248: the range is in the URL; 7 days asks for daily buckets and draws 7 columns', async () => {
     const { calls } = renderSignedIn({
       hash: '#/?range=7d',
@@ -555,6 +577,44 @@ describe('overview (signed in, REQ-248)', () => {
     ).toBeDefined();
   });
 
+  it('REQ-248: each waiting approval offers Review', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    const section = await screen.findByRole('region', { name: 'Needs attention' });
+    const review = await waitFor(() => {
+      const found = within(section)
+        .getAllByRole('link')
+        .find(
+          (link) =>
+            link.getAttribute('href') === '#/approvals?approval=apr_old' &&
+            link.textContent.startsWith('Review'),
+        );
+      if (found === undefined) throw new Error('no Review action for apr_old');
+      return found;
+    });
+    expect(review).toHaveTextContent('Review Expense needs approval (apr_old)');
+    expect(review).toHaveClass('border-border-strong', 'text-sm');
+    expect(section).toHaveTextContent('Approve or reject to let the run go on.');
+  });
+
+  it('REQ-248: a failed run outside production offers Open run', async () => {
+    renderSignedIn({ hash: '', routes: routes() });
+    const section = await screen.findByRole('region', { name: 'Needs attention' });
+    const open = await waitFor(() => {
+      const found = within(section)
+        .getAllByRole('link')
+        .find(
+          (link) =>
+            link.getAttribute('href') === '#/runs/run_failed_1' &&
+            link.textContent.startsWith('Open run'),
+        );
+      if (found === undefined) throw new Error('no Open run action for run_failed_1');
+      return found;
+    });
+    expect(open).toHaveTextContent(`Open run ${failedRun.workflow_name}, run ${failedRun.run_id}`);
+    expect(open).toHaveClass('border-border-strong', 'text-sm');
+    expect(within(section).queryByRole('button', { name: /^Acknowledge/ })).toBeNull();
+  });
+
   it('REQ-248: the attention list shows approvals waiting oldest first, then failed or cancelled runs', async () => {
     renderSignedIn({ hash: '', routes: routes() });
     const section = await screen.findByRole('region', { name: 'Needs attention' });
@@ -563,9 +623,12 @@ describe('overview (signed in, REQ-248)', () => {
     const links = within(section).getAllByRole('link');
     expect(links.map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
       ['Expense needs approval (apr_old)', '#/approvals?approval=apr_old'],
+      ['Review Expense needs approval (apr_old)', '#/approvals?approval=apr_old'],
       ['Expense needs approval (apr_new)', '#/approvals?approval=apr_new'],
+      ['Review Expense needs approval (apr_new)', '#/approvals?approval=apr_new'],
       ['All approvals waiting', '#/approvals'],
       [failedRun.workflow_name, '#/runs/run_failed_1'],
+      [`Open run ${failedRun.workflow_name}, run ${failedRun.run_id}`, '#/runs/run_failed_1'],
       ['All failed or cancelled runs', '#/runs?range=24h&status=failed%2Ccancelled'],
     ]);
     expect(section.textContent).toContain('HTTP 502 from the ledger');

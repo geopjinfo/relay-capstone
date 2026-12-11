@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import type { Attempt, Step, StepStatus } from '@relay/contract';
 import { animate } from '../motion/animate.js';
+import { Button } from './button.js';
 import { Duration } from './duration.js';
 import { LiveStatusChip } from './live-status-chip.js';
 import { NodeTypeIcon } from './node-type-icon.js';
@@ -65,6 +66,40 @@ export function stepSpan(
   };
 }
 
+export interface Tick {
+  /** Percent of the shown window, 0 to 100. */
+  x: number;
+  label: string;
+}
+
+// Tick steps in seconds; the first that gives at most MAX_TICKS gaps wins.
+const TICK_STEPS = [0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+const MAX_TICKS = 6;
+
+/**
+ * Time marks for the timeline's head, as the app preview draws them (D-2361): round offsets
+ * from the run's start, in seconds, minutes or hours by the gap between them. `from` and `to`
+ * are ms from the run's start, so a zoomed window still counts from the start.
+ */
+export function timelineTicks(from: number, to: number): Tick[] {
+  const span = Math.max(to - from, 1) / 1000;
+  const step =
+    TICK_STEPS.find((s) => span / s <= MAX_TICKS) ?? Math.ceil(span / MAX_TICKS / 3600) * 3600;
+  const unit = step < 60 ? 1 : step < 3600 ? 60 : 3600;
+  const suffix = unit === 1 ? 's' : unit === 60 ? 'm' : 'h';
+  const ticks: Tick[] = [];
+  // Whole multiples of the step, so the labels stay round inside a zoomed window too.
+  for (let i = Math.ceil(from / 1000 / step); i * step <= to / 1000 + 1e-9; i++) {
+    const t = i * step;
+    const value = t / unit;
+    ticks.push({
+      x: ((t * 1000 - from) / Math.max(to - from, 1)) * 100,
+      label: `${step < 1 ? value.toFixed(1) : String(Math.round(value * 100) / 100)}${suffix}`,
+    });
+  }
+  return ticks;
+}
+
 /** The run's timeline bounds in epoch ms. */
 export function timelineBounds(
   steps: readonly Pick<Step, 'started_at' | 'finished_at'>[],
@@ -81,13 +116,38 @@ export function timelineBounds(
   return { start, end: Math.max(end, start + 1) };
 }
 
+/** A replay runs the run at 4x, but never shorter than a glance or longer than a demo can wait. */
+const REPLAY_MIN_MS = 600;
+const REPLAY_MAX_MS = 8_000;
+const REPLAY_SLIVER_MS = 80;
+
+/** When a bar starts and how long it draws during a replay (D-2390), in ms. */
+export function replayTiming(span: Span, runMs: number): { delay: number; length: number } {
+  const total = Math.min(Math.max(runMs / 4, REPLAY_MIN_MS), REPLAY_MAX_MS);
+  return {
+    delay: Math.round((span.x / 100) * total),
+    length: Math.max(Math.round((span.width / 100) * total), REPLAY_SLIVER_MS),
+  };
+}
+
 /**
  * A step's bar. One that arrives with a poll draws in from the left at `--dur-base`, so a live
  * run reads as moving; bars already there when the page opened just show (ADR-0013).
  */
-function StepBar(props: { span: Span; status: StepStatus; drawIn: boolean }): JSX.Element {
+function StepBar(props: {
+  span: Span;
+  status: StepStatus;
+  drawIn: boolean;
+  replay?: { delay: number; length: number };
+}): JSX.Element {
   const bar = useRef<SVGRectElement>(null);
-  const { drawIn } = props;
+  const { drawIn, replay } = props;
+  // Set before paint, so the replay's first frame already has this bar's timing.
+  useLayoutEffect(() => {
+    if (replay === undefined || bar.current === null) return;
+    bar.current.style.setProperty('--replay-delay', `${String(replay.delay)}ms`);
+    bar.current.style.setProperty('--replay-length', `${String(replay.length)}ms`);
+  }, [replay]);
   useEffect(() => {
     if (!drawIn || bar.current === null) return;
     const motion = animate(
@@ -145,11 +205,15 @@ export function RunWaterfall(props: {
   const [zoom, setZoom] = useState({ from: 0, to: 100 });
   // The steps on screen at first paint; only ones that come later draw in.
   const [known] = useState(() => new Set(all.map((s) => s.step_seq)));
+  // Each press remounts the bars, so their draw starts again (D-2390).
+  const [replays, setReplays] = useState(0);
+  const finished = props.runEnd !== null;
   const big = all.length > WATERFALL_LIMIT;
   const total = bounds.end - bounds.start;
   const start = big ? bounds.start + (total * zoom.from) / 100 : bounds.start;
   const end = big ? bounds.start + (total * zoom.to) / 100 : bounds.end;
   const matching = big ? inWindow(all, start, end, props.now) : all;
+  const ticks = timelineTicks(start - bounds.start, end - bounds.start);
   const steps = matching.slice(0, WATERFALL_LIMIT);
   // The open step stays in view even when the zoom leaves it out.
   const open = all.find((s) => s.step_seq === props.selected);
@@ -169,8 +233,35 @@ export function RunWaterfall(props: {
             <th scope="col">Node</th>
             <th scope="col">Status</th>
             <th scope="col">Duration</th>
-            <th scope="col" className="w-1/2 max-md:hidden">
+            <th scope="col" className="w-1/2 align-bottom max-md:hidden">
               <span className="visually-hidden">Timeline</span>
+              {/* The marks repeat each row's duration in the timeline's terms, so AT skips them. */}
+              <svg
+                aria-hidden="true"
+                focusable="false"
+                className="block h-5 w-full overflow-visible"
+                data-timeline-ticks=""
+              >
+                {ticks.map((t, i) => (
+                  <g key={t.label}>
+                    <text
+                      x={`${t.x.toFixed(2)}%`}
+                      y="11"
+                      textAnchor={i === 0 && t.x < 2 ? 'start' : t.x > 98 ? 'end' : 'middle'}
+                      className="fill-fg-subtle font-mono text-[11px] font-normal normal-case tracking-normal"
+                    >
+                      {t.label}
+                    </text>
+                    <line
+                      x1={`${t.x.toFixed(2)}%`}
+                      x2={`${t.x.toFixed(2)}%`}
+                      y1="15"
+                      y2="20"
+                      className="stroke-border-strong"
+                    />
+                  </g>
+                ))}
+              </svg>
             </th>
           </tr>
         </thead>
@@ -206,8 +297,18 @@ export function RunWaterfall(props: {
                   <Duration ms={step.duration_ms} />
                 </td>
                 <td aria-hidden="true" className="max-md:hidden">
-                  <svg className="block h-2.5 w-full" preserveAspectRatio="none" focusable="false">
-                    <StepBar span={span} status={step.status} drawIn={!known.has(step.step_seq)} />
+                  <svg
+                    key={replays}
+                    className={`block h-2.5 w-full ${replays > 0 ? 'waterfall-replay' : ''}`}
+                    preserveAspectRatio="none"
+                    focusable="false"
+                  >
+                    <StepBar
+                      span={span}
+                      status={step.status}
+                      drawIn={!known.has(step.step_seq)}
+                      {...(replays > 0 ? { replay: replayTiming(span, end - start) } : {})}
+                    />
                   </svg>
                 </td>
               </tr>
@@ -229,9 +330,31 @@ export function RunWaterfall(props: {
       </table>
     </div>
   );
-  if (!big) return table;
+  // Replay is motion only, so it isn't offered when motion is cut.
+  const replay = finished && (
+    <div className="flex justify-end motion-cut:hidden">
+      <Button
+        variant="ghost"
+        onClick={() => {
+          setReplays((n) => n + 1);
+        }}
+      >
+        Replay at 4x
+      </Button>
+    </div>
+  );
+  if (!big)
+    return replay === false ? (
+      table
+    ) : (
+      <div className="grid gap-2">
+        {replay}
+        {table}
+      </div>
+    );
   return (
     <div className="grid gap-2">
+      {replay}
       <div className="grid gap-2 rounded-control border border-border p-2">
         <svg
           aria-hidden="true"

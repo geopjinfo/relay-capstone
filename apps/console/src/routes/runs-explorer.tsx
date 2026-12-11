@@ -5,6 +5,7 @@ import {
   isFiltered,
   rangeStart,
   RUN_STATUS_FILTERS,
+  SLOW_RUN_MS,
   RUN_TRIGGER_FILTERS,
   TIME_RANGES,
   toRunSort,
@@ -36,6 +37,7 @@ import { useChangeFlash } from '../motion/use-change-flash.js';
 import { ContextualHint } from '../components/contextual-hint.js';
 import { useBootFlagsQuery } from '../hooks/use-profile.js';
 import { retryLabel, retryOf } from '../app/run-retry.js';
+import { stepCountsOf } from '../app/run-steps.js';
 import { useView } from '../app/view.js';
 import { explainRunError } from '../copy/errors.js';
 import { PageHeader } from '../components/page-header.js';
@@ -58,8 +60,59 @@ const WINDOW_PHRASE: Readonly<Record<TimeRange, string>> = {
   '30d': 'last 30 days',
 };
 
-// The skeleton's header, in the list's column order (D-2351).
+// The skeleton's header, in the list's column order (D-2351); Steps only in production.
 const RUN_COLUMNS = ['Status', 'Run', 'Workflow', 'Created', 'Duration', 'Trigger'];
+
+/** The app preview's saved views above the list (D-2360): each sets the status and slow filters. */
+const PRESETS = [
+  { key: 'all', label: 'All runs', status: [], slow: false },
+  { key: 'waiting', label: 'Waiting on people', status: ['waiting_approval'], slow: false },
+  { key: 'failed', label: 'Failed', status: ['failed'], slow: false },
+  { key: 'slow', label: 'Slower than 1 min', status: [], slow: true },
+] as const satisfies readonly {
+  key: string;
+  label: string;
+  status: readonly RunFilter['status'][number][];
+  slow: boolean;
+}[];
+
+function presetMatches(filter: RunFilter, preset: (typeof PRESETS)[number]): boolean {
+  return (
+    filter.slow === preset.slow &&
+    filter.status.length === preset.status.length &&
+    preset.status.every((s) => filter.status.includes(s))
+  );
+}
+
+/** How far the run got: a thin bar of its succeeded steps, the count in its title. */
+function StepProgress(props: { total: number; succeeded: number; failed: boolean }): JSX.Element {
+  const { total, succeeded } = props;
+  const share = total === 0 ? 0 : (succeeded / total) * 100;
+  return (
+    <span
+      className="inline-flex items-center gap-2"
+      title={`${String(succeeded)} of ${String(total)} steps succeeded`}
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 100 4"
+        preserveAspectRatio="none"
+        className="h-1 w-12 shrink-0"
+      >
+        <rect x="0" y="0" width="100" height="4" className="fill-subtle" />
+        <rect
+          x="0"
+          y="0"
+          width={share}
+          height="4"
+          className={props.failed ? 'fill-danger-solid' : 'fill-fg-subtle'}
+        />
+      </svg>
+      {/* The bar's length is the cue, as in the preview; the count is for screen readers. */}
+      <span className="visually-hidden">{`${String(succeeded)} of ${String(total)} steps succeeded`}</span>
+    </span>
+  );
+}
 
 function byDuration(rows: RunSummary[]): RunSummary[] {
   return [...rows].sort((a, b) => (b.duration_ms ?? -1) - (a.duration_ms ?? -1));
@@ -72,8 +125,11 @@ function RunRow(props: {
   entering: boolean;
   /** Shown by "Show N new runs": tints once as it lands (D-2270). */
   arrived: boolean;
+  /** Production lists carry step counts (REQ-227), so they get the Steps column. */
+  steps: boolean;
 }): JSX.Element {
   const { run } = props;
+  const counts = props.steps ? stepCountsOf(run) : null;
   const { ref, updated } = useChangeFlash<HTMLTableRowElement>(run.status);
   const retry = retryOf(run);
   const label = retry === null ? null : retryLabel(retry, props.now);
@@ -121,7 +177,8 @@ function RunRow(props: {
           </span>
         </span>
       </td>
-      <td role="cell" data-label="Created" className={`${CELL} md:whitespace-nowrap`}>
+      {/* The time may wrap under its date, so the Steps column fits beside the facets at 1440. */}
+      <td role="cell" data-label="Created" className={CELL}>
         <Time value={run.created_at} />
       </td>
       <td
@@ -136,6 +193,17 @@ function RunRow(props: {
           {run.trigger_type}
         </span>
       </td>
+      {props.steps && (
+        <td role="cell" data-label="Steps" className={`${CELL} md:whitespace-nowrap`}>
+          {counts !== null && (
+            <StepProgress
+              total={counts.total}
+              succeeded={counts.succeeded}
+              failed={run.status === 'failed'}
+            />
+          )}
+        </td>
+      )}
     </tr>
   );
 }
@@ -150,7 +218,8 @@ function groupable(filter: RunFilter): boolean {
     filter.status[0] === 'failed' &&
     filter.trigger === null &&
     (filter.idPrefix ?? '') === '' &&
-    !filter.retrying
+    !filter.retrying &&
+    !filter.slow
   );
 }
 
@@ -167,16 +236,24 @@ export function RunsExplorer(props: {
   onChange: (filter: RunFilter) => void;
 }): JSX.Element {
   const { onChange } = props;
-  // Only the production api reads the retrying filter (REQ-369); elsewhere a link's flag is moot.
+  // Only the production api reads the retrying and slow filters (REQ-369, REQ-227); elsewhere a
+  // link's flag is moot.
   const boot = useBootFlagsQuery();
   const production = boot.data?.profile === 'production';
   const failureRouting = useFailureRoutingOn();
-  const filter = production ? props.filter : { ...props.filter, retrying: false };
-  // A link asking for retrying runs waits for the profile, so it never shows the whole list first.
-  const settled = !(props.filter.retrying && boot.isPending);
-  const [from] = useState(() =>
-    filter.range === null ? null : rangeStart(filter.range, Date.now()),
-  );
+  // The duration filter has no index of its own, so the slow view always gets a window, a
+  // hand-written link included (D-2360).
+  const filter = !production
+    ? { ...props.filter, retrying: false, slow: false }
+    : props.filter.slow && props.filter.range === null
+      ? { ...props.filter, range: '24h' as const }
+      : props.filter;
+  // A link asking for retrying or slow runs waits for the profile, so it never shows the whole
+  // list first.
+  const settled = !((props.filter.retrying || props.filter.slow) && boot.isPending);
+  // The window is fixed at mount; the range itself can wait on the profile (the slow default).
+  const [mountedAt] = useState(() => Date.now());
+  const from = filter.range === null ? null : rangeStart(filter.range, mountedAt);
   const history = useRunHistory(
     {
       workflowId: filter.workflowId,
@@ -185,6 +262,7 @@ export function RunsExplorer(props: {
       createdFrom: from,
       idPrefix: filter.idPrefix,
       ...(filter.retrying ? { retrying: true } : {}),
+      ...(filter.slow ? { minDurationMs: SLOW_RUN_MS } : {}),
     },
     settled,
   );
@@ -225,8 +303,12 @@ export function RunsExplorer(props: {
       range: null,
       idPrefix: null,
       retrying: false,
+      slow: false,
     });
   };
+  const columns = production ? [...RUN_COLUMNS, 'Steps'] : RUN_COLUMNS;
+  // The slow view needs production's duration filter; it is the one preset left out elsewhere.
+  const presets = production ? PRESETS : PRESETS.filter((p) => !p.slow);
 
   // The count of the window, as the app preview's eyebrow, once /stats has it (D-2351). The
   // page remounts per filter set, so the counts always belong to this window.
@@ -251,6 +333,31 @@ export function RunsExplorer(props: {
           <a href={hrefFor({ name: 'runs', workflowId: null })}>Show runs of every workflow</a>
         </p>
       )}
+      <div role="group" aria-label="Views" className="mt-4 flex flex-wrap gap-1.5">
+        {presets.map((preset) => {
+          const on = presetMatches(filter, preset);
+          return (
+            <button
+              key={preset.key}
+              type="button"
+              aria-pressed={on}
+              className={`h-7 rounded-control border px-2.5 text-xs ${on ? 'border-accent bg-accent-subtle text-accent-text' : 'border-border bg-surface text-fg-muted hover:text-fg'}`}
+              onClick={() => {
+                onChange({
+                  ...filter,
+                  // Views are exclusive: Failed after the slow view drops the slow flag.
+                  status: [...preset.status],
+                  slow: preset.slow,
+                  // The duration filter has no index of its own, so it always gets a window.
+                  range: preset.slow && filter.range === null ? '24h' : filter.range,
+                });
+              }}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
+      </div>
       {/*
         A filter bar above the list on a narrow page (D-2163); from 64rem of page a column
         beside it, as the app preview lays Runs out (D-2351).
@@ -413,7 +520,7 @@ export function RunsExplorer(props: {
                   Use letters, digits, _ or - only.
                 </p>
               )}
-              {first.isPending && <TableSkeleton columns={RUN_COLUMNS} />}
+              {first.isPending && <TableSkeleton columns={columns} />}
               {first.isError && <ErrorBanner error={first.error} />}
               {first.isSuccess &&
                 rows.length === 0 &&
@@ -491,6 +598,11 @@ export function RunsExplorer(props: {
                       <th role="columnheader" scope="col">
                         Trigger
                       </th>
+                      {production && (
+                        <th role="columnheader" scope="col">
+                          Steps
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
@@ -501,6 +613,7 @@ export function RunsExplorer(props: {
                         now={history.first.dataUpdatedAt}
                         entering={entering.has(run.run_id)}
                         arrived={arrived.has(run.run_id)}
+                        steps={production}
                       />
                     ))}
                   </tbody>

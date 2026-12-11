@@ -206,6 +206,8 @@ describe('runs list v2', () => {
       'Created',
       'Duration',
       'Trigger',
+      // Production rows say how far each run got (REQ-227, D-2360).
+      'Steps',
     ]);
     expect(screen.getByRole('heading', { level: 2, name: 'Matching runs' })).toBeInTheDocument();
     expect(screen.getByText('2 shown')).toBeInTheDocument();
@@ -287,7 +289,7 @@ describe('runs list v2', () => {
       routes: {
         'GET /runs': () => json(200, page([])),
         'GET /workflows?limit=50': () => json(200, { workflows: [], next_cursor: null }),
-        'GET /stats/workflows': () =>
+        'GET /stats/workflows?hourly=true': () =>
           json(200, { from: DAY_AGO, to: NOW.toISOString(), workflows: [] }),
       },
     });

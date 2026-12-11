@@ -151,7 +151,8 @@ describe('the check can fail', () => {
     });
     await page.keyboard.press('Shift+D');
     await page.waitForFunction(() => document.documentElement.dataset['view'] === 'developer');
-    const found = await findings(page, runId);
+    // The title shows the id shortened in the middle (D-2361), so look for its head.
+    const found = await findings(page, runId.slice(0, 8));
     await page.close();
     expect(found.view).toBe('developer');
     expect(found.ids.length).toBeGreaterThan(0);

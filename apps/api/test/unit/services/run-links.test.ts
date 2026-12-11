@@ -39,6 +39,7 @@ function serviceWith(runLinks: boolean | undefined) {
       load: () => Promise.resolve(run),
       listPage: () => Promise.reject(new Error('unused')),
       openRetries: () => Promise.reject(new Error('unused')),
+      stepCounts: () => Promise.reject(new Error('unused')),
       acknowledgedAt: () => Promise.reject(new Error('unused')),
       lockAcknowledgement: () => Promise.reject(new Error('unused')),
     },

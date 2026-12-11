@@ -27,6 +27,11 @@ export function killOutcome(a: KillAnswer): 'killed' | 'too_soon' | 'not_killabl
   return 'failed';
 }
 
+export interface LeaseHolder {
+  readonly id: string;
+  readonly runs: number;
+}
+
 export interface ControllerOptions {
   readonly token: string;
   /** The `lease_owner` of the run's job while it is leased, else null. */
@@ -141,5 +146,24 @@ export function leaseOwnerQuery(db: Queryable): (runId: string) => Promise<strin
     const owner: unknown =
       typeof row === 'object' && row !== null ? Reflect.get(row, 'lease_owner') : null;
     return typeof owner === 'string' ? owner : null;
+  };
+}
+
+/** Workers that currently hold leases, grouped by the container id before the first colon. */
+export function leaseHoldersQuery(db: Queryable): () => Promise<LeaseHolder[]> {
+  return async () => {
+    const { rows } = await db.query(
+      "SELECT split_part(lease_owner, ':', 1) AS id, count(*)::int AS runs FROM jobs WHERE state = 'leased' GROUP BY 1 ORDER BY 1",
+      [],
+    );
+    const holders: LeaseHolder[] = [];
+    for (const row of rows) {
+      const id: unknown = typeof row === 'object' && row !== null ? Reflect.get(row, 'id') : null;
+      const runs: unknown =
+        typeof row === 'object' && row !== null ? Reflect.get(row, 'runs') : null;
+      if (typeof id === 'string' && typeof runs === 'number' && Number.isInteger(runs))
+        holders.push({ id, runs });
+    }
+    return holders;
   };
 }

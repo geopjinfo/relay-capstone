@@ -1,4 +1,4 @@
-import { createContext, type JSX } from 'react';
+import { createContext, type JSX, type ReactNode } from 'react';
 import type { StepCategory } from '@relay/contract';
 import {
   Box,
@@ -117,6 +117,63 @@ export function CategoryMark(props: {
     >
       <Icon {...ICON} />
       {props.iconOnly !== true && (info?.label ?? 'Other')}
+    </span>
+  );
+}
+
+/** The category's icon on a 28 px hue square, as the app preview leads a card or row (D-2356). */
+export function CategoryTile(props: { category: StepCategory | null }): JSX.Element {
+  const info = props.category === null ? undefined : BY_ID.get(props.category);
+  const Icon = info?.icon ?? Box;
+  return (
+    <span
+      aria-hidden="true"
+      className={`grid size-7 shrink-0 place-items-center rounded-control ${info?.hue ?? 'text-fg-muted bg-subtle'}`}
+    >
+      <Icon {...ICON} size={16} />
+    </span>
+  );
+}
+
+/**
+ * A builder card's head (D-2356): the hue tile, then the category's words in its own ink over
+ * the step's name. The words keep the hue from standing alone (REQ-510); a type with no
+ * category reads Other and carries no `data-category`, as its mark did.
+ */
+export function CardHead(props: {
+  category: StepCategory | null;
+  /** After the category: the type, or the id and type when the step has a name. */
+  kicker: string | null;
+  title: string;
+  /** Ids read in mono; names don't. */
+  mono: boolean;
+  /** A vendor's mark, ahead of the kicker. */
+  mark?: ReactNode;
+}): JSX.Element {
+  const info = props.category === null ? undefined : BY_ID.get(props.category);
+  return (
+    <span
+      className="flex min-w-0 items-center gap-2.5"
+      {...(info === undefined ? {} : { 'data-category': info.id })}
+    >
+      <CategoryTile category={props.category} />
+      <span className="grid min-w-0">
+        <span className="flex min-w-0 items-center gap-1 text-xs">
+          <span className={`shrink-0 font-medium ${info?.hue.split(' ')[0] ?? 'text-fg-muted'}`}>
+            {info?.label ?? 'Other'}
+          </span>
+          {props.mark}
+          {props.kicker !== null && (
+            <span className="truncate font-mono text-fg-muted">{props.kicker}</span>
+          )}
+        </span>
+        <span
+          className={`truncate text-sm font-medium ${props.mono ? 'font-mono' : ''}`}
+          title={props.title}
+        >
+          {props.title}
+        </span>
+      </span>
     </span>
   );
 }

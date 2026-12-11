@@ -7,12 +7,12 @@ import { nudge } from '../motion/nudge.js';
 import { TestCardLine, TestRunContext } from './test-run-overlay.js';
 import { IntegrationMark } from '../components/integration-mark.js';
 import { useStepMarkFiles } from './imported-marks.js';
-import { CategoryContext, CategoryMark } from './categories.js';
+import { CardHead, CategoryContext, CategoryMark } from './categories.js';
 import { branchKey, groupFoldKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
 import { DraftedContext } from './drafted-steps.js';
 import { IdempotencyBadge, IdempotencyContext } from './idempotency-badge.js';
-import { CARD } from './layout.js';
+import { CARD, type FlowDirection } from './layout.js';
 
 /** How a card links to a step on a run. Null on a workflow's graph, where there's no step. */
 export const StepHrefContext = createContext<((seq: number) => string) | null>(null);
@@ -24,6 +24,14 @@ export interface FoldControls {
   toggle(key: string, action: FoldAction, keyboard: boolean): void;
   restoreFocus(key: string, action: FoldAction, button: HTMLButtonElement | null): void;
 }
+
+/** Which way the graph reads (D-2358); the handles move to the sides links enter and leave by. */
+export const DirectionContext = createContext<FlowDirection>('TB');
+
+const SIDES = {
+  TB: { in: Position.Top, out: Position.Bottom, back: Position.Right },
+  LR: { in: Position.Left, out: Position.Right, back: Position.Bottom },
+} as const;
 
 /** Collapses or expands a condition's branch in the builder. Null where nothing collapses. */
 export const FoldContext = createContext<FoldControls | null>(null);
@@ -78,6 +86,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const stepHref = useContext(StepHrefContext);
   const fold = useContext(FoldContext);
   const categoryOf = useContext(CategoryContext);
+  const side = SIDES[useContext(DirectionContext)];
   const badges = useContext(IdempotencyContext);
   const draftedSteps = useContext(DraftedContext);
   const testRun = useContext(TestRunContext);
@@ -154,7 +163,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   if (data.kind === 'end') {
     return (
       <div className="graph-pill flex h-full w-full items-center justify-center rounded-full border text-xs">
-        <Handle type="target" position={Position.Top} isConnectable={false} />
+        <Handle type="target" position={side.in} isConnectable={false} />
         End
       </div>
     );
@@ -162,7 +171,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   if (data.kind === 'stop') {
     return (
       <div className="graph-pill graph-stop flex h-full w-full items-center justify-center rounded-full border border-dashed text-xs">
-        <Handle type="target" position={Position.Top} isConnectable={false} />
+        <Handle type="target" position={side.in} isConnectable={false} />
         Run stops
       </div>
     );
@@ -171,7 +180,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
     const key = groupFoldKey(data.of ?? '');
     return (
       <div className="graph-chip flex h-full w-full items-center justify-between gap-2 rounded-control border border-dashed px-3 text-xs">
-        <Handle type="target" position={Position.Top} isConnectable={false} />
+        <Handle type="target" position={side.in} isConnectable={false} />
         <span className="min-w-0 truncate">{`${data.group}, folded: ${data.label}`}</span>
         {fold !== null && (
           <Button
@@ -191,9 +200,9 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
             Expand
           </Button>
         )}
-        <Handle id={BACK_IN} type="target" position={Position.Right} isConnectable={false} />
-        <Handle type="source" position={Position.Bottom} isConnectable={false} />
-        <Handle id={BACK_OUT} type="source" position={Position.Right} isConnectable={false} />
+        <Handle id={BACK_IN} type="target" position={side.back} isConnectable={false} />
+        <Handle type="source" position={side.out} isConnectable={false} />
+        <Handle id={BACK_OUT} type="source" position={side.back} isConnectable={false} />
       </div>
     );
   }
@@ -202,12 +211,12 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
     const branch = data.branch ?? 'Yes';
     return (
       <div className="graph-chip flex h-full w-full items-center justify-between gap-2 rounded-control border border-dashed px-3 text-xs">
-        <Handle type="target" position={Position.Top} isConnectable={false} />
+        <Handle type="target" position={side.in} isConnectable={false} />
         <span>{data.label}</span>
         {fold !== null && branchControl(condition, branch, data.after ?? '')}
-        <Handle id={BACK_IN} type="target" position={Position.Right} isConnectable={false} />
-        <Handle type="source" position={Position.Bottom} isConnectable={false} />
-        <Handle id={BACK_OUT} type="source" position={Position.Right} isConnectable={false} />
+        <Handle id={BACK_IN} type="target" position={side.back} isConnectable={false} />
+        <Handle type="source" position={side.out} isConnectable={false} />
+        <Handle id={BACK_OUT} type="source" position={side.back} isConnectable={false} />
       </div>
     );
   }
@@ -239,10 +248,25 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       data-on-path={data.onPath === true ? 'true' : undefined}
       data-diff={data.diff}
     >
-      {data.kind !== 'trigger' && (
-        <Handle type="target" position={Position.Top} isConnectable={false} />
-      )}
-      {data.name === undefined ? (
+      {data.kind !== 'trigger' && <Handle type="target" position={side.in} isConnectable={false} />}
+      {categoryOf !== null && (data.kind === 'step' || data.kind === 'trigger') ? (
+        // The builder's card reads as the app preview's: tile, category, name (D-2356).
+        <CardHead
+          category={data.kind === 'trigger' ? 'trigger' : category}
+          kicker={
+            data.kind === 'trigger'
+              ? null
+              : data.name === undefined
+                ? data.type
+                : `${data.label} · ${data.type ?? ''}`
+          }
+          title={data.name ?? data.label}
+          mono={data.kind === 'step' && data.name === undefined}
+          {...(data.vendor === undefined
+            ? {}
+            : { mark: <IntegrationMark name={data.vendor} files={markFiles} /> })}
+        />
+      ) : data.name === undefined ? (
         <>
           <span className="flex min-w-0 items-center justify-between gap-2">
             <span className="truncate font-mono text-sm font-medium" title={data.label}>
@@ -363,12 +387,12 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         </span>
       )}
       {data.kind !== 'missing' && (
-        <Handle type="source" position={Position.Bottom} isConnectable={false} />
+        <Handle type="source" position={side.out} isConnectable={false} />
       )}
       {data.kind === 'step' && (
         <>
-          <Handle id={BACK_OUT} type="source" position={Position.Right} isConnectable={false} />
-          <Handle id={BACK_IN} type="target" position={Position.Right} isConnectable={false} />
+          <Handle id={BACK_OUT} type="source" position={side.back} isConnectable={false} />
+          <Handle id={BACK_IN} type="target" position={side.back} isConnectable={false} />
         </>
       )}
     </div>

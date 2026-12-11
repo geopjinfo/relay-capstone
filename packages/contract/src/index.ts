@@ -176,6 +176,7 @@ export {
   ProductionRunListQuery,
   ProductionRunList,
   ProductionRunSummary,
+  RunStepCounts,
   RunRetry,
   RunAcknowledgement,
   RunOverview,
@@ -814,6 +815,8 @@ export {
   ApprovalStatsQuery,
   ApprovalStatsResponse,
   PendingApprovalSla,
+  SlaApprover,
+  SlaPolicy,
   WorkflowApprovalStats,
 } from './approval-sla.js';
 export {
@@ -1028,7 +1031,13 @@ export {
   type UsageLevel,
 } from './tenancy-rules.js';
 export {
+  BillingChangeRequest,
   BillingCheckoutRequest,
+  BillingInterval,
+  BillingPreview,
+  BillingPreviewRequest,
+  BillingPrice,
+  BillingPrices,
   BillingRedirect,
   BillingState,
   BillingWebhookAck,

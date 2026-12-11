@@ -109,6 +109,26 @@ describe('step categories (REQ-510)', () => {
     expect(trigger).toHaveTextContent('Trigger');
   });
 
+  it('REQ-510: builder cards and Steps rows lead with the category tile, as the app preview draws them (D-2356)', async () => {
+    const { canvas } = await openBuilder();
+    const head = (await within(card(canvas, 'classify')).findByText('AI')).closest(
+      '[data-category]',
+    );
+    if (head === null) throw new Error('no card head');
+    // The tile carries the hue and the icon; the words beside it keep the hue from standing alone.
+    const tile = head.firstElementChild;
+    expect(tile).toHaveAttribute('aria-hidden', 'true');
+    expect(tile).toHaveClass('bg-cat-ai-bg');
+    expect(iconOf(tile ?? head)).toBe('lucide-sparkles');
+    expect(within(card(canvas, 'classify')).getByText('AI')).toHaveClass('text-cat-ai-fg');
+    expect(within(card(canvas, 'classify')).getByText('classify')).toHaveClass('font-mono');
+    const pane = screen.getByRole('region', { name: 'Steps' });
+    const row = pane.querySelector('[data-step-row="0"]');
+    if (row === null) throw new Error('no first Steps row');
+    expect(row.firstElementChild).toHaveClass('bg-cat-ai-bg');
+    expect(row).toHaveTextContent(/^AI.*classify/);
+  });
+
   it('REQ-510: the read-only graph view shows no categories and reads no catalog', async () => {
     const catalog = vi.fn(() => json(200, CATALOG));
     renderSignedIn({

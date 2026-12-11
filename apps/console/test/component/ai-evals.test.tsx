@@ -349,6 +349,49 @@ describe('REQ-283: AI evals page', () => {
     expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument();
   });
 
+  it('REQ-283: ranks confusion cells by value for the fade', async () => {
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        [`GET /ai/eval-runs/${RUN_ID}`]: () =>
+          json(
+            200,
+            detail({
+              summary: {
+                ...detail().summary,
+                confusion: [
+                  {
+                    field: 'category',
+                    labels: ['"billing"', '"bug"', null],
+                    counts: [
+                      [7, 0, 1],
+                      [2, 5, 0],
+                      [0, 0, 3],
+                    ],
+                  },
+                ],
+              },
+            }),
+          ),
+      },
+    });
+    const matrix = await screen.findByRole('table', {
+      name: 'Confusion for category: expected by row, answered by column',
+    });
+    const rows = within(matrix).getAllByRole('row').slice(1);
+    const billingRow = rows[0];
+    if (billingRow === undefined) throw new Error('Missing billing row');
+    const billingCells = within(billingRow).getAllByRole('cell');
+    const largestCell = billingCells[0];
+    const zeroCell = billingCells[1];
+    if (largestCell === undefined || zeroCell === undefined)
+      throw new Error('Missing billing cells');
+    expect(largestCell).toHaveClass('cell-fade');
+    expect(largestCell).toHaveAttribute('data-fade-rank', '0');
+    expect(zeroCell).not.toHaveClass('cell-fade');
+  });
+
   it('REQ-283: an unfinished run is read again until it ends, and can be cancelled', async () => {
     const user = userEvent.setup();
     let reads = 0;

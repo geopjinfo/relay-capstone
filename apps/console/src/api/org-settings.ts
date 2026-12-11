@@ -6,6 +6,7 @@ import type {
   OrgInvite,
   OrgInviteCreate,
   OrgMember,
+  OrgMemberRemoval,
   OrgMembers,
   OrgSso,
   OrgSsoWrite,
@@ -37,7 +38,6 @@ export function getOrgUsage(
   return orNull(client.request<OrgUsage>(`/orgs/${encodeURIComponent(orgSlug)}/usage`, { signal }));
 }
 
-/** Single mode's install-wide policy (REQ-729); multi mode reads the org's instead. */
 /** Single mode's policy is the install's; in multi mode each org has its own (REQ-729, D-2441). */
 const accessPath = (orgSlug: string | null): string =>
   orgSlug === null ? '/settings/access' : `/orgs/${encodeURIComponent(orgSlug)}/access`;
@@ -110,6 +110,26 @@ export async function removeOrgMember(
 ): Promise<void> {
   const path = orgPath(orgSlug, `/members/${encodeURIComponent(userId)}`);
   await client.request(path, { method: 'DELETE' });
+}
+
+/** What removing this member would do (REQ-733): blocked, API keys, approvals it leaves waiting. */
+export async function getMemberRemoval(
+  client: ApiClient,
+  orgSlug: string,
+  userId: string,
+): Promise<OrgMemberRemoval> {
+  const path = orgPath(orgSlug, `/members/${encodeURIComponent(userId)}/removal`);
+  return (await client.request<OrgMemberRemoval>(path)).body;
+}
+
+/** Puts back the org's latest removal within its undo window (REQ-733). */
+export async function restoreOrgMember(
+  client: ApiClient,
+  orgSlug: string,
+  userId: string,
+): Promise<OrgMember> {
+  const path = orgPath(orgSlug, `/members/${encodeURIComponent(userId)}/restore`);
+  return (await client.request<OrgMember>(path, { method: 'POST' })).body;
 }
 
 export async function transferOrgOwnership(

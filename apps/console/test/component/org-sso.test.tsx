@@ -93,10 +93,38 @@ const EMPTY_SSO: OrgSso = {
   join_role: 'viewer',
   mfa: 'amr',
   enforced: false,
-  break_glass: [],
+  break_glass: [
+    {
+      user_id: 'usr_1',
+      email: 'ada@acme.com',
+      display_name: 'Ada Owner',
+      has_password: true,
+      has_totp: true,
+      ready: true,
+    },
+  ],
   domains: [],
   updated_at: null,
 };
+
+const NOT_READY_OWNERS: OrgSso['break_glass'] = [
+  {
+    user_id: 'usr_2',
+    email: 'bo@acme.com',
+    display_name: null,
+    has_password: true,
+    has_totp: false,
+    ready: false,
+  },
+  {
+    user_id: 'usr_3',
+    email: 'cy@acme.com',
+    display_name: 'Cy',
+    has_password: true,
+    has_totp: true,
+    ready: false,
+  },
+];
 
 const OIDC_SSO: OrgSso = {
   ...EMPTY_SSO,
@@ -164,6 +192,32 @@ describe('Admin org SSO (REQ-736)', () => {
         }),
       ).toBeInTheDocument();
     });
+  });
+
+  it('REQ-736, REQ-437: Find a setting finds Single sign-on only with org SSO on', async () => {
+    const user = userEvent.setup();
+    const off = renderSignedIn({
+      hash: '#/settings/admin',
+      routes: { 'GET /ops/flags': () => json(200, FLAGS_TENANCY_ONLY) },
+    });
+    await pageHeading('Admin');
+    let nav = within(screen.getByRole('navigation', { name: 'Admin' }));
+    await user.type(nav.getByRole('searchbox', { name: 'Find a setting' }), 'sign-on');
+    expect(nav.getByText('No settings match “sign-on”.')).toBeInTheDocument();
+    off.unmount();
+
+    renderSignedIn({
+      hash: '#/settings/admin',
+      routes: { 'GET /ops/flags': () => json(200, FLAGS_ON) },
+    });
+    await pageHeading('Admin');
+    nav = within(screen.getByRole('navigation', { name: 'Admin' }));
+    await waitFor(() => {
+      expect(nav.getByRole('link', { name: 'Single sign-on' })).toBeInTheDocument();
+    });
+    await user.type(nav.getByRole('searchbox', { name: 'Find a setting' }), 'sign-on');
+    expect(nav.getByRole('link', { name: 'Single sign-on' })).toBeInTheDocument();
+    expect(nav.queryByRole('link', { name: 'Members and roles' })).not.toBeInTheDocument();
   });
 
   it('REQ-736: an owner sets an OIDC provider; the secret can be left out once stored', async () => {
@@ -293,7 +347,9 @@ describe('Admin org SSO (REQ-736)', () => {
     await user.click(await screen.findByRole('button', { name: 'Enforce SSO' }));
     expect(view.calls.some((call) => call.method === 'PATCH')).toBe(false);
     expect(
-      await screen.findByText(/Keep at least one owner whose address is outside these domains/),
+      await screen.findByText(
+        /If the provider fails, Ada Owner can still sign in with a password and an authenticator code/,
+      ),
     ).toBeInTheDocument();
     const dialog = within(screen.getByRole('alertdialog'));
     expect(dialog.getByText(/acme.com/)).toBeInTheDocument();
@@ -301,6 +357,60 @@ describe('Admin org SSO (REQ-736)', () => {
     await waitFor(() => {
       expect(sentBody(view.calls, 'PATCH')).toEqual({ enforced: true });
     });
+  });
+
+  it('REQ-736: Enforce waits for a ready break-glass owner and lists what each owner lacks', async () => {
+    const view = open({
+      'GET /orgs/acme/sso': () => json(200, { ...OIDC_SSO, break_glass: NOT_READY_OWNERS }),
+    });
+    await pageHeading('Single sign-on');
+    const owners = within(await screen.findByRole('region', { name: 'Break-glass owners' }));
+    const rows = owners.getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'bo@acme.comNeeds an authenticator app.Not ready',
+      'Cycy@acme.comNeeds a verified email on an active account that no other org holds to SSO.Not ready',
+    ]);
+    expect(
+      screen.getByText(
+        'Before enforcing SSO, an owner needs a password, an authenticator app and a verified email.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enforce SSO' })).toBeDisabled();
+    expect(view.calls.some((call) => call.method === 'PATCH')).toBe(false);
+  });
+
+  it('REQ-736: a refused enforce shows the api reason', async () => {
+    const user = userEvent.setup();
+    open({
+      'GET /orgs/acme/sso': () => json(200, OIDC_SSO),
+      'PATCH /orgs/acme/sso': () =>
+        json(400, {
+          error: {
+            code: 'invalid_request',
+            message:
+              'Before enforcing SSO, an owner needs a password, an authenticator app and a verified email.',
+          },
+        }),
+    });
+    await pageHeading('Single sign-on');
+    await user.click(await screen.findByRole('button', { name: 'Enforce SSO' }));
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Enforce SSO' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Before enforcing SSO, an owner needs a password',
+    );
+  });
+
+  it('REQ-736: enforced SSO with no ready owner warns', async () => {
+    open({
+      'GET /orgs/acme/sso': () =>
+        json(200, { ...OIDC_SSO, enforced: true, break_glass: NOT_READY_OWNERS }),
+    });
+    await pageHeading('Single sign-on');
+    expect(
+      await screen.findByText(/No owner is ready to sign in if the provider fails/),
+    ).toBeInTheDocument();
   });
 
   it("REQ-736: an admin reads the page but can't change it", async () => {

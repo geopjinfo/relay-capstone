@@ -88,6 +88,7 @@ export {
 export {
   createApprovalSlaRepository,
   type ApprovalSlaRepository,
+  type PendingGatePolicy,
   type PendingGateSla,
   type WorkflowDecisionStats,
 } from './repositories/approval-sla-repository.js';
@@ -428,6 +429,7 @@ export {
   type RunStatus,
   type RunSummary,
   type OpenRetry,
+  type StepCounts,
   toRunPageKey,
   type TriggerType,
 } from './repositories/run-repository.js';
@@ -870,6 +872,7 @@ export {
   type StatsBucket,
   type StatsQuery,
   type WorkflowRunStats,
+  type HourlyRuns,
   type WorkflowStatsQuery,
   type StatsRepository,
 } from './repositories/stats-repository.js';

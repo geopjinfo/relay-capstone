@@ -1,4 +1,14 @@
-import { BillingCheckoutRequest, BillingRedirect, BillingState, ErrorBody } from '@relay/contract';
+import {
+  BillingChangeRequest,
+  BillingCheckoutRequest,
+  BillingPreview,
+  BillingPreviewRequest,
+  BillingPrices,
+  BillingRedirect,
+  BillingState,
+  ErrorBody,
+  NoBody,
+} from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { BillingController } from '../controllers/billing-controller.js';
 import { toErrorResult } from '../controllers/http-result.js';
@@ -74,6 +84,58 @@ export function billingRoutes(controller: BillingController): RouteRegistrar {
       async (req, reply) => {
         if (actorOf(req)?.kind !== 'session') return sendResult(reply, sessionRequired);
         return sendResult(reply, await controller.portal(req.log, auditSourceFor(req)));
+      },
+    );
+    // Monthly or yearly (REQ-771 part four, D-2406): the dialog reads the prices, previews the
+    // charge, then sends people to Checkout or applies the previewed change.
+    app.get(
+      '/billing/prices',
+      {
+        schema: {
+          tags: ['billing'],
+          description:
+            "The self-serve plan's prices per billing interval, and the interval the live " +
+            'subscription bills.',
+          response: { 200: BillingPrices, ...ERRORS },
+        },
+      },
+      async (req, reply) => {
+        if (actorOf(req)?.kind !== 'session') return sendResult(reply, sessionRequired);
+        return sendResult(reply, await controller.prices(req.log));
+      },
+    );
+    app.post(
+      '/billing/preview',
+      {
+        schema: {
+          tags: ['billing'],
+          description:
+            'What choosing a plan and billing interval would charge now: the full price for a ' +
+            'new subscription, or the prorated amount for moving the live one. Changes nothing.',
+          body: BillingPreviewRequest,
+          response: { 200: BillingPreview, ...ERRORS },
+        },
+      },
+      async (req, reply) => {
+        if (actorOf(req)?.kind !== 'session') return sendResult(reply, sessionRequired);
+        return sendResult(reply, await controller.preview(req.body, req.log));
+      },
+    );
+    app.post(
+      '/billing/change',
+      {
+        schema: {
+          tags: ['billing'],
+          description:
+            'Moves the live subscription to the other billing interval at the previewed ' +
+            'proration time and invoices the difference at once.',
+          body: BillingChangeRequest,
+          response: { 204: NoBody, ...ERRORS },
+        },
+      },
+      async (req, reply) => {
+        if (actorOf(req)?.kind !== 'session') return sendResult(reply, sessionRequired);
+        return sendResult(reply, await controller.change(req.body, req.log, auditSourceFor(req)));
       },
     );
   };

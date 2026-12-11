@@ -79,6 +79,17 @@ export function builderPresenceEnabled(boot: FlagsResponse | undefined): boolean
   );
 }
 
+/**
+ * Gate deadlines and policies exist only in production with `RELAY_APPROVAL_POLICIES` on
+ * (REQ-287, REQ-489); without it every gate reads the same, so the inbox skips the reads.
+ */
+export function approvalPoliciesEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_APPROVAL_POLICIES' && value)
+  );
+}
+
 /** The api serves `/sandbox/simulate/live` only in production with `RELAY_SANDBOX_LIVE_AI` on (REQ-338). */
 export function liveSimulationEnabled(boot: FlagsResponse | undefined): boolean {
   return (

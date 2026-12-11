@@ -93,6 +93,9 @@ export function createStatsController(service: StatsService): StatsController {
             success_rate: successRate(w.byStatus),
             duration_ms: { p50: w.durationP50Ms, p95: w.durationP95Ms },
             last_run_at: w.lastRunAt.toISOString(),
+            ...(w.hourly === undefined
+              ? {}
+              : { hourly: { total: [...w.hourly.total], failed: [...w.hourly.failed] } }),
           })),
         },
       };

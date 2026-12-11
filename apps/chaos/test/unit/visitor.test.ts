@@ -43,12 +43,15 @@ async function listen(handle: Parameters<typeof createServer>[1]): Promise<strin
 
 async function demo(opts: {
   owner?: string | null;
+  takeoverOwner?: string | null;
   answer?: Awaited<ReturnType<GateClient['kill']>>;
   ledgerFails?: boolean;
+  holdersFails?: boolean;
   dbFails?: boolean;
   allow?: (client: string) => boolean;
   email?: EmailRelay;
   noGate?: boolean;
+  leaseHolders?: { id: string; runs: number }[];
 }) {
   const killed: string[] = [];
   const owns = new Map([[hashOf(VISITOR).toString('hex'), RUN]]);
@@ -68,8 +71,15 @@ async function demo(opts: {
           : Promise.resolve(owns.get(hash.toString('hex')) === runId),
       ...(opts.allow === undefined ? {} : { allow: opts.allow }),
       ...(opts.email === undefined ? {} : { email: opts.email }),
-      leaseOwnerOf: () =>
-        Promise.resolve(opts.owner === undefined ? 'abc123def456:7:9f3a' : opts.owner),
+      leaseOwnerOf: () => {
+        const owner =
+          opts.takeoverOwner !== undefined && killed.length > 0 ? opts.takeoverOwner : opts.owner;
+        return Promise.resolve(owner === undefined ? 'abc123def456:7:9f3a' : owner);
+      },
+      leaseHolders: () =>
+        opts.holdersFails === true
+          ? Promise.reject(new Error('busy'))
+          : Promise.resolve(opts.leaseHolders ?? [{ id: 'abc123def456', runs: 1 }]),
       ...(opts.noGate === true
         ? {}
         : {
@@ -105,7 +115,57 @@ describe('REQ-490: the chaos demo visitor routes', () => {
     const stats = await d.call('/demo/stats', VISITOR, 'GET');
     expect(stats.status).toBe(200);
     expect(stats.headers.get('cache-control')).toBe('no-store');
-    expect(await stats.json()).toEqual({ kills: 1, executed: 3, replayed: 1, duplicates: 0 });
+    const body: unknown = await stats.json();
+    expect(body).toMatchObject({
+      kills: 1,
+      executed: 3,
+      replayed: 1,
+      duplicates: 0,
+      workers: [{ id: 'abc123def456', runs: 1 }],
+      last_kill: {
+        run_id: RUN,
+        worker: 'abc123def456',
+        taken_over_by: null,
+      },
+    });
+    const last: unknown =
+      typeof body === 'object' && body !== null ? Reflect.get(body, 'last_kill') : null;
+    const at: unknown = typeof last === 'object' && last !== null ? Reflect.get(last, 'at') : null;
+    expect(typeof at).toBe('string');
+  });
+
+  it("REQ-490: stats list the workers holding leases and the visitor's own last kill with its takeover", async () => {
+    const d = await demo({
+      takeoverOwner: 'def456abc123:4:zz',
+      leaseHolders: [{ id: 'def456abc123', runs: 1 }],
+    });
+    await d.call(`/demo/runs/${RUN}/kill-worker`);
+    const res = await d.call('/demo/stats', VISITOR, 'GET');
+    expect(await res.json()).toMatchObject({
+      workers: [{ id: 'def456abc123', runs: 1 }],
+      last_kill: {
+        run_id: RUN,
+        worker: 'abc123def456',
+        taken_over_by: 'def456abc123',
+      },
+    });
+  });
+
+  it("REQ-490: another visitor's stats never show my kill", async () => {
+    const d = await demo({ takeoverOwner: 'def456abc123:4:zz' });
+    await d.call(`/demo/runs/${RUN}/kill-worker`);
+    const mine = await d.call('/demo/stats', VISITOR, 'GET');
+    expect(await mine.json()).toMatchObject({ last_kill: { run_id: RUN } });
+    const theirs = await d.call('/demo/stats', OTHER, 'GET');
+    expect(await theirs.json()).toMatchObject({ last_kill: null });
+  });
+
+  it('REQ-490: stats omit workers and last_kill without a gate', async () => {
+    const d = await demo({ noGate: true });
+    const stats = await d.call('/demo/stats', VISITOR, 'GET');
+    const body: unknown = await stats.json();
+    expect(body).not.toHaveProperty('workers');
+    expect(body).not.toHaveProperty('last_kill');
   });
 
   it('REQ-486: without a gate the kill routes answer 404 kill_unavailable, and the counters say so', async () => {
@@ -242,6 +302,15 @@ describe('REQ-490: the chaos demo visitor routes', () => {
     expect(seen.at(-1)).toBe('203.0.113.7');
   });
 
+  it('REQ-490: an unreadable worker list leaves the counters available', async () => {
+    const d = await demo({ holdersFails: true });
+    const res = await d.call('/demo/stats', VISITOR, 'GET');
+    expect(res.status).toBe(200);
+    const body: unknown = await res.json();
+    expect(body).toMatchObject({ kills: 0, executed: 3, replayed: 1, duplicates: 0 });
+    expect(body).not.toHaveProperty('workers');
+  });
+
   it('REQ-490: an unreadable ledger answers 503, not a gate failure', async () => {
     const d = await demo({ ledgerFails: true });
     const res = await d.call('/demo/stats', VISITOR, 'GET');
@@ -349,6 +418,7 @@ describe('REQ-490: the demo counters', () => {
         isVisitor: (hash) => Promise.resolve(hash.equals(hashOf(VISITOR))),
         ownsRun: () => Promise.resolve(false),
         leaseOwnerOf: () => Promise.resolve(null),
+        leaseHolders: () => Promise.resolve([]),
         gate: { kill: () => Promise.reject(new Error('not used')) },
         ledger: () => Promise.resolve({ executed: 0, replayed: 0, duplicates: 0 }),
         log: pino({ level: 'silent' }),

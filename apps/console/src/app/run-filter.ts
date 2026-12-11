@@ -51,7 +51,12 @@ export interface RunFilter {
   sort: RunSort;
   /** Only running runs with a step waiting to retry (REQ-369); the api reads it in production. */
   retrying: boolean;
+  /** Only finished runs that took a minute or more (REQ-227); production only, like retrying. */
+  slow: boolean;
 }
+
+/** What "Slower than 1 min" asks the api for (D-2359). */
+export const SLOW_RUN_MS = 60_000;
 
 /** The URL's search keys for the runs list, each a string or absent. */
 export interface RunsSearchText {
@@ -62,6 +67,7 @@ export interface RunsSearchText {
   q?: string | undefined;
   sort?: string | undefined;
   retrying?: string | undefined;
+  slow?: string | undefined;
 }
 
 function oneOf<T extends string>(list: readonly T[], value: string | undefined): T | null {
@@ -91,6 +97,7 @@ export function parseRunFilter(search: RunsSearchText): RunFilter {
     idPrefix: ID_PREFIX.test(q) ? q : null,
     sort: toRunSort(search.sort),
     retrying: search.retrying === '1',
+    slow: search.slow === '1',
   };
 }
 
@@ -108,6 +115,7 @@ export function runFilterSearch(filter: RunFilter): RunsSearchText {
     q: filter.idPrefix ?? undefined,
     sort: filter.sort === 'newest' ? undefined : filter.sort,
     retrying: filter.retrying ? '1' : undefined,
+    slow: filter.slow ? '1' : undefined,
   };
 }
 
@@ -118,7 +126,8 @@ export function isFiltered(filter: RunFilter): boolean {
     filter.trigger !== null ||
     filter.range !== null ||
     filter.idPrefix !== null ||
-    filter.retrying
+    filter.retrying ||
+    filter.slow
   );
 }
 

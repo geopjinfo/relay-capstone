@@ -77,6 +77,8 @@ export interface GraphEdgeData extends Record<string, unknown> {
   readonly branch?: 'Yes' | 'No';
   /** A back edge's return lane, right of every card; set by layout. */
   readonly laneX?: number;
+  /** Left to right (D-2358): the loop's lane under every card. */
+  readonly laneY?: number;
   /** The edge's accessible name, for the builder's "+" on it (REQ-316). */
   readonly name?: string;
   /** An approval's Rejected link to its Run stops pill: drawn, never a way out a step can go on. */

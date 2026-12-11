@@ -13,7 +13,7 @@ import { hrefFor } from '../app/router.js';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { stringifySearch } from '../app/search.js';
 import { formatRate } from '../app/workflow-stats.js';
-import { Button } from '../components/button.js';
+import { Button, buttonClass } from '../components/button.js';
 import { Duration } from '../components/duration.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
@@ -438,6 +438,7 @@ function ListRow(props: {
 
 function ApprovalItem(props: { approval: Approval; now: number }): JSX.Element {
   const { approval, now } = props;
+  const context = approval.message || approval.id;
   return (
     <ListRow
       status="waiting_approval"
@@ -449,19 +450,43 @@ function ApprovalItem(props: { approval: Approval; now: number }): JSX.Element {
       sub={
         <>
           {approval.workflow_id}, waiting since{' '}
-          <RelativeTime value={approval.created_at} now={now} />
+          <RelativeTime value={approval.created_at} now={now} />. Approve or reject to let the run
+          go on.
         </>
+      }
+      action={
+        <a href={approvalHref(approval.id)} className={buttonClass('secondary', 'text-sm')}>
+          Review<span className="visually-hidden"> {context}</span>
+        </a>
       }
     />
   );
 }
 
-function RunItem(props: { run: RunSummary; now: number; children?: ReactNode }): JSX.Element {
+function RunItem(props: {
+  run: RunSummary;
+  now: number;
+  openAction?: boolean;
+  children?: ReactNode;
+}): JSX.Element {
   const { run, now } = props;
+  const href = hrefFor({ name: 'run', runId: run.run_id });
+  const action =
+    props.children !== undefined && props.children !== false && props.children !== null ? (
+      props.children
+    ) : props.openAction === true ? (
+      <a href={href} className={buttonClass('secondary', 'text-sm')}>
+        Open run
+        <span className="visually-hidden">
+          {' '}
+          {run.workflow_name}, run {run.run_id}
+        </span>
+      </a>
+    ) : undefined;
   return (
     <ListRow
       status={run.status}
-      title={<a href={hrefFor({ name: 'run', runId: run.run_id })}>{run.workflow_name}</a>}
+      title={<a href={href}>{run.workflow_name}</a>}
       sub={
         <>
           <span className="font-mono">{run.run_id}</span>
@@ -471,7 +496,7 @@ function RunItem(props: { run: RunSummary; now: number; children?: ReactNode }):
           <RelativeTime value={run.created_at} now={now} />
         </>
       }
-      action={props.children}
+      action={action}
     />
   );
 }
@@ -582,7 +607,12 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
           </h3>
           <ul className={PANEL_LIST}>
             {ended.map((r) => (
-              <RunItem key={r.run_id} run={r} now={runs.dataUpdatedAt}>
+              <RunItem
+                key={r.run_id}
+                run={r}
+                now={runs.dataUpdatedAt}
+                openAction={acknowledgeable !== true}
+              >
                 {acknowledgeable === true && (
                   <Button
                     variant="ghost"
@@ -661,11 +691,12 @@ function RecentRuns(): JSX.Element {
  */
 export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   const { range } = props;
-  const { bucket, label } = OVERVIEW_RANGES[range];
   const stats = useOverviewStats(range);
-  const previous = usePreviousStats(range, stats.data?.now ?? null);
   // After a failed poll the old numbers stay cached, but the page no longer vouches for them.
   const known = stats.data !== undefined && !stats.isError ? stats.data : undefined;
+  const shownRange = known?.range ?? range;
+  const { bucket, label } = OVERVIEW_RANGES[shownRange];
+  const previous = usePreviousStats(shownRange, known?.now ?? null);
   const chartLabel = `Runs created in the last ${label}, per ${bucket}`;
   // Only where the usage page is linked: a signed-in session in production with the ledger on.
   const showSpend = useAiUsageNav(useSignedIn());
@@ -673,8 +704,8 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   // The chart grows on its first reveal only; after the range changes, a new chart fades in.
   const stamp = known === undefined ? 0 : stats.dataUpdatedAt;
   // What this range had when it was shown (a cache hit or nothing); only later reads are polls.
-  const [armed, setArmed] = useState({ range, at: stamp });
-  if (armed.range !== range) setArmed({ range, at: stamp });
+  const [armed, setArmed] = useState({ range: shownRange, at: stamp });
+  if (armed.range !== shownRange) setArmed({ range: shownRange, at: stamp });
   // Losing the numbers starts the tiles afresh, so a value back after a failed read isn't news.
   const [lost, setLost] = useState({ times: 0, known: known !== undefined });
   if (lost.known !== (known !== undefined)) {
@@ -685,8 +716,8 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
   const [entrance, setEntrance] = useState<{ range: OverviewRange; kind: 'grow' | 'fade' } | null>(
     null,
   );
-  if (known !== undefined && entrance?.range !== range) {
-    setEntrance({ range, kind: entrance === null ? 'grow' : 'fade' });
+  if (known !== undefined && entrance?.range !== shownRange) {
+    setEntrance({ range: shownRange, kind: entrance === null ? 'grow' : 'fade' });
   }
   // The last column holds whichever is later, the api's window end or this clock, so runs a
   // slower client clock hasn't reached yet still have a column.
@@ -708,7 +739,7 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
         eyebrow={`Last ${OVERVIEW_RANGES[range].label}`}
         actions={<RangePicker range={range} />}
       />
-      {known !== undefined && <Lead stats={known.stats} range={range} />}
+      {known !== undefined && <Lead stats={known.stats} range={shownRange} />}
       {/* Mounted from the start, so a screen reader announces the text when it appears. */}
       <p role="status" className="m-0 text-sm text-fg-muted empty:hidden">
         {stats.isError
@@ -716,11 +747,11 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
           : null}
       </p>
       <Tiles
-        key={`${range}:${String(lost.times)}`}
+        key={`${shownRange}:${String(lost.times)}`}
         stats={known?.stats}
-        range={range}
-        clock={{ stamp, since: armed.range === range ? armed.at : stamp }}
-        countUp={entrance?.range === range && entrance.kind === 'grow'}
+        range={shownRange}
+        clock={{ stamp, since: armed.range === shownRange ? armed.at : stamp }}
+        countUp={entrance?.range === shownRange && entrance.kind === 'grow'}
         columns={columns}
         previous={previous.data ?? null}
       />
@@ -733,8 +764,8 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
           ) : (
             <Suspense fallback={<Loading />}>
               <RunsChart
-                key={range}
-                entrance={entrance?.range === range ? entrance.kind : 'grow'}
+                key={shownRange}
+                entrance={entrance?.range === shownRange ? entrance.kind : 'grow'}
                 label={chartLabel}
                 bucket={bucket}
                 columns={columns}

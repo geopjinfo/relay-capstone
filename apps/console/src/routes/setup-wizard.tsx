@@ -14,6 +14,41 @@ const field = 'min-h-8 rounded-control border border-border-strong bg-surface px
 type Progress = NonNullable<SetupResponse['progress']>;
 type WithoutVersion<T> = T extends SetupWrite ? Omit<T, 'version'> : never;
 type Command = WithoutVersion<SetupWrite>;
+type WizardStep = Exclude<Progress['step'], 'complete'>;
+
+const STEPS: ReadonlyArray<{ step: WizardStep; label: string }> = [
+  { step: 'name', label: 'Workspace name' },
+  { step: 'sign_in', label: 'Check sign-in' },
+  { step: 'invite', label: 'Invite teammates' },
+  { step: 'workflow', label: 'Choose a workflow' },
+];
+
+/** Where setup is, as bars that fill as each step is done (D-2386); a list, since steps are discrete. */
+function StepStrip({ step }: { step: WizardStep }): JSX.Element {
+  const at = STEPS.findIndex((s) => s.step === step);
+  return (
+    <ol aria-label="Setup progress" className="m-0 grid list-none grid-cols-4 gap-1 p-0">
+      {STEPS.map((s, index) => (
+        <li
+          key={s.step}
+          aria-current={index === at ? 'step' : undefined}
+          data-done={index < at ? '' : undefined}
+          className="relative block h-[3px] overflow-hidden bg-border"
+        >
+          {index <= at && (
+            <span
+              aria-hidden="true"
+              className={`absolute inset-0 bg-accent ${index === at ? 'step-fill' : ''}`}
+            />
+          )}
+          <span className="sr-only">
+            Step {index + 1} of {STEPS.length}: {s.label}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 export function EnabledSetup({
   methods,
   session,
@@ -24,6 +59,8 @@ export function EnabledSetup({
   children: ReactNode;
 }): JSX.Element {
   const router = useRouter();
+  // Which way the last move went, so the next step slides in from that side.
+  const [back, setBack] = useState(false);
   const { status, change } = useWorkspaceSetup(session.user.id, (workflowId) => {
     void router.navigate({ to: '/workflows/$workflowId/builder', params: { workflowId } });
   });
@@ -44,6 +81,7 @@ export function EnabledSetup({
   }
 
   const submit = (command: Command) => {
+    setBack(command.action === 'back');
     change.mutate({ ...command, version: progress.version });
   };
   if (!progress.paused && progress.step !== 'complete') {
@@ -56,6 +94,7 @@ export function EnabledSetup({
         oidc={methods.oidc}
         pending={change.isPending}
         error={change.error}
+        back={back}
         submit={submit}
       />
     );
@@ -91,6 +130,7 @@ function Wizard({
   oidc,
   pending,
   error,
+  back,
   submit,
 }: {
   progress: Progress;
@@ -99,6 +139,7 @@ function Wizard({
   oidc: boolean;
   pending: boolean;
   error: Error | null;
+  back: boolean;
   submit: (command: Command) => void;
 }): JSX.Element {
   const title = useRef<HTMLHeadingElement>(null);
@@ -114,97 +155,116 @@ function Wizard({
       <h1 id="setup-title" className="m-0" tabIndex={-1} ref={title}>
         Set up your workspace
       </h1>
+      {progress.step !== 'complete' && <StepStrip step={progress.step} />}
       {error !== null && <ErrorBanner error={error} />}
-      {progress.step === 'name' && (
-        <form
-          className="grid gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const name = new FormData(event.currentTarget).get('name');
-            if (typeof name === 'string') submit({ action: 'name', name });
-          }}
-        >
-          <label className="grid gap-1">
-            Workspace name
-            <input
-              className={field}
-              name="name"
-              defaultValue={name}
-              required
-              maxLength={120}
-              disabled={pending}
-            />
-          </label>
-          <div>
-            <Button type="submit" disabled={pending}>
-              Save and continue
-            </Button>
-          </div>
-        </form>
-      )}
-      {progress.step === 'sign_in' && (
-        <>
-          <h2 className="m-0">Check sign-in</h2>
-          <p className="m-0">
-            You signed in with {method === 'local' ? 'local credentials' : 'OIDC'}.
-          </p>
-          <div>
-            <Button
-              disabled={pending}
-              onClick={() => {
-                submit({ action: 'check_sign_in' });
-              }}
-            >
-              Confirm sign-in
-            </Button>
-          </div>
-        </>
-      )}
-      {progress.step === 'invite' && (
-        <>
-          <h2 className="m-0">Invite teammates</h2>
-          {oidc ? (
-            <SetupInvite disabled={pending} onBusy={setIssuing} />
-          ) : (
-            <p className="m-0">Teammate invitations require OIDC sign-in.</p>
-          )}
-          <div>
-            <Button
-              disabled={pending || issuing}
-              onClick={() => {
-                submit({ action: 'continue' });
-              }}
-            >
-              Continue
-            </Button>
-          </div>
-        </>
-      )}
-      {progress.step === 'workflow' && (
-        <>
-          <h2 className="m-0">Choose a workflow</h2>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              disabled={pending}
-              onClick={() => {
-                submit({ action: 'finish', choice: 'showcase' });
-              }}
-            >
-              Start with a showcase
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={pending}
-              onClick={() => {
-                submit({ action: 'finish', choice: 'blank' });
-              }}
-            >
-              Start with a blank workflow
-            </Button>
-          </div>
-        </>
-      )}
-      <div>
+      {/* Keyed by step, as the wizard itself is, so each step slides in on its own. */}
+      <div
+        key={progress.step}
+        className="step-slide grid gap-4"
+        {...(back ? { 'data-direction': 'back' } : {})}
+      >
+        {progress.step === 'name' && (
+          <form
+            className="grid gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const name = new FormData(event.currentTarget).get('name');
+              if (typeof name === 'string') submit({ action: 'name', name });
+            }}
+          >
+            <label className="grid gap-1">
+              Workspace name
+              <input
+                className={field}
+                name="name"
+                defaultValue={name}
+                required
+                maxLength={120}
+                disabled={pending}
+              />
+            </label>
+            <div>
+              <Button type="submit" disabled={pending}>
+                Save and continue
+              </Button>
+            </div>
+          </form>
+        )}
+        {progress.step === 'sign_in' && (
+          <>
+            <h2 className="m-0">Check sign-in</h2>
+            <p className="m-0">
+              You signed in with {method === 'local' ? 'local credentials' : 'OIDC'}.
+            </p>
+            <div>
+              <Button
+                disabled={pending}
+                onClick={() => {
+                  submit({ action: 'check_sign_in' });
+                }}
+              >
+                Confirm sign-in
+              </Button>
+            </div>
+          </>
+        )}
+        {progress.step === 'invite' && (
+          <>
+            <h2 className="m-0">Invite teammates</h2>
+            {oidc ? (
+              <SetupInvite disabled={pending} onBusy={setIssuing} />
+            ) : (
+              <p className="m-0">Teammate invitations require OIDC sign-in.</p>
+            )}
+            <div>
+              <Button
+                disabled={pending || issuing}
+                onClick={() => {
+                  submit({ action: 'continue' });
+                }}
+              >
+                Continue
+              </Button>
+            </div>
+          </>
+        )}
+        {progress.step === 'workflow' && (
+          <>
+            <h2 className="m-0">Choose a workflow</h2>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={pending}
+                onClick={() => {
+                  submit({ action: 'finish', choice: 'showcase' });
+                }}
+              >
+                Start with a showcase
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={pending}
+                onClick={() => {
+                  submit({ action: 'finish', choice: 'blank' });
+                }}
+              >
+                Start with a blank workflow
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {progress.step !== 'name' && (
+          <Button
+            variant="secondary"
+            disabled={pending || issuing}
+            onClick={() => {
+              submit({ action: 'back' });
+            }}
+          >
+            Back
+          </Button>
+        )}
         <Button
           variant="ghost"
           disabled={pending || issuing}

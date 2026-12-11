@@ -27,18 +27,23 @@ import type { Decision } from '../api/endpoints.js';
 import { outcomeText } from './approvals-page.js';
 import { ContextualHint } from '../components/contextual-hint.js';
 import { PageHeader } from '../components/page-header.js';
-import { CircleCheck, CircleX, ICON } from '../components/icons.js';
+import { DueChip } from '../components/approval-sla.js';
+import { useApprovalSla, type GateSla } from '../hooks/use-approval-sla.js';
+import { CircleCheck, CircleX, Hand, ICON } from '../components/icons.js';
 import { animate } from '../motion/animate.js';
 
 export const pageHref = (filter: ApprovalFilter): string =>
   `#/approvals${stringifySearch({ ...approvalFilterSearch(filter) })}`;
 
+// The preview's underline tabs and hairline rows (D-2460); the open row gets an accent edge.
 const TAB =
-  'rounded-control border border-transparent px-3 py-1 no-underline text-fg hover:bg-hover ' +
-  'aria-[current=page]:border-border-strong aria-[current=page]:bg-surface aria-[current=page]:font-medium';
+  'inline-flex items-center gap-1.5 border-b-2 border-transparent pt-3 pb-2.5 text-sm font-medium ' +
+  'no-underline text-fg-muted hover:text-fg aria-[current=page]:border-accent aria-[current=page]:text-fg';
+// One shrinkable column: a grid item's automatic minimum would let a long run id widen the row.
 const ROW =
-  'grid gap-1 rounded-control border border-border px-3 py-2 no-underline text-fg hover:bg-hover ' +
-  'aria-[current=true]:border-primary aria-[current=true]:bg-surface';
+  'grid grid-cols-[minmax(0,1fr)] gap-1.5 border-l-2 border-transparent py-3.5 pr-4 pl-3.5 no-underline text-fg hover:bg-bg ' +
+  'aria-[current=true]:border-accent aria-[current=true]:bg-subtle';
+const PAD = 'px-4 py-3';
 
 const TAB_LABEL: Readonly<Record<ApprovalTab, string>> = {
   pending: 'Pending',
@@ -52,11 +57,18 @@ export function nextAfter(rows: readonly Approval[], leaving: string): Approval 
   return rows[index + 1] ?? rows[index - 1] ?? null;
 }
 
+function dueOf(sla: GateSla | null, id: string): { at: string; now: number } | null {
+  const at = sla?.gates.get(id)?.due_at ?? null;
+  return sla === null || at === null ? null : { at, now: sla.at };
+}
+
 function ApprovalRow(props: {
   approval: Approval;
   href: string;
   selected: boolean;
   now: number;
+  /** The gate's first deadline, when its policy sets one (REQ-489), and the clock to read it by. */
+  due: { at: string; now: number } | null;
 }): JSX.Element {
   const { approval, now } = props;
   return (
@@ -67,15 +79,33 @@ function ApprovalRow(props: {
         aria-current={props.selected ? 'true' : undefined}
         data-approval-link={approval.id}
       >
-        <span className="line-clamp-2 break-words">{approval.message}</span>
-        <span className="flex flex-wrap items-center gap-x-2 text-xs text-fg-muted">
-          <span className="font-mono">{approval.workflow_id}</span>
-          <span className="font-mono">{approval.node_id}</span>
-          {approval.status === 'pending' ? (
-            <RelativeTime value={approval.created_at} now={now} />
-          ) : (
-            <StatusChip status={approval.status} labelled />
-          )}
+        <span className="flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-5 items-center justify-center rounded-control bg-cat-approval-bg text-cat-approval-fg"
+          >
+            <Hand {...ICON} size={12} />
+          </span>
+          <span className="min-w-0 truncate font-mono">{approval.workflow_id}</span>
+          <span className="ml-auto">
+            {approval.status === 'pending' && props.due !== null ? (
+              <DueChip dueAt={props.due.at} now={props.due.now} />
+            ) : approval.status === 'pending' ? (
+              <span className="rounded-control bg-subtle px-1.5 font-mono leading-5 text-fg-muted">
+                <RelativeTime value={approval.created_at} now={now} />
+              </span>
+            ) : (
+              <StatusChip status={approval.status} labelled />
+            )}
+          </span>
+        </span>
+        <span className="line-clamp-2 leading-snug font-medium break-words">
+          {approval.message}
+        </span>
+        <span className="flex flex-wrap items-center gap-x-2 font-mono text-xs text-fg-subtle">
+          <span>{approval.node_id}</span>
+          <span aria-hidden="true">·</span>
+          <span className="min-w-0 truncate">{approval.run_id}</span>
         </span>
       </a>
     </li>
@@ -98,7 +128,7 @@ function PickPrompt(props: {
   return (
     <div
       data-approval-prompt=""
-      className="grid min-h-48 content-center justify-items-start gap-3 rounded-control border border-dashed border-border-strong p-6 max-md:min-h-0 max-md:p-3"
+      className="grid min-h-48 content-center justify-items-start gap-3 p-6 max-md:min-h-0 max-md:p-4"
     >
       <p className="m-0 text-sm text-fg-muted">Pick an approval to see its message and context.</p>
       {oldest !== null && (
@@ -134,6 +164,7 @@ function InboxPanes(props: {
 }): JSX.Element {
   const { filter, onChange, sending } = props;
   const inbox = useApprovalInbox(approvalListStatus(filter));
+  const sla = useApprovalSla();
   const rows = inbox.approvals.filter((a) => !sending.has(a.id));
   const listed = filter.approval === null ? null : rows.find((a) => a.id === filter.approval);
   // A link can name an approval this list doesn't hold; read it on its own once the list is in.
@@ -176,56 +207,100 @@ function InboxPanes(props: {
     filter.tab === 'pending'
       ? 'Pending approvals, oldest first'
       : 'Decided approvals, newest first';
+  const count = filter.tab === 'pending' && inbox.isSuccess ? rows.length : null;
   return (
-    <div className="grid gap-4 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-      <div className="grid min-w-0 content-start gap-3">
+    <div
+      data-approval-inbox=""
+      className="grid min-h-[40rem] grid-cols-[minmax(0,1fr)] rounded-control border border-border bg-surface max-md:min-h-0 md:grid-cols-[minmax(18rem,23rem)_minmax(0,1fr)]"
+    >
+      <div className="flex min-w-0 flex-col border-border max-md:border-b md:border-r">
+        <nav aria-label="Approval lists" className="flex gap-5 border-b border-border px-4">
+          {(['pending', 'decided'] as const).map((tab) => (
+            <a
+              key={tab}
+              className={TAB}
+              href={pageHref({ tab, decision: null, approval: null })}
+              aria-current={filter.tab === tab ? 'page' : undefined}
+            >
+              {TAB_LABEL[tab]}
+              {tab === 'pending' && count !== null && (
+                // For the eye: the list below says how many rows it holds.
+                <span
+                  data-count=""
+                  aria-hidden="true"
+                  className="rounded-control bg-status-waiting-approval-bg px-1 font-mono text-xs leading-4 text-status-waiting-approval-fg"
+                >
+                  {count}
+                  {inbox.hasMore ? '+' : ''}
+                </span>
+              )}
+            </a>
+          ))}
+        </nav>
         {filter.tab === 'decided' && (
-          <FacetGroup
-            legend="Decision"
-            single
-            anyLabel="Any decision"
-            options={APPROVAL_DECISION_FILTERS.map((v) => ({ value: v, label: v }))}
-            selected={filter.decision === null ? [] : [filter.decision]}
-            onChange={([decision]) => {
-              onChange({ ...filter, decision: decision ?? null, approval: null });
-            }}
-          />
+          <div className={PAD}>
+            <FacetGroup
+              legend="Decision"
+              single
+              anyLabel="Any decision"
+              options={APPROVAL_DECISION_FILTERS.map((v) => ({ value: v, label: v }))}
+              selected={filter.decision === null ? [] : [filter.decision]}
+              onChange={([decision]) => {
+                onChange({ ...filter, decision: decision ?? null, approval: null });
+              }}
+            />
+          </div>
         )}
-        {inbox.isPending && <Loading />}
-        {inbox.error !== null && <ErrorBanner error={inbox.error} />}
+        {inbox.isPending && (
+          <div className={PAD}>
+            <Loading />
+          </div>
+        )}
+        {inbox.error !== null && (
+          <div className={PAD}>
+            <ErrorBanner error={inbox.error} />
+          </div>
+        )}
         {inbox.isSuccess && rows.length === 0 && !inbox.hasMore && filter.decision === null && (
-          <TeachingEmptyState
-            copy={
-              filter.tab === 'pending'
-                ? EMPTY_STATES.pendingApprovals
-                : EMPTY_STATES.decidedApprovals
-            }
-          />
+          <div className={PAD}>
+            <TeachingEmptyState
+              copy={
+                filter.tab === 'pending'
+                  ? EMPTY_STATES.pendingApprovals
+                  : EMPTY_STATES.decidedApprovals
+              }
+            />
+          </div>
         )}
         {inbox.isSuccess && rows.length === 0 && !inbox.hasMore && filter.decision !== null && (
-          <EmptyState
-            title="No matching approvals"
-            action={
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  onChange({ ...filter, decision: null, approval: null });
-                }}
-              >
-                Show every decision
-              </Button>
-            }
-          >
-            No decided approval is {filter.decision}.
-          </EmptyState>
+          <div className={PAD}>
+            <EmptyState
+              title="No matching approvals"
+              action={
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    onChange({ ...filter, decision: null, approval: null });
+                  }}
+                >
+                  Show every decision
+                </Button>
+              }
+            >
+              No decided approval is {filter.decision}.
+            </EmptyState>
+          </div>
         )}
         {inbox.isSuccess && rows.length === 0 && inbox.hasMore && (
-          <p className="m-0 text-sm text-fg-muted">
+          <p className={`m-0 text-sm text-fg-muted ${PAD}`}>
             Nothing to show on this page yet. Load more to keep looking.
           </p>
         )}
         {rows.length > 0 && (
-          <ul aria-label={caption} className="m-0 grid list-none gap-2 p-0">
+          <ul
+            aria-label={caption}
+            className="m-0 list-none divide-y divide-border border-b border-border p-0"
+          >
             {rows.map((a) => (
               <ApprovalRow
                 key={a.id}
@@ -233,20 +308,22 @@ function InboxPanes(props: {
                 href={pageHref({ ...filter, approval: a.id })}
                 selected={a.id === filter.approval}
                 now={inbox.updatedAt}
+                due={dueOf(sla, a.id)}
               />
             ))}
           </ul>
         )}
-        {inbox.loadMoreError !== null && <ErrorBanner error={inbox.loadMoreError} />}
+        {inbox.loadMoreError !== null && (
+          <div className={PAD}>
+            <ErrorBanner error={inbox.loadMoreError} />
+          </div>
+        )}
         {inbox.hasMore && (
-          <Button
-            variant="secondary"
-            className="justify-self-start"
-            onClick={inbox.loadMore}
-            disabled={inbox.loadingMore}
-          >
-            {inbox.loadingMore ? 'Loading more...' : 'Load more'}
-          </Button>
+          <div className={PAD}>
+            <Button variant="secondary" onClick={inbox.loadMore} disabled={inbox.loadingMore}>
+              {inbox.loadingMore ? 'Loading more...' : 'Load more'}
+            </Button>
+          </div>
         )}
       </div>
       <div ref={enter} data-approval-enter="" className="min-w-0">
@@ -261,9 +338,13 @@ function InboxPanes(props: {
             }}
           />
         ) : filter.approval !== null && lookup.isError ? (
-          <ErrorBanner error={lookup.error} />
+          <div className="p-6 max-md:p-4">
+            <ErrorBanner error={lookup.error} />
+          </div>
         ) : filter.approval !== null && lookup.isFetching ? (
-          <Loading />
+          <div className="p-6 max-md:p-4">
+            <Loading />
+          </div>
         ) : (
           rows.length > 0 && (
             <PickPrompt
@@ -379,18 +460,6 @@ export function ApprovalsInbox(props: {
         {message}
       </p>
       {outcome?.kind === 'failed' && <ErrorBanner error={outcome.error} />}
-      <nav aria-label="Approval lists" className="mb-3 flex gap-1">
-        {(['pending', 'decided'] as const).map((tab) => (
-          <a
-            key={tab}
-            className={TAB}
-            href={pageHref({ tab, decision: null, approval: null })}
-            aria-current={filter.tab === tab ? 'page' : undefined}
-          >
-            {TAB_LABEL[tab]}
-          </a>
-        ))}
-      </nav>
       <InboxPanes
         key={panesKey}
         filter={filter}

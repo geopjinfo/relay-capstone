@@ -46,7 +46,12 @@ export interface WorkflowStatsRequest {
   readonly from?: string;
   readonly to?: string;
   readonly workflowId?: string;
+  /** Each row's runs per hour (REQ-250); the window is then at most HOURLY_MAX_HOURS. */
+  readonly hourly?: boolean;
 }
+
+/** Two days of hours: enough for the workflows list's 24 h bars, small per row. */
+export const HOURLY_MAX_HOURS = 48;
 
 export interface WorkflowStatsView {
   readonly from: string;
@@ -126,6 +131,16 @@ export function createStatsService(deps: {
       const w = windowOf(req);
       if (!w.ok) return Promise.resolve({ ok: false, error: w.error });
       const { from, to } = w.value;
+      if (
+        req.hourly === true &&
+        micros(to) - micros(from) > BigInt(HOURLY_MAX_HOURS) * (DAY_US / 24n)
+      )
+        return Promise.resolve(
+          fail(
+            'invalid_request',
+            `with hourly the window is at most ${String(HOURLY_MAX_HOURS)} hours`,
+          ),
+        );
       return deps.uow.transaction(async (repos) =>
         ok({
           from,
@@ -134,6 +149,7 @@ export function createStatsService(deps: {
             from,
             to,
             ...(req.workflowId === undefined ? {} : { workflowId: req.workflowId }),
+            ...(req.hourly === true ? { hourly: true } : {}),
           }),
         }),
       );

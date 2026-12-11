@@ -1,4 +1,5 @@
 import { useId, type JSX } from 'react';
+import { useChangeFlash } from '../../motion/use-change-flash.js';
 import { ApiError, type ApiClient } from '../../api/api-fetch.js';
 import type { ChaosStats } from '../../api/demo-endpoints.js';
 import { Button } from '../../components/button.js';
@@ -6,12 +7,68 @@ import { ErrorBanner } from '../../components/error-banner.js';
 import { useEmailOutage, useKillWorker } from './use-trial.js';
 
 type Counter = 'kills' | 'executed' | 'replayed' | 'duplicates';
+type WorkerTile = { readonly id: string; readonly runs: number; readonly killed: boolean };
+
 const COUNTERS: readonly { key: Counter; label: string }[] = [
   { key: 'kills', label: 'Workers killed' },
   { key: 'executed', label: 'Side effects carried out' },
   { key: 'replayed', label: 'Repeats answered from the record' },
   { key: 'duplicates', label: 'Side effects carried out twice' },
 ];
+
+const workerLabel = (id: string): string => `Worker ${id.slice(0, 6)}`;
+const runsHeld = (runs: number): string => `${String(runs)} ${runs === 1 ? 'run' : 'runs'} held`;
+
+function WorkerTiles(props: { stats: ChaosStats }): JSX.Element | null {
+  const workers = props.stats.workers;
+  if (workers === undefined) return null;
+  const last = props.stats.last_kill ?? null;
+  const killedMissing =
+    last === null || workers.some((w) => w.id === last.worker)
+      ? []
+      : [{ id: last.worker, runs: 0, killed: true }];
+  const tiles: WorkerTile[] = [
+    ...killedMissing,
+    ...workers.map((w) => ({ ...w, killed: last?.worker === w.id })),
+  ];
+  const taker = last?.taken_over_by ?? null;
+  return (
+    <div className="flex flex-col gap-2">
+      <ul
+        aria-label="Workers"
+        className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 p-0"
+      >
+        {tiles.map((w) => {
+          const good = taker === w.id;
+          const tone = good ? 'good' : w.killed ? 'bad' : undefined;
+          return (
+            <li
+              key={w.id}
+              data-tone={tone}
+              className={`rounded-control border p-2 ${TONE[tone ?? 'plain']} ${good ? 'takeover-mark' : ''}`}
+            >
+              <span className="block font-medium">{workerLabel(w.id)}</span>
+              <span>
+                {/* Said in words whenever killed, a restarted worker holding runs included. */}
+                {w.killed
+                  ? w.runs === 0
+                    ? 'Killed'
+                    : `Killed, now ${runsHeld(w.runs)}`
+                  : runsHeld(w.runs)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {last !== null && taker !== null && (
+        <p>
+          {workerLabel(last.worker)} <span aria-hidden="true">→</span>{' '}
+          {workerLabel(taker).toLowerCase()} took your run over
+        </p>
+      )}
+    </div>
+  );
+}
 
 /**
  * The chaos demo's counters and what they mean (REQ-490 part two). They count every visitor's
@@ -29,14 +86,7 @@ export function ChaosCounters(props: { stats: ChaosStats }): JSX.Element {
           call, after a retry or a recovery, is answered from the mock services&apos; record instead
           of acting twice.
         </p>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
-          {COUNTERS.filter((c) => c.key !== 'kills').map((c) => (
-            <div key={c.key} className="contents">
-              <dt>{c.label}</dt>
-              <dd className="font-mono">{props.stats[c.key]}</dd>
-            </div>
-          ))}
-        </dl>
+        <CounterTiles stats={props.stats} counters={COUNTERS.filter((c) => c.key !== 'kills')} />
         <p>Side effects carried out twice should stay at 0, for every visitor.</p>
       </section>
     );
@@ -50,16 +100,54 @@ export function ChaosCounters(props: { stats: ChaosStats }): JSX.Element {
         call again with the same key, and the mock services answer from their record instead of
         acting twice.
       </p>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
-        {COUNTERS.map((c) => (
-          <div key={c.key} className="contents">
-            <dt>{c.label}</dt>
-            <dd className="font-mono">{props.stats[c.key]}</dd>
-          </div>
-        ))}
-      </dl>
+      <CounterTiles stats={props.stats} counters={COUNTERS} />
+      <WorkerTiles stats={props.stats} />
       <p>Side effects carried out twice should stay at 0, for every visitor, however many kills.</p>
     </section>
+  );
+}
+
+const TONE = {
+  good: 'border-success-solid bg-success-subtle',
+  bad: 'border-danger-solid bg-danger-subtle',
+  plain: 'border-border bg-surface',
+} as const;
+
+/**
+ * The counters as KPI tiles (D-2387). A tile whose number moves flashes once, so a kill and the
+ * repeat it causes are seen as they land; the duplicates tile carries its verdict in its tone
+ * and its words, never the tone alone.
+ */
+function CounterTiles(props: {
+  stats: ChaosStats;
+  counters: readonly { key: Counter; label: string }[];
+}): JSX.Element {
+  return (
+    <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2">
+      {props.counters.map((c) => (
+        <CounterTile
+          key={c.key}
+          label={c.label}
+          value={props.stats[c.key]}
+          verdict={c.key === 'duplicates'}
+        />
+      ))}
+    </dl>
+  );
+}
+
+function CounterTile(props: { label: string; value: number; verdict: boolean }): JSX.Element {
+  const { ref } = useChangeFlash<HTMLDivElement>(String(props.value));
+  const tone = !props.verdict ? 'plain' : props.value === 0 ? 'good' : 'bad';
+  return (
+    <div
+      ref={ref}
+      data-tone={tone}
+      className={`grid grid-rows-[auto_1fr] gap-1 rounded-control border px-3 py-2 ${TONE[tone]}`}
+    >
+      <dt className="label-caps text-fg-muted">{props.label}</dt>
+      <dd className="m-0 self-end font-mono text-2xl tabular-nums">{props.value}</dd>
+    </div>
   );
 }
 
