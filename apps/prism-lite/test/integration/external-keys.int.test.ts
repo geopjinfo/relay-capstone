@@ -357,6 +357,7 @@ describe('REQ-423: migration 0022 refuses to add the key functions over an unsaf
           '0026_capture_per_workspace',
           '0027_partial_search_indexes',
           '0028_capture_settings_updated_at',
+          '0029_workspace_retention',
         ]);
       } finally {
         await own.drop();

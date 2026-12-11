@@ -120,3 +120,61 @@ it('REQ-596: default workspace retention purges old default and legacy requests 
     client.release();
   }
 });
+
+it("REQ-596: a non-default workspace's retention purges its own old requests and no one else's", async () => {
+  await db.pool.query(`
+    INSERT INTO prism.requests (id, workspace_id, status, latency_ms, created_at)
+    VALUES ('ws-legacy', NULL, 200, 0, now() - interval '31 days'),
+           ('ws-default', 'ws_default', 200, 0, now() - interval '31 days'),
+           ('ws-other-old', 'ws_other', 200, 0, now() - interval '31 days'),
+           ('ws-other-new', 'ws_other', 200, 0, now() - interval '29 days'),
+           ('ws-third-old', 'ws_third', 200, 0, now() - interval '31 days')
+  `);
+  const url = new URL(db.url);
+  url.searchParams.set('options', '-c role=relay_purge');
+  const purgePool = new pg.Pool({ connectionString: url.toString() });
+  purgePool.on('error', () => undefined);
+  const purgeDb = createDb(purgePool);
+  const remaining = async () =>
+    (
+      await db.pool.query<{ id: string }>(
+        "SELECT id FROM prism.requests WHERE id LIKE 'ws-%' ORDER BY id",
+      )
+    ).rows.map((r) => r.id);
+  try {
+    const other = createPurgeRepository(purgeDb, { workspaceId: 'ws_other' });
+    expect(await other.purgePrismBatch(30, 100)).toBe(false);
+    expect(await remaining()).toEqual(['ws-default', 'ws-legacy', 'ws-other-new', 'ws-third-old']);
+    // The default workspace still owns the rows written before requests named a workspace.
+    expect(await createPurgeRepository(purgeDb).purgePrismBatch(30, 100)).toBe(false);
+    expect(await remaining()).toEqual(['ws-other-new', 'ws-third-old']);
+  } finally {
+    await db.pool.query("DELETE FROM prism.requests WHERE id LIKE 'ws-%'");
+    await purgeDb.destroy();
+  }
+});
+
+it('REQ-596: before Prism 0029 the default workspace still purges and another workspace is skipped', async () => {
+  const legacy = await createPrismDb();
+  const url = new URL(legacy.url);
+  url.searchParams.set('options', '-c role=relay_purge');
+  const purgePool = new pg.Pool({ connectionString: url.toString() });
+  purgePool.on('error', () => undefined);
+  const purgeDb = createDb(purgePool);
+  try {
+    await legacy.pool.query(`
+      DROP FUNCTION prism.purge_retention_batch(text, integer, integer);
+      INSERT INTO prism.requests (id, workspace_id, status, latency_ms, created_at)
+      VALUES ('old-default', 'ws_default', 200, 0, now() - interval '31 days'),
+             ('old-other', 'ws_other', 200, 0, now() - interval '31 days')
+    `);
+    const other = createPurgeRepository(purgeDb, { workspaceId: 'ws_other' });
+    expect(await other.purgePrismBatch(30, 100)).toBe(false);
+    expect(await createPurgeRepository(purgeDb).purgePrismBatch(30, 100)).toBe(false);
+    const left = await legacy.pool.query('SELECT id FROM prism.requests ORDER BY id');
+    expect(left.rows).toEqual([{ id: 'old-other' }]);
+  } finally {
+    await purgeDb.destroy();
+    await legacy.drop();
+  }
+}, 60_000);

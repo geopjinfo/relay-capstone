@@ -45,13 +45,10 @@ export type ConnectionAnswer =
   | { readonly kind: 'ok'; readonly body: unknown }
   | {
       readonly kind:
-        | 'refused'
-        | 'not_found'
-        | 'unavailable'
-        | 'connection_limit'
-        | 'rotation_in_progress'
-        | 'key_limit';
-    };
+        'refused' | 'not_found' | 'connection_limit' | 'rotation_in_progress' | 'key_limit';
+    }
+  // A reason code (an UpstreamError code, a status or a shape flag) for the log, never a body.
+  | { readonly kind: 'unavailable'; readonly reason: string };
 
 export type RouteRequest =
   | { readonly operation: 'list' }
@@ -242,7 +239,9 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
   return {
     async connection(workspaceId, request) {
       const url = new URL(`admin/workspaces/${encodeURIComponent(workspaceId)}/connections`, base);
-      if (!secureGatewayAdminUrl(url, s.trustedLocalOrigin)) return { kind: 'unavailable' };
+      if (!secureGatewayAdminUrl(url, s.trustedLocalOrigin)) {
+        return { kind: 'unavailable', reason: 'insecure_admin_transport' };
+      }
       let method: 'GET' | 'POST' | 'PUT';
       let json: unknown;
       switch (request.operation) {
@@ -320,12 +319,14 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
           const conflict = KeyConflict.safeParse(response.body);
           if (conflict.success) return { kind: conflict.data.error.code };
         }
-        if (response.status === 200 && !response.tooLarge && !response.unparsedJson) {
-          return { kind: 'ok', body: response.body };
-        }
-        return { kind: 'unavailable' };
-      } catch {
-        return { kind: 'unavailable' };
+        if (response.tooLarge) return { kind: 'unavailable', reason: 'response_too_large' };
+        if (response.unparsedJson) return { kind: 'unavailable', reason: 'unparsed_json' };
+        if (response.status === 200) return { kind: 'ok', body: response.body };
+        return { kind: 'unavailable', reason: `status_${String(response.status)}` };
+      } catch (err) {
+        // A transport failure is an outcome; anything else is a bug and keeps its stack.
+        if (err instanceof UpstreamError) return { kind: 'unavailable', reason: err.code };
+        throw new Error('provider connection request failed', { cause: err });
       }
     },
     async gatewayKey(workspaceId, request) {

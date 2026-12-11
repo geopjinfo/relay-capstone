@@ -189,6 +189,51 @@ describe('provider connections', () => {
     }
   });
 
+  it.each([
+    [
+      Object.assign(new Error('duplicate key'), {
+        code: '23505',
+        detail: 'Key (id)=(secret-row) already exists.',
+      }),
+      '"sqlstate":"23505"',
+    ],
+    [
+      Object.assign(new TypeError('connect ECONNREFUSED secret-host:5432'), {
+        code: 'ECONNREFUSED',
+      }),
+      '"error":"TypeError"',
+    ],
+  ])(
+    'REQ-411: a failed connection request logs a reason code, never the error text (%#)',
+    async (err, reason) => {
+      const { service, insert } = fixture();
+      insert.mockRejectedValueOnce(err);
+      const lines: string[] = [];
+      const adminToken = randomUUID();
+      const app = buildApp({
+        logger: pino({ level: 'trace' }, { write: (line: string) => void lines.push(line) }),
+        chat: { completions: vi.fn() },
+        connections: { adminToken, service },
+      });
+      try {
+        const response = await app.inject({
+          method: 'POST',
+          url: `/admin/workspaces/${workspace}/connections`,
+          headers: { authorization: `Bearer ${adminToken}` },
+          payload: input,
+        });
+        expect(response.statusCode).toBe(500);
+        const failed = lines.filter((l) => l.includes('provider connection request failed'));
+        expect(failed).toHaveLength(1);
+        expect(failed[0]).toContain(reason);
+        expect(lines.join('\n')).not.toMatch(/secret-row|secret-host|ECONNREFUSED/);
+        expect(lines.join('\n')).not.toContain(apiKey);
+      } finally {
+        await app.close();
+      }
+    },
+  );
+
   it('REQ-411: accepts provider-specific base paths and rejects query, fragment, and userinfo', () => {
     const valid = 'https://models.example.com/v1beta/openai/';
     expect(clients.ProviderConnectionInput.safeParse({ ...input, baseUrl: valid }).success).toBe(

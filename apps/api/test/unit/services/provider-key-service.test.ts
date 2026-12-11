@@ -135,7 +135,7 @@ describe('provider key service (REQ-412 part two)', () => {
   it('REQ-412: an answer that is not a key list, or a gateway that is down, is a 500 that names nothing', async () => {
     for (const answer of [
       { kind: 'ok', body: { ...ROTATED, keys: [{ ...ROTATED.keys[0], apiKey: 'leak' }] } },
-      { kind: 'unavailable' },
+      { kind: 'unavailable', reason: 'upstream_timeout' },
     ] as const) {
       const h = harness(answer);
       const res = await h.service.keys(WS, CONNECTION);
@@ -144,11 +144,15 @@ describe('provider key service (REQ-412 part two)', () => {
         error: { code: 'internal_error', message: 'Internal error' },
       });
       expect(h.lines.join('')).toContain('provider key request unavailable');
+      // REQ-411: the gateway's reason code, not a bare "unavailable" (#464).
+      expect(h.lines.join('')).toContain(
+        answer.kind === 'ok' ? '"reason":"unexpected_shape"' : '"reason":"upstream_timeout"',
+      );
       expect(h.lines.join('')).not.toContain('leak');
     }
   });
   it('REQ-412: a rotation or revocation whose answer is lost is logged as an unknown outcome to reconcile', async () => {
-    const rotate = harness({ kind: 'unavailable' });
+    const rotate = harness({ kind: 'unavailable', reason: 'upstream_network' });
     const r1 = await rotate.service.rotate(WS, CONNECTION, { apiKey: 'sk-secret-value' }, SOURCE);
     expect(r1).toMatchObject({ ok: false, error: { code: 'internal_error' } });
     const revoke = harness({ kind: 'ok', body: { nope: true } });
@@ -157,6 +161,9 @@ describe('provider key service (REQ-412 part two)', () => {
     for (const h of [rotate, revoke]) {
       const out = h.lines.join('');
       expect(out).toContain('ai connection key change outcome unknown');
+      expect(out).toContain(
+        h === rotate ? '"reason":"upstream_network"' : '"reason":"unexpected_shape"',
+      );
       expect(out).toContain(CONNECTION);
       expect(out).not.toContain('sk-secret-value');
       expect(h.rows).toHaveLength(0);
