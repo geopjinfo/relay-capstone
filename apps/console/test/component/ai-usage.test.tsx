@@ -415,6 +415,13 @@ describe('REQ-418: AI usage page', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  it('REQ-256: the hidden day table sits in no scroll region, so it adds no unfocusable scroller', async () => {
+    renderSignedIn({ hash: '#/ai/usage', routes: { ...ON, [MONTH]: () => json(200, spend) } });
+    const byDay = await screen.findByRole('table', { name: 'Spend by day, UTC' });
+    expect(byDay.closest('.visually-hidden')).not.toBeNull();
+    expect(byDay.closest('.overflow-x-auto')).toBeNull();
+  });
+
   it('REQ-418: the window is split by UTC day with quiet days as zero, by model and by step', async () => {
     const { calls } = renderSignedIn({
       hash: '#/ai/usage',
