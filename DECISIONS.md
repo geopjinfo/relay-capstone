@@ -8048,4 +8048,3 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** CODING_STANDARDS section 5 says named exports only, so renames are greppable. Four console pages used a default export for `React.lazy`, and no rule caught it.
 - **Decision:** ESLint's `no-restricted-exports` with `restrictDefaultExports` (direct, named, re-exported) on every `src/` file. The four pages export by name and their `lazy` calls map the named export, as `route-tree.tsx` already does for the other v2 pages. `.gitattributes` marks the generated OpenAPI documents, the SDK's generated client and the proof page `linguist-generated`, so GitHub collapses them in PR diffs (D-2641 counts PR size without them).
 - **Trade-offs:** Config files at a package root (`vite.config.ts`) still default-export, as their tools require; the rule only covers `src/`.
-

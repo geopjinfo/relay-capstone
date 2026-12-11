@@ -439,7 +439,15 @@ function boundaryBlocks() {
         // Named exports only, so a rename is one grep (CODING_STANDARDS §5).
         'no-restricted-exports': [
           'error',
-          { restrictDefaultExports: { direct: true, named: true, defaultFrom: true } },
+          {
+            restrictDefaultExports: {
+              direct: true,
+              named: true,
+              defaultFrom: true,
+              namedFrom: true,
+              namespaceFrom: true,
+            },
+          },
         ],
       },
     },

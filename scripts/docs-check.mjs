@@ -95,12 +95,29 @@ const VETTED = /<!-- doc: vetted (\d{4}-\d{2}-\d{2}) -->/;
 
 /** A vetted doc whose text changed since `base` carries a new vetted date (PLAYBOOK section 12). */
 export function checkVetted(root, base) {
-  const changed = git(root, ['diff', '--name-only', '--diff-filter=M', `${base}...HEAD`])
+  let diff;
+  try {
+    diff = git(root, ['diff', '--name-only', '--diff-filter=M', `${base}...HEAD`]);
+  } catch (err) {
+    return [
+      `can't diff against ${base} (${err.status ?? 'error'}), so no vetted date was compared`,
+    ];
+  }
+  const changed = diff
     .split('\n')
     .filter((f) => f.endsWith('.md') && !f.startsWith('pack/') && !UNDATED.has(f));
   const problems = [];
   for (const f of changed) {
-    const before = VETTED.exec(git(root, ['show', `${base}:${f}`]))?.[1];
+    let baseText;
+    try {
+      baseText = git(root, ['show', `${base}:${f}`]);
+    } catch (err) {
+      problems.push(
+        `${f}: can't read it at ${base} (${err.status ?? 'error'}), so its vetted date wasn't compared`,
+      );
+      continue;
+    }
+    const before = VETTED.exec(baseText)?.[1];
     const after = VETTED.exec(readFileSync(join(root, f), 'utf8'))?.[1];
     if (before !== undefined && after === before)
       problems.push(`${f} changed since ${base} but is still vetted ${before}`);
@@ -227,20 +244,28 @@ export function docsCheck(root, base) {
   };
 }
 
+// Report-only until the open PRs that predate it have landed (D-2644).
 const SOFT = new Set(['vetted']);
+
+/** One status line per check plus its problems; only a problem in a check outside SOFT fails. */
+export function summarize(results) {
+  const lines = [];
+  let failed = false;
+  for (const [name, problems] of Object.entries(results)) {
+    const soft = SOFT.has(name);
+    lines.push(`${problems.length === 0 ? 'pass' : soft ? 'note' : 'FAIL'}  ${name}`);
+    for (const p of problems) lines.push(`      ${p}`);
+    if (problems.length > 0 && !soft) failed = true;
+  }
+  return { lines, failed };
+}
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const i = process.argv.indexOf('--base');
   const base = i > 0 ? (process.argv[i + 1] ?? 'main') : 'main';
   const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();
   const results = docsCheck(root, base);
-  let failed = false;
-  for (const [name, problems] of Object.entries(results)) {
-    // Report-only until the open PRs that predate it have landed (D-2644).
-    const soft = SOFT.has(name);
-    console.log(`${problems.length === 0 ? 'pass' : soft ? 'note' : 'FAIL'}  ${name}`);
-    for (const p of problems) console.log(`      ${p}`);
-    if (problems.length > 0 && !soft) failed = true;
-  }
+  const { lines, failed } = summarize(results);
+  for (const l of lines) console.log(l);
   if (failed) process.exit(1);
 }

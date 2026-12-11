@@ -12,6 +12,7 @@ import {
   checkTraceability,
   checkVetted,
   docsCheck,
+  summarize,
   unreleased,
 } from '../../../scripts/docs-check.mjs';
 
@@ -187,6 +188,22 @@ describe('CHANGELOG', () => {
     ]);
     commit(root, { 'docs/guide.md': '<!-- doc: vetted 2026-12-11 -->\n# Guide\nMore.\n' });
     expect(checkVetted(root, 'main')).toEqual([]);
+  });
+
+  it('REQ-577: a stale vetted date is a note that passes, while any other problem fails', () => {
+    expect(summarize({ changelog: [], vetted: ['docs/a.md is stale'] })).toEqual({
+      lines: ['pass  changelog', 'note  vetted', '      docs/a.md is stale'],
+      failed: false,
+    });
+    expect(summarize({ links: ['x.md: dead link'], vetted: [] }).failed).toBe(true);
+  });
+
+  it('REQ-577: a base it cannot read is noted per file instead of crashing the check', () => {
+    const root = gitRepo();
+    commit(root, { 'docs/x.md': '<!-- doc: vetted 2026-12-01 -->\nchanged\n' });
+    expect(checkVetted(root, 'no-such-ref')).toEqual([
+      "can't diff against no-such-ref (128), so no vetted date was compared",
+    ]);
   });
 
   it('REQ-577: [Unreleased] runs to the next release heading, or the end of the file', () => {
