@@ -54,27 +54,28 @@ function SpendTable(props: {
   caption: string;
   headers: readonly string[];
   children: ReactNode;
+  /** False for a table only assistive tech reads: a hidden scroller would be an unreachable focus stop. */
+  scroll?: boolean;
 }): JSX.Element {
-  return (
-    <div className="overflow-x-auto">
-      <table role="table" className="w-full max-md:block">
-        {/* The panel's title says it on screen; the caption names the table for assistive tech. */}
-        <caption className="visually-hidden">{props.caption}</caption>
-        <thead role="rowgroup" className="max-md:sr-only">
-          <tr role="row">
-            {props.headers.map((h) => (
-              <th key={h} role="columnheader" scope="col">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody role="rowgroup" className="max-md:grid max-md:gap-2 max-md:p-3">
-          {props.children}
-        </tbody>
-      </table>
-    </div>
+  const table = (
+    <table role="table" className="w-full max-md:block">
+      {/* The panel's title says it on screen; the caption names the table for assistive tech. */}
+      <caption className="visually-hidden">{props.caption}</caption>
+      <thead role="rowgroup" className="max-md:sr-only">
+        <tr role="row">
+          {props.headers.map((h) => (
+            <th key={h} role="columnheader" scope="col">
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody role="rowgroup" className="max-md:grid max-md:gap-2 max-md:p-3">
+        {props.children}
+      </tbody>
+    </table>
   );
+  return props.scroll === false ? table : <div className="overflow-x-auto">{table}</div>;
 }
 
 /** A cost's share of the dearest row as a bar beside the figure, as in the preview's tables. */
@@ -240,7 +241,11 @@ function RunTable(props: { spend: AiSpend }): JSX.Element {
 function DayTable(props: { days: readonly DaySpendRow[] }): JSX.Element {
   const dearest = dearestOf(props.days);
   return (
-    <SpendTable caption="Spend by day, UTC" headers={['Day', 'Calls', 'Cost', 'Relative']}>
+    <SpendTable
+      caption="Spend by day, UTC"
+      headers={['Day', 'Calls', 'Cost', 'Relative']}
+      scroll={false}
+    >
       {props.days.map((d) => (
         <tr role="row" key={d.day} className={ROW}>
           <td role="cell" data-label="Day" className={CELL}>

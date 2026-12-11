@@ -591,6 +591,8 @@ async function reflowProblems(page: Page): Promise<string[]> {
     for (const table of document.querySelectorAll('table')) {
       if (!table.checkVisibility()) continue;
       if (table.closest('.table-scroll') !== null) continue;
+      // Clipped to 1px for screen readers only, so there is nothing on screen to reflow.
+      if (table.closest('.visually-hidden') !== null) continue;
       if (
         table.scrollWidth > table.clientWidth ||
         table.getBoundingClientRect().right > width + 1
