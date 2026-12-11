@@ -913,6 +913,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `GET /approvals/{approvalId}` returns one approval as the list shows it, 404 when unknown; it needs `approvals:read` like the list.
 - Every field and route is additive, read from columns that exist today: no worker or checkpoint writes change.
 - Per-attempt start and end times aren't stored (one step row spans every attempt), so they aren't exposed; the step's `attempt`, `started_at`, `finished_at`, `duration_ms` and `next_attempt_at` are the timing it has (D-308).
+- Under the production profile each run list row also carries `steps`: `total` (the step rows the run has written) and `succeeded` (how many of them succeeded), read in one grouped query per page; a run with no step row reads 0 of 0. The production list also takes `minDurationMs` (a whole number over 0): only finished runs whose `finished_at - started_at` is at least that long, combined with the other filters as AND. The graded list refuses the parameter and its rows stay unchanged (D-2359).
 
 ### REQ-226 Overview stats (v2 Should, G2)
 - `GET /stats` returns, for runs created in `[from, to)`: the total, counts by status and by trigger, the success rate (succeeded over ended, null when none ended), p50 and p95 duration of runs that started and finished (null when none), AI tokens used, approvals pending now, and a series of counts by status per `hour` or `day` bucket (buckets with no run are left out) (D-309).

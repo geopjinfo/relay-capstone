@@ -378213,6 +378213,13 @@
             "name": "retrying",
             "required": false,
             "description": "Only running runs with a step waiting to retry after a failed attempt (REQ-369)"
+          },
+          {
+            "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$" },
+            "in": "query",
+            "name": "minDurationMs",
+            "required": false,
+            "description": "Only finished runs that took at least this long, started to finished (REQ-227)"
           }
         ],
         "security": [{ "bearer": [] }],
@@ -378335,6 +378342,26 @@
                               { "type": "null" }
                             ],
                             "description": "The step waiting to retry, while the run is running and one is; else null (REQ-369)"
+                          },
+                          "steps": {
+                            "type": "object",
+                            "properties": {
+                              "total": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Step rows the run has written, one per step executed"
+                              },
+                              "succeeded": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991,
+                                "description": "Of those, the ones that succeeded"
+                              }
+                            },
+                            "required": ["total", "succeeded"],
+                            "additionalProperties": false,
+                            "description": "How far the run got, counted from its step rows (REQ-227)"
                           }
                         },
                         "required": [
@@ -378348,7 +378375,8 @@
                           "started_at",
                           "finished_at",
                           "duration_ms",
-                          "retry"
+                          "retry",
+                          "steps"
                         ],
                         "additionalProperties": false
                       },

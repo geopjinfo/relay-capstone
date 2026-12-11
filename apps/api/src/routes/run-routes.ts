@@ -45,6 +45,10 @@ export function runRoutes(controller: RunController, production = false): RouteR
         // Only the production schema lets the parameter through (REQ-372).
         const unacknowledged = 'unacknowledged' in req.query && req.query.unacknowledged === 'true';
         const retrying = 'retrying' in req.query && req.query.retrying === 'true';
+        const minDurationMs =
+          'minDurationMs' in req.query && typeof req.query.minDurationMs === 'number'
+            ? req.query.minDurationMs
+            : undefined;
         return sendResult(
           reply,
           await controller.list({
@@ -59,8 +63,10 @@ export function runRoutes(controller: RunController, production = false): RouteR
             ...(idPrefix === undefined ? {} : { idPrefix }),
             ...(unacknowledged ? { unacknowledged } : {}),
             ...(retrying ? { retrying } : {}),
-            // Production rows say which step waits to retry (REQ-369); graded rows stay v1's.
-            ...(production ? { withRetries: true } : {}),
+            ...(minDurationMs === undefined ? {} : { minDurationMs }),
+            // Production rows say which step waits to retry (REQ-369) and how far the run got
+            // (REQ-227); graded rows stay v1's.
+            ...(production ? { production: true } : {}),
           }),
         );
       },

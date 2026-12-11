@@ -176,6 +176,7 @@ export {
   ProductionRunListQuery,
   ProductionRunList,
   ProductionRunSummary,
+  RunStepCounts,
   RunRetry,
   RunAcknowledgement,
   RunOverview,
