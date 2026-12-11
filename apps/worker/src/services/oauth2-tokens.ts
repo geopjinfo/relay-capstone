@@ -8,6 +8,7 @@ import {
   type SecretCipher,
   type StepResult,
 } from '@relay/engine';
+import type { Logger } from '../observability/logger.js';
 
 type Failed = Extract<StepResult, { kind: 'failed' }>;
 
@@ -109,6 +110,7 @@ export function createOAuth2Tokens(deps: {
   readonly fetchToken: FetchToken;
   /** This worker's id, so an operator can see who holds a lease. */
   readonly owner: string;
+  readonly log: Logger;
   /** How long to wait on another worker's refresh before giving up for this attempt. */
   readonly waitMs?: number;
   readonly pollMs?: number;
@@ -132,6 +134,13 @@ export function createOAuth2Tokens(deps: {
       }))
       .then((r) => r.value);
   const newOwner = () => `${ownerPrefix}:${randomUUID()}`;
+  // The lease runs out on its own, and the caller reports the token error, so this only logs.
+  const lostRelease = (workspaceId: string, name: string) => (err: unknown) => {
+    deps.log.warn(
+      { err, connection: name, workspace_id: workspaceId },
+      'oauth2 lease release failed; the lease will expire on its own',
+    );
+  };
 
   /** Waits out another worker's refresh, or stops: the step's signal, or the wait's end. */
   async function waitOrStop(name: string, deadline: number, signal: AbortSignal) {
@@ -181,7 +190,9 @@ export function createOAuth2Tokens(deps: {
         } catch (err) {
           // If the release fails too, the lease runs out in 30 s on its own; the token error is
           // the one the step should report.
-          await tx((r) => r.release(workspaceId, name, version, owner)).catch(() => undefined);
+          await tx((r) => r.release(workspaceId, name, version, owner)).catch(
+            lostRelease(workspaceId, name),
+          );
           if (err instanceof UpstreamError) {
             return failed(`connection ${name}: ${err.message}`, err.class);
           }
@@ -251,7 +262,7 @@ export function createOAuth2Tokens(deps: {
       async function refresh(owner: string, sealed: Buffer | null): Promise<TokenOutcome | null> {
         // The lease is ours; give it back on any way out that stores nothing.
         const release = () =>
-          gtx((r) => r.release(workspaceId, name, owner)).catch(() => undefined);
+          gtx((r) => r.release(workspaceId, name, owner)).catch(lostRelease(workspaceId, name));
         if (sealed === null) {
           if (!(await gtx((r) => r.revoke(workspaceId, name, owner, 'expired')))) return null;
           return consentRequired(
