@@ -78,6 +78,26 @@ function describe(err: Error): string {
 // policy never refuses what the exchange accepted.
 const AUTH_TIME_SKEW_MS = 60_000;
 
+/**
+ * Whether the provider's sign-in is older than this flow allows under the policy read after the
+ * exchange (REQ-436): a slow provider can outlast a policy change. Shared with org SSO.
+ */
+export function signInOlderThanPolicy(
+  provider: Pick<OidcProvider, 'freshnessSeconds'>,
+  flow: OidcFlow,
+  absoluteSeconds: number,
+  authTimeMs: number,
+  nowMs: number,
+): boolean {
+  const freshFor =
+    provider.freshnessSeconds?.(flow, absoluteSeconds) ??
+    Math.min(flow.maxAgeSeconds, absoluteSeconds);
+  return nowMs - authTimeMs > freshFor * 1_000 + AUTH_TIME_SKEW_MS;
+}
+
+/** The refusal detail when signInOlderThanPolicy holds. */
+export const SIGN_IN_TOO_OLD = 'provider sign-in is older than the current session policy allows';
+
 const refuse = (reason: OidcFailureReason, detail: string, userId?: string): OidcOutcome => ({
   ok: false,
   reason,
@@ -187,11 +207,16 @@ export function createOidcLoginService(deps: {
     }
     // A slow provider can outlast a policy change, so read it again and check and issue with it.
     const lifetimes = await lifetimesFor();
-    const freshFor =
-      deps.provider.freshnessSeconds?.(attempt.flow, lifetimes.absoluteSeconds) ??
-      Math.min(attempt.flow.maxAgeSeconds, lifetimes.absoluteSeconds);
-    if (now() - account.authTimeMs > freshFor * 1_000 + AUTH_TIME_SKEW_MS) {
-      return refuse('failed', 'provider sign-in is older than the current session policy allows');
+    if (
+      signInOlderThanPolicy(
+        deps.provider,
+        attempt.flow,
+        lifetimes.absoluteSeconds,
+        account.authTimeMs,
+        now(),
+      )
+    ) {
+      return refuse('failed', SIGN_IN_TOO_OLD);
     }
     // Before any lookup: an SSO sign-in has no factor in Relay, so the provider's is the only
     // second factor there is (ASVS 6.8.4). That holds for a local user linked by hand too.
