@@ -87,7 +87,7 @@ async function run(): Promise<number> {
     );
     if (totp !== null && totp.failed.length > 0) {
       process.stderr.write(
-        `secrets-rewrap: ${String(totp.failed.length)} TOTP secret(s) did not open under any configured KEK: ${totp.failed.join(', ')}\n`,
+        `secrets-rewrap: ${String(totp.failed.length)} TOTP secret(s) did not open under any configured KEK: ${totp.failed.map((f) => `${f.userId} (${f.kind})`).join(', ')}\n`,
       );
     }
     if (totp !== null && totp.remaining > 0) {
