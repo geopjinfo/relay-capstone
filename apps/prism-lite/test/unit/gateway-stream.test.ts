@@ -335,6 +335,26 @@ describe('gateway: streaming (REQ-523)', () => {
     expect(log.rows[0]).toMatchObject({ errorCode: 'upstream_unavailable' });
   });
 
+  it('REQ-523: a sink whose close throws still settles and logs the call', async () => {
+    const { gateway, meter, log } = setup(
+      [{ events: [delta('one'), delta('two')], hang: true }],
+      fakeMeter(),
+      { ...CONFIG, streamIdleMs: 50 },
+    );
+    const reply = await gateway.chat(request());
+    if (reply.stream === undefined) throw new Error('not a stream');
+    let writes = 0;
+    await reply.stream.pipe({
+      write: () => (writes++ > 0 ? new Promise(() => undefined) : Promise.resolve()),
+      close: () => {
+        throw new Error('socket already gone');
+      },
+    });
+    expect(meter.settles).toHaveLength(1);
+    expect(log.rows).toHaveLength(1);
+    expect(log.rows[0]).toMatchObject({ errorCode: 'client_stalled' });
+  });
+
   it('REQ-523: a gateway bug mid-stream sends an error event, settles and logs once, then surfaces', async () => {
     const bug = new TypeError('boom');
     const { gateway, meter, log } = setup(

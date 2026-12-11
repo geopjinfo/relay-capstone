@@ -1429,7 +1429,6 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     } finally {
       signal.removeEventListener('abort', onAbort);
       open.cancel();
-      if (stalled) sink.close();
       await settle(row, row.id, charged, hold);
       row.status = 200;
       row.errorCode = errorCode;
@@ -1439,7 +1438,18 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       row.completionTokens = usage?.completion ?? null;
       row.costMicros = charged;
       row.latencyMs = Math.max(0, Math.round(deps.now() - started));
-      if (await writeRow(row)) await capture(row, req, text);
+      try {
+        if (await writeRow(row)) await capture(row, req, text);
+      } finally {
+        // Last and guarded, so a throwing close can't skip the settle or the log row.
+        if (stalled) {
+          try {
+            sink.close();
+          } catch (err) {
+            deps.log.warn({ err, request_id: row.id }, 'closing a stalled stream failed');
+          }
+        }
+      }
     }
     if (surface !== undefined) {
       throw surface instanceof Error ? surface : new Error('stream failed', { cause: surface });
