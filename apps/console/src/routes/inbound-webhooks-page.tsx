@@ -1,7 +1,8 @@
 import type { JSX } from 'react';
 import { Link } from '@tanstack/react-router';
 import { CopyButton } from '../components/copy-button.js';
-import { Panel, PANEL_PAD } from '../components/panel.js';
+import { EmptyState } from '../components/empty-state.js';
+import { Panel } from '../components/panel.js';
 import { usePublishedTriggers } from '../hooks/use-published-triggers.js';
 import { SettingsReadState } from './settings-controls.js';
 
@@ -37,7 +38,7 @@ export function InboundWebhooksPage(): JSX.Element {
       {workflows.isError && <SettingsReadState query={workflows} />}
       <Panel titleId="inbound-webhooks-title" title="Inbound" flush>
         {hooks.length === 0 ? (
-          <p className={PANEL_PAD}>No published inbound webhooks yet.</p>
+          <EmptyState compact title="No published inbound webhooks yet." />
         ) : (
           <div className="table-scroll" role="region" aria-label="Inbound table" tabIndex={0}>
             <table className="w-full border-collapse text-left">

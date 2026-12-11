@@ -8477,6 +8477,37 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Why:** App Preview audit (account row, P1) and REQ-726 part three. The emailed link carries no token, so the download has to ride the session, never a query string.
 - **Trade-off:** the 7-day lifetime and the hourly limit are restated in the copy instead of imported, since the console bundles no contract values outside its browser entries; a change to D-2407's numbers needs this copy changed too. A 429 shows the api's words rather than a countdown.
 
+## D-2504 One-org restore is checked by a drill on a shared database
+- **Date:** 2026-12-11
+- **Decision:** REQ-782 part two is `pnpm drill:one-org-restore`, beside the two-org drill and on the same Postgres-only compose file under its own project and port. It runs the real `org:export` and `org:import --replace` as an operator would, on the owner's login, and compares per-org row counts and row hashes. Step rows are compared by content, since a restore gives them new ids.
+- **Why:** the property that matters is that a restore puts one org back and leaves its neighbours alone, so the drill writes to the other org after the export and damages the restored one in ways a careless restore would keep (a deleted run, a later workflow, a rename).
+- **Trade-off:** it runs by hand, like the other drills, since it needs Docker; the repository tests cover the same import paths on every CI run.
+
+## D-2606 One Meter over the native element
+- **Date:** 2026-12-11
+- **Decision:** `components/meter.tsx` wraps the native `<meter>` and the four quota and time-left bars use it. A usage bar turns warning at 80% of its range and a remaining bar at 25% left, both measured from `min`. The operator meter now flags at `limit * 0.8` instead of a floored value. `MonthMeter` stays an SVG because it draws a projection a `<meter>` cannot show. A guard in `shared-parts.test.ts` fails on a `<meter>` anywhere else.
+- **Why:** four sites each had their own bar markup and thresholds, so the same quota could look fine on one screen and low on another. The native element gives the value, minimum and maximum to assistive tech for free.
+- **Trade-off:** the operator meter's flag point is no longer rounded down, so it can sit a fraction of a unit higher for a limit that is not a multiple of five. The SVG month meter remains a second drawing.
+
+## D-2607 One Badge for tone labels
+- **Date:** 2026-12-11
+- **Decision:** `components/badge.tsx` holds the tone-to-class maps (props `tone` neutral, info, warn, danger, ok or none; `look` outline or soft; `corner` control or own; `size` xs or none) and six sites use it. Corners are 2 px by default. The builder's three existing pills keep `rounded-full` through `corner="own"`. REQ-303's 2 px rule is held by a scan of `components/`, `routes/` and `app/`, which has never covered `builder/`, so those pills (like the canvas graph pills) predate this change; squaring them is a visible design change left to the builder restyle, not part of a refactor. `StatusChip` stays separate because it carries the run-status colours and dot. A guard fails on any constant named for a tone (`TONE`, `TONES`, `OUTCOME_TONE`, `TONE_CLASS`) outside the Badge, with seven named waivers for maps that colour non-label things: metric and result text, sparklines, callout rules, status icon squares and chaos result boxes.
+- **Why:** six labels repeated the same colour pairs with small drifts in border and corner.
+- **Trade-off:** any label that had its own corner radius now takes the 2 px default unless it opts out. The `none` options let a site pass its own class, which a stricter API would not allow.
+
+## D-2608 Compact EmptyState for in-panel empties
+- **Date:** 2026-12-11
+- **Decision:** `EmptyState` takes `compact`: the same labelled section without the border box, background, dot grid or art, with `px-3 py-4 text-center`. The bare "nothing yet" lines in a Panel moved to it in `ai-insights-panel`, `secrets-page`, `knowledge-bases`, `knowledge-base-page`, `api-keys-page`, `outbound-webhooks-page`, `inbound-webhooks-page` and `run-inspector`. The rest (for example `gateway-keys`, `workflows-page`, `runs-page`) move with their screens' restyles; a ratchet (`EMPTY_LINE_CEILING`, 46) lets the count of bare `<p>No …` lines only go down.
+- **Why:** a full empty box inside a panel is a box in a box; the bare paragraph had no caption style and no region name.
+- **Trade-off:** the title is now the whole phrase in `label-caps`, so its look changes slightly, and the section adds a named region to each of these screens.
+
+## D-2683 A send that may have landed is never cleared by acknowledgement
+- **Date:** 2026-12-11
+- **Context:** #428, REQ-582, D-1267. A failed run whose last send may have landed (`unknown_dispatch_outcome`) is blocked from recovery. REQ-582's first scope offered two ways to clear it: an audited acknowledgement by the operator, or a reconciliation step that asks the target. The second now exists as REQ-481 part two (D-1543, ADR-0011): a send that is checked first restarts at its lookup, and the builder offers "Check before X sends" to add that lookup.
+- **Decision:** no acknowledgement path. A blocked send clears only through the checked-first lookup; a send without one stays blocked, and the operator either adds the lookup and re-runs, or starts a deliberate re-run after checking the target. The decision was delegated by the project owner.
+- **Why:** an acknowledgement lets a send that may have landed repeat under the child's new key on a person's word, which is the duplicate the effectively-once guarantee exists to stop. The lookup gets its answer from the target, and the remaining case already has an explicit, visible way forward that never pretends the original run recovered.
+- **Trade-off:** a workflow built without a lookup can't use Recover after an uncertain send, so the operator re-runs from the start or edits the workflow first. Lookup-based recovery is still best effort against a target that lags behind its own writes (D-1543).
+
 ## D-2681 A Teams install seen again at another service URL is audited
 - **Date:** 2026-12-11
 - **Context:** REQ-462, #454. A live install repeated by Teams refreshes the conversation's row and, until now, wrote no audit row. That held even when the service URL changed. The api takes a `teams_bot` endpoint only at the stored service URL, and the worker sends the bot's app token to the endpoint's URL, so the stored URL decides where new endpoints can send the token.
@@ -8503,12 +8534,6 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** the event stream service writes one `: ping` heartbeat as soon as a stream starts its timers: after any replay or reset frame and the buffered events, before the interval heartbeats. A write that fails closes the stream, as the interval heartbeat does.
 - **Why:** it keeps #244's rule (trust the feed only once bytes arrive) without the 15 s of extra polling on every healthy connection. A buffering proxy holds this ping back too, so that case still polls, which is the point.
 - **Trade-off:** one extra small write per stream open. Tests that count a stream's writes now count the opening heartbeat as its own write.
-
-## D-2504 One-org restore is checked by a drill on a shared database
-- **Date:** 2026-12-11
-- **Decision:** REQ-782 part two is `pnpm drill:one-org-restore`, beside the two-org drill and on the same Postgres-only compose file under its own project and port. It runs the real `org:export` and `org:import --replace` as an operator would, on the owner's login, and compares per-org row counts and row hashes. Step rows are compared by content, since a restore gives them new ids.
-- **Why:** the property that matters is that a restore puts one org back and leaves its neighbours alone, so the drill writes to the other org after the export and damages the restored one in ways a careless restore would keep (a deleted run, a later workflow, a rename).
-- **Trade-off:** it runs by hand, like the other drills, since it needs Docker; the repository tests cover the same import paths on every CI run.
 
 ## D-2687 Simulated code steps read a fixed clock and are capped at 25 runs
 - **Date:** 2026-12-11

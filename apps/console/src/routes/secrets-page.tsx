@@ -2,8 +2,9 @@ import type { SecretVersion } from '@relay/contract';
 import { useRef, useState, type JSX, type SubmitEvent } from 'react';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
+import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
-import { Panel, PANEL_PAD } from '../components/panel.js';
+import { Panel } from '../components/panel.js';
 import { Time } from '../components/time.js';
 import { useSecrets, useSecretVersions } from '../hooks/use-secrets.js';
 import {
@@ -161,7 +162,7 @@ export function SecretsPage(): JSX.Element {
         flush
       >
         {secrets.data.length === 0 ? (
-          <p className={PANEL_PAD}>No secrets yet.</p>
+          <EmptyState compact title="No secrets yet." />
         ) : (
           <div className="table-scroll" role="region" aria-label="Secrets table" tabIndex={0}>
             <table className="w-full border-collapse text-left">
