@@ -529,11 +529,39 @@ describe('builder test playback, pins and samples', () => {
     const save = within(panel).getByRole('button', { name: 'Save as a sample' });
     await user.type(name, 'Copy');
     await user.click(save);
-    expect(await within(panel).findByText('Saved the sample.')).toBeInTheDocument();
+    const first = await within(panel).findByText('Saved the sample.');
     await user.type(name, 'x');
     expect(within(panel).queryByText('Saved the sample.')).toBeNull();
     await user.click(save);
-    expect(await within(panel).findByText('Saved the sample.')).toBeInTheDocument();
+    const second = await within(panel).findByText('Saved the sample.');
+    // A live region announces an element that is added, not text that stays the same.
+    expect(second).not.toBe(first);
+    expect(first.isConnected).toBe(false);
+    expect(second.parentElement).toHaveAttribute('aria-live', 'polite');
+  });
+
+  it('REQ-335: leaving the builder aborts the read that follows a pin write', async () => {
+    let reads = 0;
+    const { panel, calls, user, unmount } = await openBuilder({
+      routes: {
+        [`GET /workflows/${WF}/samples`]: () => {
+          reads += 1;
+          // The first read is the builder's own; the one after the write never answers.
+          return reads === 1 ? json(200, { samples: [] }) : new Promise<Response>(() => undefined);
+        },
+        [`PUT /workflows/${WF}/pins/classify`]: () => json(200, {}),
+      },
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await user.click(await within(panel).findByRole('button', { name: "Pin classify's output" }));
+    const read = await waitFor(() => {
+      const c = calledWith(calls, 'GET', `/workflows/${WF}/samples`)[1];
+      expect(c).toBeDefined();
+      return c;
+    });
+    expect(read?.signal?.aborted).toBe(false);
+    unmount();
+    expect(read?.signal?.aborted).toBe(true);
   });
 
   it('REQ-335: leaving the builder aborts a pin write still in flight', async () => {

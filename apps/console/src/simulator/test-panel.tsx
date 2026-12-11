@@ -315,7 +315,7 @@ export function TestPanel(props: {
             unsynced.current.delete(node);
             written.current.set(node, data);
           }
-          if (await stored.refresh()) {
+          if (await stored.refresh(life.current?.signal)) {
             // Saved pins now include every write so far; drop the page's copies unless changed since.
             const seen = new Map(written.current);
             written.current.clear();
@@ -387,7 +387,7 @@ export function TestPanel(props: {
         );
         setSampleName('');
         setSavedCount((n) => n + 1);
-        await stored.refresh();
+        await stored.refresh(life.current?.signal);
       } finally {
         setSaving(false);
       }
@@ -546,7 +546,7 @@ export function TestPanel(props: {
           }}
           onCaptured={(id) => {
             void attempt(async () => {
-              await stored.refresh();
+              await stored.refresh(life.current?.signal);
               const sample = await calls.getSample(storeId, id, life.current?.signal);
               setSettings((s) => ({ ...s, triggerText: JSON.stringify(sample.data, null, 2) }));
             });

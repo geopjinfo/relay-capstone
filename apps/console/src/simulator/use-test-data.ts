@@ -35,7 +35,7 @@ export interface StoredTestData {
 export function useStoredTestData(workflowId: string | null): {
   query: UseQueryResult<StoredTestData>;
   /** Reads again; true when that read succeeded, since a failed one keeps the last good data. */
-  refresh: () => Promise<boolean>;
+  refresh: (signal?: AbortSignal) => Promise<boolean>;
 } {
   const { client } = useApi();
   const queryClient = useQueryClient();
@@ -64,9 +64,19 @@ export function useStoredTestData(workflowId: string | null): {
   });
   return {
     query,
-    refresh: async () => {
-      await queryClient.invalidateQueries({ queryKey: key });
-      return queryClient.getQueryState(key)?.status === 'success';
+    refresh: async (signal) => {
+      if (signal?.aborted === true) return false;
+      const cancel = (): void => {
+        void queryClient.cancelQueries({ queryKey: key });
+      };
+      signal?.addEventListener('abort', cancel);
+      try {
+        await queryClient.invalidateQueries({ queryKey: key });
+      } finally {
+        signal?.removeEventListener('abort', cancel);
+      }
+      const gone = (): boolean => signal?.aborted === true;
+      return !gone() && queryClient.getQueryState(key)?.status === 'success';
     },
   };
 }
