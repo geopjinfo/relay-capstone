@@ -10,6 +10,7 @@ import { showHintsAgain } from '../help/hints.js';
 import { buttonClass } from './button.js';
 import { ConceptText } from './concept-help.js';
 import { CircleQuestionMark, ICON } from './icons.js';
+import { DIALOG_BACKDROP, dialogPopup } from './dialog-frame.js';
 
 const ITEM =
   'block cursor-pointer rounded-control px-2 py-1 text-fg no-underline data-highlighted:bg-hover';
@@ -81,16 +82,13 @@ export function HelpMenu(): JSX.Element {
       </Menu.Root>
       <Dialog.Root open={glossary} onOpenChange={setGlossary}>
         <Dialog.Portal>
-          <Dialog.Backdrop className="fixed inset-0 scrim" />
-          <Dialog.Popup
-            finalFocus={trigger}
-            className="fixed top-[10vh] left-1/2 grid max-h-[80vh] w-[40rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 gap-3 overflow-y-auto rounded-dialog border border-border-strong bg-surface p-4 text-fg"
-          >
+          <Dialog.Backdrop className={DIALOG_BACKDROP} />
+          <Dialog.Popup finalFocus={trigger} className={dialogPopup({ width: 'xl', at: 'top' })}>
             <Dialog.Title className="m-0 text-base">Glossary</Dialog.Title>
             <Dialog.Description className="m-0 text-sm text-fg-muted">
               The words the console uses, each with an example.
             </Dialog.Description>
-            <dl className="m-0 grid gap-3 text-sm">
+            <dl className="m-0 grid gap-3 overflow-y-auto text-sm">
               {GLOSSARY.map((entry) => (
                 <div key={entry.term}>
                   <dt className="font-semibold">{entry.term}</dt>

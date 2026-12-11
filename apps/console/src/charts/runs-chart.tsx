@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type JSX, type KeyboardEvent } from 'react';
 import { MOTION } from '../motion/tokens.js';
 import { niceMax, type Bucket, type Column } from '../app/overview-range.js';
+import { plural } from '../app/format.js';
 
 const HOUR = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit',
@@ -42,10 +43,6 @@ const OTHER_STATUSES = [
   ['queued', 'queued'],
   ['waiting_approval', 'waiting for approval'],
 ] as const;
-
-function plural(n: number, one: string, many: string): string {
-  return `${String(n)} ${n === 1 ? one : many}`;
-}
 
 /** One column in words, the same for the tooltip and the screen reader. */
 function describe(column: Column, bucket: Bucket): string {

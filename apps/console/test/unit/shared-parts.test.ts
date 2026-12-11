@@ -1,0 +1,88 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const src = fileURLToPath(new URL('../../src', import.meta.url));
+
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return sources(path);
+    return /\.tsx?$/.test(e.name) ? [path] : [];
+  });
+}
+
+const files = sources(src).map((path) => ({
+  path: relative(src, path).split('\\').join('/'),
+  text: readFileSync(path, 'utf8'),
+}));
+
+/** Files whose text matches, other than the shared home itself. */
+function copies(pattern: RegExp, home: string): string[] {
+  return files.filter((f) => f.path !== home && pattern.test(f.text)).map((f) => f.path);
+}
+
+describe('shared console parts (REQ-795)', () => {
+  it('REQ-795: plural is defined only in app/format.ts', () => {
+    expect(copies(/\b(?:const|function)\s+plural\b/, 'app/format.ts')).toEqual([]);
+  });
+
+  it('REQ-795: micros are split into dollars only in app/format.ts', () => {
+    expect(copies(/\.slice\(\s*-6\s*\)/, 'app/format.ts')).toEqual([]);
+  });
+});
+
+/** Every dialog popup or backdrop's className, with the file it's in. */
+function dialogClasses(): { path: string; part: string; value: string }[] {
+  const tag = /<(?:Alert)?Dialog\.(Popup|Backdrop)\b[\s\S]*?className=(\S+)/g;
+  return files.flatMap((f) =>
+    [...f.text.matchAll(tag)].map((m) => ({ path: f.path, part: m[1] ?? '', value: m[2] ?? '' })),
+  );
+}
+
+// Templates' side sheet sits in a screen another change is restyling; it moves to SHEET_POPUP next.
+const DIALOG_WAIVED = new Set(['routes/templates-page.tsx']);
+
+describe('dialog frame (REQ-795)', () => {
+  it('REQ-795: every dialog popup and backdrop takes its classes from components/dialog-frame.ts', () => {
+    const found = dialogClasses();
+    expect(found.length).toBeGreaterThanOrEqual(12);
+    const local = found.filter(
+      (d) =>
+        !DIALOG_WAIVED.has(d.path) &&
+        !(d.part === 'Backdrop'
+          ? d.value.startsWith('{DIALOG_BACKDROP}')
+          : /^\{(dialogPopup\(|SHEET_POPUP\})/.test(d.value)),
+    );
+    expect(local).toEqual([]);
+  });
+});
+
+// Screens another change is restyling; each moves to components/field.ts as it lands.
+const FIELD_WAIVED = new Set([
+  'routes/ai-requests-page.tsx',
+  'routes/audit-page.tsx',
+  'routes/org/org-audit-page.tsx',
+  'routes/tenant-secrets.tsx',
+  'routes/use-template-page.tsx',
+]);
+
+describe('field classes (REQ-795)', () => {
+  it('REQ-795: no file keeps its own input, label or field class constant', () => {
+    const local = files
+      // A shared component may name its own internals; the settings forms keep their own home.
+      .filter((f) => !f.path.startsWith('components/') && f.path !== 'routes/settings-controls.tsx')
+      .filter((f) => !FIELD_WAIVED.has(f.path))
+      .filter((f) => /\bconst\s+[A-Z_]*(?:INPUT|LABEL|FIELD)\s*=\s*['"`]/.test(f.text))
+      .map((f) => f.path);
+    expect(local).toEqual([]);
+  });
+
+  it('REQ-795: the waiver list only names files that still need it', () => {
+    for (const path of FIELD_WAIVED) {
+      const file = files.find((f) => f.path === path);
+      expect(file?.text ?? '', path).toMatch(/\bconst\s+[A-Z_]*(?:INPUT|LABEL|FIELD)\s*=\s*['"`]/);
+    }
+  });
+});

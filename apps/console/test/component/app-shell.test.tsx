@@ -294,6 +294,8 @@ describe('app shell', () => {
     const src = join(process.cwd().replace(/\/apps\/console$/, ''), 'apps/console/src');
     const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })
       .filter((f) => /\.(tsx?|css)$/.test(f))
+      // The shared dialog frame (REQ-795) holds the popup and backdrop classes the dialogs use.
+      .filter((f) => f.split('\\').join('/') !== 'components/dialog-frame.ts')
       .map((f) => readFileSync(join(src, f), 'utf8'));
     expect(sources.length).toBeGreaterThan(10);
     for (const file of sources) {

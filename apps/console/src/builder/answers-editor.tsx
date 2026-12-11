@@ -11,13 +11,13 @@ import {
   type Answer,
   type AnswerKind,
 } from './composer.js';
+import { FIELD_INPUT } from '../components/field.js';
 
 /** A rename the editor applies with the new schema as one undo step (D-1042). */
 export type AnswerRename =
   | { readonly kind: 'answer'; readonly from: string; readonly to: string }
   | { readonly kind: 'choice'; readonly field: string; readonly from: string; readonly to: string };
 
-const INPUT = 'w-full rounded-control border px-2 py-1';
 const SMALL = 'justify-self-start px-2! py-0.5! text-xs';
 const KINDS: readonly { readonly kind: AnswerKind; readonly label: string }[] = [
   { kind: 'text', label: 'Text' },
@@ -139,7 +139,7 @@ function AnswerEditor(props: {
             if (kind !== undefined) onChange(withKind(a, kind));
             onLeave();
           }}
-          className={INPUT}
+          className={FIELD_INPUT}
         >
           {KINDS.map((k) => (
             <option key={k.kind} value={k.kind}>

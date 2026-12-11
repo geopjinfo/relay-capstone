@@ -6175,3 +6175,11 @@ Part three (D-2022): the REQ-740 drill re-run with the flag on, with each tenant
 - `pnpm drill:noisy-neighbour --claim fair` runs the workers with `RELAY_FAIR_CLAIM`, `--org-cap` sets `RELAY_FAIR_ORG_CAP`, and `--profile production` runs both arms outside graded; it refuses `--claim fair` with `--workspaces default` or under graded, and `--org-cap` without `--claim fair`.
 - `--kill` crashes one worker with SIGKILL a third of the way into each flood, starts a replacement, and fails the drill unless `pack/scripts/duplication_check.py` passes at the end; each run sends its own notify payload so the check counts one per run.
 - With the flag on, B's p95 queue wait under A's 10,000-run flood is within 2x its near-idle value at 1 and 3 workers, with 0 duplicates after the kill (E-037); the flag stays off by default.
+
+### REQ-795 Shared console parts and a duplicate guard (v2 Should, G7)
+Decisions D-2600 onward. The console's parallel lanes rebuilt the same frames, fields, dialogs, badges, meters and text helpers in many files. Each part gets one home in `src/components/` or `src/app/format.ts`, its copies move onto it, and `test/unit/shared-parts.test.ts` fails when a new copy appears.
+- Text helpers: `plural` and the micros-to-dollars split live once in `src/app/format.ts`; no other source file defines a `plural` helper or splits micros itself.
+- Dialogs: every Base UI dialog popup and backdrop takes its classes from `src/components/dialog-frame.ts` (`dialogPopup`, `DIALOG_BACKDROP`, `SHEET_POPUP`), so they share the frame, width steps, spring in and fading scrim, including the glossary and both palettes. Templates' side sheet moves once its screen's restyle lands.
+- Fields: builder, simulator and filter inputs and labels take their classes from `src/components/field.ts` (`FIELD_INPUT`, `FIELD_CODE`, `FILTER_LABEL`); outside `src/components/` and the settings forms' own `routes/settings-controls.tsx`, no file declares an `INPUT`, `LABEL` or `FIELD` class constant. Screens being restyled elsewhere are waived by name, and the waiver list fails once a named file no longer needs it.
+
+Later parts, each its own change: untitled boxes use `CARD` and tone badges `Badge`, with a ratchet on hand-written frame class lists; quota bars are `Meter` and in-panel "nothing yet" lines `EmptyState` with `compact`; no arbitrary pixel font size.

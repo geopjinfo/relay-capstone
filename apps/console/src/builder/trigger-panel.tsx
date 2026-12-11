@@ -18,6 +18,7 @@ import {
   type ExampleInput,
   type TriggerKind,
 } from './trigger-setup.js';
+import { FIELD_CODE } from '../components/field.js';
 
 type Trigger = WorkflowDefinition['trigger'];
 
@@ -233,7 +234,7 @@ function WebhookSetup(props: {
                 aria-labelledby={`${secretId}-label`}
                 aria-describedby={`${secretId}-once`}
                 value={props.shownSecret}
-                className="w-full rounded-control border px-2 py-1 font-mono text-xs"
+                className={`w-full ${FIELD_CODE}`}
               />
               <CopyButton value={props.shownSecret} label="Copy the secret" />
             </div>
