@@ -2271,7 +2271,7 @@ apps/chaos/test/integration/mock-ledger.int.test.ts > REQ-574: the mock GitHub l
 apps/chaos/test/integration/mock-ledger.int.test.ts > REQ-574: the mock GitHub ledger in Postgres > REQ-574: a row holds the key, method, path, request hash, status, body, sample and time
 apps/chaos/test/integration/mock-ledger.int.test.ts > REQ-574: the mock GitHub ledger in Postgres > REQ-574: an answer stored before a restart replays after it
 apps/chaos/test/integration/mock-ledger.int.test.ts > REQ-574: the mock GitHub ledger in Postgres > REQ-574: fifty concurrent requests with one key leave one row and get one answer
-apps/chaos/test/integration/mock-ledger.int.test.ts > REQ-574: the mock GitHub ledger in Postgres > REQ-574: making the ledger twice, or from two controllers at once, is harmless
+apps/chaos/test/integration/mock-ledger.int.test.ts > REQ-574: the mock GitHub ledger in Postgres > REQ-574: the controller refuses to start, naming the migration, when the ledger table is missing
 apps/chaos/test/integration/mock-ledger.int.test.ts > REQ-574: the mock GitHub ledger in Postgres > REQ-574: pruning drops only rows past the key lifetime, after which the key runs again
 apps/chaos/test/integration/mock-ledger.int.test.ts > REQ-574: the mock GitHub ledger in Postgres > REQ-574: requests without a key each leave their own row
 apps/chaos/test/integration/order-reset.int.test.ts > REQ-585: the quiet-moment order reset on Postgres > REQ-585: a new run waits for the reset to finish before it is written
@@ -5235,9 +5235,9 @@ apps/prism-lite/test/unit/provider-adapters.test.ts > provider adapters through 
 apps/prism-lite/test/unit/provider-adapters.test.ts > provider adapters through connections (REQ-413) > REQ-413: a key the Messages provider refuses falls back once to the previous key
 apps/prism-lite/test/unit/provider-adapters.test.ts > provider adapters through connections (REQ-413) > REQ-413: the allowlist accepts only the two adapter families
 apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: HTTP 200 errors and malformed completions fail without a charge
-apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: a public model catalog cannot make a rejected credential pass the probe
+apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: a public model catalog cannot make a rejected credential pass the probe, and the status is logged
 apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: accepts provider-specific base paths and rejects query, fragment, and userinfo
-apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: blocks loopback destinations even when a provider URL was allowlisted
+apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: blocks loopback destinations even when a provider URL was allowlisted, logging the reason code
 apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: configuration is off by default and scoped to production
 apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: probes only a saved connection in the current workspace and supports enable and disable
 apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: prompt capture stores a workspace connection call only under that workspace's own switch, so no other workspace can turn it on or read it
