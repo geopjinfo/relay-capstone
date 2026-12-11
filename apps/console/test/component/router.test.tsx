@@ -17,7 +17,7 @@ describe('console router', () => {
   it('REQ-241: the not-found page is framed like the app preview, with one way back', () => {
     renderConsole({ hash: '#/nope' });
     const frame = screen.getByRole('region', { name: 'Nothing at this address' });
-    expect(frame.querySelector('svg[data-empty-art]')).toHaveAttribute('aria-hidden', 'true');
+    expect(frame.querySelector('[data-empty-art]')).toHaveAttribute('aria-hidden', 'true');
     expect(within(frame).getByRole('heading', { level: 1 })).toHaveTextContent('Page not found');
     expect(within(frame).getByRole('link', { name: 'Go to workflows' })).toHaveAttribute(
       'href',

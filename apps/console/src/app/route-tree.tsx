@@ -27,7 +27,6 @@ import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filt
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
 import { FeatureOff } from '../components/feature-off.js';
-import { buttonClass } from '../components/button.js';
 import { EmptyState } from '../components/empty-state.js';
 import { byokEnabled, useCachedBootFlags } from '../hooks/use-profile.js';
 import { markBuilderOpened } from '../getting-started/checklist.js';
@@ -122,9 +121,8 @@ function NotFoundPage(): JSX.Element {
       title="Nothing at this address"
       art="404 · NOT FOUND"
       action={
-        <a href={hrefFor({ name: 'workflows' })} className={buttonClass('secondary')}>
-          Go to workflows
-        </a>
+        // A plain link: the button module stays out of the first-load bundle (REQ-244).
+        <a href={hrefFor({ name: 'workflows' })}>Go to workflows</a>
       }
     >
       <h1 className="mt-2 mb-1 text-fg">Page not found</h1>

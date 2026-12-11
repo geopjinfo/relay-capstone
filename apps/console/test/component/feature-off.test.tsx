@@ -25,7 +25,7 @@ describe('REQ-241: an off feature teaches instead of going blank (D-2350)', () =
       const off = await screen.findByRole('region', { name: `${name}: off` });
       expect(within(off).getByText(how)).toBeInTheDocument();
       // The app preview's empty drawing, decorative: hidden from assistive tech.
-      expect(off.querySelector('svg[data-empty-art]')).toHaveAttribute('aria-hidden', 'true');
+      expect(off.querySelector('[data-empty-art]')).toHaveAttribute('aria-hidden', 'true');
       expect(within(off).getByRole('link', { name: 'See every feature' })).toHaveAttribute(
         'href',
         '#/settings/admin/features',
