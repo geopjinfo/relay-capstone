@@ -242,7 +242,7 @@ describe('REQ-419: AI request log page', () => {
       hash: '#/ai/requests?range=24h',
       routes: {
         ...ON,
-        [`GET /ai/requests?from=${DAY_AGO}`]: () => json(200, page([row()])),
+        [`GET /ai/requests?from=${DAY_AGO}`]: () => json(200, page([row({})])),
       },
     });
     const calls = await screen.findByRole('region', { name: 'Calls' });
