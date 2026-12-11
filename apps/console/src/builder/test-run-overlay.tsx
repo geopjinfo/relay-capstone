@@ -20,6 +20,7 @@ import {
   type TestState,
   type TestVisit,
 } from '../simulator/test-run.js';
+import { plural } from '../app/format.js';
 
 /** The shown simulation's steps by node id, for the builder's cards. Null when none is shown. */
 export const TestRunContext = createContext<TestRun | null>(null);
@@ -85,9 +86,6 @@ export function TestCardLine(props: { visit: TestVisit }): JSX.Element {
     </span>
   );
 }
-
-const plural = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
 
 function untouched(state: TestState, end: TestEnd | null): string {
   if (state !== 'skipped') return "The playback hasn't reached this step yet.";

@@ -45,8 +45,8 @@ import { Panel, PANEL_PAD } from '../components/panel.js';
 import { STATUS_SWATCH } from '../components/status-chip.js';
 import { FailureGroups } from '../components/failure-groups.js';
 import { useFailureRoutingOn } from '../hooks/use-failure-groups.js';
+import { FILTER_LABEL } from '../components/field.js';
 
-const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 // Under 768 px each row is a card: cells stack, each led by its column name.
 const CELL =
@@ -461,7 +461,7 @@ export function RunsExplorer(props: {
               onSubmit={search}
               className={`flex flex-wrap items-end gap-3 border-b border-border ${PANEL_PAD}`}
             >
-              <label className={LABEL}>
+              <label className={FILTER_LABEL}>
                 Run ID starts with
                 <input
                   className={CONTROL}
@@ -475,7 +475,7 @@ export function RunsExplorer(props: {
                   }}
                 />
               </label>
-              <label className={LABEL}>
+              <label className={FILTER_LABEL}>
                 Created
                 <select
                   className={CONTROL}
@@ -492,7 +492,7 @@ export function RunsExplorer(props: {
                   ))}
                 </select>
               </label>
-              <label className={LABEL}>
+              <label className={FILTER_LABEL}>
                 Sort
                 <select
                   className={CONTROL}

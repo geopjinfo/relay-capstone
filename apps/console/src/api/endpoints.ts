@@ -166,8 +166,13 @@ export async function getWorkflowStats(
   client: ApiClient,
   workflowId: string | null,
   signal?: AbortSignal,
+  /** Each row's runs per hour (REQ-250, D-2362), for the list's bar strip. */
+  hourly = false,
 ): Promise<WorkflowStats> {
-  const qs = workflowId === null ? '' : `?${new URLSearchParams({ workflowId }).toString()}`;
+  const params = new URLSearchParams();
+  if (workflowId !== null) params.set('workflowId', workflowId);
+  if (hourly) params.set('hourly', 'true');
+  const qs = params.size === 0 ? '' : `?${params.toString()}`;
   return (await client.request<WorkflowStats>(`/stats/workflows${qs}`, signal ? { signal } : {}))
     .body;
 }

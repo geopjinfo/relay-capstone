@@ -8015,6 +8015,47 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the port re-score named these two as the run page's gaps: a 26-character id pushed the status chip onto its own line, and the bars had no scale, so 4 s and 4 min looked the same.
 - **Trade-off:** sighted users read the full id in the tooltip or the Details list, not the title. The marks sit in the header row only, with no grid lines through the rows, to keep the table light.
 
+- **Decision:** `GET /stats/workflows` takes `hourly=true`, which adds `hourly: { total: int[], failed: int[] }` to each row, one entry per started hour from `from`. The counts come from the same statement and snapshot as the row's totals (a grouped CTE folded with `json_agg`), so the bars always add up to `runs.total`. With the flag the window is at most 48 hours. `/stats/failures` and the AI spend reads keep the window-only query, so they don't accept the flag.
+- **Why:** the app preview's Workflows list draws a 24 hour bar strip per workflow, with failure hours marked. Without per-hour counts the console would need one `/stats` call per row.
+- **Trade-off:** hours are UTC offsets from `from`, not wall-clock hours, so a window that doesn't start on the hour has bars that straddle hours. That is fine for a sparkline. The 48 hour cap bounds each row (at most 96 numbers); the response still grows with the number of workflows that ran in the window, as the route already did, so a workspace with thousands of active workflows gets a large body every 30 s poll. Longer trends belong to `/stats` with `bucket=day`. The slot count comes from Postgres at the bounds' microsecond precision, so it always matches the hour buckets.
+
+## D-2363 The workflows list draws runs per hour as a bar strip
+- **Date:** 2026-12-10
+- **Decision:** the list's stats read adds `hourly=true` (D-2362) and the Runs, 24 h cell leads with a 64 by 16 px SVG of 24 bars: height is runs over the busiest hour with a 12% floor, an hour with any failed run is `fill-danger-solid`, an empty hour a 1 px `fill-border` line, the rest `fill-fg-subtle`. The row is read with a shape check (app/hourly-runs.ts), so an api without the field, or a malformed one, draws no strip and the counts stay. The workflow page's own stats read doesn't ask for hours.
+- **Why:** the port re-score named the bar strip as the Workflows list's main gap against the app preview; it shows at a glance which flows are busy, quiet or failing now.
+- **Trade-off:** the strip is aria-hidden: the counts in the same cell carry the numbers, and hour-by-hour values would be noise for a screen reader. The bars are UTC offsets from the window start, so they don't line up with clock hours. The list depends on #1171 being on main first; until then the production api refuses the flag and the 24 hour columns show their unknown state.
+
+## D-2364 The builder's title row joins the console's top bar
+- **Date:** 2026-12-11
+- **Context:** D-2355 kept the console's top bar above the builder's own bar, so the editor sat one bar lower than the app preview, with the page title said twice.
+- **Decision:** In focus mode the shell renders an empty slot in its top bar and hands it down through ShellSlotContext. The builder portals its title row there; outside the shell (component tests, a token tab) it draws the row in its own bar as before. The tools row stays in the page. The shell's page-title text is dropped in focus mode, since the crumb names the page. On a phone the product mark hides so the title row leads and the account controls wrap below it, keeping DOM order and visual order the same.
+- **Trade-offs:** Keyboard order now runs Publish, then search, live and account, then the tools row; the REQ-332 publish test walks back to Publish instead of counting two stops. Search, environment and the account menu stay in the bar, unlike the preview, since they are the only way to those features from the full-bleed page. The panes' height budget drops from 10.5rem to 7.5rem.
+
+## D-2365 The account menu holds the theme picker and says who is signed in
+- **Date:** 2026-12-11
+- **Context:** George asked where the profile, theme switch and sign-out were. They lived in the avatar menu as three plain words (Account, Appearance, Sign out), so the theme took two clicks and a page change, and nothing in the menu said who was signed in.
+- **Decision:** The menu opens with an initials, name, email and role header, then a Base UI radio group for the theme that calls savePreference and stays open, then Account and Appearance links, then Sign out last, split by hairlines and each with a lucide icon, as in the preview. The radio reads the theme from `<html>` because preference listeners fire before the choice is stored.
+- **Trade-offs:** Motion, contrast and the Simple/Developer view stay on Appearance; the preview's single motion toggle can't express the three motion choices. The preview's Organization and workspace links stay in the sidebar nav, which already lists them for every role.
+
+
+## D-2600 Console shared parts get one home each, held by a source scan
+- **Date:** 2026-12-11
+- **Decision:** text helpers the console repeats (`plural`, splitting micros into dollars) live in `apps/console/src/app/format.ts`, and later shared UI parts (dialog frame, field classes, card, badge, meter) in `src/components/`. `apps/console/test/unit/shared-parts.test.ts` scans `src/` and fails when another file defines its own copy (REQ-795). Where the copies are spread across screens another change is restyling, the guard is a ratchet: the count may only fall.
+- **Why:** an audit of `main` found the same helper or class list rebuilt in many files (seven `plural` helpers, 85 hand-written card frames, seven dialog popups). Lint already holds colours, radii and layering, but nothing held composition, so each parallel change wrote its own.
+- **Trade-off:** a regex scan, not a lint rule: it is cheap and needs no new dependency, but it matches text, so a renamed copy slips past it until a reviewer spots it. `formatMicros` keeps its home in `app/ai-request-filter.ts` for now, because about 15 AI screens import it from there; it uses the shared split.
+
+## D-2601 Dialogs take their frame from one module
+- **Date:** 2026-12-11
+- **Decision:** `apps/console/src/components/dialog-frame.ts` gives every Base UI dialog its classes: `dialogPopup({ width, at })` for the popup (widths sm 28, md 32, lg 36, xl 40 rem; `centre` scrolls as a whole, `top` sits at 15vh and lets its list scroll), `DIALOG_BACKDROP` for the fading scrim, `SHEET_POPUP` for a side sheet. The confirm, decision and form dialogs, the glossary and both command palettes use it; the shared-parts scan refuses a hand-written `Popup` or `Backdrop` class list anywhere else (REQ-795).
+- **Why:** seven dialogs carried their own copy of the frame. The glossary and the palettes had drifted: no fading scrim, no spring, and the command palette had its own scale-in recipe while the builder palette had none.
+- **Trade-off:** the glossary moves from 10vh to 15vh with a 70vh cap, and its definitions scroll under a fixed title instead of the whole box scrolling. The palettes now spring in at 0.96 rather than fading in at 0.98. Templates' side sheet keeps its own string until the screen that owns it is restyled; the scan waives that one file by name.
+
+## D-2602 Field class lists live in components/field.ts
+- **Date:** 2026-12-11
+- **Decision:** `FIELD_INPUT` (a builder or dialog input that fills its column), `FIELD_CODE` (mono, small, for code and ids) and `FILTER_LABEL` (caption over a filter control) live in `apps/console/src/components/field.ts`. The shared-parts scan refuses an `INPUT`, `LABEL` or `FIELD` class constant in any file outside `src/components/` and `routes/settings-controls.tsx` (which stays the settings forms' home). Five screens another change is restyling are waived by name, and a second check fails once a waived file no longer needs it, so the list only shrinks.
+- **Why:** the builder had seven identical `INPUT` constants and the filter bars six identical `LABEL` constants; a field restyle meant thirteen edits.
+- **Trade-off:** shared components under `src/components/` may still name their own internals (the org switcher's combobox input); they are one copy each by definition. The scan reads constant names, so a differently named copy can slip past.
+
 ## D-2500 The tab's workspace rides in the address as `in=<org>/<workspace>`
 - **Date:** 2026-12-11
 - **Decision:** In multi mode the console writes the tab's workspace into the address as the search value `in=<org-slug>/<workspace-slug>` once the org list loads, puts it back after every navigation, and replaces it (history replace, not a new entry) when the tab switches workspace. Opening a link whose `in` names another workspace the user can reach asks first: Switch moves the tab there and stays on the page, Stay here rewrites `in` to the current workspace. A link to a workspace the user can't reach (unknown, archived, no role) says so and offers only Stay here. A tab with nothing picked adopts a reachable `in` without asking. Single mode never writes `in` and ignores one.
