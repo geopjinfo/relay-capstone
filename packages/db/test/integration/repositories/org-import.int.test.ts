@@ -433,6 +433,12 @@ describe('org import refuses a bundle that reaches outside its org (REQ-769)', (
         rows.map((r) => ({ ...r, org_id: null, workspace_id: null })),
       );
       await expect(load(db, unkeyed, 'replace')).rejects.toThrow(/another org/);
+      // A table keyed only by workspace needs its workspace.
+      const homeless = withRows(saved, 'run_events', (rows) =>
+        rows.map((r) => ({ ...r, workspace_id: null })),
+      );
+      expect(homeless.some((l) => l.startsWith('{"t":"run_events",'))).toBe(true);
+      await expect(load(db, homeless, 'replace')).rejects.toThrow(/another org/);
       expect(await contentOf(db, seeded.b.orgId)).toEqual(otherB);
     } finally {
       await db.drop();
@@ -682,6 +688,46 @@ describe('org import checks what the triggers would have (REQ-769)', () => {
       expect(imported.rows[0]?.summary.source_seal).toEqual({ seq: 2, hash: 'cd'.repeat(32) });
     } finally {
       await other.drop();
+      await db.drop();
+    }
+  });
+});
+
+describe('org restore clears what it removed (REQ-769)', () => {
+  it("REQ-769: replace clears a member's last workspace it removed and no one else's", async () => {
+    const db = await createTestDatabase();
+    try {
+      const seeded = await seedTwoTenants(db.pool, { a: 'fresh' });
+      const saved = await bundleOf(db, seeded.a.orgId);
+      // A workspace made after the export, with nothing in it yet.
+      await db.pool.query(
+        `INSERT INTO workspaces (id, org_id, name, slug) VALUES ('ws_after_export', $1, 'Later', 'later')`,
+        [seeded.a.orgId],
+      );
+      await db.pool.query(`UPDATE users SET last_workspace_id = 'ws_after_export' WHERE id = $1`, [
+        seeded.a.userId,
+      ]);
+      await db.pool.query('UPDATE users SET last_workspace_id = $1 WHERE id = $2', [
+        seeded.b.workspaceId,
+        seeded.b.userId,
+      ]);
+      await db.pool.query(
+        `INSERT INTO org_suspensions (org_id, reason, suspended_by) VALUES ($1, 'restore', 'test')`,
+        [seeded.a.orgId],
+      );
+      await load(db, saved, 'replace');
+      const last = await db.pool.query<{ id: string; ws: string | null }>(
+        'SELECT id, last_workspace_id AS ws FROM users WHERE id = ANY($1::text[]) ORDER BY id',
+        [[seeded.a.userId, seeded.b.userId]],
+      );
+      expect(Object.fromEntries(last.rows.map((r) => [r.id, r.ws]))).toEqual({
+        [seeded.a.userId]: null,
+        [seeded.b.userId]: seeded.b.workspaceId,
+      });
+      expect(await count(db, `SELECT count(*) FROM workspaces WHERE id = 'ws_after_export'`)).toBe(
+        0,
+      );
+    } finally {
       await db.drop();
     }
   });

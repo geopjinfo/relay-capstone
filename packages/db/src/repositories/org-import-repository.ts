@@ -426,10 +426,10 @@ export async function importOrgBundle(
         `bundle is from migration ${header.migration}; this install is at ${migration.rows[0]?.name ?? 'none'}`,
       );
     }
-    // On a replace, lock order jobs -> approvals -> runs -> org_suspensions -> organizations
-    // (D-037): hold the org's jobs so no claim or lease
-    // starts on a row this import is about to delete, and keep each fencing token so it only
-    // ever goes up. A fresh import has none.
+    // On a replace, lock in D-037's order, jobs -> approvals -> runs -> org_suspensions ->
+    // organizations: hold the org's jobs so no claim or lease starts on a row this import is
+    // about to delete, and keep each fencing token so it only ever goes up. A fresh import has
+    // none.
     await client.query(
       `CREATE TEMP TABLE org_import_leases ON COMMIT DROP AS
          SELECT run_id, lease_version FROM jobs WHERE org_id = $1 AND $2 ORDER BY run_id FOR UPDATE`,
@@ -511,8 +511,8 @@ export async function importOrgBundle(
       const intoOrg =
         fk.parent === 'organizations' ||
         (parent !== undefined && (parent.hasOrgId || parent.hasWorkspaceId));
-      const known = child.name === 'users' && fk.childColumns.join(',') === 'last_workspace_id';
-      if (carried || (intoOrg && !known)) {
+      const fixedUp = child.name === 'users' && fk.childColumns.join(',') === 'last_workspace_id';
+      if (carried || (intoOrg && !fixedUp)) {
         throw new OrgImportError(
           `${fk.child}.${fk.childColumns.join(',')} is a key this import doesn't check yet`,
         );
