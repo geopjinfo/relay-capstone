@@ -10,6 +10,19 @@ export interface Draft {
   readonly notes: readonly Note[];
 }
 
+function stable(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stable);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .toSorted(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => [key, stable(item)]),
+  );
+}
+
+const sameDraft = (a: Draft, b: Draft): boolean =>
+  JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+
 /**
  * A definition edit. A step that comes in under an id a deleted step had (`delay` after `delay`
  * went) starts on the layout, not where the old card was left.
@@ -31,5 +44,7 @@ export function withDefinition(
     reused.size === 0
       ? before.pinned
       : Object.fromEntries(Object.entries(before.pinned).filter(([id]) => !reused.has(id)));
-  return record(history, { ...before, definition, pinned }, typing);
+  return record(history, { ...before, definition, pinned }, typing, {
+    sameAsTypingBase: sameDraft,
+  });
 }
