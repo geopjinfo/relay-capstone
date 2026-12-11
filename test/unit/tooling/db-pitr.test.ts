@@ -240,24 +240,35 @@ describe('db:pitr (REQ-272)', () => {
     expect(ok.code, ok.out).toBe(0);
     const order = ok.calls
       .map((c) => c.split(' -e ')[0]?.split(' -v ')[0] ?? '')
-      .filter((c) => /^docker (run|compose (stop|run|up|down)|volume create)/.test(c));
-    expect(order).toEqual([
+      .filter(
+        (c) =>
+          /^docker (run|compose (stop|run|up|down)|volume create)/.test(c) ||
+          c === 'docker compose exec -T postgres psql -U relay -d relay',
+      );
+    expect(order.slice(0, 8)).toEqual([
       'docker run --rm -i',
       'docker compose stop',
       expect.stringMatching(/^docker volume create relay-pitr-old-/),
       'docker compose run --rm --no-deps -T',
       'docker compose run --rm --no-deps -T',
+      'docker compose up -d --wait postgres',
+      'docker compose exec -T postgres psql -U relay -d relay',
       'docker compose up -d --wait',
     ]);
     // The old data is kept, the WAL archive is never dropped, and a new base starts the timeline.
     expect(ok.calls.some((c) => c.includes('down -v'))).toBe(false);
-    const up = ok.calls.findIndex((c) => c === 'docker compose up -d --wait');
+    const postgresUp = ok.calls.findIndex((c) => c === 'docker compose up -d --wait postgres');
     const defaults = ok.calls.findIndex(
       (c, index) =>
-        index > up &&
+        index > postgresUp &&
         c === 'docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -q',
     );
-    expect(defaults).toBeGreaterThan(up);
+    const stackUp = ok.calls.findIndex(
+      (c, index) => index > defaults && c === 'docker compose up -d --wait',
+    );
+    expect(postgresUp).toBeGreaterThan(-1);
+    expect(defaults).toBeGreaterThan(postgresUp);
+    expect(stackUp).toBeGreaterThan(defaults);
     expect(readFileSync(SCRIPT, 'utf8')).toContain('relay_db_role_defaults_sql');
     expect(ok.out).toMatch(/previous data kept in volume relay-pitr-old-/);
     expect(files(dir).filter((f) => f.endsWith('.tar.enc'))).toHaveLength(2);

@@ -18,6 +18,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- PITR restores start only Postgres before reapplying role defaults, then start the rest of the stack (#248, D-2674), so api and worker cannot connect before the defaults exist.
 - Restore scripts reapply migration 0037's idle transaction defaults on the Relay database group roles after restore (#248, D-2674), so `relay_api`, `relay_worker` and `relay_purge` keep their 30-second default even though logical dumps omit `pg_db_role_setting`.
 - The worker's log redaction list now matches the api's (REQ-021, D-2620): http node headers in a logged definition and a visitor's model key are redacted in worker logs too, and a test keeps the two lists equal.
 - One actor name and one session-workspace helper for api routes (REQ-790, D-2621): prompt, approval policy and retry policy versions now name the demo token `demo-token` like Git links, bindings and templates, and the seven copied `sessionWorkspace` and six `authorOf` helpers are one definition each, guarded by a test.
