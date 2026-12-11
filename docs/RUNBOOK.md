@@ -286,6 +286,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) 
 ```
 - Migration 0074 (REQ-371) adds `CREATE INDEX CONCURRENTLY IF NOT EXISTS approvals_decided_idx ON approvals (workspace_id, decided_at, id) WHERE status IN ('approved', 'rejected');`. Without the prebuild, new gates and decisions wait for the build.
 - Migration 0110 (REQ-385) adds `CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_intake_held_idx ON jobs (workspace_id, run_id) WHERE intake_held_at IS NOT NULL AND state = 'parked';`. It is empty until a hold is placed, but the build still scans `jobs`, and without the prebuild claims and checkpoints wait for it. The migration refuses to finish if the index exists but is invalid or a different shape.
+- Migration 0299 (REQ-287, D-2686) adds `CREATE INDEX CONCURRENTLY IF NOT EXISTS approval_votes_workspace_id_idx ON approval_votes (workspace_id);`. Without the prebuild, votes on N-of-M gates wait for the build. Like 0110, it refuses to finish if the index exists but is invalid or a different shape.
 - Migration 0104 (REQ-591) indexes the partitioned `audit_events`, where `CONCURRENTLY` only works per partition. Create the parent index empty, build each partition's index concurrently, then attach each one:
   ```sql
   CREATE INDEX IF NOT EXISTS audit_events_workflow_edits ON ONLY audit_events (workspace_id, target_id, id)
