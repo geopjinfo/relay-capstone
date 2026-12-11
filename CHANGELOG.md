@@ -31,6 +31,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - The worker's log redaction list now matches the api's (REQ-021, D-2620): http node headers in a logged definition and a visitor's model key are redacted in worker logs too, and a test keeps the two lists equal.
 - One actor name and one session-workspace helper for api routes (REQ-790, D-2621): prompt, approval policy and retry policy versions now name the demo token `demo-token` like Git links, bindings and templates, and the seven copied `sessionWorkspace` and six `authorOf` helpers are one definition each, guarded by a test.
 - Session request limit in multi mode now covers the session-cookie routes outside the platform group (REQ-787, D-2625): org, org access, org SSO settings, account, access and provider linking routes count against the user's `session` bucket, so `/slugs/check` and the like are no longer unlimited for a signed-in user.
+- Billing routes in multi mode now require the signed-in user to own the org, not just the workspace, before reading or changing the org subscription (REQ-771, REQ-733, D-2664).
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed
