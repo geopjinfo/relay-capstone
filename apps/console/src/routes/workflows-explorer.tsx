@@ -17,6 +17,8 @@ import { ExamplesActions } from '../components/examples-actions.js';
 import { useExamples } from '../hooks/use-examples.js';
 import { examplesEnabled, nlCompilerEnabled, useBootFlags } from '../hooks/use-profile.js';
 import { useProjects } from '../hooks/use-projects.js';
+import { hourlyOf } from '../app/hourly-runs.js';
+import { HourBars } from '../components/hour-bars.js';
 import { useWorkflowPages, useWorkflowStats } from '../hooks/use-workflow-console.js';
 import { ContextualHint } from '../components/contextual-hint.js';
 import { PageHeader } from '../components/page-header.js';
@@ -62,10 +64,12 @@ function StatCells(props: {
   }
   const failed = row?.runs.by_status.failed ?? 0;
   const p50 = row?.duration_ms.p50 ?? null;
+  const hours = row === undefined ? null : hourlyOf(row);
   return (
     <>
       <td role="cell" data-label="Runs, 24 h" className={`${CELL} tabular-nums`}>
-        <span className="flex flex-wrap items-baseline gap-x-2">
+        <span className="flex flex-wrap items-center gap-x-2">
+          {hours !== null && <HourBars hours={hours} />}
           <a href={runsHref(workflowId)}>
             {row?.runs.total ?? 0}{' '}
             <span className="visually-hidden">runs of {workflowId} in 24 hours</span>
@@ -194,7 +198,7 @@ export function WorkflowsExplorer(props: {
     folder === undefined ? undefined : { projectId: folder, nested: props.nested },
     props.project === undefined || (flagsRead && (folder === undefined || current !== undefined)),
   );
-  const stats = useWorkflowStats(null);
+  const stats = useWorkflowStats(null, true);
   // A name or id filter over the loaded rows (AUDIT workflows list, D-2274); the count says how
   // many match and that more may sit behind Load more.
   const [q, setQ] = useState('');
