@@ -49,6 +49,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Support grant history paging (#1246, REQ-781): only the grant page function's own refusal of a cursor reads as `unknown_cursor`, and only when a cursor was sent; any other `invalid_parameter_value` now surfaces as a server error instead of a 400.
 - Settings storage hardening (#252, REQ-430, D-2675): workspace settings now reject malformed keys, oversized values and overlong writers at the database boundary, and RLS refuses moving a setting row into another workspace.
 - PITR restores start only Postgres before reapplying role defaults, then start the rest of the stack (#248, D-2674), so api and worker cannot connect before the defaults exist.
 - Logical restores use migration 0005's idempotent group-role creation block before `pg_restore` (#248, D-2674), so role provisioning matches migrated databases.
