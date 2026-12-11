@@ -11,6 +11,7 @@ export function Panel({
   titleRef,
   actions,
   flush,
+  ariaLabel,
   children,
 }: {
   titleId: string;
@@ -19,12 +20,15 @@ export function Panel({
   /** Beside the title, at the bar's far end: a count, a link or a control. */
   actions?: ReactNode;
   flush?: boolean;
+  /** Names the region instead of the title, where the title alone would be ambiguous. */
+  ariaLabel?: string;
   children: ReactNode;
 }): JSX.Element {
   return (
     <section
       data-panel=""
-      aria-labelledby={titleId}
+      aria-labelledby={ariaLabel === undefined ? titleId : undefined}
+      aria-label={ariaLabel}
       className="min-w-0 rounded-control border border-border bg-surface"
     >
       <div className="flex min-h-12 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border px-4 py-2.5">

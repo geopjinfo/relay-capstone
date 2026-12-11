@@ -8259,3 +8259,9 @@ Sign-in, sign-up, verify, reset and invite share one AuthFrame: the brand and a 
 ## D-2489 AI budgets take the app preview's panels
 
 Admin > AI budgets lists every budget as a row of one Budgets panel, with spend and limit side by side and a native meter (high mark at 80%) when the month's spend is known; a run cap has no spend, so no meter. Set a budget moves to its own panel. The preview's forecast overlay stays on the usage page, which owns forecasts; the panel links there.
+
+## D-2494 The trial page takes the app preview's chaos demo frame
+- **Date:** 2026-12-11
+- **Decision:** `#/try` keeps its own page outside the console shell, but lays out like the preview's chaos demo: an eyebrow header, then the start forms and the run list in panels on the left, and the open run (numbered step rows on the dot grid), the crash test counters and the email outage in panels on the right. `Panel` gains an optional `ariaLabel` so the run panel stays the region "Run <id>" while its title shows the workflow name and status. Kill worker uses the destructive button.
+- **Why:** the trial is the page a visitor sees first and it was a single unstyled column; the preview frames the same controls in panels with the run and its proof side by side, so the kill and its counters are seen together.
+- **Trade-off:** the preview's fixed five-step refund story and its log line are not drawn: the page shows the visitor's real runs and the mock services' real counters, which can't be scripted. The right column is not sticky, since with a run, the counters and the outage it is taller than a laptop screen.
