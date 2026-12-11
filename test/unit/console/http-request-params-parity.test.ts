@@ -3,16 +3,24 @@ import { describe, expect, it } from 'vitest';
 import {
   HTTP_QUERY_MAX,
   HTTP_RESPONSE_BYTES_MAX,
+  HTTP_REQUEST_EXTRA_PARAMS,
   HTTP_RESPONSE_FIELDS_MAX,
   httpRequestParamProblems,
 } from '../../../packages/engine/src/executors/http-request-params.js';
+import { parseField, type FormField } from '../../../apps/console/src/builder/param-form.js';
 import {
   HTTP_EXTRA_FIELDS,
   HTTP_QUERY_MAX as CONSOLE_QUERY_MAX,
   HTTP_RESPONSE_BYTES_MAX as CONSOLE_BYTES_MAX,
   HTTP_RESPONSE_FIELDS_MAX as CONSOLE_FIELDS_MAX,
+  httpFieldProblem,
   httpParamProblems,
 } from '../../../apps/console/src/builder/http-request-params.js';
+
+// Engine params the builder doesn't draw yet; a new engine param fails the test below until it is
+// drawn or added here.
+const NOT_DRAWN = ['timeout_ms', 'success_statuses'];
+const DRAWN = HTTP_REQUEST_EXTRA_PARAMS.map((p) => p.name).filter((n) => !NOT_DRAWN.includes(n));
 
 const many = (n: number, value: unknown): Record<string, unknown> =>
   Object.fromEntries(Array.from({ length: n }, (_, i) => [`f${String(i)}`, value]));
@@ -63,14 +71,47 @@ describe('console http_request params parity with the engine', () => {
     ]);
   });
 
+  it('REQ-465: the builder draws every engine param but the ones it leaves out on purpose', () => {
+    expect(new Set(HTTP_EXTRA_FIELDS)).toEqual(new Set(DRAWN));
+  });
+
   it('REQ-465: the console refuses what the engine refuses, with the same words', () => {
-    for (const key of HTTP_EXTRA_FIELDS) {
+    for (const key of DRAWN) {
       for (const value of VALUES) {
         const params = value === undefined ? {} : { [key]: value };
         expect(httpParamProblems(params), `${key} = ${JSON.stringify(value)}`).toEqual(
           httpRequestParamProblems(params),
         );
       }
+    }
+  });
+
+  it('REQ-465: the size cap field and the engine agree on decimals and non-numbers', () => {
+    const cap: FormField = {
+      key: 'max_response_bytes',
+      label: 'Largest response (bytes)',
+      kind: 'number',
+      required: false,
+      options: [],
+      check: (value) => httpFieldProblem('max_response_bytes', value),
+    };
+    for (const text of [
+      '2048',
+      '2048.0',
+      '2e3',
+      ' 2048 ',
+      '1.5',
+      '0.5',
+      '2048.000001',
+      'abc',
+      '2kb',
+      '1,024',
+      '-1',
+    ]) {
+      const parsed = parseField(cap, text);
+      const engine = httpRequestParamProblems({ max_response_bytes: Number(text) });
+      expect(parsed.ok, text).toBe(engine.length === 0);
+      if (parsed.ok) expect(parsed.value, text).toBe(Number(text));
     }
   });
 });

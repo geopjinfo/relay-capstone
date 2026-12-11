@@ -8621,3 +8621,11 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** `drill-helpers.mjs` gains `execAsync`, `dockerAsync`, `composeAsync` and `sqlAsync`, which take an abort signal and a timeout, and `api()` takes an optional signal. The scale drill passes its cancel signal to every call in the run and none to the cleanup calls. Once cancelled, the run's error reads `cancelled by <signal>` and a failed cleanup step reads `cleanup after <signal>: ...`. The unit test runs the drill with a copy of node named `docker` on PATH whose preload logs and blocks; on Windows, which has no catchable SIGTERM, the test replays the signal over IPC as the same process event.
 - **Why:** the other drills keep the sync helpers unchanged, so only the drill that promises a clean interrupt takes on async calls. Cleanup without a signal means a second Ctrl-C cannot leave the stack at ten workers.
 - **Trade-off:** two helper sets live side by side until the other drills need the same interrupt; the Windows path of the test exercises the handler, not real signal delivery, which CI on Linux covers.
+
+## D-2714 The http fields lint names at most 10 mapped keys, and a fields read with no mapping stays a warning
+- **Date:** 2026-12-11
+- **Context:** REQ-465, #1271. The `template_unknown_field` warning for a read of an unmapped `response` key listed every mapped key, up to 50. The review also asked whether the catalog's `http_request` output fields (`status`, `body`) could make the lint warn wrongly about `fields`.
+- **Decision:** the warning names the first 10 keys in mapping order and then says how many more there are ("and 40 more"). The `fields` check is unchanged: a step with a mapping may read `fields`, and a read of a mapped key is clean; a step with no mapping that reads `fields` still warns, because the worker leaves `fields` out of that step's output, so the read is missing at run time. Tests pin both with the catalog's output fields, as the api lints.
+- **Why:** 10 is enough to spot a typo against the keys an author usually maps, and the warning stays one line in the builder's issue list. The no-mapping warning is a true finding, not a false positive.
+- **Trade-off:** an author with a long mapping sees only part of it in the warning and reads the rest from the step itself.
+
