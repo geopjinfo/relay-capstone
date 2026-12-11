@@ -10,6 +10,13 @@ import { apiError, json, type Recorded, type Responder } from '../support/fake-a
 import { pageHeading, renderSignedIn } from '../support/render.js';
 
 const AT = '2026-12-16T10:00:00.000Z';
+/** The fixture with its first org changed. */
+function withFirstOrg(base: MyOrgs, change: Partial<MyOrgs['orgs'][number]>): MyOrgs {
+  const [first, ...rest] = base.orgs;
+  if (first === undefined) throw new Error('fixture has no org');
+  return { ...base, orgs: [{ ...first, ...change }, ...rest] };
+}
+
 const MY_ORGS: MyOrgs = {
   orgs: [
     {
@@ -78,11 +85,11 @@ const MEMBERS: OrgMembers = {
   ],
 };
 
-function open(routes: Record<string, Responder> = {}) {
+function open(routes: Record<string, Responder> = {}, orgs: MyOrgs = MY_ORGS) {
   return renderSignedIn({
     hash: '#/settings/admin/org-members',
     routes: {
-      'GET /me/orgs': () => json(200, MY_ORGS),
+      'GET /me/orgs': () => json(200, orgs),
       'GET /orgs/acme/members': () => json(200, MEMBERS),
       ...routes,
     },
@@ -125,6 +132,68 @@ describe('v3 organization members (REQ-732, REQ-733)', () => {
       org_role: 'admin',
       workspaces: [{ workspace_id: 'ws_1', role: 'approver' }],
     });
+  });
+
+  it('REQ-734: a personal org owner can make it a team and the org list is read again', async () => {
+    const user = userEvent.setup();
+    const personal = withFirstOrg(MY_ORGS, { personal: true });
+    const team = withFirstOrg(MY_ORGS, { personal: false });
+    let reads = 0;
+    const view = open(
+      {
+        'GET /me/orgs': () => json(200, reads++ === 0 ? personal : team),
+        'GET /slugs/check?kind=org&slug=acme': () =>
+          json(200, { slug: 'acme', available: false, reason: 'taken' }),
+        'PATCH /orgs/acme': () => new Response(null, { status: 204 }),
+      },
+      personal,
+    );
+    const card = within(await screen.findByRole('form', { name: 'Make this a team' }));
+    expect(
+      card.getByText(/Once someone joins, owners and admins need two-step sign-in/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('form', { name: 'Invite to the organization' }),
+    ).not.toBeInTheDocument();
+    await user.click(card.getByRole('button', { name: 'Make it a team' }));
+    await waitFor(() => {
+      expect(view.calls.filter((c) => c.path === '/me/orgs').length).toBeGreaterThan(1);
+    });
+    expect(sent(view.calls, 'PATCH', '/orgs/acme')).toEqual({
+      name: 'Acme',
+      slug: 'acme',
+      personal: false,
+    });
+    expect(
+      await screen.findByRole('form', { name: 'Invite to the organization' }),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-734: the make-team card stays with the api error', async () => {
+    const user = userEvent.setup();
+    const personal = withFirstOrg(MY_ORGS, { personal: true });
+    open(
+      {
+        'GET /slugs/check?kind=org&slug=acme': () =>
+          json(200, { slug: 'acme', available: false, reason: 'taken' }),
+        'PATCH /orgs/acme': () => apiError(400, 'invalid_request', 'change at least one field'),
+      },
+      personal,
+    );
+    const card = within(await screen.findByRole('form', { name: 'Make this a team' }));
+    await user.click(card.getByRole('button', { name: 'Make it a team' }));
+    expect(await card.findByText(/change at least one field/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('form', { name: 'Invite to the organization' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('REQ-734: an admin of a personal org does not see the make-team card', async () => {
+    const personal = withFirstOrg(MY_ORGS, { personal: true });
+    const admin = withFirstOrg(personal, { role: 'admin' });
+    open({}, admin);
+    await pageHeading('Organization members');
+    expect(screen.queryByRole('form', { name: 'Make this a team' })).not.toBeInTheDocument();
   });
 
   it('REQ-732: a refused invite keeps what was typed', async () => {

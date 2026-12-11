@@ -4,6 +4,7 @@ import type {
   OrgMemberRemoval,
   OrgMembers,
   OrgRole,
+  SwitcherOrg,
   SwitcherWorkspace,
   WorkspaceRole,
 } from '@relay/contract';
@@ -17,9 +18,11 @@ import { Time } from '../../components/time.js';
 import {
   currentOrgSlug,
   useActiveWorkspace,
+  useMakeOrgTeam,
   useMyOrgs,
   useOrgMembers,
   useRemovalUndo,
+  useSlugState,
   type OrgMemberChange,
 } from '../../hooks/use-org-settings.js';
 import { SETTINGS_CARD } from '../settings-controls.js';
@@ -99,6 +102,77 @@ export function removalCopy(m: OrgMember, impact: OrgMemberRemoval): ConfirmCopy
     confirm: 'Remove member',
     destructive: true,
   };
+}
+
+function MakeTeamCard(props: {
+  org: SwitcherOrg;
+  busy: boolean;
+  error: unknown;
+  onMakeTeam: (body: { name: string; slug: string }) => void;
+}): JSX.Element {
+  const [slug, setSlug] = useState(props.org.slug);
+  const slugState = useSlugState('org', slug, null);
+  const slugOk = slug === props.org.slug || slugState === 'available';
+  const slugProblem = slugOk
+    ? null
+    : slugState === 'checking'
+      ? 'Checking address…'
+      : slugState === 'taken'
+        ? 'That address is taken.'
+        : slugState === 'reserved'
+          ? 'That address is reserved.'
+          : 'Use 3-40 lower-case letters, digits or hyphens.';
+  const submit = (event: SubmitEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (!slugOk) return;
+    const fields = new FormData(event.currentTarget);
+    const name = fields.get('name');
+    if (typeof name !== 'string') return;
+    props.onMakeTeam({ name: name.trim(), slug });
+  };
+  return (
+    <form onSubmit={submit} className={SETTINGS_CARD} aria-label="Make this a team">
+      <h2 className="m-0 text-base">Make this a team</h2>
+      <p className="m-0 text-sm text-fg-muted">
+        Give this personal organization a team name and address before inviting people.
+      </p>
+      <label className="grid gap-1">
+        Name
+        <input
+          name="name"
+          required
+          maxLength={120}
+          defaultValue={props.org.name}
+          className={CONTROL}
+        />
+      </label>
+      <label className="grid gap-1">
+        Address
+        <input
+          name="slug"
+          required
+          maxLength={40}
+          value={slug}
+          aria-invalid={!slugOk}
+          aria-describedby={slugProblem === null ? undefined : 'make-team-slug-status'}
+          className={CONTROL}
+          onChange={(event) => {
+            setSlug(event.target.value);
+          }}
+        />
+      </label>
+      <p id="make-team-slug-status" className="m-0 text-sm text-fg-muted">
+        {slugProblem ?? 'This address is available.'}
+      </p>
+      <p className="m-0 text-sm text-fg-muted">
+        Once someone joins, owners and admins need two-step sign-in.
+      </p>
+      {props.error !== null && <ErrorBanner error={props.error} />}
+      <Button type="submit" className="justify-self-start" disabled={props.busy || !slugOk}>
+        Make it a team
+      </Button>
+    </form>
+  );
 }
 
 function InviteForm(props: {
@@ -365,6 +439,7 @@ export function OrgMembersPage(): JSX.Element {
   const active = useActiveWorkspace();
   const slug = orgs.data ? currentOrgSlug(orgs.data, active) : null;
   const { members, change, checkRemoval } = useOrgMembers(slug);
+  const makeTeam = useMakeOrgTeam(slug);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<unknown>(null);
   const undo = useRemovalUndo(slug);
@@ -472,7 +547,27 @@ export function OrgMembersPage(): JSX.Element {
         }}
         onRemove={askRemove}
       />
-      <InviteForm workspaces={workspaces} busy={change.isPending} onInvite={run} />
+      {org?.personal === true && isOwner && (
+        <MakeTeamCard
+          org={org}
+          busy={makeTeam.isPending}
+          error={makeTeam.error}
+          onMakeTeam={(body) => {
+            makeTeam.mutate(body, {
+              onSuccess: () => {
+                setNotice('Organization is ready for teammates.');
+              },
+            });
+          }}
+        />
+      )}
+      {org?.personal === true ? (
+        <p className="m-0 text-sm text-fg-muted">
+          Make this personal organization a team before inviting people.
+        </p>
+      ) : (
+        <InviteForm workspaces={workspaces} busy={change.isPending} onInvite={run} />
+      )}
       <ConfirmDialog
         copy={pending?.copy ?? null}
         onCancel={() => {
