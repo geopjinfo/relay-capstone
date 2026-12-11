@@ -11,10 +11,19 @@ const DIRS = [
   'packages/contract/src',
   'packages/clients/src',
 ];
-// Helpers the backend audit found copied (D-2621); add a name here when a later audit does.
-const SINGLE_SOURCE = ['sessionWorkspace', 'authorOf', 'actorName'];
+// Helpers the backend audit found copied (D-2621), each with the one file that may define it;
+// add a row when a later audit finds another.
+const SINGLE_SOURCE: Readonly<Record<string, string>> = {
+  sessionWorkspace: 'apps/api/src/routes/session-workspace.ts',
+  actorName: 'apps/api/src/lib/actor-name.ts',
+};
+// Replaced by a shared helper: no file may define these again.
 const REMOVED = ['authorOf'];
-const DEMO_APPROVER_HOME = 'apps/api/src/services/approval-service.ts';
+// Where `demo-approver` still belongs: it names who decided an approval, not who wrote a version.
+const DEMO_APPROVER_FILES = new Set([
+  'apps/api/src/services/approval-service.ts',
+  'apps/api/src/services/demo-service.ts',
+]);
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -38,24 +47,28 @@ function definersOf(name: string): string[] {
 }
 
 describe('backend reuse', () => {
-  it('REQ-650: shared backend helpers are defined in one file each', () => {
+  it('REQ-790: each shared backend helper is defined in its home file only', () => {
     const problems: string[] = [];
-    for (const name of SINGLE_SOURCE) {
+    for (const [name, home] of Object.entries(SINGLE_SOURCE)) {
       const files = definersOf(name);
-      if (files.length > 1) problems.push(`${name} is defined in ${files.join(', ')}`);
-      if (REMOVED.includes(name) && files.length > 0) {
-        problems.push(`${name} was replaced by actorName but is defined in ${files.join(', ')}`);
+      if (files.length !== 1 || files[0] !== home) {
+        problems.push(`${name} must be defined once, in ${home}; found in [${files.join(', ')}]`);
       }
+    }
+    for (const name of REMOVED) {
+      const files = definersOf(name);
+      if (files.length > 0)
+        problems.push(`${name} was replaced but is defined in ${files.join(', ')}`);
     }
     expect(problems).toEqual([]);
   });
 
-  it('REQ-650: demo-token authorship has one spelling', () => {
+  it('REQ-790: demo-token authorship has one spelling', () => {
     const offenders = FILES.filter(
       (file) =>
         file.rel.startsWith('apps/api/src/') &&
-        file.rel !== DEMO_APPROVER_HOME &&
-        file.text.includes("'demo-approver'"),
+        !DEMO_APPROVER_FILES.has(file.rel) &&
+        file.text.includes('demo-approver'),
     ).map((file) => file.rel);
     expect(offenders).toEqual([]);
   });
