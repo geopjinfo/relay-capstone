@@ -6,7 +6,32 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Changed
+- Console type scale gains `text-2xs` (11/16, the brand caption) and a ceiling on arbitrary font sizes; console source files over 700 lines are listed as debt and new ones fail a test (REQ-795, D-2604).
+- Console boxes have one home (REQ-795, D-2603): `components/card.ts` gives cards, menu popups and popovers their frame, and a ceiling test stops new hand-written frames.
+- Console field classes have one home (REQ-795, D-2602): the builder's seven input copies, the filter labels and the simulator's code fields use `components/field.ts`.
+- Console dialogs share one frame (REQ-795, D-2601): the glossary and both command palettes now spring in with a fading scrim like every other dialog, and the glossary's list scrolls under a fixed title.
+- Console text helpers have one home (REQ-795, D-2600): `plural` and the micros-to-dollars split live in `app/format.ts`, and a source scan fails if another file defines its own.
+- The playbook, coding standards, PR template and contributing guide describe how changes land now (D-2640..D-2642): merge gates land green batches, SQL and lock changes are signed off by a separate reviewer, deps and CI changes are decided with a D-entry, the browser suite and test layout are as built, PR size leaves out generated files, and commits carry no sign-off line.
+- Traceability rows can be `deferred` when a decision sets the rest of a requirement aside, and `docs:check` requires the row to cite it. REQ-719's scripted model and mock GitHub on the multi stack are deferred (D-2505).
+- Backend source files are capped at 800 lines (REQ-790, D-2623): the 14 files already over it are baselined with a ceiling that can only go down, and `CODING_STANDARDS.md` says so.
+- Console first load (REQ-244, D-2605): the toast stack and Base UI's floating portal load right after first paint instead of with the shell, taking first-load JS from 199.7 KB to 179.1 KB gzipped. A toast raised before the view mounts waits in a queue and shows once it does.
+- Evals and AI add-ons in the app preview's layout (REQ-283, REQ-653, D-2491): titled panels with their actions in the bar, a KPI strip with a pass-rate bar, outcome chips, and the confusion matrix as a heat map; the add-ons key, compiler and chat each in their own panel.
+- AI usage in the app preview's layout (REQ-418, D-2490): a one-sentence verdict on the month, the window as a segmented control, a KPI strip with trends, a spend-by-day chart beside last week's insights, and every table, budget and flag list in a titled panel.
+- Off and not-found screens in the app preview's empty frame (REQ-241, D-2495): a dotted-grid box with the preview's step drawing, the words, and one action.
 - Tenancy docs match `main` (REQ-786): README, SAD and RUNBOOK no longer list sign-up, org routes, the platform operator, support access, plan limits or the fair claim as unmerged, and the traceability rows for REQ-730, REQ-733, REQ-736, REQ-780 and REQ-781 read done.
+- Prompt capture safeguards (REQ-424, D-2470): the AI gateway masks emails, phone numbers and card numbers in captured prompt and answer text before storing it, for every call, and `PUT /ai/capture` now takes a retention of 1 to 30 days.
+- Integrations in the app preview's layout (REQ-476, D-2492): a counted header, a search, a denser card grid with marks and status chips, and imported APIs, knowledge bases and sign-in connections in titled panels.
+- Template gallery in the app preview's shape (REQ-342, D-2493): a Describe it instead button in the header, and even cards with a thumbnail band, text clamped to three lines and the actions on the last row.
+- Signed-out access pages in the app preview's split layout (REQ-720, REQ-721, REQ-722, REQ-723, REQ-732, D-2484): sign-in, sign-up, verify, reset and invite now share a Relay brand column with centred forms and a decorative live-trace art panel.
+- AI budgets in the app preview's panels (REQ-438, D-2489): one Budgets panel of rows with spend, limit and a meter, a See usage link, and Set a budget in its own panel.
+- Appearance and the setup wizard in the app preview's frame (REQ-252, REQ-431, D-2488): Appearance is one panel of rows under a page head, and the wizard is a centred card with numbered step tabs.
+- Limits, sign-in, features, system health, data retention, organization and projects settings in the app preview's panels (REQ-434, REQ-433, REQ-441, REQ-451, REQ-437, D-2483).
+- Audit log and org audit in the app preview's frame (REQ-257, REQ-767, D-2487): events in one titled panel with the loaded count, exports in the page head.
+- Org billing, sign-in and access, and support access in the app preview's panels (REQ-771, REQ-729, REQ-781, D-2486).
+- Members, workspaces and usage in the app preview's panels (REQ-733, REQ-755, D-2481): both member rosters sit in titled panels with head counts and initials, invites get their own panels, org workspaces get New workspace in the panel bar, and org usage is a grid of metric tiles with share, amount, plan limit and meter.
+- Admin automation sections in the app preview's panels (REQ-437, D-2482): API keys, secrets, inbound and outbound webhooks, and schedules now use flush table panels with separate create forms and callouts; the picked schedule is a panel with its state in the bar.
+- Account and Operator pages in the app preview's frame (REQ-725, REQ-726, REQ-780, D-2485): account sections now use the preview header and panels, and operator org lists and details use KPI, fact and table panels.
+- Settings in the app preview's frame (REQ-437, D-2480): a page head with an eyebrow naming the org and workspace (or the org on org-wide pages), an unboxed section nav with an accent mark on the current section, and full-width content with the workspace overview in a panel.
 - Token prompt in the app preview's frame (REQ-038, D-2380): the logo over one panel on the dot grid, and a pasted token is checked at once, so the prompt says the api accepts it, or that it was refused under the field (with a short glow or shake, none under reduced motion), before Continue.
 - The Integrations page now groups ready integrations first under Connected with a count, followed by the remaining Catalog items (REQ-476, D-2382).
 - Setup wizard Back (REQ-431, D-2389): `PUT /workspace/setup` takes `back` to return one step with the saved name kept, and the wizard shows a Back button after the first step; the step slides in from the left.
@@ -15,6 +40,12 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- The worker's log redaction list now matches the api's (REQ-021, D-2620): http node headers in a logged definition and a visitor's model key are redacted in worker logs too, and a test keeps the two lists equal.
+- One actor name and one session-workspace helper for api routes (REQ-790, D-2621): prompt, approval policy and retry policy versions now name the demo token `demo-token` like Git links, bindings and templates, and the seven copied `sessionWorkspace` and six `authorOf` helpers are one definition each, guarded by a test.
+- The Simple view runs list no longer shows run ids or workflow ids (REQ-359, D-2660): each row links "Open run", with the id kept for screen readers, and the Simple view browser check now catches a shortened id.
+- Accepting an invite now says "You're already in" only for the api's `already_member` answer (REQ-732); any other conflict, such as a used invite, shows the api's own message.
+- The workflow page's Recent runs panel asks the api for the six rows it shows (`limit=6`) instead of a full page (REQ-250).
+- Run now fills a saved sample that holds an integer above 2^53 with the sample's text as the api sent it, so the number shows as stored rather than rounded. Starting the run still refuses an integer that large and says to send it as a string (REQ-251, D-2663, #1074).
 - Arrow-key moves on a large builder canvas no longer drop the card's focus (REQ-518, D-2353, #1129): the view follows each press at once, and a card React Flow redraws gets its focus back, so fast presses aren't lost.
 
 ### Changed
@@ -22,8 +53,13 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Evals confusion matrices now fade non-zero counts in largest first, while zero cells and reduced-motion views show at once (REQ-283, D-2383).
 
 ### Added
-- Export my data on the Account page (REQ-726, D-2447): one button builds a JSON file of the account while showing progress, recent exports list with their size and expiry and download with the session, and the export email's `?export=` link picks out and focuses its file, or says it has expired.
+- The console names the tab's workspace in the address as `in=<org>/<workspace>` in multi mode, so a copied link opens in that workspace, and a link to another workspace asks before switching (REQ-731 part three, D-2500).
+- Gateway calls link on the run page (REQ-419): an open `ai` step links to the AI request log filtered to its run and step, shown only where the log itself is on.
+- Export my data in a Your data panel on the Account page (REQ-726, D-2447): one button builds a JSON file of the account while showing progress, recent exports list with their size and expiry and download with the session, and the export email's `?export=` link picks out and focuses its file, or says it has expired.
 - Export my data (REQ-726, D-2407): `POST /account/export` builds a JSON file of the signed-in person's account, sign-ins, memberships, key metadata, sessions and approval decisions, kept 7 days and at most one an hour, and emails a notice in multi mode; `GET /account/exports` lists them and `GET /account/exports/{id}` downloads one. Migration 0200 adds `account_exports`.
+- The account menu shows who is signed in, lets you pick System, Light or Dark in place, and gives Account, Appearance and Sign out icons, like the app preview (REQ-241, D-2365).
+- Prompt capture in the console (REQ-424, D-2472): owners and admins can turn prompt capture on (after a confirm) or off on the AI request log and choose 7, 14 or 30 days. Each call row gets Show prompt, which reads that call's stored text on click and is audited by the api.
+- The REQ-256 Chromium accessibility pass now covers the newer console route inventory, token-tab pages, imported API changes, settings/admin sections, and HTTP retry run and builder step views; six screens that need extra seeding are tracked in #1226 (D-2661).
 - `GET /stats/workflows?hourly=true` adds each workflow's runs and failures per hour of the window, for the workflows list's 24 hour bars (REQ-250).
 - Approval SLA read names each gate's policy (REQ-489, D-2463): `GET /approvals/sla` adds `policy` with approvals needed and given, the named approvers by email, the assignee input path and the reminder interval, from the version the gate is pinned to.
 - Production run list rows say how far each run got (`steps.total`, `steps.succeeded`), and `GET /runs?minDurationMs=` lists only finished runs that took at least that long (REQ-227).

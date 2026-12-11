@@ -42,11 +42,11 @@ function open(routes: Record<string, Responder>, hash = '#/settings/account') {
 }
 
 async function shown() {
-  return within(await screen.findByRole('region', { name: 'Export my data' }));
+  return within(await screen.findByRole('region', { name: 'Your data' }));
 }
 
 function card() {
-  return within(screen.getByRole('region', { name: 'Export my data' }));
+  return within(screen.getByRole('region', { name: 'Your data' }));
 }
 
 describe('v3 export my data (REQ-726)', () => {
@@ -141,7 +141,7 @@ describe('v3 export my data (REQ-726)', () => {
     await waitFor(() => {
       expect(view.calls.some((c) => c.path === '/account/exports')).toBe(true);
     });
-    expect(screen.queryByRole('region', { name: 'Export my data' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Your data' })).not.toBeInTheDocument();
   });
 
   it('REQ-726: a failed list read offers a retry before any new export', async () => {

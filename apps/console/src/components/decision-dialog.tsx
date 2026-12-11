@@ -4,6 +4,7 @@ import type { Approval } from '@relay/contract';
 import type { Decision } from '../api/endpoints.js';
 import { useView } from '../app/view.js';
 import { buttonClass } from './button.js';
+import { DIALOG_BACKDROP, dialogPopup } from './dialog-frame.js';
 
 /** The api's bound on a decision comment (REQ-214, `MAX_DECISION_COMMENT`); a test holds them equal. */
 export const COMMENT_MAX = 1_000;
@@ -77,11 +78,8 @@ export function DecisionDialog<R extends DecisionRequest>(props: {
       }}
     >
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 scrim scrim-fade" />
-        <AlertDialog.Popup
-          finalFocus={() => !confirmed.current}
-          className="overlay-spring fixed top-1/2 left-1/2 grid w-[28rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 rounded-dialog border border-border-strong bg-surface p-4 text-fg"
-        >
+        <AlertDialog.Backdrop className={DIALOG_BACKDROP} />
+        <AlertDialog.Popup finalFocus={() => !confirmed.current} className={dialogPopup()}>
           {request !== null && copy !== null && (
             <form onSubmit={submit} className="grid gap-3">
               {simple ? (

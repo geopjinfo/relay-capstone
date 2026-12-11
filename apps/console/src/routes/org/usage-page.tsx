@@ -11,7 +11,6 @@ import {
   useOrgUsage,
 } from '../../hooks/use-org-settings.js';
 import { animate } from '../../motion/animate.js';
-import { SETTINGS_CARD } from '../settings-controls.js';
 
 const METRIC_NAMES: Record<UsageMetric, string> = {
   runs: 'Runs',
@@ -70,21 +69,46 @@ function UsageMeter(props: { name: string; used: number; limit: number }): JSX.E
   );
 }
 
-function Line(props: { line: UsageLine; workspaces: ReadonlyMap<string, string> }): JSX.Element {
+function Line(props: {
+  line: UsageLine;
+  plan: string;
+  workspaces: ReadonlyMap<string, string>;
+}): JSX.Element {
   const { line } = props;
   const name = METRIC_NAMES[line.metric];
   const level = usageLevel(line.used, line.limit);
   const used = formatUsage(line.metric, line.used);
+  const percent =
+    line.limit !== null && line.limit > 0 ? Math.round((line.used / line.limit) * 100) : null;
   return (
-    <section className={SETTINGS_CARD} aria-label={name}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="m-0 text-base">{name}</h2>
-        <p className="m-0 font-mono text-sm">
-          {line.limit === null
-            ? `${used} (no limit)`
-            : `${used} of ${formatUsage(line.metric, line.limit)}`}
-        </p>
+    <section
+      className="grid min-w-0 content-start gap-2 rounded-control border border-border bg-surface p-4 wrap-anywhere"
+      aria-label={name}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="m-0 label-caps text-fg-muted">{name}</h2>
+        {percent !== null && (
+          <span
+            className={`font-mono text-xs ${level === 'ok' ? 'text-fg-subtle' : level === 'warning' ? 'text-warning-text' : 'text-danger-text'}`}
+          >
+            {percent}%
+          </span>
+        )}
       </div>
+      {/* One phrase for screen readers; the big number and its limit are for the eye. */}
+      <p className="m-0 sr-only">
+        {line.limit === null
+          ? `${used} (no limit)`
+          : `${used} of ${formatUsage(line.metric, line.limit)}`}
+      </p>
+      <p aria-hidden="true" className="m-0 font-mono text-2xl leading-8 font-medium">
+        {used}
+      </p>
+      <p aria-hidden="true" className="m-0 text-sm text-fg-muted">
+        {line.limit === null
+          ? 'No limit'
+          : `of ${formatUsage(line.metric, line.limit)} on ${props.plan}`}
+      </p>
       {line.limit !== null && line.limit > 0 && (
         // A native meter: its high mark at 80% matches the warning, and it needs no inline style.
         <UsageMeter name={name} used={line.used} limit={line.limit} />
@@ -93,11 +117,11 @@ function Line(props: { line: UsageLine; workspaces: ReadonlyMap<string, string> 
         <p className="m-0 text-sm text-warning-text">Over 80% of the limit.</p>
       )}
       {level === 'over' && <p className="m-0 text-sm text-danger-text">At the limit now.</p>}
-      {line.limit !== null && <p className="m-0 text-sm text-fg-muted">{AT_LIMIT[line.metric]}</p>}
+      {line.limit !== null && <p className="m-0 text-xs text-fg-subtle">{AT_LIMIT[line.metric]}</p>}
       {line.by_workspace.length > 1 && (
-        <details>
-          <summary>By workspace</summary>
-          <ul className="m-0 list-none p-0">
+        <details className="text-sm">
+          <summary className="cursor-pointer text-fg-muted">By workspace</summary>
+          <ul className="m-0 mt-1 list-none p-0">
             {line.by_workspace.map((ws) => (
               <li key={ws.workspace_id} className="flex justify-between gap-2 text-sm">
                 <span>{props.workspaces.get(ws.workspace_id) ?? ws.workspace_id}</span>
@@ -114,21 +138,28 @@ function Line(props: { line: UsageLine; workspaces: ReadonlyMap<string, string> 
 function Usage(props: { usage: OrgUsage; workspaces: ReadonlyMap<string, string> }): JSX.Element {
   const { usage } = props;
   return (
-    <div className="grid gap-3">
-      <p className="m-0">
-        Plan <strong>{usage.plan}</strong>, period <Time value={usage.period_start} /> to{' '}
-        <Time value={usage.period_end} />.{' '}
-        {usage.counted_at === null ? (
-          'Counted live.'
-        ) : (
-          <>
-            Counted <Time value={usage.counted_at} />.
-          </>
-        )}
+    <div className="grid gap-4">
+      <p className="m-0 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+        <span className="label-caps text-fg-subtle">Billing period</span>
+        <span>
+          Plan <strong>{usage.plan}</strong>, period <Time value={usage.period_start} /> to{' '}
+          <Time value={usage.period_end} />.
+        </span>
+        <span className="text-fg-muted">
+          {usage.counted_at === null ? (
+            'Counted live.'
+          ) : (
+            <>
+              Counted <Time value={usage.counted_at} />.
+            </>
+          )}
+        </span>
       </p>
-      {usage.lines.map((line) => (
-        <Line key={line.metric} line={line} workspaces={props.workspaces} />
-      ))}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {usage.lines.map((line) => (
+          <Line key={line.metric} line={line} plan={usage.plan} workspaces={props.workspaces} />
+        ))}
+      </div>
     </div>
   );
 }

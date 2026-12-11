@@ -1,10 +1,9 @@
 import type { SimulationEvent } from '@relay/contract';
+import { plural } from '../app/format.js';
 
 // Outside the builder chunk, so the template gallery's "Try it" (REQ-342) words results the same
 // way as the builder's Simulation panel (REQ-335) without loading the canvas.
 const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
-const plural = (n: number): string => `${String(n)} ${n === 1 ? 'step' : 'steps'}`;
-
 /** One result line in words. Every line says what would happen, never what did. */
 export function describeEvent(e: SimulationEvent): string {
   if (e.type === 'approval') {
@@ -27,11 +26,11 @@ export function describeEvent(e: SimulationEvent): string {
   }
   switch (e.status) {
     case 'succeeded':
-      return `The run would succeed after ${plural(e.steps_executed)}.`;
+      return `The run would succeed after ${plural(e.steps_executed, 'step')}.`;
     case 'failed':
-      return `The run would fail after ${plural(e.steps_executed)}${e.error === undefined ? '.' : `: ${sentence(e.error.message)}`}`;
+      return `The run would fail after ${plural(e.steps_executed, 'step')}${e.error === undefined ? '.' : `: ${sentence(e.error.message)}`}`;
     case 'cancelled':
-      return `The run would be cancelled after ${plural(e.steps_executed)}.`;
+      return `The run would be cancelled after ${plural(e.steps_executed, 'step')}.`;
     case 'stopped':
       return `Stopped after ${e.node_id ?? 'the chosen step'}, as asked.`;
     case 'budget_exceeded':

@@ -3,16 +3,20 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { AiRequestListQuery } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import {
+  NO_AI_REQUEST_FILTER,
   aiRequestFilterSearch,
   aiRequestParams,
+  aiRequestsHref,
   formatMicros,
   isAiRequestFiltered,
   parseAiRequestFilter,
+  stepAiRequestsHref,
 } from '../../../src/app/ai-request-filter.js';
 import { routeFromState } from '../../../src/app/current-route.js';
 import { sectionOf, titleFor } from '../../../src/app/page-title.js';
 import { createConsoleRouter } from '../../../src/app/route-tree.js';
 import { hrefFor, parseHash } from '../../../src/app/router.js';
+import { parseSearch } from '../../../src/app/search.js';
 import { aiGatewayEnabled } from '../../../src/hooks/use-profile.js';
 
 const NOW = Date.parse('2026-12-05T12:00:00.000Z');
@@ -86,6 +90,16 @@ describe('REQ-419: AI request log filter', () => {
     expect(formatMicros('2500000')).toBe('$2.50');
     expect(formatMicros('000120')).toBe('$0.00012');
     expect(formatMicros('90071992547409931')).toBe('$90071992547.409931');
+  });
+
+  it('REQ-419: the log link for a step round-trips through the filter parser to its run and step', () => {
+    expect(aiRequestsHref(NO_AI_REQUEST_FILTER)).toBe(hrefFor({ name: 'ai_requests' }));
+    const href = stepAiRequestsHref('run_abc-1', 3);
+    expect(href).toBe('#/ai/requests?run=run_abc-1&step=3');
+    expect(parseHash(href)).toEqual({ name: 'ai_requests' });
+    const filter = parseAiRequestFilter(parseSearch(href.slice(href.indexOf('?'))));
+    expect(filter).toEqual({ ...NO_AI_REQUEST_FILTER, run: 'run_abc-1', step: 3 });
+    expect(aiRequestParams(filter, NOW).toString()).toBe('run_id=run_abc-1&step_seq=3');
   });
 
   it('REQ-419: #/ai/requests is a route of its own with a title and a nav section', () => {

@@ -26,7 +26,9 @@ import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
+import { PageHeader } from '../components/page-header.js';
 import { FeatureOff } from '../components/feature-off.js';
+import { EmptyState } from '../components/empty-state.js';
 import { byokEnabled, useCachedBootFlags } from '../hooks/use-profile.js';
 import { markBuilderOpened } from '../getting-started/checklist.js';
 import { pageTransition } from '../motion/transitions.js';
@@ -116,13 +118,19 @@ export { parseSearch, stringifySearch } from './search.js';
 function NotFoundPage(): JSX.Element {
   const href = useRouterState({ select: (s) => s.location.href });
   return (
-    <section>
-      <h1>Page not found</h1>
-      <p>
-        Nothing lives at <code>#{href}</code>.{' '}
-        <a href={hrefFor({ name: 'workflows' })}>Go to workflows</a>.
+    <EmptyState
+      title="Nothing at this address"
+      art="404 · NOT FOUND"
+      action={
+        // A plain link: the button module stays out of the first-load bundle (REQ-244).
+        <a href={hrefFor({ name: 'workflows' })}>Go to workflows</a>
+      }
+    >
+      <h1 className="mt-2 mb-1 text-fg">Page not found</h1>
+      <p className="m-0">
+        Nothing lives at <code>#{href}</code>.
       </p>
-    </section>
+    </EmptyState>
   );
 }
 
@@ -845,8 +853,12 @@ const aiAddonsRoute = createRoute({
     const boot = useCachedBootFlags();
     const offHere = boot !== undefined && !byokEnabled(boot);
     return (
-      <section aria-labelledby="ai-addons-title" className="flex flex-col gap-4">
-        <h1 id="ai-addons-title">AI add-ons</h1>
+      <section aria-labelledby="ai-addons-title" className="grid min-w-0 content-start gap-4">
+        <PageHeader
+          titleId="ai-addons-title"
+          title="AI add-ons"
+          eyebrow="AI · Your own model key"
+        />
         {signedIn && offHere ? (
           <FeatureOff
             name="AI add-ons"

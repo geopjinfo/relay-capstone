@@ -7,7 +7,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { GitSourceController } from '../controllers/git-source-controller.js';
-import type { Actor } from '../lib/permissions.js';
+import { actorName } from '../lib/actor-name.js';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
@@ -21,12 +21,6 @@ const reads = {
   503: ErrorBody,
 };
 const writes = { ...reads, 413: ErrorBody, 415: ErrorBody };
-
-/** Who set a link, named as retry policies name their author (REQ-584). */
-function authorOf(actor: Actor | undefined): string {
-  if (actor === undefined || actor.kind === 'demo_token') return 'demo-token';
-  return actor.kind === 'session' ? actor.userId : actor.keyId;
-}
 
 /** Workflows kept in Git (REQ-504). Production profile with RELAY_GIT_WORKFLOWS only. */
 export function gitSourceRoutes(controller: GitSourceController): RouteRegistrar {
@@ -64,7 +58,7 @@ export function gitSourceRoutes(controller: GitSourceController): RouteRegistrar
           await controller.put(
             req.params.workflowId,
             req.body,
-            authorOf(actorOf(req)),
+            actorName(actorOf(req)),
             auditSourceFor(req),
           ),
         ),

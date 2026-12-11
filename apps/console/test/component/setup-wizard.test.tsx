@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { json } from '../support/fake-api.js';
@@ -187,6 +187,9 @@ it('REQ-431: a step strip marks where setup is, and each step slides in from the
   expect(steps()).toHaveLength(4);
   expect(steps()[0]).toHaveAttribute('aria-current', 'step');
   expect(steps()[0]).toHaveTextContent('Step 1 of 4: Workspace name');
+  // D-2488: the number shows; the rest of the phrase is for screen readers only.
+  expect(within(steps()[0] ?? strip).getByText('1')).not.toHaveClass('sr-only');
+  expect(strip.closest('section')?.firstElementChild).toBe(strip);
   const body = screen.getByRole('textbox', { name: 'Workspace name' }).closest('.step-slide');
   expect(body).not.toBeNull();
   progress = { ...progress, step: 'sign_in', version: 1 };

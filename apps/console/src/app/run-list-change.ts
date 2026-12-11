@@ -1,6 +1,5 @@
 import type { RunSummary } from '@relay/contract';
-
-const plural = (n: number, word: string): string => `${String(n)} ${word}${n === 1 ? '' : 's'}`;
+import { plural } from './format.js';
 
 /** "2 new runs. 1 run changed status." for a poll of the first page, or null for no news. */
 export function runListChange(

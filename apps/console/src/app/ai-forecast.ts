@@ -68,3 +68,72 @@ export function methodText(historyDays: number): string {
     ? `A projection needs 7 days of history; there are ${String(historyDays)} so far.`
     : `Each day left is expected to cost what that weekday averaged over the last ${String(historyDays)} days.`;
 }
+
+/** "$792": a projection is an estimate, so the headline rounds it to whole dollars. */
+function aboutDollars(micros: string): string {
+  return `$${((BigInt(micros) + 500_000n) / 1_000_000n).toLocaleString('en-US')}`;
+}
+
+export interface LeadText {
+  /** The verdict, set in the tone's colour. */
+  verdict: string;
+  /** The rest of the sentence after it, punctuation included. */
+  rest: string;
+  tone: 'ok' | 'warn' | 'over' | 'none';
+}
+
+/**
+ * The usage page's headline (D-2490), as in the app preview: the month so far, where it is
+ * heading and how that sits against the workspace budget, in one sentence. The colour repeats
+ * what the words say.
+ */
+export function leadText(f: AiSpendForecast): LeadText {
+  const t = f.total;
+  const spent = formatMicros(t.month_to_date_micros);
+  const ws = f.budgets.find((b) => b.scope === 'workspace');
+  // A month never ends below what it has already spent, whatever the projection says.
+  const projected =
+    t.projected_micros === null
+      ? null
+      : BigInt(t.projected_micros) < BigInt(t.month_to_date_micros)
+        ? t.month_to_date_micros
+        : t.projected_micros;
+  const heading =
+    projected === null ? null : `about ${aboutDollars(projected)} by ${formatDay(f.month_end)}`;
+  if (ws === undefined) {
+    return {
+      verdict: `${spent} spent on AI this month`,
+      rest: heading === null ? '.' : `, ${heading}.`,
+      tone: 'none',
+    };
+  }
+  const limit = BigInt(ws.limit_micros);
+  const budget = formatMicros(ws.limit_micros);
+  // The budget's own status counts too, so the sentence never disagrees with its bar.
+  if (ws.status === 'hit' || BigInt(t.month_to_date_micros) >= limit) {
+    return {
+      verdict: 'AI spend has reached the budget',
+      rest: `: ${spent} so far against ${budget}.`,
+      tone: 'over',
+    };
+  }
+  if (heading === null || projected === null) {
+    return {
+      verdict: `${spent} spent on AI this month`,
+      rest: ` of the ${budget} budget.`,
+      tone: 'none',
+    };
+  }
+  if (BigInt(projected) >= limit) {
+    return {
+      verdict: 'AI spend is heading past the budget',
+      rest: `: ${spent} so far, ${heading}, against ${budget}.`,
+      tone: 'warn',
+    };
+  }
+  return {
+    verdict: 'AI spend is on track',
+    rest: `: ${spent} so far, ${heading}, under the ${budget} budget.`,
+    tone: 'ok',
+  };
+}

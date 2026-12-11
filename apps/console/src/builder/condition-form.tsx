@@ -1,5 +1,6 @@
 import { useId, useState, type JSX, type ReactNode } from 'react';
 import { BRANCH_NAME_MAX, branchName, type BranchNames } from './condition-model.js';
+import { FIELD_INPUT } from '../components/field.js';
 
 /** What the editor works out for the selected condition (REQ-320). */
 export interface ConditionData {
@@ -11,7 +12,6 @@ export interface ConditionData {
   readonly onNames: (names: BranchNames) => void;
 }
 
-const INPUT = 'w-full rounded-control border px-2 py-1';
 // Options carry positions, not the values: a choice comes from the definition and could be any text.
 const OTHER = 'other';
 const PICK = 'pick';
@@ -38,7 +38,7 @@ function BranchName(props: {
           props.onChange(e.target.value);
         }}
         onBlur={props.onLeave}
-        className={INPUT}
+        className={FIELD_INPUT}
       />
     </div>
   );
@@ -99,7 +99,7 @@ export function ConditionForm(props: {
               if (picked !== undefined) props.onRight(picked);
               props.onLeave();
             }}
-            className={INPUT}
+            className={FIELD_INPUT}
           >
             {!typing && props.right === '' && <option value={PICK}>Pick one</option>}
             {choices.map((c, i) => (

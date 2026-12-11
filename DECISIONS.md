@@ -7808,7 +7808,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the multi-mode policy api (#1126) answers 400 for `anyone` on an org and only lets verified domains admit people. The App Preview audit asked for domain chips with their verification state and the DNS step.
 - **Trade-off:** verifying happens on the Single sign-on page (D-2440), not here, so a pending domain names the page rather than offering a Verify button. That keeps one place that writes domain claims.
 
-
 ## D-2463 The approval SLA read names each gate's pinned policy
 - **Date:** 2026-12-10
 - **Decision:** REQ-489 addition. `GET /approvals/sla` gives each pending gate a `policy` object from the version it is already pinned to: approvals needed and counted so far, the named approvers with their email while they are a member of this workspace, the assignee input path and the reminder interval. No new table or migration. The repository adds the version's columns to the existing pin lateral, then two laterals after the `LIMIT`: one turns `approver_user_ids` into `{user_id, email}` in policy order through `workspace_memberships` and `users`, and one counts `approval_votes` on its primary key. Production document and SDK regenerated; the graded document is unchanged.
@@ -7887,7 +7886,6 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the Enforce SSO panel reads `break_glass` from `GET /orgs/{slug}/sso` (D-2402): it lists owners with a Ready or Not ready chip and what each one lacks, disables Enforce until one is ready, and names the ready owners in the confirm. A refused PATCH still shows the api's message.
 - **Why:** D-2440 could only advise keeping a break-glass owner; the api now enforces it, so the page can show who qualifies before the owner tries.
 - **Trade-off:** when password and authenticator are both set, the page can't tell which of the other checks failed (verified email, disabled account, another org enforcing SSO on that address), so it names all three in one line.
-
 
 ## D-2406 Billing interval changes go through Relay's preview, prorated at the previewed second and invoiced at once
 - **Date:** 2026-12-10
@@ -8015,6 +8013,19 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** the port re-score named these two as the run page's gaps: a 26-character id pushed the status chip onto its own line, and the bars had no scale, so 4 s and 4 min looked the same.
 - **Trade-off:** sighted users read the full id in the tooltip or the Details list, not the title. The marks sit in the header row only, with no grid lines through the rows, to keep the table light.
 
+## D-2490 AI usage in the app preview's layout
+- **Date:** 2026-12-11
+- **Context:** the AI usage page was a long column of plain tables under a select, while the app preview shows a headline sentence, a KPI strip with sparklines, a spend chart beside insights and framed tables.
+- **Decision:** port it with the shared parts: `PageHeader`, `Panel`, `Spark` and a new `components/kpi-strip.tsx` (`KpiStrip`, `Kpi`), the joined tiles the overview draws, now reusable. The headline comes from the month's forecast (`leadText` in `app/ai-forecast.ts`). Spend by day becomes an SVG column chart drawn at two widths (a viewBox scales its text, so the phone gets its own); the day table stays as visually hidden text so every figure is still read out. The window select becomes a segmented button group like the overview's range picker. The forecast, flags and insights keep their region titles inside panels, so links and tests that name them still work.
+- **Trade-off:** the preview's cumulative month chart, fallback and schema repair tiles need data the ledger doesn't hold (no fallbacks or repairs, and the daily split covers the window, not the month), so the page charts daily spend for the window instead. Model and step tables sit side by side only on very wide screens; at 1440 px seven columns in half the width wrapped every number.
+
+## D-2491 Evals and AI add-ons in the app preview's layout
+- **Date:** 2026-12-11
+- **Context:** the evals page stacked plain tables and boxed tiles under its h1, and the AI add-ons page was one unframed column of forms; the app preview frames each block in a titled panel with a KPI strip and draws the confusion matrix as a heat map.
+- **Decision:** both pages use `PageHeader`, `Panel` and `KpiStrip` (D-2490). On evals, the open suite's Run button and the open run's state chip and Cancel sit in their panel bars, the selected suite and run rows are tinted, outcomes and run states use the status chip colours, and a confusion cell gets `data-heat` 1 to 4 from its share of the row and `data-diag` on the diagonal; `.heat-cell` rules in global.css tint it with `color-mix` (accent for right answers, danger for misses). The add-ons panel splits into a key panel and one panel each for the compiler and the chat.
+- **Tint steps:** a non-zero cell takes level 1 under 10% of its row, 2 from 10%, 3 from 40% and 4 from 70%; a zero cell has no tint.
+- **Trade-off:** tints stop at 30%, lighter than the preview's solid diagonal, because text on a stronger tint loses its contrast in one theme or the other; the numbers carry the meaning. The suites table has no pass-rate column as in the preview: the suite list doesn't carry a last run, and one run read per suite would grow with the list.
+
 - **Decision:** `GET /stats/workflows` takes `hourly=true`, which adds `hourly: { total: int[], failed: int[] }` to each row, one entry per started hour from `from`. The counts come from the same statement and snapshot as the row's totals (a grouped CTE folded with `json_agg`), so the bars always add up to `runs.total`. With the flag the window is at most 48 hours. `/stats/failures` and the AI spend reads keep the window-only query, so they don't accept the flag.
 - **Why:** the app preview's Workflows list draws a 24 hour bar strip per workflow, with failure hours marked. Without per-hour counts the console would need one `/stats` call per row.
 - **Trade-off:** hours are UTC offsets from `from`, not wall-clock hours, so a window that doesn't start on the hour has bars that straddle hours. That is fine for a sparkline. The 48 hour cap bounds each row (at most 96 numbers); the response still grows with the number of workflows that ran in the window, as the route already did, so a workspace with thousands of active workflows gets a large body every 30 s poll. Longer trends belong to `/stats` with `bucket=day`. The slot count comes from Postgres at the bounds' microsecond precision, so it always matches the hour buckets.
@@ -8030,6 +8041,67 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Context:** D-2355 kept the console's top bar above the builder's own bar, so the editor sat one bar lower than the app preview, with the page title said twice.
 - **Decision:** In focus mode the shell renders an empty slot in its top bar and hands it down through ShellSlotContext. The builder portals its title row there; outside the shell (component tests, a token tab) it draws the row in its own bar as before. The tools row stays in the page. The shell's page-title text is dropped in focus mode, since the crumb names the page. On a phone the product mark hides so the title row leads and the account controls wrap below it, keeping DOM order and visual order the same.
 - **Trade-offs:** Keyboard order now runs Publish, then search, live and account, then the tools row; the REQ-332 publish test walks back to Publish instead of counting two stops. Search, environment and the account menu stay in the bar, unlike the preview, since they are the only way to those features from the full-bleed page. The panes' height budget drops from 10.5rem to 7.5rem.
+
+## D-2365 The account menu holds the theme picker and says who is signed in
+- **Date:** 2026-12-11
+- **Context:** George asked where the profile, theme switch and sign-out were. They lived in the avatar menu as three plain words (Account, Appearance, Sign out), so the theme took two clicks and a page change, and nothing in the menu said who was signed in.
+- **Decision:** The menu opens with an initials, name, email and role header, then a Base UI radio group for the theme that calls savePreference and stays open, then Account and Appearance links, then Sign out last, split by hairlines and each with a lucide icon, as in the preview. The radio reads the theme from `<html>` because preference listeners fire before the choice is stored.
+- **Trade-offs:** Motion, contrast and the Simple/Developer view stay on Appearance; the preview's single motion toggle can't express the three motion choices. The preview's Organization and workspace links stay in the sidebar nav, which already lists them for every role.
+
+
+## D-2600 Console shared parts get one home each, held by a source scan
+- **Date:** 2026-12-11
+- **Decision:** text helpers the console repeats (`plural`, splitting micros into dollars) live in `apps/console/src/app/format.ts`, and later shared UI parts (dialog frame, field classes, card, badge, meter) in `src/components/`. `apps/console/test/unit/shared-parts.test.ts` scans `src/` and fails when another file defines its own copy (REQ-795). Where the copies are spread across screens another change is restyling, the guard is a ratchet: the count may only fall.
+- **Why:** an audit of `main` found the same helper or class list rebuilt in many files (seven `plural` helpers, 85 hand-written card frames, seven dialog popups). Lint already holds colours, radii and layering, but nothing held composition, so each parallel change wrote its own.
+- **Trade-off:** a regex scan, not a lint rule: it is cheap and needs no new dependency, but it matches text, so a renamed copy slips past it until a reviewer spots it. `formatMicros` keeps its home in `app/ai-request-filter.ts` for now, because about 15 AI screens import it from there; it uses the shared split.
+
+## D-2601 Dialogs take their frame from one module
+- **Date:** 2026-12-11
+- **Decision:** `apps/console/src/components/dialog-frame.ts` gives every Base UI dialog its classes: `dialogPopup({ width, at })` for the popup (widths sm 28, md 32, lg 36, xl 40 rem; `centre` scrolls as a whole, `top` sits at 15vh and lets its list scroll), `DIALOG_BACKDROP` for the fading scrim, `SHEET_POPUP` for a side sheet. The confirm, decision and form dialogs, the glossary and both command palettes use it; the shared-parts scan refuses a hand-written `Popup` or `Backdrop` class list anywhere else (REQ-795).
+- **Why:** seven dialogs carried their own copy of the frame. The glossary and the palettes had drifted: no fading scrim, no spring, and the command palette had its own scale-in recipe while the builder palette had none.
+- **Trade-off:** the glossary moves from 10vh to 15vh with a 70vh cap, and its definitions scroll under a fixed title instead of the whole box scrolling. The palettes now spring in at 0.96 rather than fading in at 0.98. Templates' side sheet keeps its own string until the screen that owns it is restyled; the scan waives that one file by name.
+
+## D-2602 Field class lists live in components/field.ts
+- **Date:** 2026-12-11
+- **Decision:** `FIELD_INPUT` (a builder or dialog input that fills its column), `FIELD_CODE` (mono, small, for code and ids) and `FILTER_LABEL` (caption over a filter control) live in `apps/console/src/components/field.ts`. The shared-parts scan refuses an `INPUT`, `LABEL` or `FIELD` class constant in any file outside `src/components/` and `routes/settings-controls.tsx` (which stays the settings forms' home). Five screens another change is restyling are waived by name, and a second check fails once a waived file no longer needs it, so the list only shrinks.
+- **Why:** the builder had seven identical `INPUT` constants and the filter bars six identical `LABEL` constants; a field restyle meant thirteen edits.
+- **Trade-off:** shared components under `src/components/` may still name their own internals (the org switcher's combobox input); they are one copy each by definition. The scan reads constant names, so a differently named copy can slip past.
+
+## D-2640 The playbook describes the gate workflow we run
+- **Date:** 2026-12-11
+- **Context:** A compliance check of `docs/PLAYBOOK.md` and `docs/CODING_STANDARDS.md` against `main` found the code rules held, but the process sections still described the local-only repo of November: George merges, George reads every SQL statement, a dependency or CI change waits on George, Playwright isn't approved, `pnpm audit` isn't in CI, integration tests mirror `src/`. George delegated merges (2026-11-29, 2026-12-05), SQL sign-off (2026-12-03) and dependency and CI calls (2026-12-07), and the two merge gates have run every batch since 2026-12-08.
+- **Decision:** The playbook names the main gate and the fast-path gate, what each takes and checks, the frozen-PR rule, the signed-off SQL read on George's behalf (as D-641), the D-entry route for dependencies, CI and versions, and keeps George's OK for tags and history rewrites. Drills run on main-gate batches that touch engine, db, worker or a migration, and in the PR itself only for lease, claim, fence or checkpoint code. Unit tests mirror `src/`; integration and component tests are named by feature; standalone services may keep their own e2e. A test may lead with a D-id, or drop the REQ id inside a REQ-titled `describe`. Security controls may default on in `production` on a D-entry; behaviour and load features still need an EXPERIMENTS entry. The coding standards' trees name the folders added since v1. Branch prefix `docs/` is allowed.
+- **Trade-offs:** The rules now follow practice instead of pulling practice back, which is right where George changed the process and wrong if a lane drifted on its own; each change above traces to a George decision or to a layout every package already uses.
+
+## D-2641 PR size counts hand-written lines against the PR's base
+- **Date:** 2026-12-11
+- **Context:** Of the last 50 merged PRs, 24 were over 400 changed lines. Some of that is real, some is counting: generated files (`openapi.production.json`, the SDK's `generated/api.ts`) moved up to 80,000 lines in one PR, and a stacked PR shown against `main` carries its base PR's lines.
+- **Decision:** The 400-line budget counts hand-written lines only, leaving out the generated OpenAPI documents, `packages/sdk/src/generated/`, screenshots and proof data, and a stacked PR counts against the PR it sits on. The PR template asks for the number. Tests count; a PR whose tests push it far past 400 is a hint to split by acceptance criterion.
+- **Trade-offs:** A number in the PR body is self-reported; a printed count in `pnpm ci:local` can follow once the budget is settled.
+
+## D-2642 Commits carry no sign-off line (supersedes the DCO part of D-413)
+- **Date:** 2026-12-11
+- **Context:** D-413 had `CONTRIBUTING.md` ask for a DCO sign-off on every commit, unenforced, and the PR template carried a checkbox for it. 11 of 621 commits since 2026-12-08 carry one, and the project decided on 2026-12-05 not to use sign-off.
+- **Decision:** Drop the DCO section from `CONTRIBUTING.md`, the checkbox from the PR template and the README mention. Contributions are covered by section 5 of the Apache-2.0 licence, as `CONTRIBUTING.md` already says. No sign-off hook and no check.
+- **Trade-offs:** A DCO gives a per-commit statement of provenance that Apache-2.0 section 5 doesn't; for a single-maintainer portfolio project that takes outside PRs rarely, the licence's inbound terms are enough.
+
+## D-2603 Box class lists live in components/card.ts, under a ceiling
+- **Date:** 2026-12-11
+- **Decision:** `apps/console/src/components/card.ts` holds `CARD` (hairline box on the page, 12 px padding), `MENU_POPUP` and `POPOVER` (strong edge and the popover shadow, for what floats). A titled block stays `Panel`. The shared-parts scan counts hand-written `rounded-control border border-border… bg-surface` lists across `src/` and fails above `FRAME_CEILING` (69 after this change, 68 once the account menu moved onto `MENU_POPUP`), and refuses a new card, panel, box, frame or tile constant outside `src/components/` and `routes/settings-controls.tsx`. The comment box moves to `FIELD_TEXTAREA` and the code editor to `FIELD_CODE`.
+- **Why:** 48 files wrote the frame by hand while `Panel` had 9 users, so border weight and padding drifted (17 strong-edged copies against 30 hairline ones for the same kind of box). Most copies sit in screens two port changes are restyling now, so a hard ban would block them; a ceiling lets them land and only ever lowers the count.
+- **Trade-off:** the ceiling counts text, so it also counts frames on buttons and chips that aren't cards; it is a trend line, not a precise rule. Whoever moves boxes lowers the number by hand. Tone badges wait for the approvals and builder changes that own most of them.
+
+## D-2604 The type scale gets a 2xs step, and console files get a 700-line cap
+- **Date:** 2026-12-11
+- **Decision:** `--text-2xs` (11 px on a 16 px line, the brand caption `label-caps` and table heads already use) joins the console theme as the `text-2xs` utility. Arbitrary font sizes (`text-[11px]`, `text-[17px]`) fall under a ceiling of 7 in the shared-parts scan. A console source file over 700 lines fails the same scan unless it is on a named debt list of the eight files already past it; the list fails once a named file drops under the cap.
+- **Why:** seven off-scale sizes had crept in, five of them the 11 px caption written by hand. CODING_STANDARDS said "one module, one concern" with no number, and twelve files had passed 600 lines, the largest at 1,571.
+- **Trade-off:** 700, not the 600 first proposed: several screens being restyled now sit between 600 and 700, and a cap that trips them mid-port costs more than it saves. The remaining arbitrary sizes and the debt files sit in screens those changes own; they come down as each one lands.
+
+## D-2495 Off and not-found screens share the preview's empty frame
+- **Date:** 2026-12-11
+- **Decision:** a new `EmptyArt` draws the app preview's empty picture (two step boxes, a dashed link, a branch to a mono caption). Its lines are two CSS masks (`.empty-art`, SVG files served from the app's own origin) filled with theme tokens, so only the caption is markup. `EmptyState` takes an optional `art` caption and shows it over the title; `FeatureOff` and the not-found page use it. List and table empty states stay without the drawing, and the page error fallback stays plain.
+- **Why:** the off and not-found pages were the full-page states still plain text, while the preview gives each a framed drawing and one action. Drawing with masks keeps the first-load JS inside its 200 KB budget (main measured 199.7 KB; an SVG component took it over).
+- **Trade-off:** the error fallback keeps its plain sentence and button: framing it pulled the empty-state module into the first load, 0.4 KB over budget, and a page that has crashed should depend on as little as possible. The drawing is decorative, so its caption is not read aloud; the region title and sentence carry the meaning.
 
 ## D-2407 Export my data is built at once, kept 7 days and served only to the person's session
 - **Date:** 2026-12-10
@@ -8049,8 +8121,147 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Why:** every SQL statement and lock change needs a hand read and sign-off before merge.
 - **Trade-off:** the line-by-line read was the reviewer's, not George's. Round 1's two blockers (lapsed exports never swept, downloads not audited) were fixed before sign-off, and the RUNBOOK undo is dry-run by a test.
 
+## D-2500 The tab's workspace rides in the address as `in=<org>/<workspace>`
+- **Date:** 2026-12-11
+- **Decision:** In multi mode the console writes the tab's workspace into the address as the search value `in=<org-slug>/<workspace-slug>` once the org list loads, puts it back after every navigation, and replaces it (history replace, not a new entry) when the tab switches workspace. Opening a link whose `in` names another workspace the user can reach asks first: Switch moves the tab there and stays on the page, Stay here rewrites `in` to the current workspace. A link to a workspace the user can't reach (unknown, archived, no role) says so and offers only Stay here. A tab with nothing picked adopts a reachable `in` without asking. Single mode never writes `in` and ignores one.
+- **Why:** this is REQ-731's "workspace slug in the route" and deep-link prompt. A path prefix would rewrite all 40 routes and the graded page titles; a search value names the workspace and leaves the route tree alone. The name is `in`, not `ws`, because the operator's org page already uses `ws` for a workspace id (REQ-781).
+- **Trade-off:** the value is written with `history.replaceState` after each navigation rather than carried by the router, so for one frame after a navigation the address lacks it; nothing reads it in that frame. A tab with nothing picked adopts the link's workspace once the org list loads, the same moment it pins any workspace today (D-2099): a page that read before then is re-read in the adopted workspace, so the link never acts in the wrong one, but a slow list can show the last-used workspace's page for a moment first.
+
+## D-2620 The api and worker keep equal log redaction lists, held by a parity test
+- **Date:** 2026-12-11
+- **Context:** The 2026-12-11 backend audit found the worker's pino redact paths behind the api's: no http node headers (`nodes[*].params.headers` at three depths) and no visitor model key paths. The worker is the process that holds definitions with those headers.
+- **Decision:** The worker takes the same paths, and `test/unit/tooling/log-redaction-parity.test.ts` fails when the two lists differ. A shared package for the observability module was considered and left for later: the lists are the only part that is a security control, and a parity test closes that drift without a new workspace.
+- **Trade-offs:** Two copies still exist; adding a path means editing both files, which the test enforces.
+
+## D-2621 One actor name and one session-workspace helper for api routes
+- **Date:** 2026-12-11
+- **Context:** The 2026-12-11 backend audit found `authorOf` copied into six route files with two answers for the demo token (`demo-approver` for prompts, approval policies and retry policies; `demo-token` for Git links, secret bindings and workspace templates), so one actor was stored under two names. `sessionWorkspace` was copied into seven route files.
+- **Decision:** `actorName` and `DEMO_TOKEN_AUTHOR` (`demo-token`) live in `apps/api/src/lib/actor-name.ts`, and `sessionWorkspace` in `apps/api/src/routes/session-workspace.ts`. The key routes' copies differed from the plain one (a no-store header, and an "admin session" message), so the shared helper takes those as options and each route keeps its exact response. `DEMO_DECIDER` (`demo-approver`) is unchanged: it names who decided an approval. `test/unit/tooling/backend-reuse.test.ts` fails on a second definition of a listed helper and on `'demo-approver'` outside the approval service.
+- **Trade-offs:** Rows written before this change keep `demo-approver` as author; there is no migration, since these are display authors on add-on and v2 features and the demo token is off in production. The guard matches top-level definitions by name, so a renamed copy still passes; the list is extended as audits find more.
+
+## D-2623 Backend source files are capped at 800 lines with a shrinking baseline
+- **Date:** 2026-12-11
+- **Context:** The 2026-12-11 backend audit found no size rule beyond "one module, one concern", and 14 backend files over 800 lines, led by `apps/api/src/wiring.ts` (4,237 lines, one 2,400-line function every lane edits).
+- **Decision:** `test/unit/tooling/file-size.test.ts` caps api, worker, engine, db, contract and clients source files at 800 lines. The 14 files over it are baselined, each with a ceiling a little above today's size so lanes already in flight still land; a ceiling is only ever lowered, an entry leaves once its file is under the cap, and the list is capped at 14. 800 rather than the console's 600 because repositories and services carry long typed SQL and doc comments.
+- **Trade-offs:** A baselined file can still grow up to its ceiling. Splitting `wiring.ts` by feature area is the next step and waits until the live backend lanes land.
+
+## D-2470 Captured prompt text is scrubbed at the gateway, and retention is capped at 30 days
+- **Date:** 2026-12-11
+- **Decision:** REQ-424 part three. `captureText` in the gateway runs REQ-571's `scrubText` with every pattern (email, phone, card) after it masks secret references, so stored messages and answers never hold those values. `@relay/engine` moves from the gateway's dev dependencies to its dependencies to share the one pattern set, since the image already ships it through `@relay/clients`. Relay's `PUT /ai/capture` takes retention from 1 to 30 days. The default stays at the migration's 7 days. The jsonb guard (NUL and lone surrogates) runs after the scrub, so it stays the last rewrite.
+- **Why:** prompt capture is off by default and the normal practice is that full text is kept only on opt-in, for a short time, and only after redaction. The worker's redaction covers only steps whose workflow has a `redaction` block. Calls made with an external gateway key never reach the worker, so the gateway is the one place every captured call passes. Seven days covers debugging a recent failure. Thirty is the most an admin can choose, so a forgotten switch doesn't turn into a long-term prompt archive.
+- **Trade-off:** the patterns are conservative (D-1250), so a name or address in free text is still stored. A workflow that needs more lists paths in its own `redaction` block, and those are masked before the call. The gateway's admin route still accepts up to 90 because only the api and operators call it. A value already above 30 stays until someone changes it. The patterns come in through `provider-connection-dependencies.ts`, the gateway's one seam to Relay's packages (D-910), so no other gateway file imports `@relay/engine`. The repo allows index imports only, which rules out a subpath. The gateway already loads that index at startup through `@relay/clients` (`config.ts`), so this adds two pure functions and no new module load.
+
+## D-2471 Prompt capture stays one switch for the default workspace
+- **Date:** 2026-12-11
+- **Decision:** the capture switch stays the gateway's single `prism.capture_settings` row, which the api exposes to owners and admins of the default workspace only (D-910). No per-workspace capture is built in this change.
+- **Why:** the gateway already captures only unscoped calls, and those all belong to the default workspace, so one switch is already per-workspace in effect. Every other workspace's calls are never captured, and there is nothing to leak across tenants. Real per-workspace capture needs a gateway migration that keys settings and bodies by workspace, plus purge and admin route changes, which is a separate piece of work.
+- **Trade-off:** in a multi-tenant deployment, other workspaces can't turn capture on for their own calls. That is filed as a follow-up.
+
+## D-2472 The capture switch and a call's text live on the request log, for owners and admins
+- **Date:** 2026-12-11
+- **Decision:** REQ-424 part four. The capture panel sits at the top of `#/ai/requests` and not in Admin settings, so the switch is next to what it changes. It shows only for owner and admin sessions, and only when `GET /ai/capture` answers, which keeps it off for other workspaces. Turning capture on needs a confirm, and turning it off does not. The panel offers 7, 14 and 30 days. Each row's text is read by a plain call started in the Show prompt click and held in that row's state, never in the query cache, and Hide prompt drops it.
+- **Why:** every read of a call's text is an audit event, so a read has to be one an admin asked for. That rules out effects (a development remount would read twice), refetches and prefetching. Keeping the text out of the shared cache means it can't outlive the row, reach a cache dump or survive a sign-out. Turning capture on is the risky direction, so only that direction gets a confirm. The panel and the Prompt column stand only on a capture answer read after the page mounted, for an owner or admin. A cached answer is not enough, and the cache is already keyed by workspace (REQ-718) and cleared on sign-out. While capture is off, the panel never offers a stored retention above 30 days, because turning on sends the retention and the api would refuse it.
+- **Trade-off:** reopening a row reads the text again and writes another audit row. The row expand appears whenever an admin can read the setting, even with capture off, because text from an earlier on period can still be stored. A row with nothing stored says so on click.
+
+## D-2505 REQ-719's scripted model and mock GitHub on the multi stack are deferred
+- **Date:** 2026-12-11
+- **Decision:** the last part of REQ-719, running the demo org's showcase model and GitHub steps on the shared multi-mode stack, is deferred. Traceability gets a `deferred` status for a requirement whose remaining part a decision sets aside, and `docs:check` requires such a row to cite that decision.
+- **Why:** `AI_BASE_URL` is one per install, so pointing only the demo org at the scripted model needs per-org model routing, a new operator surface of its own. Nothing graded needs it, and the hosted trial keeps running on its single-mode account stack (REQ-652), which has both.
+- **Trade-off:** until it is built, the demo org's model and GitHub steps on the multi stack differ from the account stack's, so the operator can't cut the trial over and delete the account stack yet. The follow-up: design per-org model routing, route the demo org to the scripted model and the mock GitHub through the org egress exception (D-2324), then flip REQ-719.
+
+## D-2661 REQ-256 covers the full console route pass
+- **Date:** 2026-12-11
+- **Decision:** The REQ-256 Chromium axe pass covers the signed-in console route inventory, token-tab views, imported API changes, the rendered settings/admin sections, and the HTTP retry run and builder step views. Template use, /describe, /ai/usage, /ai/requests, the signed-in sample run and org members are left out for now (issue #1226): they never reach their loaded state without flags or data this harness does not seed. The operator org pages stay outside this single-mode harness because they require multi-tenancy and RELAY_OPERATOR_USER_IDS.
+- **Why:** jsdom checks disable colour contrast, so every route that an admin can open in this harness needs real Chromium coverage for contrast, WCAG 2.2 AA, 320 px reflow and 400% browser zoom.
+- **Trade-off:** The suite is slower because it seeds an imported API and more routes. The six left-out screens and the operator pages still need seeding or a multi-tenant browser harness to prove their contrast.
+
+## D-2605 The toast stack loads after first paint
+- **Date:** 2026-12-11
+- **Decision:** `apps/console/src/components/toast-manager.ts` (0.5 KB, eager) owns a Base UI toast manager made with `createToastManager`, and `useToast`, `useCloseToast` and `CloseToastsOnEnd` call it. The view (`toaster-view.tsx`: Base UI's Provider, viewport and toast parts) is a `React.lazy` chunk whose import starts when `toaster.tsx` loads. Until the view's Provider has subscribed, add and close calls wait in a queue and replay in order; a later sibling of the Provider marks it ready, because React runs the Provider subtree's effects first. On sign-out every id raised and not yet closed is closed, as before.
+- **Why:** first-load JS was 199.7 of 200 KB gzipped (REQ-088, REQ-244), so any PR adding a few eager bytes failed the budget. Only the toaster reached Base UI's toast parts and `FloatingPortal`. Measured with `NODE_ENV=production vite build` and `pnpm check:bundle`: 199.7 KB before, 179.1 KB after (toaster 6.9, FloatingPortal 8.7, useRenderElement 3.4 and helpers left the first load). The budget stays at 200 KB.
+- **Trade-off:** a toast raised in the first moments after load (before the view chunk arrives) appears when it does, not instantly; none is lost. If the view chunk fails to load (a deploy replaced it, the network dropped), the page keeps working without toasts instead of crashing. Component tests that assert a toast now wait for the Notifications region to mount. An id leaves the open set when its toast is removed, so the set does not grow over a long session.
+
+## D-2660 The Simple view's runs list links each run without showing its id
+- **Date:** 2026-12-11
+- **Context:** Since the run title and the runs list shorten ids in the middle (D-2361), the Simple view check (REQ-359) looked for the whole run id and missed the short one, so `/runs` showed "run_aec6…1833da" and the workflow id in mono in the Simple view while the check passed.
+- **Decision:** In the Simple view the Run column is an "Open run" link whose accessible name still ends with the run id (screen-reader-only text), and the workflow id under the workflow name is left out. The Developer view keeps the IdCell with its copy button and the workflow id. The browser check now looks for the id's first eight characters on the list pages.
+- **Trade-offs:** A Simple view reader can't copy a run id from the list; the run page's Technical details still has it. Rows read the same to sighted Simple view users, so they tell runs apart by workflow, time and status.
+
+## D-2663 Approval card tap targets stay at 48 px; Run now fills big integers from the raw text
+- **Date:** 2026-12-11
+- **Context:** REQ-363 asks for thumb-sized decision buttons and the brief wanted 44 px on phones; REQ-251 (#1074) had Run now rounding an integer above 2^53 in a saved sample and then refusing it as input the person never typed.
+- **Decision:** the card's decision buttons and the confirm step's Back and Confirm already use `min-h-12` (48 px) at full or half width, above the 44 px floor, so no style changes; a browser check at 390 px now pins 44 by 44 for each of them. Run now fills the input with the sample's `data` text as the api sent it (kept on the response as `raw` and cut out by `rawMember`, with no parse and stringify) when the parsed data holds an integer past 2^53, and with only a parsed object it skips the fill and says so.
+- **Why:** a parse and stringify round trip changes the number, so what the person sees would no longer be what is stored.
+- **Trade-off:** starting the run still goes through `parseJsonObject`, which refuses such an integer and says to send it as a string, since the trigger call sends a parsed body. Sending the raw text needs a body path that skips JSON.stringify and is left for its own change.
+
+## D-2492 Integrations in the app preview's layout
+- **Date:** 2026-12-11
+- **Context:** the integrations page drew two-column cards with outlined state tags and plain sections below; the app preview shows a counted header, a search field and a dense card grid with marks and status chips.
+- **Decision:** `PageHeader` with an eyebrow of ready and other counts; a client-side search (`matchesIntegration`, name or summary, case ignored) over the static list; cards in an auto-fill grid with `IntegrationMark` at a new `lg` size, the state as a `status-badge` chip and the Admin link as a secondary button. Imported APIs, knowledge bases and sign-in connections move into `Panel`s with `PANEL_LIST` rows. The Connected and Catalog groups stay (D-2382).
+- **Trade-off:** the preview's per-card "Runs once on retry" line needs the idempotency support per vendor, which the static catalog doesn't hold; it stays on the step picker (REQ-480). The search filters only the catalog cards, not the imported APIs or bases below.
+
+## D-2493 Template cards take the app preview's shape
+- **Date:** 2026-12-11
+- **Decision:** the gallery header gets the preview's "Describe it instead" button, and each card becomes a thumbnail band over a body whose text is clamped to three lines, with the actions pinned to the last row. The tests-pass badge, the filters and the category groups stay.
+- **Why:** full stories and descriptions made cards up to twice as tall as their neighbours, so a row of four ragged and the gallery ran to many screens; the preview keeps cards short and even.
+- **Trade-off:** the preview's category chips and use counts are not drawn: template manifests carry no business category and the api counts no uses. The clamped text is still read in full by screen readers and shown whole in the preview drawer.
+
+## D-2480 Settings take the app preview's frame
+- **Date:** 2026-12-11
+- **Decision:** Admin renders a `PageHeader` over both columns: the eyebrow says where the section applies ("Settings · Northwind / Production" with many orgs, "Organization · Northwind" on the eight org-wide pages, "Settings · <nav group>" in a single-org install) and the h1 keeps its id, ref and focus on switch. The nav loses its box: group labels in subtle mono caps, muted 13 px links, the current one on `bg-subtle` with a 2 px accent left border. The content column drops `max-w-3xl` and gaps its blocks at 20 px; the workspace overview is a titled panel with a key-value list.
+- **Why:** George asked for every console screen to be ported to the App Preview; settings still read as the boxed v2 layout.
+- **Trade-off:** the Find a setting field stays at the top of the nav, not in the page head as in the preview, because the nav owns the filter, its live count and the tests that read it from the nav landmark. The org eyebrow reads `GET /me/orgs` through the switcher's cached query, so it adds no call; until that read lands it shows the nav group.
+
+## D-2481 Members, workspaces and usage take the app preview's panels
+- **Date:** 2026-12-11
+- **Decision:** the workspace and org rosters keep their tables (their row and cell names are what the tests and screen readers use) inside flush `Panel`s titled "Members", with the head count and pending invites in the bar and the `Avatar` initials square before each person. Invite forms become panels with the fields in one wrapping row; org workspace grants become small bordered tiles. Org workspaces keep the table in an "All workspaces" panel, with New workspace moved into its bar. Org usage turns each metric into a tile in a 1/2/3-column grid: caps name and share of the limit, the amount at 24 px mono, "of <limit> on <plan>", the meter and the at-limit line; one sr-only sentence ("8,500 of 10,000") replaces the visual pair for screen readers.
+- **Why:** George asked for every console screen to be ported to the app preview.
+- **Trade-off:** the preview's workspace cards with member avatars and the separate pending-invites panel are not copied: the cards would drop the table semantics the tests and the keyboard rely on, and the invites share the roster's region today. Team, MFA and last-active columns from the preview have no field in the api, so they are left out.
+
+## D-2486 Org billing, access and support access take the app preview's panels
+- **Date:** 2026-12-11
+- **Decision:** the billing plan block becomes a `Panel` titled with the plan's name, "Current plan" in its bar. The access policy's three join choices stack as in the preview, and "Domains not proved yet" and "Single sign-on" become panels. Support access puts the grant form and Active grants in panels; the panel is the "Active grants" region, so the grants table's scroll region is renamed "Active grants table" to keep one region per name. Page gaps grow to 20 px.
+- **Why:** George asked for every console screen to be ported to the app preview.
+- **Trade-off:** the preview's plan comparison cards and invoice table need prices for every plan and an invoices read that the billing api doesn't serve (Stripe's Portal holds invoices), so they stay out. The SSO page already used panels and is unchanged.
+
+## D-2487 Audit events sit in one panel, exports in the page head
+- **Date:** 2026-12-11
+- **Decision:** the workspace audit log and the org audit put the loading, error, empty, table and Load more states in a flush `Panel` titled "Events", with "N loaded" in its bar; Load more sits on a hairline at the panel's foot. The workspace log moves Export CSV and Export JSONL from the search form to the `PageHeader` actions; the export-limit hint stays under the form. The facet bar and the dense table (REQ-257) are unchanged.
+- **Why:** George asked for every console screen to be ported to the app preview.
+- **Trade-off:** the preview draws the org audit as a day-grouped timeline with avatars. The table stays: it carries the target links, channel and outcome columns the audit's tests and exports rely on, and events have no display names to put beside an avatar.
+
+## D-2483 Workspace settings sections take the app preview's panels
+
+Limits, sign-in and security, features, system health, data retention, organization and projects now use Panel like the rest of the ported console. Each setting stays an article with its own heading (h3 inside the panel) so the per-setting labels and tests keep working; boot settings stay a separate read-only panel because they cannot be changed from the console. Features is one framed list rather than a panel per feature, since the page has dozens of rows and a bar per row would double its height.
+
+## D-2482 Admin automation sections take the app preview's panels
+
+API keys, secrets, inbound webhooks, outbound webhooks and schedules list their items as flush table panels, with create forms in their own panels, one-time credentials in strong bordered blocks and the write-only and inbound notes as callouts. Expanded outbound delivery and edit details reuse their existing views inside the row, so labels and flows stay the same.
+
+Schedules keep the workflow picker and show the picked schedule as a panel named by its workflow, with its state in the bar. The preview's one table of every schedule would read each workflow's schedule separately (no list endpoint), so it waits for one.
+
+## D-2485 Account and Operator pages take the app preview's panels
+
+Account gets a page head with the email in the eyebrow, Profile beside one "Password and two-step sign-in" panel, then Sign-in methods as a panel of rows and Delete account. Each row keeps its old wording ("GitHub: ops@…", "Email and password: on") so labels read the same to screen readers. The preview's "Your data" export is left out: there is no export for one account yet, and a button that never works would mislead.
+
+Operator orgs get a KPI strip and a flush table. The table keeps every column REQ-780 lists (AI spend, workspaces, members) and adds a meter against the runs limit; suspended orgs still say since when. Org detail puts each part (limits, the active grant, grant history, support reads, run steps) in its own panel; inner table regions are named "… table" so each panel name stays unique.
+
+## D-2488 Appearance and the setup wizard take the app preview's frame
+
+Appearance gets a page head and one panel of rows. The preview draws each choice as a segmented button group; the console keeps its selects, because the choices are saved and announced per select (SavedMark), Shift+D and other tabs update them, and the keyboard tests and the browser theme test drive them as selects. The panel is titled "On this device" because the choices live in this browser's storage, not on the account as the preview says.
+
+The setup wizard becomes a centred card whose top row is the numbered step list, as in the preview. Each step still reads "Step N of 4: name" to screen readers; the number is visible and the rest of that phrase is visually hidden.
+
+## D-2484 Signed-out pages take the app preview's split frame
+
+Sign-in, sign-up, verify, reset and invite share one AuthFrame: the brand and a narrow form column on the left and, from `lg` up, a decorative trace of a refund run on a dot grid on the right (aria-hidden, static, bars placed with literal classes rather than inline styles). Headings, labels, the reset step strip and the move of focus to a new heading on a step swap stay as they were. Sign-in gains the preview's one-line tagline under its heading. The art is hidden on phones, so small screens stay on the form. The frame pushed the first bundle over its 200 KB budget, so the shell now loads the sign-in page lazily (a signed-in visit never needs it), which brings the first bundle to about 196 KB.
+
+## D-2489 AI budgets take the app preview's panels
+
+Admin > AI budgets lists every budget as a row of one Budgets panel, with spend and limit side by side and a native meter (high mark at 80%) when the month's spend is known; a run cap has no spend, so no meter. Set a budget moves to its own panel. The preview's forecast overlay stays on the usage page, which owns forecasts; the panel links there.
+
 ## D-2447 Data exports download through a plain link, and the email link only points at one
 - **Date:** 2026-12-10
-- **Decision:** the Account page gets an Export my data card on the D-2407 api. The button waits on `POST /account/export` with a progress line (the api builds the file before it answers); the list reads `GET /account/exports` and each row is a plain `<a download>` to `/account/exports/{id}`, so the browser fetches the file with the session cookie, like the audit export. `#/settings/account?export=<id>` from the email is held in memory like a provider link return, dropped from the address, and marks and focuses that row; an id not in the list says the export expired or isn't this account's. The card stays hidden until the list answers, and for good on an api without the route. A failed list read shows the error with Try again in place of the button, since a new file couldn't be seen or downloaded without the list. The list has its own root key, `['account-exports']`, so account edits don't reread it, and `gcTime: 0`, so its private ids leave the cache with the page (sign-out clears the whole cache already).
+- **Decision:** the Account page gets a Your data panel with Export my data on the D-2407 api, between Sign-in methods and Delete account in the ported layout. The button waits on `POST /account/export` with a progress line (the api builds the file before it answers); the list reads `GET /account/exports` and each row is a plain `<a download>` to `/account/exports/{id}`, so the browser fetches the file with the session cookie, like the audit export. `#/settings/account?export=<id>` from the email is held in memory like a provider link return, dropped from the address, and marks and focuses that row; an id not in the list says the export expired or isn't this account's. The card stays hidden until the list answers, and for good on an api without the route. A failed list read shows the error with Try again in place of the button, since a new file couldn't be seen or downloaded without the list. The list has its own root key, `['account-exports']`, so account edits don't reread it, and `gcTime: 0`, so its private ids leave the cache with the page (sign-out clears the whole cache already).
 - **Why:** App Preview audit (account row, P1) and REQ-726 part three. The emailed link carries no token, so the download has to ride the session, never a query string.
 - **Trade-off:** the 7-day lifetime and the hourly limit are restated in the copy instead of imported, since the console bundles no contract values outside its browser entries; a change to D-2407's numbers needs this copy changed too. A 429 shows the api's words rather than a countdown.

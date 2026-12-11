@@ -134,6 +134,7 @@ export const queryKeys = {
   orgAuditList: (query: string) => ['audit', 'org', query] as const,
   auditVerify: (from: string) => ['audit', 'verify', from] as const,
   aiRequests: (query: string) => ['ai', 'requests', query] as const,
+  aiCapture: () => ['ai', 'capture'] as const,
   aiSpend: (query: string) => ['ai', 'spend', query] as const,
   // Its own root, so no spend-wide invalidation re-reads it while the publish dialog is open.
   publishCost: (workflowId: string) => ['publish-cost', workflowId] as const,

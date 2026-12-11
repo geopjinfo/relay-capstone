@@ -5,9 +5,9 @@ import { Button } from '../components/button.js';
 import { formFields } from './param-form.js';
 import { Field } from './step-form.js';
 import type { UndoMode } from './undo-model.js';
+import { FIELD_INPUT } from '../components/field.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
-const INPUT = 'w-full rounded-control border px-2 py-1';
 
 const typeName = (node: CatalogNode): string => node.ui?.name ?? node.type;
 
@@ -70,7 +70,7 @@ export function UndoSection(props: {
           <span className="flex gap-1">
             <select
               id={pickId}
-              className={INPUT}
+              className={FIELD_INPUT}
               value={picked}
               onChange={(e) => {
                 setPicked(e.target.value);
@@ -155,7 +155,7 @@ export function UndoSection(props: {
             <textarea
               id={messageId}
               rows={2}
-              className={INPUT}
+              className={FIELD_INPUT}
               value={undo.approval.message}
               onChange={(e) => {
                 set({ ...undo, approval: { message: e.target.value } });

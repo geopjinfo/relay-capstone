@@ -6,16 +6,24 @@ import { ApiError } from '../api/api-fetch.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FormDialog } from '../components/form-dialog.js';
+import { PageHeader } from '../components/page-header.js';
+import { Panel } from '../components/panel.js';
 import { useAccount, useAccountChange, useDeleteAccount } from '../hooks/use-account.js';
 import { SignInCard, type LinkReturn } from './account-identities.js';
 import { ExportCard } from './account-export.js';
 import { TwoStepCard } from './account-two-step.js';
-import {
-  SETTINGS_CARD,
-  SETTINGS_INPUT,
-  SETTINGS_LABEL,
-  SettingsReadState,
-} from './settings-controls.js';
+import { SETTINGS_INPUT, SETTINGS_LABEL, SettingsReadState } from './settings-controls.js';
+
+function initials(account: Account): string {
+  const source = account.display_name?.trim() || account.email;
+  return source
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+}
 
 function ProfileCard({ account }: { account: Account }): JSX.Element {
   const id = useId();
@@ -24,18 +32,24 @@ function ProfileCard({ account }: { account: Account }): JSX.Element {
   const [saved, setSaved] = useState(false);
   const trimmed = name.trim();
   return (
-    <section aria-labelledby={`${id}-h`} className={SETTINGS_CARD}>
-      <h2 id={`${id}-h`} className="m-0 text-base">
-        Profile
-      </h2>
-      <p className="m-0">
-        {account.email}{' '}
-        <span className="text-fg-muted">
-          {account.email_verified ? '(verified)' : '(not verified yet)'}
+    <Panel titleId={`${id}-h`} title="Profile">
+      <div className="flex flex-wrap items-center gap-3">
+        <span
+          aria-hidden="true"
+          className="grid size-10 place-items-center rounded-control border border-border bg-primary text-sm font-semibold text-on-primary"
+        >
+          {initials(account)}
         </span>
-      </p>
+        <p className="m-0 min-w-0 text-sm">
+          <span className="block font-medium">{account.display_name ?? account.email}</span>
+          <span className="block text-fg-muted">
+            {account.email}{' '}
+            <span>{account.email_verified ? '(verified)' : '(not verified yet)'}</span>
+          </span>
+        </p>
+      </div>
       <form
-        className="flex flex-wrap items-end gap-2"
+        className="grid gap-3"
         onSubmit={(event) => {
           event.preventDefault();
           setSaved(false);
@@ -61,13 +75,22 @@ function ProfileCard({ account }: { account: Account }): JSX.Element {
             }}
           />
         </label>
-        <Button
-          type="submit"
-          variant="secondary"
-          disabled={change.isPending || trimmed === '' || trimmed === account.display_name}
-        >
-          Save name
-        </Button>
+        <label className={SETTINGS_LABEL}>
+          Email
+          <input className={SETTINGS_INPUT} value={account.email} readOnly />
+          <span className="text-sm font-normal normal-case tracking-normal text-fg-muted">
+            Changing it sends a link to the new address first.
+          </span>
+        </label>
+        <div>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={change.isPending || trimmed === '' || trimmed === account.display_name}
+          >
+            Save name
+          </Button>
+        </div>
       </form>
       {saved && (
         <p role="status" className="m-0">
@@ -75,7 +98,7 @@ function ProfileCard({ account }: { account: Account }): JSX.Element {
         </p>
       )}
       {change.error !== null && <ErrorBanner error={change.error} />}
-    </section>
+    </Panel>
   );
 }
 
@@ -90,15 +113,24 @@ function PasswordCard({ account }: { account: Account }): JSX.Element {
   const ready =
     next.length >= MIN_PASSWORD_LENGTH && !same && (!account.has_password || current !== '');
   return (
-    <section aria-labelledby={`${id}-h`} className={SETTINGS_CARD}>
-      <h2 id={`${id}-h`} className="m-0 text-base">
-        Password
-      </h2>
-      {!account.has_password && (
-        <p className="m-0">
-          This account signs in with a provider only. Set a password to sign in with email too.
-        </p>
-      )}
+    <div className="grid gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+        <div className="min-w-0">
+          <h3 className="m-0 text-sm font-semibold">Password</h3>
+          <p className="m-0 text-sm text-fg-muted">
+            {account.has_password
+              ? 'Change the password you use with your email.'
+              : 'This account signs in with a provider only. Set a password to sign in with email too.'}
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-control border border-border bg-subtle px-1.5 text-xs">
+          <span
+            aria-hidden="true"
+            className={`size-1.5 rounded-control ${account.has_password ? 'bg-success-solid' : 'bg-fg-subtle'}`}
+          />
+          {account.has_password ? 'On' : 'Off'}
+        </span>
+      </div>
       <form
         aria-label={account.has_password ? 'Change password' : 'Set a password'}
         className="grid gap-2"
@@ -170,7 +202,7 @@ function PasswordCard({ account }: { account: Account }): JSX.Element {
         </p>
       )}
       {change.error !== null && <ErrorBanner error={change.error} />}
-    </section>
+    </div>
   );
 }
 
@@ -193,10 +225,7 @@ function DeleteCard({ account }: { account: Account }): JSX.Element {
     setCode('');
   };
   return (
-    <section aria-labelledby={`${id}-h`} className={SETTINGS_CARD}>
-      <h2 id={`${id}-h`} className="m-0 text-base">
-        Delete account
-      </h2>
+    <Panel titleId={`${id}-h`} title="Delete account">
       {blocked ? (
         <>
           <p className="m-0">
@@ -220,7 +249,7 @@ function DeleteCard({ account }: { account: Account }): JSX.Element {
       )}
       <div>
         <Button
-          variant="secondary"
+          variant="destructive"
           disabled={blocked}
           onClick={() => {
             setOpen(true);
@@ -289,7 +318,7 @@ function DeleteCard({ account }: { account: Account }): JSX.Element {
           remove.error !== null && <ErrorBanner error={remove.error} />
         )}
       </FormDialog>
-    </section>
+    </Panel>
   );
 }
 
@@ -315,23 +344,36 @@ export function AccountPage(props: {
     if (came) void navigate({ to: '/settings/$page', params: { page: 'account' }, replace: true });
   }, [came, navigate]);
   return (
-    <section aria-labelledby="settings-title" className="grid min-w-0 max-w-3xl gap-3">
-      <h1 id="settings-title" className="m-0">
-        Account
-      </h1>
+    <section aria-labelledby="settings-title" className="grid min-w-0 gap-5">
       {account.data ? (
         <>
-          <ProfileCard account={account.data} />
-          <PasswordCard account={account.data} />
+          <PageHeader
+            titleId="settings-title"
+            title="Account"
+            eyebrow={`Account · ${account.data.email}`}
+            actions={<span className="text-fg-muted">Applies everywhere you sign in.</span>}
+          />
+          <div className="grid items-start gap-5 lg:grid-cols-2">
+            <ProfileCard account={account.data} />
+            <Panel titleId="account-password-two-step-title" title="Password and two-step sign-in">
+              <PasswordCard account={account.data} />
+              <TwoStepCard account={account.data} />
+            </Panel>
+          </div>
           <SignInCard account={account.data} returned={returned} />
-          <TwoStepCard account={account.data} />
           <ExportCard asked={askedExport} />
           <DeleteCard account={account.data} />
         </>
       ) : account.data === null ? (
-        <p>Account settings need a Relay version with accounts. Appearance is in its own page.</p>
+        <>
+          <PageHeader titleId="settings-title" title="Account" eyebrow="Account" />
+          <p>Account settings need a Relay version with accounts. Appearance is in its own page.</p>
+        </>
       ) : (
-        <SettingsReadState query={account} />
+        <>
+          <PageHeader titleId="settings-title" title="Account" eyebrow="Account" />
+          <SettingsReadState query={account} />
+        </>
       )}
     </section>
   );

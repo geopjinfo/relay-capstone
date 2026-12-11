@@ -127,7 +127,8 @@ describe.each(themes)('Simple view in Chromium, %s theme', (theme) => {
     'REQ-302, REQ-303, REQ-359: %s (%s) shows no mono label, run id or dotted grid',
     async (hash) => {
       const page = await open(hash, theme);
-      const found = await findings(page, runId);
+      // Lists shorten ids in the middle (IdCell), so a leak shows the id's head, not all of it.
+      const found = await findings(page, runId.slice(0, 8));
       await page.close();
       expect(found).toEqual({ view: 'simple', monoLabels: [], dotGrids: [], ids: [] });
     },

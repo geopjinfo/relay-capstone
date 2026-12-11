@@ -3,6 +3,7 @@ import type { AuditEvent } from '@relay/contract';
 import { actorLabel, targetHref } from './audit-table.js';
 import { JsonView } from './json-view.js';
 import { Time } from './time.js';
+import { CARD } from './card.js';
 
 type Json = AuditEvent['summary'];
 
@@ -59,7 +60,7 @@ export function AuditDetail(props: { event: AuditEvent; closeHref: string }): JS
   return (
     <aside
       aria-labelledby="audit-event-title"
-      className="grid content-start gap-3 rounded-control border border-border bg-surface p-3 wrap-anywhere"
+      className={`grid content-start gap-3 wrap-anywhere ${CARD}`}
     >
       <div className="flex items-baseline justify-between gap-2">
         <h2 id="audit-event-title" ref={title} tabIndex={-1} className="m-0 text-base">

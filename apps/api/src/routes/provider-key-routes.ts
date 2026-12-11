@@ -1,7 +1,6 @@
 import { ErrorBody } from '@relay/contract';
-import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { RouteRegistrar } from '../app.js';
-import { errorBody, toErrorResult } from '../controllers/http-result.js';
+import { errorBody } from '../controllers/http-result.js';
 import type { ProviderKeyController } from '../controllers/provider-key-controller.js';
 import {
   ProviderConnectionParams,
@@ -10,8 +9,8 @@ import {
   ProviderKeyParams,
 } from '../lib/gateway-schemas.js';
 import { auditSourceFor } from './audit-source.js';
-import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
+import { ADMIN_SESSION, sessionWorkspace } from './session-workspace.js';
 
 const errors = {
   400: ErrorBody,
@@ -21,18 +20,6 @@ const errors = {
   500: ErrorBody,
   503: ErrorBody,
 };
-
-/** The session's workspace, or the 403 already sent: connections belong to a signed-in admin. */
-function sessionWorkspace(req: FastifyRequest, reply: FastifyReply): string | undefined {
-  void reply.header('cache-control', 'no-store');
-  const actor = actorOf(req);
-  if (actor?.kind === 'session') return actor.workspaceId;
-  void sendResult(
-    reply,
-    toErrorResult({ code: 'forbidden', message: 'An admin session is required' }),
-  );
-  return undefined;
-}
 
 /** Key rotation and revocation for provider connections (REQ-412), proxied to the gateway. */
 export function providerKeyRoutes(controller: ProviderKeyController): RouteRegistrar {
@@ -49,7 +36,7 @@ export function providerKeyRoutes(controller: ProviderKeyController): RouteRegis
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, ADMIN_SESSION);
         if (workspaceId === undefined) return reply;
         return sendResult(reply, await controller.keys(workspaceId, req.params.connectionId));
       },
@@ -90,7 +77,7 @@ export function providerKeyRoutes(controller: ProviderKeyController): RouteRegis
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, ADMIN_SESSION);
         if (workspaceId === undefined) return reply;
         return sendResult(
           reply,
@@ -116,7 +103,7 @@ export function providerKeyRoutes(controller: ProviderKeyController): RouteRegis
         },
       },
       async (req, reply) => {
-        const workspaceId = sessionWorkspace(req, reply);
+        const workspaceId = sessionWorkspace(req, reply, ADMIN_SESSION);
         if (workspaceId === undefined) return reply;
         return sendResult(
           reply,

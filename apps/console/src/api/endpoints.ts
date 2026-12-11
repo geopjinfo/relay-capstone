@@ -546,6 +546,8 @@ export async function rollbackWorkflow(
 export interface RunListParams {
   workflowId: string | null;
   cursor: string | null;
+  /** Rows to ask for (the api's `limit`, 1 to 200); absent leaves the api's default page. */
+  limit?: number;
   /** v2 filters (REQ-225, REQ-246); absent or empty ones aren't sent, so v1 calls are unchanged. */
   status?: readonly string[];
   trigger?: string | null;
@@ -566,6 +568,7 @@ export async function listRuns(
 ): Promise<RunList> {
   const query = new URLSearchParams();
   if (params.workflowId !== null) query.set('workflowId', params.workflowId);
+  if (params.limit !== undefined) query.set('limit', String(params.limit));
   if (params.status !== undefined && params.status.length > 0) {
     query.set('status', params.status.join(','));
   }
@@ -872,6 +875,21 @@ export async function getSample(
       signal ? { signal } : {},
     )
   ).body;
+}
+
+/**
+ * A sample's data as parsed, plus the whole body as the api sent it (big integers intact) when it
+ * was kept. The caller cuts `data` out of the body, so the JSON walker stays out of the first load.
+ */
+export async function getSampleDataText(
+  client: ApiClient,
+  workflowId: string,
+  sampleId: string,
+): Promise<{ body: string | null; data: Record<string, unknown> }> {
+  const res = await client.request<Sample>(
+    `/workflows/${seg(workflowId)}/samples/${seg(sampleId)}`,
+  );
+  return { body: res.raw ?? null, data: res.body.data };
 }
 
 export async function createSample(

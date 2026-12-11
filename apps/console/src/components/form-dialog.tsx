@@ -1,6 +1,7 @@
 import { AlertDialog } from '@base-ui/react/alert-dialog';
 import { useId, type JSX, type ReactNode, type SyntheticEvent } from 'react';
 import { buttonClass } from './button.js';
+import { DIALOG_BACKDROP, dialogPopup } from './dialog-frame.js';
 
 /**
  * A modal form that starts something (REQ-251): a title, what will happen, the fields, and a
@@ -36,11 +37,8 @@ export function FormDialog(props: {
       }}
     >
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 scrim scrim-fade" />
-        <AlertDialog.Popup
-          finalFocus={props.returnFocus}
-          className="overlay-spring fixed top-1/2 left-1/2 grid max-h-[calc(100vh-2rem)] w-[32rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-y-auto rounded-dialog border border-border-strong bg-surface p-4 text-fg"
-        >
+        <AlertDialog.Backdrop className={DIALOG_BACKDROP} />
+        <AlertDialog.Popup finalFocus={props.returnFocus} className={dialogPopup({ width: 'md' })}>
           {open && (
             <form onSubmit={submit} className="grid gap-3" noValidate>
               <AlertDialog.Title className="m-0 text-base">{props.title}</AlertDialog.Title>

@@ -36,6 +36,7 @@ import {
 import { plainText } from '@relay/contract/narrate';
 import { TemplateChips } from './template-chips.js';
 import { insertRef, removeRef, type TemplatePart } from './template-parts.js';
+import { FIELD_INPUT } from '../components/field.js';
 
 type RefPart = Extract<TemplatePart, { kind: 'ref' }>;
 
@@ -53,7 +54,6 @@ export interface FieldData {
 /** The longest plain step name the layout sidecar keeps (`WorkflowUiNode.label`). */
 export const STEP_NAME_MAX = 120;
 
-const INPUT = 'w-full rounded-control border px-2 py-1';
 // Kinds whose text can hold a `{{...}}`; a select or number never does. JSON gets chips but no
 // "Insert data…": a reference dropped outside a JSON string would break the object.
 const TEMPLATED = new Set<FormField['kind']>(['text', 'textarea', 'json']);
@@ -200,7 +200,7 @@ export function Field(props: {
           onChange={(e) => {
             change(e.target.value);
           }}
-          className={INPUT}
+          className={FIELD_INPUT}
         >
           <option value="">{field.required ? 'Pick one' : 'Not set'}</option>
           {field.options.map((o) => (
@@ -224,7 +224,7 @@ export function Field(props: {
           onChange={(e) => {
             change(e.target.value);
           }}
-          className={`${INPUT}${field.kind === 'json' ? ' font-mono text-xs' : ''}`}
+          className={`${FIELD_INPUT}${field.kind === 'json' ? ' font-mono text-xs' : ''}`}
         />
       );
       break;
@@ -238,7 +238,7 @@ export function Field(props: {
             onChange={(e) => {
               change(e.target.value);
             }}
-            className={INPUT}
+            className={FIELD_INPUT}
           />
           <select
             aria-label={`Unit for ${field.label}`}
@@ -270,7 +270,7 @@ export function Field(props: {
             onChange={(e) => {
               change(e.target.value);
             }}
-            className={INPUT}
+            className={FIELD_INPUT}
           />
         </span>
       );
@@ -287,7 +287,7 @@ export function Field(props: {
           onChange={(e) => {
             change(e.target.value);
           }}
-          className={INPUT}
+          className={FIELD_INPUT}
         />
       );
   }
@@ -475,7 +475,7 @@ export function StepForm(props: {
           onChange={(e) => {
             props.onName(e.target.value);
           }}
-          className={INPUT}
+          className={FIELD_INPUT}
         />
         <p id={`${nameId}-help`} className="m-0 text-xs text-fg-muted">
           {'A plain name shown on the card. Templates keep using the ID: '}

@@ -8,7 +8,8 @@ import { VERBS } from '../copy/copy.js';
 import { Time } from '../components/time.js';
 import { usePublishedTriggers } from '../hooks/use-published-triggers.js';
 import { useSchedule, type ScheduleAction } from '../hooks/use-schedules.js';
-import { SETTINGS_CARD, SETTINGS_LABEL, SettingsReadState } from './settings-controls.js';
+import { Panel } from '../components/panel.js';
+import { SETTINGS_LABEL, SettingsReadState } from './settings-controls.js';
 
 export function SchedulesPage({
   writable,
@@ -30,7 +31,9 @@ export function SchedulesPage({
   const workflow = scheduled.find(({ id }) => selected === id) ?? scheduled[0];
   return (
     <>
-      <p className="m-0">Published schedules are configured in the workflow definition.</p>
+      <p className="m-0 text-sm text-fg-muted">
+        Published schedules are configured in the workflow definition.
+      </p>
       {workflows.isError && <SettingsReadState query={workflows} />}
       {workflow === undefined ? (
         <p>No published schedules yet.</p>
@@ -116,16 +119,27 @@ function ScheduleDetails({
       />
     );
   return (
-    <section className={SETTINGS_CARD} aria-labelledby="schedule-workflow">
-      <h2 id="schedule-workflow" className="m-0 text-base">
+    <Panel
+      titleId="schedule-workflow"
+      title={
         <Link to="/workflows/$workflowId" params={{ workflowId: id }}>
           {name}
         </Link>
-      </h2>
-      <p className="m-0" role="status">
-        {current.paused ? 'Paused' : 'Active'}
-      </p>
-      <dl className="m-0 grid gap-2">
+      }
+      actions={
+        <p
+          className="m-0 inline-flex items-center gap-1.5 rounded-control border border-border bg-subtle px-1.5 text-xs"
+          role="status"
+        >
+          <span
+            aria-hidden="true"
+            className={`size-1.5 rounded-control ${current.paused ? 'bg-fg-subtle' : 'bg-success-solid'}`}
+          />
+          {current.paused ? 'Paused' : 'Active'}
+        </p>
+      }
+    >
+      <dl className="m-0 grid gap-x-6 gap-y-2 sm:grid-cols-[max-content_minmax(0,1fr)] [&_dt]:label-caps [&_dt]:text-fg-subtle [&>div]:contents">
         <div>
           <dt>Cron</dt>
           <dd>
@@ -209,6 +223,6 @@ function ScheduleDetails({
           />
         </>
       )}
-    </section>
+    </Panel>
   );
 }

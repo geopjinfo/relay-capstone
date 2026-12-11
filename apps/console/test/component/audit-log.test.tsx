@@ -126,6 +126,28 @@ describe('audit log', () => {
     expect(auditCalls(calls)).toEqual(['/audit-events', '/audit-events/verify']);
   });
 
+  it('REQ-257: the events sit in a panel and the exports in the page head', async () => {
+    renderSignedIn({
+      hash: '#/settings/audit',
+      routes: {
+        'GET /audit-events': () => json(200, list([published, denied])),
+        'GET /audit-events/verify': () => json(200, verified),
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Audit events, newest first' });
+    const panel = table.closest<HTMLElement>('[data-panel]');
+    expect(panel).toHaveAccessibleName('Events');
+    expect(
+      within(panel ?? document.createElement('div')).getByText('2 loaded'),
+    ).toBeInTheDocument();
+    const head = screen
+      .getByRole('heading', { level: 1, name: 'Audit log' })
+      .closest<HTMLElement>('[data-page-header]');
+    expect(
+      within(head ?? document.createElement('div')).getByRole('link', { name: 'Export CSV' }),
+    ).toBeInTheDocument();
+  });
+
   it('REQ-257: facets, range and target search go into the URL, the list, the check and the export', async () => {
     const user = userEvent.setup();
     const { calls } = renderSignedIn({
@@ -382,7 +404,7 @@ describe('audit log', () => {
         'GET /audit-events?targetType=workflow&targetId=wf_expense_approval': () =>
           apiError(403, 'forbidden', 'Missing scope audit:read.'),
         // The REQ-250 sections beside it, so only the history could raise an alert.
-        'GET /runs?workflowId=wf_expense_approval': () =>
+        'GET /runs?workflowId=wf_expense_approval&limit=6': () =>
           json(200, { runs: [], next_cursor: null }),
         'GET /stats/workflows?workflowId=wf_expense_approval': () =>
           json(200, { from: '2026-11-28T10:00:00Z', to: '2026-11-29T10:00:00Z', workflows: [] }),

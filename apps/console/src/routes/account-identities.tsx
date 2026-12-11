@@ -3,10 +3,10 @@ import { useId, useState, type JSX } from 'react';
 import { ApiError } from '../api/api-fetch.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
+import { Panel, PANEL_LIST, PANEL_ROW } from '../components/panel.js';
 import { ProviderLink } from '../components/provider-link.js';
 import { useSignInExtras } from '../hooks/use-access.js';
 import { useUnlinkIdentity } from '../hooks/use-account.js';
-import { SETTINGS_CARD } from './settings-controls.js';
 
 const PROVIDERS: Record<SignInProvider, string> = { google: 'Google', github: 'GitHub' };
 
@@ -75,24 +75,26 @@ export function SignInCard(props: { account: Account; returned: LinkReturn }): J
   const failure = unlink.isError ? unlinkFailure(unlink.error) : null;
 
   return (
-    <section aria-labelledby={`${id}-h`} className={SETTINGS_CARD}>
-      <h2 id={`${id}-h`} className="m-0 text-base">
-        Sign-in methods
-      </h2>
+    <Panel titleId={`${id}-h`} title="Sign-in methods" flush>
       {returned !== null && (
-        <p role={returned.failed ? 'alert' : 'status'} className="m-0">
+        <p role={returned.failed ? 'alert' : 'status'} className="m-0 px-4 py-3">
           {returned.text}
         </p>
       )}
-      <ul className="m-0 grid list-none gap-2 p-0">
-        <li>Email and password: {account.has_password ? 'on' : 'off'}</li>
+      <ul className={PANEL_LIST}>
+        <li className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}>
+          <span className="min-w-0">Email and password: {account.has_password ? 'on' : 'off'}</span>
+        </li>
         {[...offered].map((provider) => {
           const identity = account.identities.find((i) => i.provider === provider);
           const name = PROVIDERS[provider];
           if (identity === undefined) {
             return (
-              <li key={provider} className="flex flex-wrap items-center gap-2">
-                <span>{name}: not linked</span>
+              <li
+                key={provider}
+                className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}
+              >
+                <span className="min-w-0">{name}: not linked</span>
                 <span className="w-44">
                   <ProviderLink
                     provider={name}
@@ -106,12 +108,22 @@ export function SignInCard(props: { account: Account; returned: LinkReturn }): J
           }
           const last = methods <= 1;
           return (
-            <li key={provider} className="flex flex-wrap items-center gap-2">
-              <span>
-                {name}: {identity.email}
+            <li
+              key={provider}
+              className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}
+            >
+              <span className="min-w-0">
+                <span className="block">
+                  {name}: {identity.email}
+                </span>
+                {last && (
+                  <span id={`${id}-last`} className="block text-sm text-fg-muted">
+                    The only way to sign in. Set a password first.
+                  </span>
+                )}
               </span>
               <Button
-                variant="secondary"
+                variant="ghost"
                 aria-disabled={last || unlink.isPending}
                 aria-describedby={last ? `${id}-last` : undefined}
                 onClick={() => {
@@ -122,28 +134,27 @@ export function SignInCard(props: { account: Account; returned: LinkReturn }): J
               >
                 Unlink {name}
               </Button>
-              {last && (
-                <span id={`${id}-last`} className="text-sm text-fg-muted">
-                  The only way to sign in. Set a password first.
-                </span>
-              )}
             </li>
           );
         })}
-        <li>Authenticator (two-step): {account.totp_enabled ? 'on' : 'off'}</li>
+        <li className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}>
+          <span className="min-w-0">
+            Authenticator (two-step): {account.totp_enabled ? 'on' : 'off'}
+          </span>
+        </li>
       </ul>
       {offered.size > account.identities.length && (
-        <p className="m-0 text-sm text-fg-muted">
+        <p className="m-0 px-4 py-3 text-sm text-fg-muted">
           Linking needs a sign-in from the last 10 minutes.
         </p>
       )}
       {unlink.isSuccess && isProvider(unlink.variables) && (
-        <p role="status" className="m-0">
+        <p role="status" className="m-0 px-4 py-3">
           {PROVIDERS[unlink.variables]} is unlinked. Other sessions of this account were signed out.
         </p>
       )}
       {failure !== null && (
-        <p role="alert" className="m-0">
+        <p role="alert" className="m-0 px-4 py-3">
           {failure}
         </p>
       )}
@@ -166,6 +177,6 @@ export function SignInCard(props: { account: Account; returned: LinkReturn }): J
           setAsking(null);
         }}
       />
-    </section>
+    </Panel>
   );
 }

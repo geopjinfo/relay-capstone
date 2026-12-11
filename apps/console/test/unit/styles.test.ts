@@ -645,6 +645,13 @@ describe('brand C tokens (REQ-301)', () => {
 });
 
 describe('brand C typography (REQ-302)', () => {
+  it('REQ-795: the smallest step of the type scale is the 11/16 brand caption, as a utility', async () => {
+    const css = await compiled(['text-2xs']);
+    expect(css).toMatch(/\.text-2xs\s*\{[^}]*font-size:\s*(?:11px|var\(--text-2xs\))/);
+    expect(globalCss).toMatch(/--text-2xs:\s*11px;/);
+    expect(globalCss).toMatch(/--text-2xs--line-height:\s*16px;/);
+  });
+
   async function compiled(classes: string[]): Promise<string> {
     const entry = join(consoleDir, 'src/styles/global.css');
     const require = createRequire(join(consoleDir, 'package.json'));
@@ -751,10 +758,17 @@ describe('brand C shape, borders, elevation and focus (REQ-303)', () => {
       }
       // A modal's popup is a dialog; everything else (tooltip, menu, card) stays at 2 px.
       // className can follow other props, so take the whole opening tag.
-      for (const m of text.matchAll(/<\w*Dialog\.Popup\b[\s\S]*?className=\{?"([^"]*)"/g)) {
+      // A class list from the shared frame (REQ-795) is checked where it's defined.
+      for (const m of text.matchAll(
+        /<\w*Dialog\.Popup\b[\s\S]*?className=(?:\{?"([^"]*)"|\{(\w+))/g,
+      )) {
+        if (m[2] === 'dialogPopup' || m[2] === 'SHEET_POPUP') continue;
         expect(m[1] ?? '', file).toMatch(/\brounded-dialog\b/);
       }
-      if (/rounded-dialog/.test(text)) expect(text, file).toMatch(/Dialog\.Popup/);
+      // The shared dialog frame (REQ-795) is the one place a dialog's classes live outside one.
+      if (/rounded-dialog/.test(text) && !file.endsWith('components/dialog-frame.ts')) {
+        expect(text, file).toMatch(/Dialog\.Popup/);
+      }
     }
   });
 

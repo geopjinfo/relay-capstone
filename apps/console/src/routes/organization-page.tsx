@@ -7,6 +7,7 @@ import {
 import { ApiError } from '../api/api-fetch.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { Panel } from '../components/panel.js';
 import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
 import { useOrganization, useOrgSettings } from '../hooks/use-organization.js';
@@ -277,14 +278,11 @@ export function OrganizationPage({ writable }: { writable: boolean }): JSX.Eleme
   const { organization, rename } = useOrganization();
   return (
     <>
-      <p className="m-0 max-w-prose">
+      <p className="m-0 max-w-prose text-sm text-fg-muted">
         Settings here apply to every workspace in the organization. Only organization owners and
         admins can change them.
       </p>
-      <section aria-labelledby="org-name-title" className={SETTINGS_CARD}>
-        <h2 id="org-name-title" className="m-0">
-          Name
-        </h2>
+      <Panel titleId="org-name-title" title="Name">
         {organization.data === undefined ? (
           organization.isError ? (
             <ErrorBanner error={organization.error} onRetry={() => void organization.refetch()} />
@@ -302,17 +300,14 @@ export function OrganizationPage({ writable }: { writable: boolean }): JSX.Eleme
             {writable && <Rename name={organization.data.name} rename={rename} />}
           </>
         )}
-      </section>
-      <section aria-labelledby="org-defaults-title" className="grid min-w-0 gap-2">
-        <h2 id="org-defaults-title" className="m-0">
-          Defaults every workspace inherits
-        </h2>
+      </Panel>
+      <Panel titleId="org-defaults-title" title="Defaults every workspace inherits">
         {writable ? (
           <OrgDefaults />
         ) : (
           <p className="m-0">Only admins and owners can see organization defaults.</p>
         )}
-      </section>
+      </Panel>
     </>
   );
 }

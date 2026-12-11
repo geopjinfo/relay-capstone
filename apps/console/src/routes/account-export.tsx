@@ -2,13 +2,13 @@ import type { AccountExport } from '@relay/contract';
 import { useId, useState, type JSX } from 'react';
 import { buttonClass, Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
 import { Time } from '../components/time.js';
 import {
   accountExportHref,
   useAccountExports,
   useCreateAccountExport,
 } from '../hooks/use-account.js';
-import { SETTINGS_CARD } from './settings-controls.js';
 
 // The api's ACCOUNT_EXPORT_TTL_DAYS and ACCOUNT_EXPORT_EVERY_SECONDS (D-2407), for the copy only;
 // the console bundles no contract values outside its browser entries.
@@ -23,8 +23,8 @@ export function fileSize(bytes: number): string {
 function ExportRow(props: { file: AccountExport; asked: boolean }): JSX.Element {
   const { file } = props;
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border p-2">
-      <span className="grid">
+    <li className={`${PANEL_ROW} flex flex-wrap items-center justify-between gap-3`}>
+      <span className="grid min-w-0">
         <span>
           Made <Time value={file.created_at} />, {fileSize(file.bytes)}
           {props.asked && <span className="font-medium"> (from your email)</span>}
@@ -71,57 +71,56 @@ export function ExportCard(props: { asked: string | null }): JSX.Element {
   // Shown once the list answers: an api without exports (null) gets no card at all.
   if (exports.isPending || exports.data === null) return <></>;
   return (
-    <section aria-labelledby={`${id}-h`} className={SETTINGS_CARD}>
-      <h2 id={`${id}-h`} className="m-0 text-base">
-        Export my data
-      </h2>
-      <p className="m-0">
-        One JSON file with what Relay keeps about your account. Each file can be downloaded for{' '}
-        {KEPT_DAYS} days, and a new one can be made once an hour.
-      </p>
-      {askedGone && (
-        <p className="m-0" role="alert">
-          The export from that email has expired or belongs to another account. Make a new one.
+    <Panel titleId={`${id}-h`} title="Your data" flush>
+      <div className={`${PANEL_PAD} grid gap-3`}>
+        <p className="m-0">
+          Export my data makes one JSON file with what Relay keeps about your account. Each file can
+          be downloaded for {KEPT_DAYS} days, and a new one can be made once an hour.
         </p>
-      )}
-      {exports.isError ? (
-        // Without the list a new file couldn't be seen or downloaded here, so read it first.
-        <ErrorBanner error={exports.error} onRetry={() => void exports.refetch()} />
-      ) : (
-        <div>
-          <Button
-            variant="secondary"
-            disabled={create.isPending}
-            onClick={() => {
-              setMade(null);
-              create.mutate(undefined, {
-                onSuccess: (file) => {
-                  setMade({ emailed: file.emailed });
-                },
-              });
-            }}
-          >
-            {create.isPending ? 'Preparing your export...' : 'Export my data'}
-          </Button>
-        </div>
-      )}
-      <p className="m-0" role="status">
-        {create.isPending
-          ? 'Gathering your data. This can take a minute; keep this page open.'
-          : made === null
-            ? ''
-            : made.emailed
-              ? 'Your export is ready below. A link to it is on its way to your email too.'
-              : 'Your export is ready below.'}
-      </p>
-      {create.error !== null && <ErrorBanner error={create.error} />}
+        {askedGone && (
+          <p className="m-0" role="alert">
+            The export from that email has expired or belongs to another account. Make a new one.
+          </p>
+        )}
+        {exports.isError ? (
+          // Without the list a new file couldn't be seen or downloaded here, so read it first.
+          <ErrorBanner error={exports.error} onRetry={() => void exports.refetch()} />
+        ) : (
+          <div>
+            <Button
+              variant="secondary"
+              disabled={create.isPending}
+              onClick={() => {
+                setMade(null);
+                create.mutate(undefined, {
+                  onSuccess: (file) => {
+                    setMade({ emailed: file.emailed });
+                  },
+                });
+              }}
+            >
+              {create.isPending ? 'Preparing your export...' : 'Export my data'}
+            </Button>
+          </div>
+        )}
+        <p className="m-0" role="status">
+          {create.isPending
+            ? 'Gathering your data. This can take a minute; keep this page open.'
+            : made === null
+              ? ''
+              : made.emailed
+                ? 'Your export is ready below. A link to it is on its way to your email too.'
+                : 'Your export is ready below.'}
+        </p>
+        {create.error !== null && <ErrorBanner error={create.error} />}
+      </div>
       {list.length > 0 && (
-        <ul className="m-0 grid list-none gap-2 p-0" aria-label="Your exports">
+        <ul className={`${PANEL_LIST} border-t border-border`} aria-label="Your exports">
           {list.map((file) => (
             <ExportRow key={file.id} file={file} asked={file.id === props.asked} />
           ))}
         </ul>
       )}
-    </section>
+    </Panel>
   );
 }
