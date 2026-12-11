@@ -143,7 +143,7 @@ describe('workflow detail layout (REQ-302)', () => {
       hash: `#/workflows/${WF}`,
       routes: {
         ...routes,
-        [`GET /runs?workflowId=${WF}`]: () => json(200, { runs: [run], next_cursor: null }),
+        [`GET /runs?workflowId=${WF}&limit=6`]: () => json(200, { runs: [run], next_cursor: null }),
       },
     });
     const nav = await screen.findByRole('navigation', { name: 'Workflow sections' });
@@ -184,6 +184,41 @@ describe('workflow detail layout (REQ-302)', () => {
     const history = await screen.findByRole('heading', { level: 2, name: 'Audit history' });
     await user.click(within(nav).getByRole('button', { name: 'Audit history' }));
     expect(history).toHaveFocus();
+  });
+
+  it('REQ-250: Recent runs asks for six rows and lists at most six, newest first', async () => {
+    const at = (n: number): string => `2026-12-10T10:0${String(n)}:00.000Z`;
+    // The api answers newest first: run_7 is the newest.
+    const runs = [7, 6, 5, 4, 3, 2, 1].map((n) => ({
+      run_id: `run_${String(n)}`,
+      workflow_id: WF,
+      workflow_name: 'Support ticket triage',
+      status: 'succeeded',
+      trigger_type: 'webhook',
+      error: null,
+      created_at: at(n),
+      started_at: at(n),
+      finished_at: at(n),
+      duration_ms: 1000,
+    }));
+    const { calls } = renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: {
+        ...routes,
+        [`GET /runs?workflowId=${WF}&limit=6`]: () => json(200, { runs, next_cursor: null }),
+      },
+    });
+    const recent = (await screen.findByRole('heading', { level: 2, name: 'Recent runs' })).closest(
+      '[data-panel]',
+    );
+    if (!(recent instanceof HTMLElement)) throw new Error('no recent runs panel');
+    await within(recent).findByRole('link', { name: 'run_7' });
+    const ids = within(recent)
+      .getAllByRole('link')
+      .map((a) => a.textContent)
+      .filter((t) => t.startsWith('run_'));
+    expect(ids).toEqual(['run_7', 'run_6', 'run_5', 'run_4', 'run_3', 'run_2']);
+    expect(calls.some((c) => c.path === `/runs?workflowId=${WF}&limit=6`)).toBe(true);
   });
 
   it('REQ-250: a manual trigger’s panel shows the trigger API call, with the input to fill in', async () => {
