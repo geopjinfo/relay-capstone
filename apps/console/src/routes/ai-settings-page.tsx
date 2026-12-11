@@ -15,6 +15,8 @@ import {
 import { Button } from '../components/button.js';
 import { AiSetup } from './ai-setup.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
+import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
+import { hrefFor } from '../app/router.js';
 import { Time } from '../components/time.js';
 import {
   useAiBudgets,
@@ -334,6 +336,14 @@ function Connections(): JSX.Element {
   );
 }
 
+/** How far into its limit a budget is, for the meter; null when there's nothing to measure. */
+function budgetShare(budget: AiBudget): { value: number; max: number } | null {
+  if (budget.spent_micros === null) return null;
+  const max = Number(budget.limit_micros);
+  if (!(max > 0)) return null;
+  return { value: Math.min(Number(budget.spent_micros), max), max };
+}
+
 function BudgetCard(props: {
   budget: AiBudget;
   writable: boolean;
@@ -343,45 +353,58 @@ function BudgetCard(props: {
   const id = useId();
   const { budget } = props;
   const name = budgetName(budget);
+  const share = budgetShare(budget);
   return (
-    <li>
-      <article aria-labelledby={`${id}-title`} className={SETTINGS_CARD}>
-        <h3 id={`${id}-title`} className="m-0 text-base">
-          {name}
-        </h3>
-        <dl className="m-0 grid gap-1">
-          <div>
-            <dt className="text-fg-muted">Limit</dt>
-            <dd className="m-0">{budgetDollars(budget.limit_micros)}</dd>
-          </div>
-          {budget.spent_micros !== null && (
-            <div>
-              <dt className="text-fg-muted">Spent this month</dt>
-              <dd className="m-0">{budgetDollars(budget.spent_micros)}</dd>
+    <li className={PANEL_ROW}>
+      <article aria-labelledby={`${id}-title`} className="grid gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h3 id={`${id}-title`} className="m-0 text-sm font-medium">
+            {name}
+          </h3>
+          <dl className="m-0 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {budget.spent_micros !== null && (
+              <div className="flex gap-1.5">
+                <dt className="text-fg-muted">Spent this month</dt>
+                <dd className="m-0 font-mono">{budgetDollars(budget.spent_micros)}</dd>
+              </div>
+            )}
+            <div className="flex gap-1.5">
+              <dt className="text-fg-muted">Limit</dt>
+              <dd className="m-0 font-mono">{budgetDollars(budget.limit_micros)}</dd>
             </div>
-          )}
-          <div>
-            <dt className="text-fg-muted">Set</dt>
-            <dd className="m-0">
-              <Time value={budget.updated_at} />
-              {budget.updated_by === null ? '' : ` by ${budget.updated_by}`}
-            </dd>
-          </div>
-        </dl>
-        {props.writable && (
-          <Button
-            variant="secondary"
-            className="justify-self-start"
-            // Not disabled: the closed dialog hands focus back here, and a refusal shows beside it.
-            aria-disabled={props.removing}
-            onClick={() => {
-              if (props.removing) return;
-              props.onRemove(budget);
-            }}
-          >
-            Remove budget
-          </Button>
+          </dl>
+        </div>
+        {share !== null && (
+          // A native meter: its high mark at 80% matches the warning, and it needs no inline style.
+          <meter
+            aria-label={`${name} spent`}
+            className="h-1.5 w-full"
+            min={0}
+            max={share.max}
+            high={share.max * 0.8}
+            optimum={0}
+            value={share.value}
+          />
         )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="m-0 text-sm text-fg-muted">
+            Set <Time value={budget.updated_at} />
+            {budget.updated_by === null ? '' : ` by ${budget.updated_by}`}
+          </p>
+          {props.writable && (
+            <Button
+              variant="ghost"
+              // Not disabled: the closed dialog hands focus back here, and a refusal shows beside it.
+              aria-disabled={props.removing}
+              onClick={() => {
+                if (props.removing) return;
+                props.onRemove(budget);
+              }}
+            >
+              Remove budget
+            </Button>
+          )}
+        </div>
       </article>
     </li>
   );
@@ -424,83 +447,82 @@ function SetBudget(props: { save: ReturnType<typeof useAiBudgets>['save'] }): JS
   const workflow = problemOf(id, problem, 'workflow');
   const money = problemOf(id, problem, 'amount');
   return (
-    <form aria-labelledby={`${id}-title`} className={SETTINGS_CARD} noValidate onSubmit={submit}>
-      <h3 id={`${id}-title`} className="m-0 text-base">
-        Set a budget
-      </h3>
-      <label className={SETTINGS_LABEL}>
-        Applies to
-        <select
-          className={`${SETTINGS_INPUT} min-h-8`}
-          value={scope}
-          onChange={(event) => {
-            const next = event.currentTarget.value;
-            if (next !== 'workspace' && next !== 'workflow' && next !== 'run') return;
-            setScope(next);
-            setProblem(null);
-            setStatus('');
-          }}
-        >
-          {Object.entries(BUDGET_SCOPES).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {scope !== 'workspace' && (
-        <>
-          <label className={SETTINGS_LABEL}>
-            {scope === 'run' ? 'Workflow (leave empty for every workflow)' : 'Workflow'}
-            <input
-              id={`${id}-workflow`}
-              className={SETTINGS_INPUT}
-              value={workflowId}
-              list={`${id}-workflows`}
-              maxLength={512}
-              autoComplete="off"
-              {...workflow.attrs}
-              onChange={(event) => {
-                setWorkflowId(event.currentTarget.value);
-              }}
-            />
-          </label>
-          <datalist id={`${id}-workflows`}>
-            {(workflows.data ?? []).map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
+    <Panel titleId={`${id}-title`} title="Set a budget">
+      <form aria-labelledby={`${id}-title`} className="grid gap-3" noValidate onSubmit={submit}>
+        <label className={SETTINGS_LABEL}>
+          Applies to
+          <select
+            className={`${SETTINGS_INPUT} min-h-8`}
+            value={scope}
+            onChange={(event) => {
+              const next = event.currentTarget.value;
+              if (next !== 'workspace' && next !== 'workflow' && next !== 'run') return;
+              setScope(next);
+              setProblem(null);
+              setStatus('');
+            }}
+          >
+            {Object.entries(BUDGET_SCOPES).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
               </option>
             ))}
-          </datalist>
-          <Problem id={id} field="workflow" message={workflow.message} />
-        </>
-      )}
-      <label className={SETTINGS_LABEL}>
-        Amount in dollars
-        <input
-          id={`${id}-amount`}
-          className={SETTINGS_INPUT}
-          value={amount}
-          inputMode="decimal"
-          autoComplete="off"
-          {...money.attrs}
-          onChange={(event) => {
-            setAmount(event.currentTarget.value);
-          }}
-        />
-      </label>
-      <Problem id={id} field="amount" message={money.message} />
-      <p className={HINT}>
-        Budgets nest: a workflow&apos;s budget is at most the workspace&apos;s, and a run cap at
-        most the budgets it spends inside.
-      </p>
-      <Button type="submit" className="justify-self-start" disabled={save.isPending}>
-        Save budget
-      </Button>
-      <p role="status" className="m-0 empty:hidden">
-        {status}
-      </p>
-    </form>
+          </select>
+        </label>
+        {scope !== 'workspace' && (
+          <>
+            <label className={SETTINGS_LABEL}>
+              {scope === 'run' ? 'Workflow (leave empty for every workflow)' : 'Workflow'}
+              <input
+                id={`${id}-workflow`}
+                className={SETTINGS_INPUT}
+                value={workflowId}
+                list={`${id}-workflows`}
+                maxLength={512}
+                autoComplete="off"
+                {...workflow.attrs}
+                onChange={(event) => {
+                  setWorkflowId(event.currentTarget.value);
+                }}
+              />
+            </label>
+            <datalist id={`${id}-workflows`}>
+              {(workflows.data ?? []).map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </datalist>
+            <Problem id={id} field="workflow" message={workflow.message} />
+          </>
+        )}
+        <label className={SETTINGS_LABEL}>
+          Amount in dollars
+          <input
+            id={`${id}-amount`}
+            className={SETTINGS_INPUT}
+            value={amount}
+            inputMode="decimal"
+            autoComplete="off"
+            {...money.attrs}
+            onChange={(event) => {
+              setAmount(event.currentTarget.value);
+            }}
+          />
+        </label>
+        <Problem id={id} field="amount" message={money.message} />
+        <p className={HINT}>
+          Budgets nest: a workflow&apos;s budget is at most the workspace&apos;s, and a run cap at
+          most the budgets it spends inside.
+        </p>
+        <Button type="submit" className="justify-self-start" disabled={save.isPending}>
+          Save budget
+        </Button>
+        <p role="status" className="m-0 empty:hidden">
+          {status}
+        </p>
+      </form>
+    </Panel>
   );
 }
 
@@ -511,47 +533,66 @@ function Budgets({ writable }: { writable: boolean }): JSX.Element {
   const statusId = useId();
   if (budgets.data === undefined)
     return (
-      <SettingsReadState
-        query={budgets}
-        forbidden="Your role can't read AI budgets."
-        unavailable="AI budgets are unavailable in this environment."
-      />
+      <Panel titleId="ai-budgets-title" title="Budgets">
+        <SettingsReadState
+          query={budgets}
+          forbidden="Your role can't read AI budgets."
+          unavailable="AI budgets are unavailable in this environment."
+        />
+      </Panel>
     );
   const list = sortBudgets(budgets.data.budgets);
   return (
     <>
-      {budgets.isError && <SettingsReadState query={budgets} />}
-      <p className="m-0">
-        This month began <Time value={budgets.data.month_start} /> (UTC).
-      </p>
-      {list.length === 0 ? (
-        <p className="m-0">
-          No budgets yet. Until one is set, AI steps aren&apos;t held to a limit.
+      <Panel
+        titleId="ai-budgets-title"
+        title="Budgets"
+        flush
+        actions={
+          <a href={hrefFor({ name: 'ai_usage' })} className="text-sm">
+            See usage
+          </a>
+        }
+      >
+        {budgets.isError && <SettingsReadState query={budgets} />}
+        <p className={`${PANEL_PAD} m-0 border-b border-border text-sm text-fg-muted`}>
+          This month began <Time value={budgets.data.month_start} /> (UTC).
         </p>
-      ) : (
-        <ul className="m-0 grid gap-2 p-0" role="list">
-          {list.map((budget) => (
-            <BudgetCard
-              key={`${budget.scope}:${budget.workflow_id ?? ''}`}
-              budget={budget}
-              writable={writable}
-              removing={remove.isPending}
-              onRemove={(chosen) => {
-                setStatus('');
-                setRemoving(chosen);
-              }}
-            />
-          ))}
-        </ul>
-      )}
-      <p id={statusId} role="status" tabIndex={-1} className="m-0 empty:hidden">
-        {status}
-      </p>
-      {writable ? (
-        <SetBudget save={save} />
-      ) : (
-        <p className="m-0">Only admins and owners change budgets.</p>
-      )}
+        {list.length === 0 ? (
+          <p className={`${PANEL_PAD} m-0`}>
+            No budgets yet. Until one is set, AI steps aren&apos;t held to a limit.
+          </p>
+        ) : (
+          <ul className={PANEL_LIST} role="list">
+            {list.map((budget) => (
+              <BudgetCard
+                key={`${budget.scope}:${budget.workflow_id ?? ''}`}
+                budget={budget}
+                writable={writable}
+                removing={remove.isPending}
+                onRemove={(chosen) => {
+                  setStatus('');
+                  setRemoving(chosen);
+                }}
+              />
+            ))}
+          </ul>
+        )}
+        <p
+          id={statusId}
+          role="status"
+          tabIndex={-1}
+          className={`${PANEL_PAD} m-0 border-t border-border empty:hidden`}
+        >
+          {status}
+        </p>
+        {!writable && (
+          <p className={`${PANEL_PAD} m-0 border-t border-border`}>
+            Only admins and owners change budgets.
+          </p>
+        )}
+      </Panel>
+      {writable && <SetBudget save={save} />}
       <ConfirmDialog
         copy={
           removing === null
@@ -659,18 +700,15 @@ export function AiSettingsPage(props: { boot: FlagsResponse; writable: boolean }
           <p className="m-0">Only admins and owners manage gateway keys.</p>
         )}
       </section>
-      <section aria-labelledby="ai-budgets-title" className="grid min-w-0 gap-2">
-        <h2 id="ai-budgets-title" className="m-0">
-          Budgets
-        </h2>
-        {flagOn(boot, 'RELAY_AI_BUDGETS') ? (
-          <Budgets writable={writable} />
-        ) : (
+      {flagOn(boot, 'RELAY_AI_BUDGETS') ? (
+        <Budgets writable={writable} />
+      ) : (
+        <Panel titleId="ai-budgets-title" title="Budgets">
           <p className="m-0">
             Budgets are off. Enable <code>RELAY_AI_BUDGETS</code> on the api, then restart it.
           </p>
-        )}
-      </section>
+        </Panel>
+      )}
     </>
   );
 }

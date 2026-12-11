@@ -4835,6 +4835,7 @@ Part one, connections and budgets (D-1426):
 - Each connection has Test, which shows whether the stored key worked, and Turn on or Turn off. A failed call shows the api's message beside that connection and leaves the rest of the page alone. A member without the permission sees a line saying only owners and admins manage connections, and no form.
 - Budgets, with `RELAY_AI_BUDGETS` on: anyone who reads runs sees the workspace budget, each workflow budget and the run caps, with this month's spend for the workspace and workflow budgets as exact dollars. Owners and admins set one (scope, workflow for a workflow budget or an optional one for a run cap, a dollar amount up to six decimal places) and remove one after confirming. A dollar amount is turned into micro-dollars without floating point. The api's 422 `budget_not_nested` message shows in the form as it came.
 - Either half with its flag off says which flag it needs and calls nothing for that half.
+- The budgets follow the app preview (D-2489): one Budgets panel with See usage in its bar lists each budget as a row with its name, spend this month and limit, a meter of spend against the limit where spend is known, who set it and Remove; Set a budget is its own panel.
 
 ### REQ-429 Spend forecast (v2 Should, G8, size S)
 
