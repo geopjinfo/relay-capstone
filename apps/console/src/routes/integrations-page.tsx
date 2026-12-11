@@ -179,7 +179,7 @@ function IntegrationCard({
   return (
     <article
       aria-labelledby={titleId}
-      className="grid h-full grid-rows-[auto_1fr_auto] gap-3 rounded-control border border-border bg-surface p-3.5 transition-shadow hover:shadow-card"
+      className="grid h-full grid-rows-[auto_1fr_auto] gap-3 rounded-control border border-border bg-surface p-3.5 card-lift"
     >
       <div className="flex items-start gap-2.5">
         <IntegrationMark name={integration.name} size="lg" />
