@@ -16,6 +16,7 @@ import {
 import { useSessionUserId, useWorkspaceRole } from '../app/use-signed-in.js';
 import { Button } from '../components/button.js';
 import { Loading } from '../components/loading.js';
+import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
 import {
   SpendAnomalyGone,
   useAcknowledgeSpendAnomaly,
@@ -116,21 +117,31 @@ export function SpendAnomalies(): JSX.Element {
   };
 
   let body: JSX.Element;
-  if (q.isPending) body = <Loading />;
-  else if (q.isError) body = <Unavailable onRetry={() => void q.refetch()} />;
+  if (q.isPending)
+    body = (
+      <div className={PANEL_PAD}>
+        <Loading />
+      </div>
+    );
+  else if (q.isError)
+    body = (
+      <div className={PANEL_PAD}>
+        <Unavailable onRetry={() => void q.refetch()} />
+      </div>
+    );
   else if (q.data.anomalies.length === 0) {
     body = (
-      <p className="m-0 text-sm text-fg-muted">
+      <p className={`m-0 text-sm text-fg-muted ${PANEL_PAD}`}>
         No workflow or model spent far above its usual day lately.
       </p>
     );
   } else {
     body = (
-      <ul className="m-0 grid list-none gap-2 p-0 text-sm">
+      <ul className={`${PANEL_LIST} text-sm`}>
         {q.data.anomalies.map((a) => {
           const done = acknowledgedText(a, nameOf);
           return (
-            <li key={a.id} className="grid gap-1 rounded-control border border-border p-2">
+            <li key={a.id} className={`grid gap-1.5 ${PANEL_ROW}`}>
               <Sentence anomaly={a} id={`${a.id}-text`} />
               {done !== null ? (
                 <p className="m-0 text-xs text-fg-muted">{done}</p>
@@ -157,16 +168,13 @@ export function SpendAnomalies(): JSX.Element {
     );
   }
   return (
-    <section aria-labelledby="ai-anomalies-title" className="grid content-start gap-2">
-      <h2 id="ai-anomalies-title" className="m-0 text-base">
-        AI spend flags
-      </h2>
-      <p className="m-0 max-w-prose text-sm text-fg-muted">
+    <Panel titleId="ai-anomalies-title" title="AI spend flags" flush>
+      <p className={`m-0 max-w-prose border-b border-border text-sm text-fg-muted ${PANEL_PAD}`}>
         A workflow or model is flagged when a UTC day&apos;s spend, or its cost per run, sits far
         above its median over the 28 days before.
       </p>
       {/* Mounted from the start, so a screen reader announces each outcome. */}
-      <div role="status" className="m-0 grid gap-1 text-sm empty:hidden">
+      <div role="status" className={`m-0 grid gap-1 text-sm empty:hidden ${PANEL_PAD}`}>
         {[...outcomes].map(([id, text]) => (
           <p key={id} className="m-0">
             {text}
@@ -174,7 +182,7 @@ export function SpendAnomalies(): JSX.Element {
         ))}
       </div>
       {body}
-    </section>
+    </Panel>
   );
 }
 

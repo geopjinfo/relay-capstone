@@ -1,3 +1,4 @@
+import type { AiSpendForecast } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import {
   bandText,
@@ -5,6 +6,7 @@ import {
   budgetOutlookText,
   budgetsByUrgency,
   formatDay,
+  leadText,
   type ForecastBudget,
 } from '../../../src/app/ai-forecast.js';
 
@@ -67,6 +69,68 @@ describe('REQ-429: forecast wording', () => {
     expect(bandText(f)).toBe('$1.20 to $1.80');
     expect(bandText({ ...f, projected_micros: null, low_micros: null, high_micros: null })).toBe(
       null,
+    );
+  });
+});
+
+describe('REQ-418: the usage headline', () => {
+  const forecast = (
+    total: Partial<AiSpendForecast['total']>,
+    limit: string | null,
+  ): AiSpendForecast => ({
+    as_of: '2026-12-11T09:00:00.000Z',
+    month_start: '2026-12-01',
+    month_end: '2026-12-31',
+    history_days: 28,
+    total: {
+      month_to_date_micros: '255900000',
+      projected_micros: '828400000',
+      low_micros: null,
+      high_micros: null,
+      ...total,
+    },
+    workflows: [],
+    models: [],
+    budgets:
+      limit === null
+        ? []
+        : [
+            {
+              scope: 'workspace',
+              workflow_id: '',
+              limit_micros: limit,
+              spent_micros: '0',
+              status: 'within',
+              hit_on: null,
+            },
+          ],
+  });
+  const sentence = (f: AiSpendForecast): string => {
+    const l = leadText(f);
+    return `${l.verdict}${l.rest} [${l.tone}]`;
+  };
+
+  it('REQ-418: says the month is on track, heading past or over the budget, rounding the projection', () => {
+    expect(sentence(forecast({}, '900000000'))).toBe(
+      'AI spend is on track: $255.90 so far, about $828 by Dec 31, under the $900.00 budget. [ok]',
+    );
+    expect(sentence(forecast({}, '800000000'))).toBe(
+      'AI spend is heading past the budget: $255.90 so far, about $828 by Dec 31, against $800.00. [warn]',
+    );
+    expect(sentence(forecast({ month_to_date_micros: '800000000' }, '800000000'))).toBe(
+      'AI spend has reached the budget: $800.00 so far against $800.00. [over]',
+    );
+  });
+
+  it('REQ-418: with no budget or no projection yet it says only what it knows', () => {
+    expect(sentence(forecast({}, null))).toBe(
+      '$255.90 spent on AI this month, about $828 by Dec 31. [none]',
+    );
+    expect(sentence(forecast({ projected_micros: null }, null))).toBe(
+      '$255.90 spent on AI this month. [none]',
+    );
+    expect(sentence(forecast({ projected_micros: null }, '900000000'))).toBe(
+      '$255.90 spent on AI this month of the $900.00 budget. [none]',
     );
   });
 });

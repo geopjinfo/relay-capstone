@@ -9,7 +9,9 @@ import {
 } from '../app/ai-insights.js';
 import { formatMicros } from '../app/ai-request-filter.js';
 import { Button } from '../components/button.js';
+import { Kpi, KpiStrip } from '../components/kpi-strip.js';
 import { Loading } from '../components/loading.js';
+import { Panel, PANEL_LIST, PANEL_PAD, PANEL_ROW } from '../components/panel.js';
 import { useAiInsightDigests, useAiInsights } from '../hooks/use-ai-spend.js';
 
 /** A failed read is a hint gone missing: a line and a retry for that part, no alert. */
@@ -26,13 +28,13 @@ function Unavailable(props: { what: string; retry: string; onRetry: () => void }
 
 function Suggestions(props: { suggestions: AiInsights['suggestions'] }): JSX.Element {
   if (props.suggestions.length === 0)
-    return <p className="m-0 text-sm">No suggestions for last week.</p>;
+    return <p className={`m-0 text-sm ${PANEL_PAD}`}>No suggestions for last week.</p>;
   return (
-    <ul className="m-0 grid gap-1 pl-5 text-sm" aria-label="Suggestions for last week">
+    <ul className={`${PANEL_LIST} text-sm`} aria-label="Suggestions for last week">
       {props.suggestions.map((s, i) => {
         const href = suggestionHref(s);
         return (
-          <li key={`${s.kind}:${String(i)}`}>
+          <li key={`${s.kind}:${String(i)}`} className={PANEL_ROW}>
             {suggestionText(s)}
             {href === null ? null : (
               <>
@@ -49,29 +51,39 @@ function Suggestions(props: { suggestions: AiInsights['suggestions'] }): JSX.Ele
 
 function LastWeek(): JSX.Element {
   const q = useAiInsights();
-  if (q.isPending) return <Loading />;
+  if (q.isPending)
+    return (
+      <div className={PANEL_PAD}>
+        <Loading />
+      </div>
+    );
   if (q.isError)
     return (
-      <Unavailable
-        what="Last week's insights"
-        retry="Retry last week"
-        onRetry={() => void q.refetch()}
-      />
+      <div className={PANEL_PAD}>
+        <Unavailable
+          what="Last week's insights"
+          retry="Retry last week"
+          onRetry={() => void q.refetch()}
+        />
+      </div>
     );
   const i = q.data;
   return (
     <>
-      <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-2">
-        <div className="grid content-start gap-1 rounded-control border border-border bg-surface p-3">
-          <dt className="text-sm text-fg-muted">Spent {weekText(i.from, i.to)}</dt>
-          <dd className="m-0 text-2xl font-medium tabular-nums">{formatMicros(i.week_micros)}</dd>
-          <dd className="m-0 text-xs text-fg-muted">
-            {changeText(i.change_pct, i.prior_week_micros)}
-          </dd>
-        </div>
-      </dl>
-      <p className="m-0 max-w-prose text-sm">{i.summary.text}</p>
-      <Suggestions suggestions={i.suggestions} />
+      <div className={`grid gap-3 ${PANEL_PAD}`}>
+        <KpiStrip>
+          <Kpi
+            label={`Spent ${weekText(i.from, i.to)}`}
+            detail={changeText(i.change_pct, i.prior_week_micros)}
+          >
+            {formatMicros(i.week_micros)}
+          </Kpi>
+        </KpiStrip>
+        <p className="m-0 max-w-prose text-sm">{i.summary.text}</p>
+      </div>
+      <div className="border-t border-border">
+        <Suggestions suggestions={i.suggestions} />
+      </div>
     </>
   );
 }
@@ -79,24 +91,29 @@ function LastWeek(): JSX.Element {
 function PastWeeks(): JSX.Element {
   const q = useAiInsightDigests();
   let body: JSX.Element;
-  if (q.isPending) body = <Loading />;
+  if (q.isPending)
+    body = (
+      <div className={PANEL_PAD}>
+        <Loading />
+      </div>
+    );
   else if (q.isError)
     body = (
-      <Unavailable what="Past weeks" retry="Retry past weeks" onRetry={() => void q.refetch()} />
+      <div className={PANEL_PAD}>
+        <Unavailable what="Past weeks" retry="Retry past weeks" onRetry={() => void q.refetch()} />
+      </div>
     );
   else if (q.data.digests.length === 0)
     body = (
-      <p className="m-0 text-sm text-fg-muted">
+      <p className={`m-0 text-sm text-fg-muted ${PANEL_PAD}`}>
         No weekly digest yet. The first comes after a whole week, Monday to Sunday in UTC.
       </p>
     );
   else
     body = (
       <div className="overflow-x-auto">
-        <table role="table">
-          <caption className="text-left label-caps text-fg-muted">
-            Weekly digests, newest first
-          </caption>
+        <table role="table" className="w-full">
+          <caption className="visually-hidden">Weekly digests, newest first</caption>
           <thead role="rowgroup">
             <tr role="row">
               {['Week', 'Spent', 'Against the week before', 'Suggestions'].map((h) => (
@@ -128,12 +145,9 @@ function PastWeeks(): JSX.Element {
       </div>
     );
   return (
-    <section aria-labelledby="ai-past-weeks-title" className="grid content-start gap-2">
-      <h2 id="ai-past-weeks-title" className="m-0 text-base">
-        Past weeks, UTC
-      </h2>
+    <Panel titleId="ai-past-weeks-title" title="Past weeks, UTC" flush>
       {body}
-    </section>
+    </Panel>
   );
 }
 
@@ -143,14 +157,11 @@ function PastWeeks(): JSX.Element {
  */
 export function SpendInsights(): JSX.Element {
   return (
-    <>
-      <section aria-labelledby="ai-insights-title" className="grid content-start gap-2">
-        <h2 id="ai-insights-title" className="m-0 text-base">
-          Last week, UTC
-        </h2>
+    <div className="grid min-w-0 content-start gap-4">
+      <Panel titleId="ai-insights-title" title="Last week, UTC" flush>
         <LastWeek />
-      </section>
+      </Panel>
       <PastWeeks />
-    </>
+    </div>
   );
 }

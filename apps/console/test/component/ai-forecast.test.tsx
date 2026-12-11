@@ -288,7 +288,9 @@ describe('REQ-429: spend forecast panels', () => {
     const { calls } = renderSignedIn({ hash: '#/ai/usage', routes: usage() });
     const section = await screen.findByRole('region', { name: 'This month, UTC' });
     await within(section).findByText('Spent this month');
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Window' }), '7d');
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Window' })).getByRole('button', { name: '7d' }),
+    );
     await waitFor(() => {
       expect(window.location.hash).toContain('range=7d');
     });
@@ -386,5 +388,32 @@ describe('REQ-429: spend forecast panels', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole('region', { name: 'AI spend this month' })).toBeNull();
     expect(forecastCalls(calls)).toEqual([]);
+  });
+
+  it('REQ-418: the page leads with the month in one sentence and frames each part in a titled panel', async () => {
+    renderSignedIn({ hash: '#/ai/usage', routes: usage() });
+    const lead = await screen.findByText('AI spend is on track');
+    expect(lead.closest('p')).toHaveTextContent(
+      'AI spend is on track: $0.1174 so far, about $0 by Nov 30, under the $1000.00 budget.',
+    );
+    expect(screen.getByText('AI · Model calls, tokens and cost')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'This month, UTC' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Budgets and routes' })).toHaveAttribute(
+      'href',
+      '#/settings/admin/ai',
+    );
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-418: a budget already reached turns the headline into a warning', async () => {
+    const over: AiSpendForecast = {
+      ...forecast,
+      total: series('1200000000', '1500000000', null, null),
+    };
+    renderSignedIn({ hash: '#/ai/usage', routes: usage({ [FORECAST]: () => json(200, over) }) });
+    const lead = await screen.findByText('AI spend has reached the budget');
+    expect(lead.closest('p')).toHaveTextContent(
+      'AI spend has reached the budget: $1200.00 so far against $1000.00.',
+    );
   });
 });

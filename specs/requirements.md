@@ -4755,6 +4755,12 @@ Part four, the splits on the page (D-1383):
 - Once the window has spend, the `#/ai/usage` page also reads `GET /stats/ai-spend/breakdown` for the same window and shows three more tables: spend by UTC day, with every day the window touches listed oldest first and quiet days as zero, and a bar against the dearest day that is hidden from screen readers since the cost cell says it; spend by the model that answered with calls, tokens, unpriced calls, cost and share; and spend by step (node and workflow, the workflow linking to its page) with calls, cost and share.
 - A failed split read shows its own error with a retry and leaves the totals and the workflow and run tables in place. A window with no spend reads no splits. The bars are SVG, so the console's CSP needs no inline style.
 
+Part five, the app preview layout (D-2490):
+
+- The page opens with a header (an "AI" eyebrow, the "AI usage" h1 and a "Budgets and routes" link to Admin AI) and one sentence on the month from the forecast: on track, heading past the budget, or budget reached, with the projection in whole dollars; without a workspace budget or a projection it says only what it knows. The colour of the verdict repeats the words.
+- The window is a segmented group named "Window" (1h, 24h, 7d, 30d, the chosen one pressed) beside Download CSV. The window's totals sit in one joined KPI strip, each with its trend by day once the splits load.
+- Spend by day is a column chart with dollar gridlines and the dearest day marked, beside last week's insights when those are on; the day table stays for assistive tech. Every block (workflows with a cost bar, models, steps, dearest runs, this month with budget bars, spend flags, past weeks) is a titled panel. A failed split read shows its error once, in the day panel.
+
 ### REQ-422 Exact-match cache for Relay's AI calls (v2 Could, G8, size S)
 
 Depends on REQ-280 (the gateway's exact-match cache) and REQ-410. Decision D-1774. Built in three parts: the opt-in per workflow (part one), the hit rate on the AI usage page (part two), then the opt-in per route (part three).

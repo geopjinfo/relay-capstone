@@ -283,10 +283,13 @@ describe('REQ-418: AI usage page', () => {
       routes: { ...ON, [MONTH]: () => json(200, spend), [WEEK]: () => json(200, empty) },
     });
     await pageHeading('AI usage');
-    const select = await screen.findByRole('combobox', { name: 'Window' });
-    expect(select).toHaveValue('30d');
+    const picker = await screen.findByRole('group', { name: 'Window' });
+    expect(within(picker).getByRole('button', { name: '30d' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await screen.findByRole('table', { name: 'Dearest runs' });
-    await user.selectOptions(select, '7d');
+    await user.click(within(picker).getByRole('button', { name: '7d' }));
     await waitFor(() => {
       expect(window.location.hash).toBe('#/ai/usage?range=7d');
     });
@@ -300,7 +303,11 @@ describe('REQ-418: AI usage page', () => {
       hash: '#/ai/usage?range=90d',
       routes: { ...ON, [MONTH]: () => json(200, spend) },
     });
-    expect(await screen.findByRole('combobox', { name: 'Window' })).toHaveValue('30d');
+    const picker = await screen.findByRole('group', { name: 'Window' });
+    expect(within(picker).getByRole('button', { name: '30d' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await screen.findByRole('table', { name: 'Dearest runs' });
     expect(spendCalls(calls)).toEqual([MONTH.slice(4)]);
   });
