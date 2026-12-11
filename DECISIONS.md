@@ -8564,3 +8564,8 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Why:** a stream whose client stalls can spend one idle window on the failing write and another on the error event that follows before it settles, so the hold has to outlive both or the sweeper can expire it first. Strictly more than twice leaves room for the settle itself.
 - **Trade-off:** a deployment that set a grace of 30 s or less with the default idle now fails at startup until it raises the grace or lowers the idle limit. Holds on unsettled streams are kept 15 s longer by default.
 
+## D-2730 docs:check fails on a stale vetted date
+- **Date:** 2026-12-11
+- **Context:** D-2644 left the vetted check report-only until the open PRs that predate it had landed, and said to drop `vetted` from `SOFT` then. The backend audit follow-up of 2026-12-11 asks for that now; its prerequisite PRs are on main.
+- **Decision:** `summarize` in `scripts/docs-check.mjs` treats every check the same: any problem prints `FAIL` and exits non-zero. `SOFT` and the `note` status are removed rather than left as an empty set, since no other check is report-only. No doc fails against current main, so no vetted date is moved.
+- **Trade-offs:** a branch cut before a doc edit on main can now fail when compared with an old base, and a base that can't be diffed fails instead of being noted; both are fixed by using the current base, which is what ci-local passes.

@@ -252,18 +252,14 @@ export function docsCheck(root, base) {
   };
 }
 
-// Report-only until the open PRs that predate it have landed (D-2644).
-const SOFT = new Set(['vetted']);
-
-/** One status line per check plus its problems; only a problem in a check outside SOFT fails. */
+/** One status line per check plus its problems; a problem in any check fails (D-2730). */
 export function summarize(results) {
   const lines = [];
   let failed = false;
   for (const [name, problems] of Object.entries(results)) {
-    const soft = SOFT.has(name);
-    lines.push(`${problems.length === 0 ? 'pass' : soft ? 'note' : 'FAIL'}  ${name}`);
+    lines.push(`${problems.length === 0 ? 'pass' : 'FAIL'}  ${name}`);
     for (const p of problems) lines.push(`      ${p}`);
-    if (problems.length > 0 && !soft) failed = true;
+    if (problems.length > 0) failed = true;
   }
   return { lines, failed };
 }
