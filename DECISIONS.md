@@ -8014,3 +8014,9 @@ The validator runs synchronously over up to 1,000 definitions while the read hol
 - **Decision:** the run page's h1 shows the id through `middleTruncate` (the list's IdCell rule), with the whole id visually hidden beside it and in the title attribute, so the accessible name stays "Run <id>". The waterfall's Timeline column header draws an SVG axis: `timelineTicks(from, to)` picks the first step from 0.2 s up to 2 h that gives at most six gaps (whole hours past that), labels the marks in s, m or h by the step, and places them as percentages of the window; the first mark anchors left and one at the end anchors right so neither is clipped.
 - **Why:** the port re-score named these two as the run page's gaps: a 26-character id pushed the status chip onto its own line, and the bars had no scale, so 4 s and 4 min looked the same.
 - **Trade-off:** sighted users read the full id in the tooltip or the Details list, not the title. The marks sit in the header row only, with no grid lines through the rows, to keep the table light.
+
+## D-2493 Template cards take the app preview's shape
+- **Date:** 2026-12-11
+- **Decision:** the gallery header gets the preview's "Describe it instead" button, and each card becomes a thumbnail band over a body whose text is clamped to three lines, with the actions pinned to the last row. The tests-pass badge, the filters and the category groups stay.
+- **Why:** full stories and descriptions made cards up to twice as tall as their neighbours, so a row of four ragged and the gallery ran to many screens; the preview keeps cards short and even.
+- **Trade-off:** the preview's category chips and use counts are not drawn: template manifests carry no business category and the api counts no uses. The clamped text is still read in full by screen readers and shown whole in the preview drawer.

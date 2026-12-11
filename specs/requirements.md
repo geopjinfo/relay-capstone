@@ -3263,6 +3263,7 @@ Depends on REQ-341, REQ-335 and REQ-327. Decision D-1424.
 - Axe finds no violations on the gallery or the open drawer.
 - Each runnable card and the preview link to "Use this template" (REQ-343). Showcases lead the gallery (REQ-507).
 - Cards answer a hovering pointer (D-2277): a card lifts 2 px and its edge darkens; touch keeps it still and cut motion keeps only the edge change. Picking a trigger or step filter cross-fades the grid in once (opacity only); typing in the search box filters in place. The preview sheet slides in from its edge on the spring and fades out in place; cut motion only fades.
+- The app preview layout (D-2493): the page header carries a "Describe it instead" button to `#/describe`; each card is a thumbnail band on the dot grid over a body with the name, the description or story clamped to three lines (the whole text stays in the page and in the preview), the step count and trigger in mono, the tests-pass line as a green note, and Preview and Use this template on the card's last row, so rows of cards line up.
 
 ### REQ-343 Use-template wizard (v2 Must, G7d, size M)
 
