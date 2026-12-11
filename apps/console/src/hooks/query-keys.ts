@@ -72,6 +72,7 @@ export const queryKeys = {
       filters.trigger ?? null,
       filters.createdFrom ?? null,
       filters.retrying ?? false,
+      filters.minDurationMs ?? null,
     ] as const,
   olderRuns: (workflowId: string | null, from: string | null, filters = '') =>
     ['runs', 'older', workflowId, from, filters] as const,

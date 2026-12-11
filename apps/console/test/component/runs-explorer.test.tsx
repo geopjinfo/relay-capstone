@@ -206,6 +206,8 @@ describe('runs list v2', () => {
       'Created',
       'Duration',
       'Trigger',
+      // Production rows say how far each run got (REQ-227, D-2360).
+      'Steps',
     ]);
     expect(screen.getByRole('heading', { level: 2, name: 'Matching runs' })).toBeInTheDocument();
     expect(screen.getByText('2 shown')).toBeInTheDocument();
