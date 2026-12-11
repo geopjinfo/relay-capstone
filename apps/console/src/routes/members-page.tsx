@@ -144,7 +144,7 @@ export function MembersPage(): JSX.Element {
               <tr>
                 <th scope="col">Person</th>
                 <th scope="col">Role</th>
-                <th scope="col">Change role</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
