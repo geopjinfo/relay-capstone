@@ -213,6 +213,7 @@ export function AddonsPanel(props: {
               <textarea
                 id={describeId}
                 rows={3}
+                className="w-full rounded-control border p-2 text-sm"
                 maxLength={offer.prompt_max}
                 value={description}
                 onChange={(e) => {
@@ -249,6 +250,7 @@ export function AddonsPanel(props: {
               <textarea
                 id={promptId}
                 rows={3}
+                className="w-full rounded-control border p-2 text-sm"
                 maxLength={offer.prompt_max}
                 value={prompt}
                 onChange={(e) => {
