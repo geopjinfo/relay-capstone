@@ -41,6 +41,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- The console's icon import check (REQ-304) and script animation check (REQ-356) pass on Windows: they compare forward-slash paths on every OS, scan the same 463 files, and fail if `components/icons.ts` or `src/motion` isn't found and skipped.
 - The worker's log redaction list now matches the api's (REQ-021, D-2620): http node headers in a logged definition and a visitor's model key are redacted in worker logs too, and a test keeps the two lists equal.
 - One actor name and one session-workspace helper for api routes (REQ-790, D-2621): prompt, approval policy and retry policy versions now name the demo token `demo-token` like Git links, bindings and templates, and the seven copied `sessionWorkspace` and six `authorOf` helpers are one definition each, guarded by a test.
 - The Simple view runs list no longer shows run ids or workflow ids (REQ-359, D-2660): each row links "Open run", with the id kept for screen readers, and the Simple view browser check now catches a shortened id.

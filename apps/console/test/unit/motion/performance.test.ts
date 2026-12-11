@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // ADR-0005 rule 3: only compositor-friendly properties move (plus grid-template-rows for a
@@ -43,10 +43,11 @@ interface Source {
   text: string;
 }
 
+// readdirSync gives backslashes on Windows; the checks below match forward-slash paths.
 function files(ext: RegExp): Source[] {
   return readdirSync(SRC, { recursive: true, encoding: 'utf8' })
     .filter((f) => ext.test(f))
-    .map((f) => ({ path: f, text: readFileSync(join(SRC, f), 'utf8') }));
+    .map((f) => ({ path: f.split(sep).join('/'), text: readFileSync(join(SRC, f), 'utf8') }));
 }
 
 /** Splits at `sep` where it isn't inside brackets or parentheses. */
@@ -167,14 +168,20 @@ describe('motion performance (REQ-356)', () => {
 
   it('REQ-356: scripts animate only through src/motion, never by a style or element.animate', () => {
     const bad: string[] = [];
+    const skipped: string[] = [];
     for (const { path, text } of sources) {
-      if (path.startsWith('motion/')) continue;
+      if (path.startsWith('motion/')) {
+        skipped.push(path);
+        continue;
+      }
       if (/\.animate\(/.test(text)) bad.push(`${path}: element.animate`);
       if (/\.style\.(transition|animation)\w*\s*=/.test(text))
         bad.push(`${path}: style.transition`);
       if (/\b(transition|animation)(Property|Name)?\s*:\s*['"`]/.test(text))
         bad.push(`${path}: inline transition or animation`);
     }
+    // src/motion must be found and skipped, so a path mismatch can't quietly flag or miss it.
+    expect(skipped).toContain('motion/animate.ts');
     expect(bad).toEqual([]);
   });
 

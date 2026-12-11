@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
@@ -20,11 +20,12 @@ import { STATUS_ICONS, StatusChip } from '../../src/components/status-chip.js';
 const repoDir = process.cwd().replace(/\/apps\/console$/, '');
 const consoleDir = join(repoDir, 'apps/console');
 
+// Paths use forward slashes on every OS, so the skip rule below matches on Windows too.
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return sourceFiles(path);
-    return /\.tsx?$/.test(name) ? [path] : [];
+    return /\.tsx?$/.test(name) ? [path.split(sep).join('/')] : [];
   });
 }
 
@@ -37,10 +38,16 @@ describe('icon system (REQ-304)', () => {
       /icons|heroicons|phosphor|tabler|feather|fontawesome|remixicon|lucide/.test(d),
     );
     expect(iconSets).toEqual(['lucide-react']);
+    const skipped: string[] = [];
     for (const file of sourceFiles(join(consoleDir, 'src'))) {
-      if (file.endsWith('/components/icons.ts')) continue;
+      if (file.endsWith('/components/icons.ts')) {
+        skipped.push(file);
+        continue;
+      }
       expect(readFileSync(file, 'utf8'), file).not.toMatch(/['"]lucide-react/);
     }
+    // icons.ts itself must be found and skipped, or a path mismatch would scan it and fail late.
+    expect(skipped).toHaveLength(1);
   });
 
   it('REQ-304: icons draw at stroke 1.5 and are hidden from assistive tech', () => {
