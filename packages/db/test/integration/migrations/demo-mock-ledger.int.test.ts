@@ -41,8 +41,9 @@ it('REQ-574: a ledger the old controller made keeps its rows across 0209 and 021
     INSERT INTO demo_mock.github_calls (idempotency_key, method, path, request_hash, status, body, sample)
       VALUES ('run_old:4', 'POST', '/repos/o/r/pulls', 'h', 201, '{"number": 813}', 'Rollback approved')`);
   const applied = await migrate({ databaseUrl: old.url });
-  expect(applied.slice(0, 2)).toEqual([
+  expect(applied.slice(0, 3)).toEqual([
     '0209_demo_mock_ledger_role',
+    '0210_api_key_tenant_fixed',
     '0211_demo_mock_ledger_prune',
   ]);
 
