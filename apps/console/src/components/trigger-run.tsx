@@ -68,6 +68,7 @@ export function TriggerRun(props: { workflow: Workflow }): JSX.Element {
         if (unsafe && raw === null) {
           // Only the rounded object is left: filling it would change what the sample holds.
           setSkipped(sample);
+          setSource('');
           return;
         }
         // The text as received keeps integers past 2^53 exact; parse and stringify would round them.

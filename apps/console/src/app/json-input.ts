@@ -54,24 +54,31 @@ export function parseJsonObject(text: string): JsonInput {
 const SPACE = /\s/;
 const BARE_END = /[\s,:\]}]/;
 
-/** The index just past the JSON value that starts at `start` (after whitespace), in valid JSON. */
+/** The index just past the JSON value that starts at `start` (after whitespace); -1 if cut short. */
 function skipValue(t: string, start: number): number {
   let i = start;
-  while (SPACE.test(t.charAt(i))) i++;
+  while (i < t.length && SPACE.test(t.charAt(i))) i++;
   const c = t.charAt(i);
   if (c === '"') {
     i++;
-    while (t.charAt(i) !== '"') i += t.charAt(i) === '\\' ? 2 : 1;
-    return i + 1;
+    while (i < t.length && t.charAt(i) !== '"') i += t.charAt(i) === '\\' ? 2 : 1;
+    return i < t.length ? i + 1 : -1;
   }
   if (c === '{' || c === '[') {
     const close = c === '{' ? '}' : ']';
     i++;
-    for (;;) {
-      while (SPACE.test(t.charAt(i)) || t.charAt(i) === ',' || t.charAt(i) === ':') i++;
+    while (i < t.length) {
+      while (
+        i < t.length &&
+        (SPACE.test(t.charAt(i)) || t.charAt(i) === ',' || t.charAt(i) === ':')
+      )
+        i++;
       if (t.charAt(i) === close) return i + 1;
+      if (i >= t.length) return -1;
       i = skipValue(t, i);
+      if (i < 0) return -1;
     }
+    return -1;
   }
   while (i < t.length && !BARE_END.test(t.charAt(i))) i++;
   return i;
@@ -79,25 +86,34 @@ function skipValue(t: string, start: number): number {
 
 /**
  * The source text of a top-level member's value in a JSON object's text, untouched by
- * JSON.parse (REQ-251). Null when the text isn't an object or has no such member. The text must
- * already have parsed, so only its shape is walked here.
+ * JSON.parse (REQ-251). Null when the text isn't valid JSON, isn't an object or has no such
+ * member. A repeated name gives its last value, as JSON.parse does.
  */
 export function rawMember(text: string, name: string): string | null {
+  try {
+    JSON.parse(text);
+  } catch {
+    return null;
+  }
   let i = 0;
   while (SPACE.test(text.charAt(i))) i++;
   if (text.charAt(i) !== '{') return null;
   i++;
-  for (;;) {
-    while (SPACE.test(text.charAt(i)) || text.charAt(i) === ',') i++;
-    if (text.charAt(i) !== '"') return null;
+  let found: string | null = null;
+  while (i < text.length) {
+    while (i < text.length && (SPACE.test(text.charAt(i)) || text.charAt(i) === ',')) i++;
+    if (text.charAt(i) !== '"') return found;
     const end = skipValue(text, i);
+    if (end < 0) return null;
     const key: unknown = JSON.parse(text.slice(i, end));
     i = end;
-    while (SPACE.test(text.charAt(i)) || text.charAt(i) === ':') i++;
+    while (i < text.length && (SPACE.test(text.charAt(i)) || text.charAt(i) === ':')) i++;
     const valueEnd = skipValue(text, i);
-    if (key === name) return text.slice(i, valueEnd);
+    if (valueEnd < 0) return null;
+    if (key === name) found = text.slice(i, valueEnd);
     i = valueEnd;
   }
+  return found;
 }
 
 /** True when the parsed value holds an integer JSON.parse could not keep exactly. */
