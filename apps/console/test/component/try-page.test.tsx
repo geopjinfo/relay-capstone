@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -105,6 +105,59 @@ describe('#/try (hosted trial)', () => {
     expect(
       calls.every((c: Recorded) => c.path.startsWith('/demo/') || c.path === '/chaos/demo/stats'),
     ).toBe(true);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('REQ-486: the page is framed in panels, with an empty run list and numbered step rows', async () => {
+    const user = userEvent.setup();
+    let runs: DemoRunList['runs'] = [];
+    const { container } = renderTry(
+      {
+        'GET /demo/workflows': () => json(200, WORKFLOWS),
+        'POST /demo/runs': () => {
+          runs = [
+            {
+              run_id: 'run_t2',
+              workflow_id: EXPENSE,
+              status: 'running',
+              created_at: '2026-12-08T00:00:00.000Z',
+              finished_at: null,
+            },
+          ];
+          return json(202, { run_id: 'run_t2', status: 'queued' });
+        },
+        'GET /demo/runs': () => json(200, { runs } satisfies DemoRunList),
+        'GET /demo/runs/run_t2': () =>
+          json(
+            200,
+            runOf(EXPENSE, {
+              run_id: 'run_t2',
+              steps: [
+                stepOf({ step_seq: 1, node_id: 'is_large', type: 'condition' }),
+                stepOf({
+                  step_seq: 2,
+                  node_id: 'finance_gate',
+                  type: 'approval',
+                  status: 'running',
+                }),
+              ],
+            }),
+          ),
+      },
+      { stored: true },
+    );
+    expect(await screen.findByText('Showcase · Demo instance')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Start a run' })).toBeInTheDocument();
+    const yours = screen.getByRole('region', { name: 'Your runs' });
+    expect(await within(yours).findByRole('region', { name: 'No runs yet' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Start Expense approval' }));
+    const panel = await screen.findByRole('region', { name: 'Run run_t2' });
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent('Expense approval');
+    const rows = within(panel).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/^1\.is_large.*Succeeded/),
+      expect.stringMatching(/^2\.finance_gate.*Running/),
+    ]);
     expect(await axeViolations(container)).toEqual([]);
   });
 

@@ -4,6 +4,7 @@ import { ApiError, type ApiClient } from '../../api/api-fetch.js';
 import type { ChaosStats } from '../../api/demo-endpoints.js';
 import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
+import { Panel } from '../../components/panel.js';
 import { useEmailOutage, useKillWorker } from './use-trial.js';
 
 type Counter = 'kills' | 'executed' | 'replayed' | 'duplicates';
@@ -79,21 +80,21 @@ export function ChaosCounters(props: { stats: ChaosStats }): JSX.Element {
   // A deployment with no kill switch shows what the mock services did, without the crash test.
   if (props.stats.kill_available === false)
     return (
-      <section aria-labelledby={headingId} className="flex flex-col gap-2">
-        <h2 id={headingId}>What the mock services did</h2>
-        <p>
+      <Panel titleId={headingId} title="What the mock services did">
+        <p className="m-0 text-sm text-fg-muted">
           Relay sends each side effect with a key made of the run and the step. A repeat of the same
           call, after a retry or a recovery, is answered from the mock services&apos; record instead
           of acting twice.
         </p>
         <CounterTiles stats={props.stats} counters={COUNTERS.filter((c) => c.key !== 'kills')} />
-        <p>Side effects carried out twice should stay at 0, for every visitor.</p>
-      </section>
+        <p className="m-0 text-sm">
+          Side effects carried out twice should stay at 0, for every visitor.
+        </p>
+      </Panel>
     );
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-2">
-      <h2 id={headingId}>Crash test</h2>
-      <p>
+    <Panel titleId={headingId} title="Crash test">
+      <p className="m-0 text-sm text-fg-muted">
         Start Slow order fulfillment, then press Kill worker while it sends an email or creates the
         shipment. Relay sends each of those with a key made of the run and the step. When a worker
         dies mid-call, the other worker takes the run over about 10 seconds later and sends the same
@@ -102,8 +103,10 @@ export function ChaosCounters(props: { stats: ChaosStats }): JSX.Element {
       </p>
       <CounterTiles stats={props.stats} counters={COUNTERS} />
       <WorkerTiles stats={props.stats} />
-      <p>Side effects carried out twice should stay at 0, for every visitor, however many kills.</p>
-    </section>
+      <p className="m-0 text-sm">
+        Side effects carried out twice should stay at 0, for every visitor, however many kills.
+      </p>
+    </Panel>
   );
 }
 
@@ -123,7 +126,7 @@ function CounterTiles(props: {
   counters: readonly { key: Counter; label: string }[];
 }): JSX.Element {
   return (
-    <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2">
+    <dl className="m-0 grid grid-cols-2 gap-2">
       {props.counters.map((c) => (
         <CounterTile
           key={c.key}
@@ -190,7 +193,7 @@ export function KillWorker(props: {
       <div>
         {/* aria-disabled while a press is in flight, so focus stays on the button. */}
         <Button
-          variant="secondary"
+          variant="destructive"
           disabled={!props.running}
           aria-disabled={kill.isPending}
           aria-describedby={props.running ? undefined : noteId}
@@ -234,9 +237,8 @@ export function EmailOutage(props: { client: ApiClient; downUntil: string | null
       ? 'Email went down less than a minute ago. Try again in a minute.'
       : null;
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-2">
-      <h2 id={headingId}>Email outage</h2>
-      <p>
+    <Panel titleId={headingId} title="Email outage">
+      <p className="m-0 text-sm text-fg-muted">
         Take email down, then start a run that emails a customer. The email step fails, almost
         always without sending anything, while the steps before it, a refund say, still go through.
         Once email is back, recover the run: what already succeeded is carried, not sent again, and
@@ -260,6 +262,6 @@ export function EmailOutage(props: { client: ApiClient; downUntil: string | null
           : (tooSoon ?? '')}
       </p>
       {outage.isError && tooSoon === null && <ErrorBanner error={outage.error} />}
-    </section>
+    </Panel>
   );
 }
