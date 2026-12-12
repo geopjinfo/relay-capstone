@@ -1,5 +1,6 @@
 import { type JSX, type ReactNode } from 'react';
 import type { EvalRun } from '@relay/contract';
+import { ApiError } from '../api/api-fetch.js';
 import { STATUS_ICONS } from '../components/status-chip.js';
 import { ICON } from '../components/icons.js';
 
@@ -65,17 +66,41 @@ export function RunState(props: { state: EvalRun['state'] }): JSX.Element {
 
 export const OUTCOME_LABEL = { pass: 'Pass', fail: 'Fail', error: 'Error' } as const;
 
+/** The api lists at most this many runs of a suite, newest first (`RUNS_LISTED` in the api). */
+export const RUNS_LISTED = 100;
+
+/**
+ * The error banner's "Try again" for a failed read, unless the api refused it with a 4xx that
+ * asking again can't change (408 and 429 can).
+ */
+export function retryUnlessRefused(error: unknown, retry: () => void): { onRetry?: () => void } {
+  const status = error instanceof ApiError ? error.status : null;
+  const refused =
+    status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429;
+  return refused ? {} : { onRetry: retry };
+}
+
+/** A row and its cells as a labelled card on a narrow screen, as the AI usage page's tables. */
+export const CARD_ROW =
+  'max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2';
+export const CARD_CELL =
+  'max-md:flex max-md:gap-2 max-md:border-0 max-md:py-0.5 max-md:before:w-24 ' +
+  'max-md:before:shrink-0 max-md:before:text-fg-muted max-md:before:content-[attr(data-label)]';
+
+/** With `cards`, each row is a card below `md`; its rows use CARD_ROW and cells CARD_CELL. */
 export function Table(props: {
   caption: string;
   headers: readonly string[];
   children: ReactNode;
+  cards?: boolean;
 }): JSX.Element {
+  const cards = props.cards === true;
   return (
     <div className="min-w-0 overflow-x-auto">
-      <table role="table" className="w-full">
+      <table role="table" className={cards ? 'w-full max-md:block' : 'w-full'}>
         {/* The panel's title says it on screen; the caption names the table for assistive tech. */}
         <caption className="visually-hidden">{props.caption}</caption>
-        <thead role="rowgroup">
+        <thead role="rowgroup" className={cards ? 'max-md:sr-only' : undefined}>
           <tr role="row">
             {props.headers.map((h) => (
               <th key={h} role="columnheader" scope="col">
@@ -84,7 +109,12 @@ export function Table(props: {
             ))}
           </tr>
         </thead>
-        <tbody role="rowgroup">{props.children}</tbody>
+        <tbody
+          role="rowgroup"
+          className={cards ? 'max-md:grid max-md:gap-2 max-md:p-3' : undefined}
+        >
+          {props.children}
+        </tbody>
       </table>
     </div>
   );
