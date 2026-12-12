@@ -2002,6 +2002,7 @@ Depends on REQ-364. Decision D-1755.
 - "Got it" hides that screen's tip for good in this browser (`relay.hints.<screen>`) and puts focus on the page heading. Another tab follows. A blocked or full storage hides it for this page only.
 - Help has "Show tips again", which brings every tip back and says so through the polite announcer.
 - If another tab dismisses a tip while focus is inside it, focus goes to the page heading, not the page body. A viewer gets no builder tip, since it is about moving steps (D-1814).
+- Both focus moves, on Got it and on another tab's dismissal, are tested on each screen with a tip: Workflows, Runs, Approvals and the builder (#732).
 - The tips pass the REQ-307 voice check, say only what the screen does, and a token tab never shows one.
 
 ### REQ-366 Teaching empty states (v2 Must, G7f, size S)
