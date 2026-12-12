@@ -129,7 +129,8 @@ export function SavedViews(props: {
           onDragLeave={(e) => {
             if (drag === null) return;
             const to = e.relatedTarget;
-            if (to instanceof Node && e.currentTarget.contains(to)) return;
+            // Safari sends null while moving between child elements, so null is not "left".
+            if (!(to instanceof Node) || e.currentTarget.contains(to)) return;
             setDrag({ name: drag.name, over: null });
           }}
           // The 4 px gap between rows belongs to the list: the line stays on the last row
