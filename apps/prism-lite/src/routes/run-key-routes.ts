@@ -15,6 +15,7 @@ const ClientStatus = z.object({
 // Only the SQLSTATE: the database's message could name the key's hash.
 const SqlState = z.object({ code: z.string().regex(/^[0-9A-Z]{5}$/) });
 
+// No response schema yet: the wire schema is in @relay/contract, which Prism-lite does not import (D-2962).
 /** Mints a workspace's run key (REQ-416), under the same admin token as connections. */
 export function runKeyRoutes(app: PrismFastify, token: string, service: RunKeyAdmin): void {
   const expected = digest(`Bearer ${token}`);

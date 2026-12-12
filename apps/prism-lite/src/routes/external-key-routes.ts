@@ -11,6 +11,7 @@ const ClientStatus = z.object({
 // Only a SQLSTATE: a database error's detail or message can quote the row, hash included.
 const SqlState = z.object({ code: z.string().regex(/^[0-9A-Z]{5}$/) });
 const error = (code: string, message: string) => ({ error: { code, message } });
+// No response schema yet: the wire schemas are in @relay/contract, which Prism-lite does not import (D-2962).
 const send = (reply: FastifyReply, out: KeyReply) => reply.code(out.status).send(out.body);
 
 /**

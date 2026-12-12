@@ -18,6 +18,7 @@ import type { RouteTester } from './services/route-test.js';
 import type { WorkspaceRoutes } from './services/workspace-routes.js';
 import { chatRoutes, type PrismFastify } from './routes/chat-routes.js';
 import { consoleRoutes } from './routes/console-routes.js';
+import { zodSerializerCompiler } from './routes/zod-serializer.js';
 
 /** Fastify's default, stated so the 413 rule is visible here. */
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -67,6 +68,8 @@ const SHELL_MESSAGES: Readonly<Partial<Record<number, string>>> = {
 /** The HTTP shell: one route, one error shape (REQ-122), no state of its own. */
 export function buildApp(deps: AppDeps): PrismFastify {
   const app = fastify({ loggerInstance: deps.logger, bodyLimit: BODY_LIMIT_BYTES });
+  // Routes declare only 2xx response schemas, so error envelopes keep the default serializer.
+  app.setSerializerCompiler(zodSerializerCompiler);
   app.setErrorHandler((err: FastifyError, req, reply) => {
     // Fastify's own 4xx (bad JSON, too large, wrong content type) keep their status.
     const status = err.statusCode !== undefined && err.statusCode < 500 ? err.statusCode : 500;
