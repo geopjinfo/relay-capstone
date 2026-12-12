@@ -38,12 +38,10 @@ export function opsRoutes(controller: OpsController): RouteRegistrar {
 /**
  * Behind the Bearer check: flag values describe the deployment, so they stay off the public
  * `/health` and `/ready` (REQ-201). Only production's schema has `step_ceiling`, so the graded
- * document stays v1's (REQ-085, D-2940).
+ * document stays v1's (REQ-085, D-2940). The schema follows the controller's own profile, so the
+ * document and the body can't disagree (D-2952).
  */
-export function opsFlagsRoutes(
-  controller: OpsController,
-  opts: { readonly production: boolean },
-): RouteRegistrar {
+export function opsFlagsRoutes(controller: OpsController): RouteRegistrar {
   return (app) => {
     app.get(
       '/ops/flags',
@@ -54,7 +52,7 @@ export function opsFlagsRoutes(
             "This api process's RELAY_PROFILE and every feature flag it reads, with each value " +
             'and whether it came from the env or the profile default.',
           response: {
-            200: opts.production ? ProductionFlagsResponse : GradedFlagsResponse,
+            200: controller.production ? ProductionFlagsResponse : GradedFlagsResponse,
             401: ErrorBody,
             500: ErrorBody,
             503: ErrorBody,

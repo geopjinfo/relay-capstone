@@ -1,5 +1,5 @@
 import type { WorkflowDefinition } from '@relay/contract';
-import { done, fail, freeId, type EditResult, type NodeDef } from './edits.js';
+import { done, fail, freeId, linksOf, type EditResult, type NodeDef } from './edits.js';
 
 /**
  * AND/OR groups of conditions (REQ-320, D-2942). A group is stored as nothing but its chain of
@@ -22,10 +22,7 @@ const isCond = (n: NodeDef | undefined): n is NodeDef => n?.type === 'condition'
 // How many ways into a step: the entry and every link that points at it.
 function waysIn(definition: WorkflowDefinition, id: string): number {
   let count = definition.entry === id ? 1 : 0;
-  for (const n of definition.nodes) {
-    const ports = n.type === 'condition' ? [n.on_true, n.on_false] : [n.next];
-    count += ports.filter((t) => t === id).length;
-  }
+  for (const n of definition.nodes) count += linksOf(n).filter((l) => l.target === id).length;
   return count;
 }
 
@@ -48,7 +45,8 @@ export function conditionGroupOf(definition: WorkflowDefinition, id: string): Co
   const ids = [id];
   // Back to the head: the one step that points here, when it links with the same join.
   for (let at = start; ;) {
-    const prev = definition.nodes.find((n) => n.on_true === at.id || n.on_false === at.id);
+    // Only ports the step's type has: any node may carry a stale on_true the engine never runs.
+    const prev = definition.nodes.find((n) => linksOf(n).some((l) => l.target === at.id));
     const j = prev === undefined || seen.has(prev.id) ? null : linkJoin(definition, prev, at);
     if (prev === undefined || j === null || (join !== null && j !== join)) break;
     join = j;
