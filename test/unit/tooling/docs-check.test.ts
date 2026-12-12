@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,6 +68,43 @@ describe('docs:check on this repo', () => {
     expect(readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8')).not.toContain(
       'docs-check',
     );
+  });
+
+  it('REQ-577: run as node from its own path, a dead link fails it on every OS, Windows included', () => {
+    const root = tree({
+      'README.md': '# R\n\nSee [gone](gone.md).\n',
+      'specs/requirements.md': '# Requirements\n',
+      'docs/traceability.md': '# Traceability\n',
+    });
+    const g = (...args: string[]) =>
+      execFileSync('git', [
+        '-C',
+        root,
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.invalid',
+        ...args,
+      ]);
+    g('init', '-q');
+    g('add', 'README.md', 'specs/requirements.md', 'docs/traceability.md');
+    g('commit', '-q', '-m', 'docs');
+    const run = spawnSync(
+      process.execPath,
+      [join(repo, 'scripts/docs-check.mjs'), '--base', 'HEAD'],
+      { cwd: root, encoding: 'utf8' },
+    );
+    expect(run.stdout).toContain('FAIL  links');
+    expect(run.stdout).toContain('README.md:3: gone.md does not exist');
+    expect(run.status).toBe(1);
+  });
+
+  it('REQ-577: no script builds its main-guard URL by hand, which never matches a Windows path', () => {
+    const scripts = readdirSync(join(repo, 'scripts')).filter((f) => /\.[cm]?[jt]s$/.test(f));
+    const handBuilt = scripts.filter((f) =>
+      readFileSync(join(repo, 'scripts', f), 'utf8').includes('`file://${process.argv[1]}`'),
+    );
+    expect(handBuilt).toEqual([]);
   });
 });
 

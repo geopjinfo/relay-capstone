@@ -3,6 +3,7 @@
 // `manual`: those are docs or drills, proved by the evidence the row names, not by a test.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /** Must Have ids from the spec headings, minus the ones traceability marks manual. */
 export function mustHaveIds(spec, traceability) {
@@ -46,7 +47,7 @@ const testFiles = (roots) => {
   return out;
 };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const must = mustHaveIds(
     readFileSync('specs/requirements.md', 'utf8'),
     readFileSync('docs/traceability.md', 'utf8'),

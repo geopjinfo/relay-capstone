@@ -6,6 +6,7 @@
 // prints which pages differ from a checkout of the wiki, so the output is read before it's posted.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /** README H2 sections per wiki page, in order; the first heading is the page's own. */
 export const README_PAGES = {
@@ -251,7 +252,7 @@ export function diffWiki(pages, wikiDir) {
   return { changed, extra };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const arg = (name) => {
     const i = process.argv.indexOf(name);
     return i > 0 ? process.argv[i + 1] : undefined;

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export const PIN_FILE = 'test/graded-test-ids.txt';
 
@@ -35,7 +36,7 @@ export function pinnedIds(root = process.cwd()) {
     .filter((l) => l !== '' && !l.startsWith('#'));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const current = currentGradedIds();
   if (process.argv.includes('--write')) {
     const all = [...new Set([...pinnedIds(), ...current])].sort();
