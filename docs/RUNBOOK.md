@@ -634,7 +634,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS requests_workspace_created ON prism.requ
 RESET lock_timeout;
 ```
 
-Resume the normal Prism migration command. Migration 0016 verifies that the index is valid and matches the expected definition. A database that already ran the original combined 0014 can reuse its index.
+Resume the normal Prism migration command. Migration 0016 verifies that the index is valid and matches the expected definition.
 
 ### Live simulations
 
