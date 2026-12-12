@@ -320,16 +320,20 @@ describe('provider connection audit (REQ-424 part two)', () => {
       { action: 'ai_connection_tested', target_id: CONNECTION.id, summary: { ok: true } },
       { action: 'ai_connection_tested', target_id: CONNECTION.id, summary: { ok: false } },
     ]);
-    // A lost answer may still have probed the provider, so it is logged like a lost change.
-    const unknown = lines.filter((l) => l.includes('ai connection change outcome unknown')).length;
+    // A lost answer may still have probed the provider, but it changed nothing to reconcile (#1345).
+    const changes = lines.filter((l) => l.includes('ai connection change outcome unknown')).length;
+    const tests = lines.filter((l) => l.includes('ai connection test outcome unknown')).length;
     gw.reply = (_req, res) => {
       json(res, 502, {});
     };
     expect((await probe(admin)).statusCode).toBe(500);
     expect((await probe(editor)).statusCode).toBe(403);
     expect(await rows()).toHaveLength(before + 2);
-    const lost = lines.filter((l) => l.includes('ai connection change outcome unknown'));
-    expect(lost).toHaveLength(unknown + 1);
+    const lost = lines.filter((l) => l.includes('ai connection test outcome unknown'));
+    expect(lost).toHaveLength(tests + 1);
     expect(lost.at(-1)).toContain(CONNECTION.id);
+    expect(lines.filter((l) => l.includes('ai connection change outcome unknown'))).toHaveLength(
+      changes,
+    );
   });
 });
