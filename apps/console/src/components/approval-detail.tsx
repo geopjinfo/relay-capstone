@@ -33,10 +33,18 @@ function decidedBy(approval: Approval): string {
   return parts.length === 0 ? who : `${who} (${parts.join(', ')})`;
 }
 
+// A condition step's output is `{ result: boolean }`; "Result: Yes" said nothing to reviewers (#786).
+const CONDITION_OUTPUT = { type: 'object', properties: { result: { title: 'Condition met' } } };
+
 /** Fields in the Simple view, the escaped JSON in the Developer view; both are text only. */
-function Context(props: { value: unknown; label: string; simple: boolean }): JSX.Element {
+function Context(props: {
+  value: unknown;
+  label: string;
+  simple: boolean;
+  schema?: unknown;
+}): JSX.Element {
   return props.simple ? (
-    <FieldsView value={props.value} label={props.label} />
+    <FieldsView value={props.value} schema={props.schema} label={props.label} />
   ) : (
     <JsonView value={props.value} label={props.label} />
   );
@@ -66,7 +74,7 @@ function ApprovalContext(props: { approval: Approval }): JSX.Element {
           <p className="m-0 flex flex-wrap items-center gap-2 text-sm">
             <span className="label-caps text-fg-muted">What came in</span>
             <span className="ml-auto flex items-center gap-2">
-              <span className={TERM}>Run is</span> <StatusChip status={run.data.status} />
+              <span className={TERM}>Run is</span> <StatusChip status={run.data.status} labelled />
             </span>
           </p>
           <Context value={run.data.input} label="Trigger input" simple={simple} />
@@ -85,6 +93,7 @@ function ApprovalContext(props: { approval: Approval }): JSX.Element {
               </p>
               <Context
                 simple={simple}
+                {...(previous.data.type === 'condition' ? { schema: CONDITION_OUTPUT } : {})}
                 value={previous.data.output}
                 label={`Output of step ${String(previous.data.step_seq)}, ${previous.data.node_id}`}
               />

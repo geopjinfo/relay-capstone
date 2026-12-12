@@ -3,10 +3,11 @@ import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
 import { onlineManager } from '@tanstack/react-query';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { WorkflowDefinition, type CatalogNode, type ValidateResponse } from '@relay/contract';
+import { toggleView } from '../../src/app/view.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
@@ -578,6 +579,45 @@ describe('builder checks and publish', () => {
       `POST /workflows/${WF}/publish`,
     ]);
     expect(ids(writes[0])).not.toContain('notify_support');
+  });
+
+  it('REQ-359: the Simple view keeps the publish diff behind Technical details, and the toast says what publishing changed', async () => {
+    const { canvas, user, validations } = await openBuilder(() => json(200, CLEAN), {
+      [`PUT /workflows/${WF}`]: (call) =>
+        json(200, { ...workflow, status: 'draft', definition: bodyOf(call) }),
+      [`POST /workflows/${WF}/publish`]: () => json(200, { ...workflow, status: 'published' }),
+    });
+    act(() => {
+      if (toggleView() !== 'simple') toggleView();
+    });
+    try {
+      await deleteStep(user, canvas);
+      await waitFor(() => {
+        expect(validations()).toHaveLength(2);
+      });
+      await user.click(screen.getByRole('button', { name: 'Publish…' }));
+      const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+      const diff = within(dialog).getByRole('table', {
+        name: /Changes since the saved definition/,
+        hidden: true,
+      });
+      expect(diff).not.toBeVisible();
+      const more = within(dialog).getByText('Technical details', { exact: false });
+      expect(more.tagName).toBe('SUMMARY');
+      await user.click(more);
+      expect(diff).toBeVisible();
+      await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+      });
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Published. New runs from triggers and hooks use this version; runs already started keep the one they began with.',
+      );
+    } finally {
+      act(() => {
+        if (toggleView() !== 'developer') toggleView();
+      });
+    }
   });
 
   it('REQ-323: without server checks publish still goes ahead, and an unchanged draft only publishes', async () => {

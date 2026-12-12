@@ -4,6 +4,7 @@ import type { StepIdempotency } from '@relay/contract/idempotency';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { JsonDiff } from '../components/json-diff.js';
+import { TechnicalDetails } from '../components/technical-details.js';
 import { limitsEnforced, useBootFlags } from '../hooks/use-profile.js';
 import { useVersionAction } from '../hooks/use-workflow-console.js';
 import { Narration } from '../narrator/narration.js';
@@ -188,14 +189,17 @@ export function PublishDialog(props: {
             : 'No changes since the saved definition.'}
         </p>
       ) : (
-        <div className="max-h-48 overflow-auto">
-          <JsonDiff
-            rows={changes}
-            caption={`Changes since the saved definition (${String(changes.length)})`}
-            beforeLabel="Saved"
-            afterLabel="This edit"
-          />
-        </div>
+        // The diff names raw paths such as nodes.is_large.params; the Simple view tucks it away (#786).
+        <TechnicalDetails about="changes since the saved definition">
+          <div className="max-h-48 overflow-auto">
+            <JsonDiff
+              rows={changes}
+              caption={`Changes since the saved definition (${String(changes.length)})`}
+              beforeLabel="Saved"
+              afterLabel="This edit"
+            />
+          </div>
+        </TechnicalDetails>
       )}
       {props.badges !== undefined && (
         <IdempotencySummary
