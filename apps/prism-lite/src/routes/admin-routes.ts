@@ -47,7 +47,8 @@ const UsageReport = z.strictObject({
   from: z.string(),
   to: z.string(),
   group_by: z.enum(['key', 'model', 'provider']),
-  groups: z.array(UsageSums.extend({ group: z.string().nullable() })),
+  // USAGE_GROUP_LIMIT in the request repository; routes don't import repositories.
+  groups: z.array(UsageSums.extend({ group: z.string().nullable() })).max(500),
   totals: UsageSums,
   truncated: z.boolean(),
 });

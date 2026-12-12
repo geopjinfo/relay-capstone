@@ -52,6 +52,23 @@ describe('run key response schema (#430, D-2963)', () => {
     }
   });
 
+  it('REQ-416: an extra field named after the key logs its path only, never the field name', async () => {
+    const { lines, logger } = capture();
+    const withExtra = { ...good, [RUN_LEAK]: 1 };
+    const { app, run } = mint(withExtra, logger);
+    try {
+      const reply = await run();
+      expect(reply.statusCode).toBe(500);
+      expect(reply.json()).toEqual(internal);
+      const out = lines.join('\n');
+      expect(out).toContain(':unrecognized_keys');
+      expect(out).not.toContain(RUN_LEAK);
+      expect(reply.body).not.toContain(RUN_LEAK);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('REQ-416: a valid mint goes out unchanged', async () => {
     const { app, run } = mint(good);
     try {
@@ -258,7 +275,9 @@ describe('admin log, capture and usage response schemas (#430, D-2963)', () => {
       expect(reply.statusCode).toBe(500);
       expect(reply.json()).toMatchObject(internal);
       expect(reply.body).not.toContain(LEAK);
-      expect(lines.join('\n')).not.toContain(LEAK);
+      const out = lines.join('\n');
+      expect(out).toContain('messages.0:unrecognized_keys');
+      expect(out).not.toContain(LEAK);
     } finally {
       await bad.close();
     }
