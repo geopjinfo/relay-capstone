@@ -321,12 +321,22 @@ describe('schedules (REQ-233)', () => {
 
   it('REQ-233: publish refuses a cron that never fires, first or on update, paused or not', async () => {
     const never = '0 0 30 2 *';
+    const state = async (id: string) =>
+      (
+        await sql<{ status: string; published_version: number | null; versions: string }>`
+          SELECT w.status, w.published_version,
+                 (SELECT count(*) FROM workflow_versions v WHERE v.workflow_id = w.id) AS versions
+            FROM workflows w WHERE w.id = ${id}`.execute(prod.db)
+      ).rows[0];
     const refused = async (id: string): Promise<void> => {
+      const before = await state(id);
       const res = await send(prod, 'POST', `/workflows/${id}/publish`);
       expect(res.statusCode, res.body).toBe(422);
       const body = ErrorBody.parse(JSON.parse(res.body));
       expect(body.error.code).toBe('invalid_cron');
       expect(body.error.details?.find((d) => d.path === 'trigger.cron')?.code).toBe('invalid_cron');
+      // The publish rolled back: no new version, and the workflow's status is what it was.
+      expect(await state(id)).toEqual(before);
     };
     const bad = await send(prod, 'POST', '/workflows', def('wf_s_never', { cron: never }));
     expect(bad.statusCode).toBe(201);
