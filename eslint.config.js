@@ -81,6 +81,7 @@ const MOTION_DIRECT = ban(
 const CONTRACT_BROWSER_ENTRIES = [
   'browser-zod',
   'check-before-send',
+  'eval-suite-save',
   'event-stream',
   'feature-flags',
   'idempotency',

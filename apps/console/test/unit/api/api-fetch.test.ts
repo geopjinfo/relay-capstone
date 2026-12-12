@@ -79,6 +79,21 @@ describe('apiFetch', () => {
     });
   });
 
+  it('REQ-283: keeps the contract error details of a 422, and has none when the body has none', async () => {
+    const detail = { code: 'invalid_eval_case', path: 'cases.0.expected.category', message: 'x' };
+    const { client } = setup({
+      'POST /ai/eval-suites/triage': () =>
+        json(422, {
+          error: { code: 'invalid_eval_case', message: 'bad case', details: [detail, { path: 1 }] },
+        }),
+      'POST /ai/eval-suites/other': () => apiError(422, 'invalid_body', 'bad body'),
+    });
+    const withDetails = await failure(client.request('/ai/eval-suites/triage', { method: 'POST' }));
+    expect(withDetails.details).toEqual([detail]);
+    const without = await failure(client.request('/ai/eval-suites/other', { method: 'POST' }));
+    expect(without.details).toEqual([]);
+  });
+
   it('REQ-037: a 5xx without a contract body gets a generic message, never the raw body', async () => {
     const { client } = setup({
       'GET /runs': () => new Response('<html>stack trace secret</html>', { status: 502 }),

@@ -28,6 +28,11 @@
       "types": "./dist/undo-handler.d.ts",
       "default": "./dist/undo-handler.js"
     },
+    "./eval-suite-save": {
+      "@relay/source": "./src/eval-suite-save.ts",
+      "types": "./dist/eval-suite-save.d.ts",
+      "default": "./dist/eval-suite-save.js"
+    },
     "./event-stream": {
       "@relay/source": "./src/event-stream.ts",
       "types": "./dist/event-stream.d.ts",

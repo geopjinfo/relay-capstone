@@ -5,6 +5,7 @@ import type {
   EvalSchedule,
   EvalSuite,
   EvalSuiteList,
+  EvalSuiteSave,
   EvalRunList,
 } from '@relay/contract';
 import { useEffect, useRef } from 'react';
@@ -19,6 +20,7 @@ import {
   getEvalSuite,
   listEvalRuns,
   listEvalSuites,
+  saveEvalSuite,
   startEvalRun,
 } from '../api/eval-suites.js';
 import { focusRefetch, LIST_POLL_MS, pollInterval } from './polling.js';
@@ -151,4 +153,21 @@ export function useEvalRunActions(suite: string) {
     },
   });
   return { start, cancel };
+}
+
+/** Saves a suite's next version (D-2976); the list, the suite and the audit log read again. */
+export function useSaveEvalSuite() {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (save: { name: string; body: EvalSuiteSave }) =>
+      saveEvalSuite(client, save.name, save.body),
+    onSuccess: async (saved) => {
+      cache.setQueryData(queryKeys.evalSuite(saved.name), saved);
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: queryKeys.evalSuites(), exact: true }),
+        cache.invalidateQueries({ queryKey: queryKeys.audit() }),
+      ]);
+    },
+  });
 }
