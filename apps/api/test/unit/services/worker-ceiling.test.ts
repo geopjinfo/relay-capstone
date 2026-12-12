@@ -7,7 +7,7 @@ import {
   effectiveStepCeiling,
   lowestWorkerCeiling,
   parseCeilingFeature,
-} from '../../../src/services/worker-ceiling.js';
+} from '../../../src/services/worker-ceiling-service.js';
 
 describe('worker step ceiling (REQ-373)', () => {
   it('REQ-373: parses the ceiling a worker advertises and nothing else', () => {

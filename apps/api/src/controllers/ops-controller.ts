@@ -9,7 +9,7 @@ import type { Logger } from '../observability/logger.js';
 import type { ClientErrorService } from '../services/client-error-service.js';
 import type { HealthService } from '../services/health-service.js';
 import type { ReadinessService } from '../services/readiness-service.js';
-import { effectiveStepCeiling, lowestWorkerCeiling } from '../services/worker-ceiling.js';
+import { effectiveStepCeiling, lowestWorkerCeiling } from '../services/worker-ceiling-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 export interface OpsController {
