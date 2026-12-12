@@ -20,9 +20,14 @@ const flow = (
 const rowsOf = (
   definition: WorkflowDefinition,
   limitsEnforced = false,
+  stepCeiling?: number,
 ): Record<string, string | undefined> => {
   const { unmount } = render(
-    <PublishEstimate definition={definition} limitsEnforced={limitsEnforced} />,
+    <PublishEstimate
+      definition={definition}
+      limitsEnforced={limitsEnforced}
+      {...(stepCeiling === undefined ? {} : { stepCeiling })}
+    />,
   );
   const region = screen.getByRole('region', { name: 'The most one run can take' });
   const rows = Object.fromEntries(
@@ -97,6 +102,23 @@ describe('publish estimate panel (REQ-373)', () => {
     );
     expect(both['Delays']).toBe('2 min, plus some set when the run starts.');
     expect(both['Steps']).toBe('Up to 2 (the cap is 10).');
+  });
+
+  it("REQ-373: a server step ceiling below the workflow's cap is the cap shown, naming both", () => {
+    const definition = flow([{ id: 'a', type: 'ai', params: {}, next: 'a' }], {
+      max_steps: 5000,
+      timeout_seconds: 300,
+    });
+    const rows = rowsOf(definition, false, 1000);
+    expect(rows['Steps']).toBe(
+      'Up to 1,000, the step cap: a loop can repeat until the run stops there.',
+    );
+    expect(rows['Caps']).toBe(
+      "1,000 steps (the server's ceiling; the workflow sets 5,000). Recorded, not enforced yet: 5 min to finish.",
+    );
+    const under = rowsOf(flow([{ id: 'a', type: 'notify', params: {}, next: null }]), false, 1000);
+    expect(under['Steps']).toBe('Up to 1 (the cap is 10).');
+    expect(under['Caps']).toBe('10 steps.');
   });
 });
 

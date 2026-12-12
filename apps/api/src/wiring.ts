@@ -853,10 +853,10 @@ export const DEFAULT_EVENT_STREAM: EventStreamTuning = {
   recheckMs: 60_000,
 };
 
-function gradedDefaults(): FlagsResponse {
+function gradedDefaults(stepCeiling: number): FlagsResponse {
   const res = resolveProfile({}, 'api');
   if (!res.ok) throw new Error('the empty env must resolve to the graded defaults');
-  return { profile: res.profile, flags: [...res.flags] };
+  return { profile: res.profile, flags: [...res.flags], step_ceiling: stepCeiling };
 }
 
 /**
@@ -1220,7 +1220,7 @@ export function wireApi(w: Wiring): WiredApi {
     ping: () => pingDatabase(w.db),
     timeoutMs: READY_PING_TIMEOUT_MS,
   });
-  const flags = w.flags ?? gradedDefaults();
+  const flags = w.flags ?? gradedDefaults(w.stepCeiling ?? DEFAULT_STEP_CEILING);
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const connectionsOn = flagOn(flags.flags, 'RELAY_CONNECTIONS');
   const secretBindingsOn = secretBindingsEnabled(flags.profile, flags.flags);

@@ -41,6 +41,7 @@ describe('publish estimate (REQ-373)', () => {
       steps: 4,
       loops: false,
       overCap: false,
+      cap: 10,
       aiSteps: 1,
       aiCalls: 2,
       approvals: 1,
@@ -181,6 +182,26 @@ describe('publish estimate (REQ-373)', () => {
     expect(formatSpan(0.49)).toBe('under 1 s');
     expect(formatSpan(0.5)).toBe('1 s');
     expect(formatSpan(Number.POSITIVE_INFINITY)).toBe('too long to show');
+  });
+
+  it("REQ-373: the server's step ceiling caps the estimate when it is below the workflow's own cap", () => {
+    const chain = flow(
+      [
+        { id: 'a', type: 'notify', params: {}, next: 'b' },
+        { id: 'b', type: 'notify', params: {}, next: 'c' },
+        { id: 'c', type: 'notify', params: {}, next: null },
+      ],
+      { max_steps: 10 },
+    );
+    expect(estimatePublish(chain, undefined, 2)).toMatchObject({ steps: 2, overCap: true, cap: 2 });
+    expect(estimatePublish(chain, undefined, 50)).toMatchObject({
+      steps: 3,
+      overCap: false,
+      cap: 10,
+    });
+    expect(estimatePublish(chain)).toMatchObject({ steps: 3, cap: 10 });
+    const loop = flow([{ id: 'again', type: 'ai', params: {}, next: 'again' }], { max_steps: 70 });
+    expect(estimatePublish(loop, undefined, 40)).toMatchObject({ steps: 40, loops: true, cap: 40 });
   });
 });
 

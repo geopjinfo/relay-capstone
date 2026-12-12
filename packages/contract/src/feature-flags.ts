@@ -23,6 +23,11 @@ export type ResolvedFlag = z.infer<typeof ResolvedFlag>;
 export const FlagsResponse = z.strictObject({
   profile: z.enum(RELAY_PROFILES),
   flags: z.array(ResolvedFlag),
+  /**
+   * ENGINE_MAX_STEPS_CEILING: the engine stops a run here whatever its own max_steps (REQ-373).
+   * Optional so a console still boots against an api that predates it (D-2923).
+   */
+  step_ceiling: z.optional(z.int().check(z.minimum(1))),
 });
 export type FlagsResponse = z.infer<typeof FlagsResponse>;
 
