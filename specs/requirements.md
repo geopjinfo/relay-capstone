@@ -5199,6 +5199,11 @@ Part three, the console page (D-1674):
 - Confusion counts fade in largest first, so a good run's diagonal reads first; zero cells and reduced motion show at once.
 - In the app preview's layout (D-2491): the suites, the open suite and the open run are titled panels; the suite's panel carries its Run button, and the run's its state chip and Cancel. The run's numbers sit in a KPI strip with a pass-rate bar, case outcomes are chips, and each confusion cell is tinted by its share of the row (four steps, at most 30%, so the text keeps its contrast), the diagonal in the accent and the misses in red.
 - Saving and editing suites stays in the api for now.
+- Follow-ups (#630, D-2936):
+  - A suite's run list that holds the api's full 100 says only the newest 100 are shown.
+  - Below the `md` width the suite, run and case tables show each row as a card, every value labelled with its column. A confusion matrix stays a table.
+  - The run's state line is said through the console's one polite live region (REQ-253a), its first state too, and is no live region of its own.
+  - A suite, run list or run read refused with a 4xx other than 408 or 429 shows the api's error without "Try again"; other failures keep it.
 
 ### REQ-500 Evals page (v2 Should, G12, size M)
 

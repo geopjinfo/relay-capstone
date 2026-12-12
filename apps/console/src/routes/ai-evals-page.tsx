@@ -16,7 +16,17 @@ import {
   useEvalSuites,
 } from '../hooks/use-evals.js';
 import { evalSuitesEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
-import { count, evalsHref, RunState, runTarget, Table } from './ai-evals-parts.js';
+import {
+  CARD_CELL,
+  CARD_ROW,
+  count,
+  evalsHref,
+  retryUnlessRefused,
+  RunState,
+  RUNS_LISTED,
+  runTarget,
+  Table,
+} from './ai-evals-parts.js';
 import { RunPanel } from './ai-eval-run.js';
 
 /** `#/ai/evals?suite=&run=`: which suite and run are open, as text so a stale one just shows 404. */
@@ -30,7 +40,12 @@ function SuiteList(props: { selected: string | undefined }): JSX.Element {
   let body: JSX.Element;
   if (suites.isPending) body = <Loading />;
   else if (suites.isError)
-    body = <ErrorBanner error={suites.error} onRetry={() => void suites.refetch()} />;
+    body = (
+      <ErrorBanner
+        error={suites.error}
+        {...retryUnlessRefused(suites.error, () => void suites.refetch())}
+      />
+    );
   else if (suites.data.suites.length === 0) {
     body = (
       <EmptyState title="No eval suites yet">
@@ -66,10 +81,14 @@ function SuiteTable(props: {
   selected: string | undefined;
 }): JSX.Element {
   return (
-    <Table caption="Eval suites" headers={['Suite', 'Version', 'Model', 'Cases', 'Saved']}>
+    <Table caption="Eval suites" headers={['Suite', 'Version', 'Model', 'Cases', 'Saved']} cards>
       {props.suites.map((s) => (
-        <tr role="row" key={s.name} className={props.selected === s.name ? 'bg-subtle' : undefined}>
-          <td role="cell" className="font-mono text-xs">
+        <tr
+          role="row"
+          key={s.name}
+          className={`${CARD_ROW}${props.selected === s.name ? ' bg-subtle' : ''}`}
+        >
+          <td role="cell" data-label="Suite" className={`${CARD_CELL} font-mono text-xs`}>
             <a
               href={evalsHref(s.name)}
               aria-current={props.selected === s.name ? 'true' : undefined}
@@ -77,14 +96,16 @@ function SuiteTable(props: {
               {s.name}
             </a>
           </td>
-          <td role="cell" className="tabular-nums">
+          <td role="cell" data-label="Version" className={`${CARD_CELL} tabular-nums`}>
             {s.version}
           </td>
-          <td role="cell">{s.model ?? 'default'}</td>
-          <td role="cell" className="tabular-nums">
+          <td role="cell" data-label="Model" className={CARD_CELL}>
+            {s.model ?? 'default'}
+          </td>
+          <td role="cell" data-label="Cases" className={`${CARD_CELL} tabular-nums`}>
             {count(s.case_count)}
           </td>
-          <td role="cell">
+          <td role="cell" data-label="Saved" className={CARD_CELL}>
             <Time value={s.created_at} />
           </td>
         </tr>
@@ -157,7 +178,10 @@ function SuitePanel(props: {
         )}
         {suite.isError && (
           <div className={PANEL_PAD}>
-            <ErrorBanner error={suite.error} onRetry={() => void suite.refetch()} />
+            <ErrorBanner
+              error={suite.error}
+              {...retryUnlessRefused(suite.error, () => void suite.refetch())}
+            />
           </div>
         )}
         {suite.data !== undefined && (
@@ -182,7 +206,10 @@ function SuitePanel(props: {
         )}
         {!suite.isError && runs.isError && (
           <div className={PANEL_PAD}>
-            <ErrorBanner error={runs.error} onRetry={() => void runs.refetch()} />
+            <ErrorBanner
+              error={runs.error}
+              {...retryUnlessRefused(runs.error, () => void runs.refetch())}
+            />
           </div>
         )}
         {!suite.isError &&
@@ -196,14 +223,15 @@ function SuitePanel(props: {
               <Table
                 caption="Runs, newest first"
                 headers={['Run', 'Version', 'Model', 'State', 'Started']}
+                cards
               >
                 {runs.data.runs.map((r) => (
                   <tr
                     role="row"
                     key={r.id}
-                    className={props.run === r.id ? 'bg-subtle' : undefined}
+                    className={`${CARD_ROW}${props.run === r.id ? ' bg-subtle' : ''}`}
                   >
-                    <td role="cell" className="font-mono text-xs">
+                    <td role="cell" data-label="Run" className={`${CARD_CELL} font-mono text-xs`}>
                       <a
                         href={evalsHref(props.name, r.id)}
                         aria-current={props.run === r.id ? 'true' : undefined}
@@ -211,14 +239,16 @@ function SuitePanel(props: {
                         {r.id}
                       </a>
                     </td>
-                    <td role="cell" className="tabular-nums">
+                    <td role="cell" data-label="Version" className={`${CARD_CELL} tabular-nums`}>
                       {r.suite_version}
                     </td>
-                    <td role="cell">{runTarget(r, 'default')}</td>
-                    <td role="cell">
+                    <td role="cell" data-label="Model" className={CARD_CELL}>
+                      {runTarget(r, 'default')}
+                    </td>
+                    <td role="cell" data-label="State" className={CARD_CELL}>
                       <RunState state={r.state} />
                     </td>
-                    <td role="cell">
+                    <td role="cell" data-label="Started" className={CARD_CELL}>
                       <Time value={r.created_at} />
                       {r.scheduled_for !== null && (
                         <span className="text-fg-muted"> by schedule</span>
@@ -227,6 +257,11 @@ function SuitePanel(props: {
                   </tr>
                 ))}
               </Table>
+              {runs.data.runs.length >= RUNS_LISTED && (
+                <p className={`m-0 border-t border-border text-sm text-fg-muted ${PANEL_PAD}`}>
+                  Showing the newest {count(RUNS_LISTED)} runs. Older runs aren’t listed.
+                </p>
+              )}
             </div>
           ))}
       </Panel>

@@ -132,6 +132,14 @@ const ON: Record<string, Responder> = {
 const evalCalls = (calls: Recorded[]) =>
   calls.map((c) => `${c.method} ${c.path}`).filter((p) => p.includes('/ai/eval'));
 const mainNav = () => screen.getByRole('navigation', { name: 'Main' });
+/** On the page itself, not in the live region that repeats the run's state line. */
+const SHOWN = { ignore: 'script, style, [aria-live]' };
+/** The console's one polite live region (REQ-253a). */
+const live = () => {
+  const region = document.querySelector('p[aria-live="polite"][aria-atomic="true"]');
+  if (!(region instanceof HTMLElement)) throw new Error('no live region');
+  return region;
+};
 
 describe('REQ-283: AI evals page', () => {
   it('REQ-283: a token tab gets no nav link and the page asks for a session, calling nothing', async () => {
@@ -419,7 +427,7 @@ describe('REQ-283: AI evals page', () => {
       '$0.00125',
     );
     expect(screen.getByText('Latency p50 / p95').closest('div')).toHaveTextContent('120 / 300 ms');
-    expect(screen.getByText('Finished: 3 of 3 cases done.')).toBeInTheDocument();
+    expect(screen.getByText('Finished: 3 of 3 cases done.', SHOWN)).toBeInTheDocument();
     const matrix = screen.getByRole('table', {
       name: 'Confusion for category: expected by row, answered by column',
     });
@@ -517,7 +525,7 @@ describe('REQ-283: AI evals page', () => {
         },
       },
     });
-    expect(await screen.findByText('Running: 3 of 3 cases done.')).toBeInTheDocument();
+    expect(await screen.findByText('Running: 3 of 3 cases done.', SHOWN)).toBeInTheDocument();
     await waitFor(
       () => {
         expect(reads).toBeGreaterThanOrEqual(2);
@@ -526,7 +534,7 @@ describe('REQ-283: AI evals page', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Cancel run' }));
     await waitFor(() => {
-      expect(screen.getByText('Cancelled: 3 of 3 cases done.')).toBeInTheDocument();
+      expect(screen.getByText('Cancelled: 3 of 3 cases done.', SHOWN)).toBeInTheDocument();
     });
     expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument();
     expect(evalCalls(calls)).toContain(`POST /ai/eval-runs/${RUN_ID}/cancel`);
@@ -593,6 +601,178 @@ describe('REQ-283: AI evals page', () => {
     );
     expect(screen.queryByRole('table', { name: 'Cases' })).not.toBeInTheDocument();
   });
+
+  it('REQ-283: an unknown run id shows the 404 and offers no Try again', async () => {
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${NEW_ID}`,
+      routes: {
+        ...ON,
+        [`GET /ai/eval-runs/${NEW_ID}`]: () =>
+          apiError(404, 'eval_run_not_found', 'No eval run has that id'),
+      },
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('eval_run_not_found');
+    expect(within(alert).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the suites', 'GET /ai/eval-suites', 403, false],
+    ['the suite', 'GET /ai/eval-suites/triage', 404, false],
+    ['its runs', 'GET /ai/eval-runs?suite=triage', 403, false],
+    ['the suite', 'GET /ai/eval-suites/triage', 429, true],
+    ['its runs', 'GET /ai/eval-runs?suite=triage', 503, true],
+  ])(
+    'REQ-283: reading %s (%s) answered %i offers Try again: %s',
+    async (_name, route, status, retry) => {
+      renderSignedIn({
+        hash: '#/ai/evals?suite=triage',
+        routes: { ...ON, [route]: () => apiError(status, 'some_code', 'Refused') },
+      });
+      const alert = await screen.findByRole('alert', undefined, { timeout: 5_000 });
+      expect(alert).toHaveTextContent(`some_code (HTTP ${String(status)})`);
+      expect(within(alert).queryAllByRole('button', { name: 'Try again' })).toHaveLength(
+        retry ? 1 : 0,
+      );
+    },
+    15_000,
+  );
+
+  it('REQ-283: an Error outcome shows its code, and a failed run its error line', async () => {
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        [`GET /ai/eval-runs/${RUN_ID}`]: () =>
+          json(
+            200,
+            detail({
+              state: 'failed',
+              error: { code: 'eval_model_not_allowed', message: 'That model is not allowed' },
+              results: [
+                {
+                  case_id: 'slow',
+                  outcome: 'error',
+                  output: null,
+                  mismatched: [],
+                  error_code: 'upstream_timeout',
+                  model: 'luna',
+                  prompt_tokens: 0,
+                  completion_tokens: 0,
+                  cost_micros: null,
+                  latency_ms: null,
+                },
+              ],
+            }),
+          ),
+      },
+    });
+    const cases = await screen.findByRole('table', { name: 'Cases' });
+    const row = within(cases).getAllByRole('row')[1];
+    expect(row).toHaveTextContent('slowErrorupstream_timeoutluna0unpriced');
+    expect(row?.querySelector('[data-status="failed"]')).toHaveTextContent('Error');
+    expect(
+      screen.getByText(
+        'Failed: 3 of 3 cases done. That model is not allowed (eval_model_not_allowed).',
+        SHOWN,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-283: a run with unpriced cases says the cost leaves them out', async () => {
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        [`GET /ai/eval-runs/${RUN_ID}`]: () =>
+          json(200, detail({ summary: { ...detail().summary, unpriced: 2 } })),
+      },
+    });
+    expect(
+      await screen.findByText('2 cases had no price for their model, so the cost leaves them out.'),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-283: eval calls ride the session cookie and send no authorization header', async () => {
+    const { calls } = renderSignedIn({ hash: `#/ai/evals?suite=triage&run=${RUN_ID}`, routes: ON });
+    await screen.findByRole('table', { name: 'Cases' });
+    const evals = calls.filter((c) => c.path.includes('/ai/eval'));
+    expect(evals.length).toBeGreaterThanOrEqual(4);
+    for (const call of evals) expect(call.headers.get('authorization')).toBeNull();
+  });
+
+  it('REQ-283: a full run list says older runs are not listed', async () => {
+    const full = Array.from({ length: 100 }, (_, i) =>
+      run({ id: `evr_${String(i).padStart(8, '0')}-2222-3333-4444-555555555555` }),
+    );
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: { ...ON, 'GET /ai/eval-runs?suite=triage': () => json(200, { runs: full }) },
+    });
+    expect(
+      await screen.findByText('Showing the newest 100 runs. Older runs aren’t listed.'),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-283: a short run list has no full-list note', async () => {
+    renderSignedIn({ hash: '#/ai/evals?suite=triage', routes: ON });
+    await screen.findByRole('table', { name: 'Runs, newest first' });
+    expect(screen.queryByText(/Showing the newest/)).not.toBeInTheDocument();
+  });
+
+  it('REQ-283: the suite, run and case tables turn into labelled cards on a narrow screen', async () => {
+    renderSignedIn({ hash: `#/ai/evals?suite=triage&run=${RUN_ID}`, routes: ON });
+    const cases = await screen.findByRole('table', { name: 'Cases' });
+    const tables = [
+      screen.getByRole('table', { name: 'Eval suites' }),
+      await screen.findByRole('table', { name: 'Runs, newest first' }),
+      cases,
+    ];
+    for (const table of tables) {
+      expect(table).toHaveClass('max-md:block');
+      const headers = within(table)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent);
+      for (const row of within(table).getAllByRole('row').slice(1)) {
+        expect(row).toHaveClass('max-md:block');
+        expect(
+          within(row)
+            .getAllByRole('cell')
+            .map((c) => c.getAttribute('data-label')),
+        ).toEqual(headers);
+      }
+    }
+    // A matrix reads only as a grid, so it keeps its table on any width.
+    expect(
+      screen.getByRole('table', {
+        name: 'Confusion for category: expected by row, answered by column',
+      }),
+    ).not.toHaveClass('max-md:block');
+  });
+
+  it('REQ-283: the run state is said through the page’s lasting live region, from the first', async () => {
+    let state: EvalRun['state'] = 'running';
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        [`GET /ai/eval-runs/${RUN_ID}`]: () =>
+          json(200, detail({ state, finished_at: state === 'running' ? null : AT })),
+      },
+    });
+    await waitFor(() => {
+      expect(live()).toHaveTextContent('Running: 3 of 3 cases done.');
+    });
+    // The line in the panel is no live region of its own, or the reader would hear it twice.
+    expect(screen.getByText('Running: 3 of 3 cases done.', SHOWN)).not.toHaveAttribute('role');
+    state = 'succeeded';
+    await waitFor(
+      () => {
+        expect(live()).toHaveTextContent('Finished: 3 of 3 cases done.');
+      },
+      { timeout: 8_000 },
+    );
+  }, 15_000);
 
   it('REQ-283: the page passes axe with a run open', async () => {
     renderSignedIn({ hash: `#/ai/evals?suite=triage&run=${RUN_ID}`, routes: ON });

@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import type {
   EvalCaseChange,
   EvalRunComparison,
@@ -6,6 +6,7 @@ import type {
   EvalRunSummary,
 } from '@relay/contract';
 import { formatMicros } from '../app/ai-request-filter.js';
+import { useAnnounce } from '../app/announcer.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Kpi, KpiStrip } from '../components/kpi-strip.js';
@@ -13,11 +14,14 @@ import { Loading } from '../components/loading.js';
 import { Panel, PANEL_PAD } from '../components/panel.js';
 import { useEvalCompare, useEvalRun, useEvalRunActions, useEvalRuns } from '../hooks/use-evals.js';
 import {
+  CARD_CELL,
+  CARD_ROW,
   count,
   evalsHref,
   OUTCOME_LABEL,
   PassBar,
   percent,
+  retryUnlessRefused,
   RunState,
   runTarget,
   STATE_LABEL,
@@ -101,13 +105,14 @@ function Results(props: { run: EvalRunDetail }): JSX.Element {
     <Table
       caption="Cases"
       headers={['Case', 'Outcome', 'Wrong fields', 'Error', 'Model', 'Tokens', 'Cost', 'Latency']}
+      cards
     >
       {props.run.results.map((r) => (
-        <tr role="row" key={r.case_id}>
-          <td role="cell" className="font-mono text-xs">
+        <tr role="row" key={r.case_id} className={CARD_ROW}>
+          <td role="cell" data-label="Case" className={`${CARD_CELL} font-mono text-xs`}>
             {r.case_id}
           </td>
-          <td role="cell">
+          <td role="cell" data-label="Outcome" className={CARD_CELL}>
             <span
               className="status-badge inline-flex items-center"
               data-status={r.outcome === 'pass' ? 'succeeded' : 'failed'}
@@ -116,20 +121,22 @@ function Results(props: { run: EvalRunDetail }): JSX.Element {
               {OUTCOME_LABEL[r.outcome]}
             </span>
           </td>
-          <td role="cell" className="font-mono text-xs">
+          <td role="cell" data-label="Wrong fields" className={`${CARD_CELL} font-mono text-xs`}>
             {r.mismatched.join(', ')}
           </td>
-          <td role="cell" className="font-mono text-xs">
+          <td role="cell" data-label="Error" className={`${CARD_CELL} font-mono text-xs`}>
             {r.error_code ?? ''}
           </td>
-          <td role="cell">{r.model ?? ''}</td>
-          <td role="cell" className="tabular-nums">
+          <td role="cell" data-label="Model" className={CARD_CELL}>
+            {r.model ?? ''}
+          </td>
+          <td role="cell" data-label="Tokens" className={`${CARD_CELL} tabular-nums`}>
             {count(r.prompt_tokens + r.completion_tokens)}
           </td>
-          <td role="cell" className="tabular-nums">
+          <td role="cell" data-label="Cost" className={`${CARD_CELL} tabular-nums`}>
             {r.cost_micros === null ? 'unpriced' : formatMicros(r.cost_micros)}
           </td>
-          <td role="cell" className="tabular-nums">
+          <td role="cell" data-label="Latency" className={`${CARD_CELL} tabular-nums`}>
             {r.latency_ms === null ? '' : `${count(r.latency_ms)} ms`}
           </td>
         </tr>
@@ -279,11 +286,29 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
   );
 }
 
+/** The run's state line, shown in the panel and said through the console's live region. */
+function stateLine(run: EvalRunDetail): string {
+  const { done, total } = run.summary;
+  const error = run.error === null ? '' : ` ${run.error.message} (${run.error.code}).`;
+  return `${STATE_LABEL[run.state]}: ${count(done)} of ${count(total)} cases done.${error}`;
+}
+
 export function RunPanel(props: { suite: string; id: string }): JSX.Element {
   const run = useEvalRun(props.id);
   const { cancel } = useEvalRunActions(props.suite);
+  const announce = useAnnounce();
+  const line = run.data?.suite === props.suite ? stateLine(run.data) : undefined;
+  // The console's lasting region, not a role=status line that mounts with the panel and so
+  // never says the first state.
+  useEffect(() => {
+    if (line !== undefined) announce('eval-run', line);
+  }, [announce, line]);
   if (run.isPending) return <Loading />;
-  if (run.isError) return <ErrorBanner error={run.error} onRetry={() => void run.refetch()} />;
+  if (run.isError) {
+    return (
+      <ErrorBanner error={run.error} {...retryUnlessRefused(run.error, () => void run.refetch())} />
+    );
+  }
   const { data } = run;
   if (data.suite !== props.suite) {
     return (
@@ -318,10 +343,7 @@ export function RunPanel(props: { suite: string; id: string }): JSX.Element {
       }
     >
       <div className={`grid gap-3 ${PANEL_PAD}`}>
-        <p className="m-0 text-sm" role="status">
-          {STATE_LABEL[data.state]}: {count(summary.done)} of {count(summary.total)} cases done.
-          {data.error !== null && ` ${data.error.message} (${data.error.code}).`}
-        </p>
+        <p className="m-0 text-sm">{line}</p>
         {cancel.isError && <ErrorBanner error={cancel.error} />}
         <KpiStrip>
           <Kpi label="Pass rate" spark={<PassBar rate={summary.pass_rate} />}>

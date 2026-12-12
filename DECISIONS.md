@@ -8888,3 +8888,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** the Runs bar's Created and Sort selects take `field-sizing: content` (Tailwind's `field-sizing-content`), so each is as wide as the option it shows. The option text and the other filter bars stay as they are.
 - **Why:** it fixes the gap without shortening product copy, which would be a wording call, or fixing a width that a longer option would clip.
 - **Trade-off:** picking a longer option widens the select and moves Search along the row. A browser without `field-sizing` keeps the old width-of-the-longest-option look; nothing breaks there.
+
+## D-2936 Evals page follow-ups: the shared live region, cards opt in, and no retry on a refusing 4xx (REQ-283, #630)
+- **Date:** 2026-12-12
+- **Context:** #630, from the review of the evals page (D-1674). The run's `role="status"` line mounted with the run panel, so its first state was never said; the tables had no narrow-screen layout; and every failed read offered "Try again", even a 404 that can't change.
+- **Decision:** the run panel says its state line through the console's one polite live region (`useAnnounce`, REQ-253a) whenever the line changes, first state included, and the line itself is no longer a live region. The shared evals `Table` takes `cards` to turn its rows into labelled cards below `md`, as the AI usage page does; the suite, run and case tables use it, and the confusion matrix and the compare table don't. The suite, run list and run reads pass "Try again" only when the error isn't a 4xx other than 408 or 429.
+- **Why:** the shell's region is mounted before any page, so nothing is lost on mount, and its per-key gap keeps a 2 s poll from flooding a reader. A matrix only reads as a grid. A refused read answers the same on every try.
+- **Trade-off:** the compare table keeps scrolling sideways on a phone until its open PRs settle; paging past 100 runs and editing suites in the console stay open as design calls.
