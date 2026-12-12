@@ -1,5 +1,5 @@
 import { FeatureOff } from '../components/feature-off.js';
-import { type JSX } from 'react';
+import { useRef, type JSX } from 'react';
 import type { EvalSuiteSummary } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { EmptyState } from '../components/empty-state.js';
@@ -26,6 +26,7 @@ import {
   LoadOlderRuns,
   runTarget,
   Table,
+  useLoadOlderRuns,
 } from './ai-evals-parts.js';
 import { RunPanel } from './ai-eval-run.js';
 
@@ -147,6 +148,12 @@ function SuitePanel(props: {
 }): JSX.Element {
   const suite = useEvalSuite(props.name);
   const runs = useEvalRuns(props.name);
+  const runList = useRef<HTMLDivElement>(null);
+  // The first run the last page appended, else the last row, so focus lands in the table.
+  const loadOlder = useLoadOlderRuns(runs, (before) => {
+    const links = [...(runList.current?.querySelectorAll<HTMLAnchorElement>('tbody a') ?? [])];
+    return links.at(before) ?? links.at(-1) ?? null;
+  });
   const { start } = useEvalRunActions(props.name);
   return (
     <>
@@ -219,7 +226,7 @@ function SuitePanel(props: {
               No runs of this suite yet.
             </p>
           ) : (
-            <div className="border-t border-border">
+            <div ref={runList} className="border-t border-border">
               <Table
                 caption="Runs, newest first"
                 headers={['Run', 'Version', 'Model', 'State', 'Started']}
@@ -262,9 +269,10 @@ function SuitePanel(props: {
                   className={`grid justify-items-start gap-2 border-t border-border ${PANEL_PAD}`}
                 >
                   <p className="m-0 text-sm text-fg-muted">
-                    Showing the newest {count(runs.data.runs.length)} runs.
+                    Showing the newest {count(runs.data.runs.length)}{' '}
+                    {runs.data.runs.length === 1 ? 'run' : 'runs'}.
                   </p>
-                  <LoadOlderRuns runs={runs} />
+                  <LoadOlderRuns runs={runs} load={loadOlder} />
                 </div>
               )}
             </div>
