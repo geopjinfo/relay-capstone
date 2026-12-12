@@ -445,6 +445,44 @@ describe('initial migration', () => {
     }
   });
 
+  it('REQ-376: migration 0212 refuses a prebuilt runs_workflow_created_id_idx that is a different index or invalid', async () => {
+    const fresh = await createTestDatabase({ empty: true });
+    try {
+      const all = (await readdir(new URL('../../../migrations/', import.meta.url))).sort();
+      const name = all.find((f) => f.endsWith('_runs_workflow_created_id_idx.sql'));
+      expect(name).toBeDefined();
+      await migrate({ databaseUrl: fresh.url, count: all.indexOf(name ?? '') });
+      // The right name without the id tiebreak, which IF NOT EXISTS alone would keep.
+      await fresh.pool.query(
+        'CREATE INDEX runs_workflow_created_id_idx ON runs (workflow_id, created_at DESC)',
+      );
+      await expect(migrate({ databaseUrl: fresh.url })).rejects.toThrow(
+        /runs_workflow_created_id_idx/,
+      );
+
+      await fresh.pool.query('DROP INDEX runs_workflow_created_id_idx');
+      await fresh.pool.query(
+        'CREATE INDEX runs_workflow_created_id_idx ON runs (workflow_id, created_at DESC, id DESC)',
+      );
+      // Stands in for a failed CREATE INDEX CONCURRENTLY prebuild, which leaves it invalid.
+      await fresh.pool.query(
+        `UPDATE pg_index SET indisvalid = false
+          WHERE indexrelid = 'runs_workflow_created_id_idx'::regclass`,
+      );
+      await expect(migrate({ databaseUrl: fresh.url })).rejects.toThrow(
+        /runs_workflow_created_id_idx/,
+      );
+
+      await fresh.pool.query(
+        `UPDATE pg_index SET indisvalid = true
+          WHERE indexrelid = 'runs_workflow_created_id_idx'::regclass`,
+      );
+      expect(await migrate({ databaseUrl: fresh.url })).toContain(name?.replace(/\.sql$/, ''));
+    } finally {
+      await fresh.drop();
+    }
+  });
+
   it('REQ-644: renewing a lease increments the jobs HOT update counter', async () => {
     const workflowId = await insertWorkflow(db.pool);
     const runId = await insertQueuedRun(db.pool, { workflowId });

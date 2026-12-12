@@ -87,6 +87,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Saved views (REQ-358, D-2946, #1328): each landing flips the row's mark from the one before, also across a lift or a finished tint, so a lift and a landing in one frame still restart the tint; a view another tab removes or renames mid-drag stops taking the drop in the gap between rows, so the browser shows no drop there instead of a move that does nothing.
+- Review follow-up tests (REQ-711, REQ-077, REQ-376, D-2946, #1328): the `DEFAULT_SCOPE` ban test now wants each allowed file's exact count, so its slack is gone (`wiring.ts` 9 to 5, `user-access.ts` 3 to 2, `secret-put.ts` out); the run list plan test pins the pair of workflow-led indexes and the rows read instead of one index name; a migration test proves 0212 refuses an invalid or different `runs_workflow_created_id_idx`.
 - docs:check passes a second edit of a doc on the day its base was vetted (REQ-577, D-2927, #1315): a changed doc may keep the base's vetted date when that date is today in Gulf time, the zone the headers are written in; an older unchanged date still fails.
 - AI step health plan test (REQ-376, D-2926, #1307): with migration 0212 the planner picks between two runs indexes for the quiet and busy cases, so the test and the REQ-376 plan check now name the allowed pair and still pin the bound (window rows only, cap + 1 runs, no sort, no sequential scan); 20 of 20 runs green.
 - `pnpm docs:check` link check (REQ-577): a missing heading is reported as `docs/a.md` on Windows too, not `docs\a.md`; links resolve as repo-relative paths with `/` on every platform. Tooling only.

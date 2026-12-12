@@ -32,8 +32,11 @@ export function SavedViews(props: {
     how: 'settle' | 'snap-back';
     again: boolean;
   } | null>(null);
+  // Counted outside `landed`, which a lift or a finished tint resets, so the flip survives both.
+  const landings = useRef(0);
   const land = (view: string, how: 'settle' | 'snap-back'): void => {
-    setLanded((last) => ({ name: view, how, again: last?.name === view && !last.again }));
+    landings.current += 1;
+    setLanded({ name: view, how, again: landings.current % 2 === 0 });
   };
   const dropped = useRef(false);
   const announce = useAnnounce();
@@ -95,6 +98,8 @@ export function SavedViews(props: {
   };
 
   const dragFrom = drag === null ? -1 : views.findIndex((v) => v.name === drag.name);
+  // A view another tab took away mid-drag is under the pointer no more, so the gap refuses the drop.
+  const over = drag !== null && views.some((v) => v.name === drag.over) ? drag.over : null;
   const moveTo = (view: string, index: number): void => {
     const to = Math.max(0, Math.min(index, views.length - 1));
     onMove(view, to);
@@ -129,14 +134,14 @@ export function SavedViews(props: {
           // The 4 px gap between rows belongs to the list: the line stays on the last row
           // passed, so a release there lands on that row instead of snapping back (#714).
           onDragOver={(e) => {
-            if (drag === null || drag.over === null || e.isDefaultPrevented()) return;
+            if (over === null || e.isDefaultPrevented()) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = 'move';
           }}
           onDrop={(e) => {
-            if (drag === null || drag.over === null || e.isDefaultPrevented()) return;
+            if (over === null || e.isDefaultPrevented()) return;
             e.preventDefault();
-            row.drop(views.findIndex((v) => v.name === drag.over));
+            row.drop(views.findIndex((v) => v.name === over));
           }}
         >
           {views.map((view, index) => (

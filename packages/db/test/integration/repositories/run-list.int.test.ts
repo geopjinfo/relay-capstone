@@ -72,6 +72,18 @@ async function expectedOrder(workflowId: string): Promise<string[]> {
   return res.rows.map((r) => r.id);
 }
 
+// The two indexes led by workflow_id; with 0212 the planner may take either (D-2926, D-2946).
+const WORKFLOW_INDEXES = ['runs_workflow_created_idx', 'runs_workflow_created_id_idx'];
+
+interface PlanNode {
+  readonly 'Node Type': string;
+  readonly 'Relation Name'?: string;
+  readonly 'Index Name'?: string;
+  readonly 'Actual Rows'?: number;
+  readonly Plans?: readonly PlanNode[];
+}
+const nodes = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
+
 describe('run list', () => {
   it('REQ-077: pages newest first by (created_at, id), every run once, next null on the last page', async () => {
     const wf = await insertWorkflow(db.pool);
@@ -212,7 +224,12 @@ describe('run list', () => {
       expect(toRunPageKey(at, runId)).toBeNull();
   });
 
-  it('D-171: with seq and bitmap scans off, the unfiltered page reads runs_created_id_idx with no sort and a filtered page 2 the workflow index', async () => {
+  it('D-171, REQ-077: with seq and bitmap scans off, the unfiltered page reads runs_created_id_idx with no sort and a filtered page 2 reads only its workflow through a workflow-led index', async () => {
+    const workflowId = await insertWorkflow(db.pool);
+    for (let i = 0; i < 12; i += 1)
+      await runAt(workflowId, `2026-11-04T10:00:${String(i).padStart(2, '0')}.000000Z`);
+    const after = (await runs.listPage({ workflowId, limit: 5 })).next;
+    if (after === null) throw new Error('the first page of 12 runs had no next page');
     const client = await db.pool.connect();
     try {
       await client.query('BEGIN');
@@ -230,13 +247,21 @@ describe('run list', () => {
       );
       expect(unfiltered).toContain('runs_created_id_idx');
       expect(unfiltered).not.toMatch(/\bSort\b/);
-      const filtered = await plan(
-        `SELECT id FROM runs WHERE workflow_id = $1 AND (created_at, id) < ($2::timestamptz, $3)
+      // Either workflow-led index serves the filter and which one shifts with ANALYZE (D-2926),
+      // so the test pins the bound: one of them, reading only this workflow's 7 older runs.
+      const filtered = await client.query<{ 'QUERY PLAN': readonly { Plan: PlanNode }[] }>(
+        `EXPLAIN (ANALYZE, FORMAT JSON)
+         SELECT id FROM runs WHERE workflow_id = $1 AND (created_at, id) < ($2::timestamptz, $3)
          ORDER BY created_at DESC, id DESC LIMIT 51`,
-        ['wf_x', '2026-11-05T10:00:00.000000Z', 'run_x'],
+        [workflowId, after.createdAt, after.id],
       );
-      expect(filtered).toContain('runs_workflow_created_id_idx');
-      expect(filtered).not.toContain('Seq Scan');
+      const root = filtered.rows[0]?.['QUERY PLAN'][0]?.Plan;
+      if (root === undefined) throw new Error('EXPLAIN returned no plan');
+      const scans = nodes(root).filter((n) => n['Relation Name'] === 'runs');
+      expect(scans.map((n) => n['Node Type'])).not.toContain('Seq Scan');
+      expect(scans).toHaveLength(1);
+      expect(WORKFLOW_INDEXES).toContain(scans[0]?.['Index Name']);
+      expect(scans[0]?.['Actual Rows']).toBe(7);
       await client.query('ROLLBACK');
     } finally {
       client.release();
