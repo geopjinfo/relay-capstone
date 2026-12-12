@@ -20,6 +20,8 @@ const caseCount = (n: number) => ({
 // '{"s":""}' is 8 bytes, so this input serialises to exactly `bytes`.
 const inputOf = (bytes: number) => withCase({ input: { s: 'x'.repeat(bytes - 8) } });
 const twoByte = 'é'.repeat(16 * 1024);
+const parsedProto: unknown = JSON.parse('{"__proto__":1}');
+
 const bodies: [string, unknown][] = [
   ['a valid save', good],
   ['a prompt reference', { ...good, prompt: { $prompt: 'a'.repeat(64) } }],
@@ -35,6 +37,8 @@ const bodies: [string, unknown][] = [
   ['an input over 8 KiB', withCase({ input: { s: 'x'.repeat(8 * 1024) } })],
   ['an array input', withCase({ input: [] })],
   ['a __proto__ input key', withCase({ input: Object.fromEntries([['__proto__', 1]]) })],
+  ['a parsed __proto__ schema key', { ...good, output_schema: parsedProto }],
+  ['a string input', withCase({ input: 'text' })],
   ['no expected field', withCase({ expected: {} })],
   ['21 expected fields', withCase({ expected: many(21) })],
   ['an object expected value', withCase({ expected: { a: {} } })],
