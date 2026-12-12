@@ -97,7 +97,8 @@ function SuiteTable(props: {
 function ScheduleLine(props: { suite: string }): JSX.Element | null {
   const schedule = useEvalSchedule(props.suite);
   if (schedule.isPending) return null;
-  if (schedule.isError) {
+  // Past pending, no data means the first read failed; a failed poll keeps the last line read.
+  if (schedule.data === undefined) {
     return <p className="m-0 text-sm text-fg-muted">The schedule couldn’t be read.</p>;
   }
   const s = schedule.data;

@@ -5175,6 +5175,9 @@ Part two, schedules (D-1676):
 - One run per occurrence: `eval_runs` has a unique index on `(workspace_id, suite_name, scheduled_for)`, so two workers can never queue the same occurrence twice, and a fire that dies before commit leaves nothing behind.
 - An occurrence is skipped, and the schedule moves on, when a run of the suite is still queued or running (REQ-233's `overlap: skip`), when the workspace is at its 3 active runs (counted under the same lock the api's start takes), or when the suite is gone. A cron that no longer parses stops the schedule (`next_fire_at` null) and logs an error.
 - Runs carry `scheduled_for` (null for a run started by hand). The console's suite panel shows the schedule, read only, and marks a scheduled run "by schedule". Under graded, or with the flag off, the routes don't exist (404) and the graded `apps/api/openapi.json` is unchanged.
+- A cron that parses but never fires (for example `0 0 30 2 *`) is 422 `invalid_eval_schedule` at `cron`, paused or not, and saves nothing (D-2924). Workflow schedules (REQ-233) are unchanged.
+- The console reads the schedule again every 5 s while the suite is open (as a list, REQ-253a), and when its `last_run_id` changes it reloads the suite's run list, so a fire or an api save shows without a reload.
+- A schedule pass that fails as a whole (the database down) backs off as the shared worker loop does, up to 30 s, instead of retrying every 5 s; a single schedule's failed fire is logged and tried again next poll (D-2924).
 
 Part three, runs on a route (D-1678):
 

@@ -476,38 +476,33 @@ export function createEvalRunner(deps: EvalRunnerDeps): EvalRunner {
     return true;
   }
 
+  // A whole pass that fails (the database down) throws, so the loop logs it and backs off.
   async function fire(options: FireOptions): Promise<number> {
-    try {
-      const { fired, failed } = await deps.repo.fireDue(options);
-      for (const f of failed) {
-        // Rolled back: the schedule stays due and is tried again next pass.
-        deps.log.error(
-          { err: f.error, workspace_id: f.workspaceId, suite: f.suiteName },
-          'eval schedule fire failed',
-        );
-      }
-      for (const f of fired) {
-        const fields = {
-          workspace_id: f.workspaceId,
-          suite: f.suiteName,
-          occurrence: f.occurrence.toISOString(),
-          outcome: f.outcome,
-          eval_run_id: f.runId,
-          next_fire_at: f.next?.toISOString() ?? null,
-        };
-        if (f.outcome === 'queued') deps.log.info(fields, 'eval schedule fired');
-        else if (f.outcome === 'bad_cron')
-          deps.log.error({ ...fields, err: f.cronError }, 'eval schedule stopped: bad cron');
-        else deps.log.warn(fields, 'eval schedule occurrence skipped');
-      }
-      // Only fires that went through: a pass full of failing schedules waits for the next poll
-      // instead of starting again at once.
-      return fired.length;
-    } catch (err) {
-      // A failed fire rolls back and is retried next pass.
-      deps.log.error({ err }, 'eval schedules fire failed');
-      return 0;
+    const { fired, failed } = await deps.repo.fireDue(options);
+    for (const f of failed) {
+      // Rolled back: the schedule stays due and is tried again next pass.
+      deps.log.error(
+        { err: f.error, workspace_id: f.workspaceId, suite: f.suiteName },
+        'eval schedule fire failed',
+      );
     }
+    for (const f of fired) {
+      const fields = {
+        workspace_id: f.workspaceId,
+        suite: f.suiteName,
+        occurrence: f.occurrence.toISOString(),
+        outcome: f.outcome,
+        eval_run_id: f.runId,
+        next_fire_at: f.next?.toISOString() ?? null,
+      };
+      if (f.outcome === 'queued') deps.log.info(fields, 'eval schedule fired');
+      else if (f.outcome === 'bad_cron')
+        deps.log.error({ ...fields, err: f.cronError }, 'eval schedule stopped: bad cron');
+      else deps.log.warn(fields, 'eval schedule occurrence skipped');
+    }
+    // Only fires that went through: a pass full of failing schedules waits for the next poll
+    // instead of starting again at once.
+    return fired.length;
   }
 
   return {

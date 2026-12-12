@@ -247,6 +247,94 @@ describe('REQ-283: AI evals page', () => {
     expect(within(runs).queryByText('by schedule')).not.toBeInTheDocument();
   });
 
+  it('REQ-500: the schedule line reads again while open, and a fire reloads the run list', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let fired = false;
+      let listed = 0;
+      const schedule = (over: object) =>
+        json(200, {
+          suite: 'triage',
+          cron: '0 * * * *',
+          timezone: 'UTC',
+          paused: false,
+          next_fire_at: '2026-12-14T02:00:00.000Z',
+          last_fired_at: null,
+          last_run_id: null,
+          created_by: null,
+          updated_at: AT,
+          ...over,
+        });
+      renderSignedIn({
+        hash: '#/ai/evals?suite=triage',
+        routes: {
+          ...ON,
+          'GET /ai/eval-suites/triage/schedule': () =>
+            fired
+              ? schedule({ paused: true, next_fire_at: null, last_run_id: NEW_ID })
+              : schedule({}),
+          'GET /ai/eval-runs?suite=triage': () => {
+            listed += 1;
+            return json(200, {
+              runs: fired
+                ? [run({ id: NEW_ID, scheduled_for: '2026-12-14T01:00:00.000Z' }), run()]
+                : [run()],
+            });
+          },
+        },
+      });
+      await screen.findByText(/, next/);
+      const runs = await screen.findByRole('table', { name: 'Runs, newest first' });
+      const before = listed;
+      fired = true;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await screen.findByText(/^Scheduled/)).toHaveTextContent(
+        'Scheduled 0 * * * * (UTC), paused.',
+      );
+      expect(await within(runs).findByRole('link', { name: NEW_ID })).toBeInTheDocument();
+      expect(listed).toBeGreaterThan(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('REQ-500: a schedule poll that fails keeps the line already shown', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let down = false;
+      renderSignedIn({
+        hash: '#/ai/evals?suite=triage',
+        routes: {
+          ...ON,
+          'GET /ai/eval-suites/triage/schedule': () =>
+            down
+              ? apiError(500, 'internal', 'boom')
+              : json(200, {
+                  suite: 'triage',
+                  cron: '0 * * * *',
+                  timezone: 'UTC',
+                  paused: true,
+                  next_fire_at: null,
+                  last_fired_at: null,
+                  last_run_id: null,
+                  created_by: null,
+                  updated_at: AT,
+                }),
+        },
+      });
+      await screen.findByText(/^Scheduled/);
+      down = true;
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(screen.getByText(/^Scheduled/)).toHaveTextContent(
+        'Scheduled 0 * * * * (UTC), paused.',
+      );
+      expect(screen.queryByText('The schedule couldn’t be read.')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('REQ-500: a paused schedule reads as paused', async () => {
     renderSignedIn({
       hash: '#/ai/evals?suite=triage',

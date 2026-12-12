@@ -7,7 +7,9 @@ import type {
   EvalSuiteList,
   EvalRunList,
 } from '@relay/contract';
+import { useEffect, useRef } from 'react';
 import { useApi } from '../api/api-context.js';
+import { POLLED, useLive } from '../app/live.js';
 import {
   cancelEvalRun,
   compareEvalRuns,
@@ -18,6 +20,7 @@ import {
   listEvalSuites,
   startEvalRun,
 } from '../api/eval-suites.js';
+import { focusRefetch, LIST_POLL_MS, pollInterval } from './polling.js';
 import { queryKeys } from './query-keys.js';
 
 /** How often an unfinished run is read again while it's on screen. */
@@ -62,13 +65,33 @@ export function useEvalCompare(
   });
 }
 
-/** The suite's schedule (REQ-500); null when it has none. */
+/**
+ * The suite's schedule (REQ-500); null when it has none. Read again like a list, since a worker's
+ * fire or an api save changes it; a fire that queued a new run reloads the run list too.
+ */
 export function useEvalSchedule(suite: string): UseQueryResult<EvalSchedule | null> {
   const { client } = useApi();
-  return useQuery({
+  const cache = useQueryClient();
+  const live = useLive();
+  const query = useQuery({
     queryKey: queryKeys.evalSchedule(suite),
     queryFn: ({ signal }) => getEvalSchedule(client, suite, signal),
+    refetchInterval: (q) => pollInterval(LIST_POLL_MS, live, q.state),
+    refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
   });
+  const lastRun = query.data?.last_run_id;
+  const seen = useRef<{ suite: string; lastRun: string | null } | null>(null);
+  useEffect(() => {
+    if (lastRun === undefined) return;
+    const before = seen.current;
+    seen.current = { suite, lastRun };
+    if (before !== null && before.suite === suite && before.lastRun !== lastRun) {
+      void cache.invalidateQueries({ queryKey: queryKeys.evalRuns(suite) });
+    }
+  }, [cache, lastRun, suite]);
+  return query;
 }
 
 /** The suite's runs, read again while any of them is still going. */

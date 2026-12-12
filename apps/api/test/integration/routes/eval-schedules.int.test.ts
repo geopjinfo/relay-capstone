@@ -153,6 +153,21 @@ describe('eval schedules (REQ-500)', () => {
     expect((await put({ cron: '0 * * * *', extra: 1 })).statusCode).toBe(400);
   });
 
+  it('REQ-500: a valid cron that never fires is 422 on cron, paused or not, and saves nothing', async () => {
+    const before = EvalSchedule.parse((await put({ cron: '0 * * * *' })).json());
+    for (const paused of [false, true]) {
+      const res = await put({ cron: '0 0 30 2 *', paused });
+      expect(res.statusCode, res.body).toBe(422);
+      const body = ErrorBody.parse(res.json());
+      expect(body.error.code).toBe('invalid_eval_schedule');
+      expect(body.error.details?.[0]?.path).toBe('cron');
+    }
+    expect(EvalSchedule.parse((await get()).json())).toMatchObject({
+      cron: before.cron,
+      paused: false,
+    });
+  });
+
   it('REQ-500: an unknown suite is 404, and a viewer can read but not save or remove', async () => {
     expect(
       (await put({ cron: '0 * * * *' }, editor, '/ai/eval-suites/nobody/schedule')).statusCode,
