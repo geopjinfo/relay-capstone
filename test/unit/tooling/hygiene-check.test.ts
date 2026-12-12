@@ -24,8 +24,11 @@ function stage(path: string, content = `${path}\n`): void {
   writeFileSync(join(repo, path), content);
   git('add', '-f', path);
 }
-function hygiene(env: Record<string, string> = {}): { status: number | null; out: string } {
-  const r = spawnSync('bash', ['scripts/hygiene-check.sh'], {
+function hygiene(
+  env: Record<string, string> = {},
+  args: string[] = [],
+): { status: number | null; out: string } {
+  const r = spawnSync('bash', ['scripts/hygiene-check.sh', ...args], {
     cwd: repo,
     encoding: 'utf8',
     env: { ...process.env, RELAY_HYGIENE_LOCAL: join(repo, 'no-rules'), ...env },
@@ -141,6 +144,41 @@ describe('hygiene-check.sh local rules', () => {
     stage('apps/api/acme.toml');
     const r = spawnSync('bash', ['scripts/hygiene-check.sh'], { cwd: repo, encoding: 'utf8' });
     expect(r.status).toBe(1);
+  });
+});
+
+describe('hygiene-check.sh --all', () => {
+  it('REQ-702: reports a secret near the end of a large file among many small ones', () => {
+    for (let i = 0; i < 300; i++) {
+      stage(`apps/api/src/f${String(i)}.ts`, `export const n = ${String(i)};\n`);
+    }
+    const line = 'const filler = "lorem ipsum dolor sit amet";\n';
+    const filler = line.repeat(Math.ceil((200 * 1024) / line.length));
+    stage('apps/api/src/big.ts', `${filler}const k = "sk-${'a'.repeat(24)}";\n`);
+    git('commit', '-q', '--no-verify', '-m', 'Add files');
+    const r = hygiene({}, ['--all']);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('possible secret in: apps/api/src/big.ts');
+    expect(r.out).not.toContain('possible secret in: apps/api/src/f1.ts');
+  });
+
+  it('REQ-702: reports a doc whose header is on line 6', () => {
+    stage('apps/api/README.md', 'a\nb\nc\nd\ne\n<!-- doc: vetted 2026-11-28 -->\n');
+    stage('apps/api/src/README.md', HEADER);
+    git('commit', '-q', '--no-verify', '-m', 'Add docs');
+    const r = hygiene({}, ['--all']);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain("doc without '<!-- doc: vetted YYYY-MM-DD -->' header: apps/api/README.md");
+    expect(r.out).not.toContain('header: apps/api/src/README.md');
+  });
+
+  it('REQ-702: reports the first conflict marker line and a trace with its text', () => {
+    stage('apps/api/src/m.ts', `a\n${'='.repeat(7)}\nb\n${'='.repeat(7)}\n`);
+    stage('apps/api/src/t.ts', `x\n// ${SESSION}\n`);
+    git('commit', '-q', '--no-verify', '-m', 'Add files');
+    const r = hygiene({}, ['--all']);
+    expect(r.out).toContain('conflict marker in: apps/api/src/m.ts (line 2)');
+    expect(r.out).toContain(`process trace in: apps/api/src/t.ts (2:// ${SESSION})`);
   });
 });
 
