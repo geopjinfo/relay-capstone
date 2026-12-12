@@ -5248,6 +5248,7 @@ Part two, schedules (D-1676):
 - A cron that parses but never fires (for example `0 0 30 2 *`) is 422 `invalid_eval_schedule` at `cron`, paused or not, and saves nothing (D-2924). Workflow schedules (REQ-233) are unchanged.
 - The console reads the schedule again every 5 s while the suite is open (as a list, REQ-253a), and when its `last_run_id` changes it reloads the suite's run list, so a fire or an api save shows without a reload.
 - A schedule pass that fails as a whole (the database down) backs off as the shared worker loop does, up to 30 s, instead of retrying every 5 s; a single schedule's failed fire is logged and tried again next poll (D-2924). A unit test drives the worker's schedule loop on fake timers and pins the 10, 20, 30 s backoff, capped, and the 5 s poll again after a pass that works (#1345).
+- Five failing schedule passes in a row wait 10, 20, 30, 30 and 30 s: the 4th and 5th consecutive failure still wait 30 s, so the cap holds past the first capped wait, and the test fails if the cap is removed. The test stops the loop in a `finally`, so a failed assertion leaves no loop running (#1351).
 
 Part three, runs on a route (D-1678):
 
