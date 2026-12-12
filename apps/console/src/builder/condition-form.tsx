@@ -1,5 +1,7 @@
 import { useId, useState, type JSX, type ReactNode } from 'react';
 import { BRANCH_NAME_MAX, branchName, type BranchNames } from './condition-model.js';
+import { groupCost, type ConditionGroup, type Join } from './condition-group.js';
+import { Button } from '../components/button.js';
 import { FIELD_INPUT } from '../components/field.js';
 
 /** What the editor works out for the selected condition (REQ-320). */
@@ -10,6 +12,45 @@ export interface ConditionData {
   readonly numeric: { readonly left: string | null; readonly right: string | null } | null;
   readonly names: BranchNames;
   readonly onNames: (names: BranchNames) => void;
+  /** The AND/OR group this condition is part of, and the workflow's step cap. */
+  readonly group: ConditionGroup;
+  readonly maxSteps: number;
+  readonly onAddToGroup: (join: Join) => void;
+}
+
+const JOIN_WORDS: Record<Join, string> = { and: 'all', or: 'any' };
+
+/** The group a condition is in, its step cost, and buttons to add to it (REQ-320). */
+function GroupSection(props: { data: ConditionData }): JSX.Element {
+  const id = useId();
+  const { group, maxSteps, onAddToGroup } = props.data;
+  const joins: readonly Join[] = group.join === null ? ['and', 'or'] : [group.join];
+  const buttons = (
+    <div className="flex flex-wrap gap-1">
+      {joins.map((j) => (
+        <Button
+          key={j}
+          variant="secondary"
+          onClick={() => {
+            onAddToGroup(j);
+          }}
+        >
+          {`Add an ${j.toUpperCase()} condition`}
+        </Button>
+      ))}
+    </div>
+  );
+  if (group.join === null) return buttons;
+  return (
+    <section aria-labelledby={id} className="grid gap-1 text-sm">
+      <h4 id={id} className="m-0 text-sm">
+        {`${group.join.toUpperCase()} group`}
+      </h4>
+      <p className="m-0">{`Yes only when ${JOIN_WORDS[group.join]} of ${group.ids.join(', ')} hold.`}</p>
+      <p className="m-0 text-xs">{groupCost(group, maxSteps)}</p>
+      {buttons}
+    </section>
+  );
 }
 
 // Options carry positions, not the values: a choice comes from the definition and could be any text.
@@ -118,6 +159,7 @@ export function ConditionForm(props: {
           ? `To check: this comparison needs two numbers, and ${warning.join('; ')}. A run that reaches it fails.`
           : ''}
       </p>
+      <GroupSection data={data} />
       <h4 className="m-0 text-sm">Then</h4>
       <BranchName
         label="Name for Yes"

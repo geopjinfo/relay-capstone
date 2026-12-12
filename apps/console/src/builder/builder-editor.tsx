@@ -56,6 +56,7 @@ import { copySteps, parseClip, pasteSteps } from './clipboard.js';
 import { unshownAt } from './approval-context.js';
 import { type ApprovalData } from './approval-form.js';
 import { type ConditionData } from './condition-form.js';
+import { addToGroup, conditionGroupOf } from './condition-group.js';
 import { choicesFor, isNumericOp, numericProblem } from './condition-model.js';
 import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
 import {
@@ -641,6 +642,16 @@ export function BuilderEditor(props: {
           }
         : null,
       names: Object.hasOwn(branchNames, id) ? (branchNames[id] ?? {}) : {},
+      group: conditionGroupOf(definition, id),
+      maxSteps: definition.limits.max_steps,
+      onAddToGroup: (join) => {
+        const added = addToGroup(definition, id, join);
+        apply(
+          added,
+          `Added ${added.id ?? 'a condition'} to the ${join.toUpperCase()} group.`,
+          added.id === undefined ? undefined : [added.id],
+        );
+      },
       onNames: (next) => {
         setHistory((h) =>
           withLayout(

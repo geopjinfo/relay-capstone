@@ -179,6 +179,29 @@ describe('condition builder', () => {
     ).toBeInTheDocument();
   });
 
+  it('REQ-320: adding an AND condition chains a new step and shows the group with its step cost', async () => {
+    const { user, route, latest } = await openBuilder();
+    const form = await route();
+    expect(within(form).queryByRole('heading', { name: /group/ })).toBeNull();
+    await user.click(within(form).getByRole('button', { name: 'Add an AND condition' }));
+    await latest((d) => {
+      expect(d.nodes.find((n) => n.id === 'route')?.on_true).toBe('condition');
+      expect(d.nodes.find((n) => n.id === 'condition')).toMatchObject({
+        on_true: 'refund_gate',
+        on_false: 'notify_support',
+      });
+    });
+    const added = await screen.findByRole('region', { name: /^Settings/ });
+    const group = await within(added).findByRole('region', { name: 'AND group' });
+    expect(group).toHaveTextContent('Yes only when all of route, condition hold.');
+    expect(group).toHaveTextContent(
+      'A run spends 1 to 2 steps here, of the 50 it may take (max_steps).',
+    );
+    // A group takes only more of its own kind.
+    expect(within(group).queryByRole('button', { name: 'Add an OR condition' })).toBeNull();
+    expect(await axeViolations(added)).toEqual([]);
+  });
+
   it('REQ-518: a branch name typed in one go is one undo step, and undo takes it off the canvas', async () => {
     const { user, route, canvas } = await openBuilder();
     const form = await route();
