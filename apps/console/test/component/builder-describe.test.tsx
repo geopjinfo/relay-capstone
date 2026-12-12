@@ -2,7 +2,7 @@
 import '../support/dom.js';
 import '../support/react-flow.js';
 import '../support/builder-chunk.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import {
@@ -467,6 +467,77 @@ describe('describe into a builder draft', () => {
     expect(await screen.findByText('Nothing to undo.')).toBeTruthy();
     expect(canvas.querySelector('[data-id="tell_team"]')).toBeNull();
     expect(canvas.querySelector('[data-id="refund_gate"]')).not.toBeNull();
+  });
+
+  it('REQ-562: an edit in the same batch the draft lands is what Discard returns to, once', async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const { canvas, user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+      [`DELETE /workflows/${WF}/builder/draft`]: () => new Response(null, { status: 204 }),
+    });
+    await user.type(await screen.findByLabelText('What should this workflow do?'), 'Tell support');
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    const support = canvas.querySelector('[data-id="notify_support"]');
+    if (!(support instanceof HTMLElement)) throw new Error('no notify_support card');
+    support.focus();
+    await user.keyboard('{Enter}');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete step' }));
+      answer(json(200, described(1)));
+      await Promise.resolve();
+    });
+    const review = await screen.findByRole('region', { name: 'Drafted from your description' });
+    await user.click(within(review).getByRole('button', { name: 'Discard' }));
+    await within(canvas).findByText('refund_gate');
+    expect(canvas.querySelector('[data-id="notify_support"]')).toBeNull();
+    // One undo takes the edit back, a second finds nothing: no draft state and no duplicate step.
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(canvas.querySelector('[data-id="notify_support"]')).not.toBeNull();
+    });
+    expect(canvas.querySelector('[data-id="tell_team"]')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Nothing to undo.')).toBeTruthy();
+    expect(canvas.querySelector('[data-id="tell_team"]')).toBeNull();
+  });
+
+  it("REQ-562: after Keep, a later Discard doesn't restore the first draft's history", async () => {
+    const committed = { ...workflow, status: 'draft', definition: DRAFTED };
+    const { canvas, user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => json(200, described(1)),
+      [`POST /workflows/${WF}/builder/draft/commit`]: () =>
+        json(200, { workflow: committed, ui: UI, revision: 1, updated_at: null }),
+      [`DELETE /workflows/${WF}/builder/draft`]: () => new Response(null, { status: 204 }),
+    });
+    const first = await draftIt(user);
+    await user.click(within(first).getByRole('button', { name: 'Keep' }));
+    await screen.findByText('Kept. The workflow now has what the editor shows.');
+    const second = await draftIt(user, ' and again');
+    await user.click(within(second).getByRole('button', { name: 'Discard' }));
+    await screen.findByText('Discarded. The editor shows what it had before.');
+    // The kept draft stays the editor's definition; undo steps back through it to the original.
+    expect(canvas.querySelector('[data-id="tell_team"]')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await within(canvas).findByText('refund_gate');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Nothing to undo.')).toBeTruthy();
+  });
+
+  it('REQ-562: after Discard, undo and redo never reach a draft state', async () => {
+    const { canvas, user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => json(200, described(1)),
+      [`DELETE /workflows/${WF}/builder/draft`]: () => new Response(null, { status: 204 }),
+    });
+    const review = await draftIt(user);
+    await user.click(within(review).getByRole('button', { name: 'Discard' }));
+    await within(canvas).findByText('refund_gate');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await user.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(await screen.findByText('Nothing to redo.')).toBeTruthy();
+    expect(canvas.querySelector('[data-id="tell_team"]')).toBeNull();
   });
 
   it('REQ-562: undo then redo right after a draft arrives does not replay its fade-in', async () => {
