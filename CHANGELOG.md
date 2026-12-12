@@ -80,6 +80,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Use-template wizard and publish dialog headings and names (REQ-343, REQ-323, #519, D-2938): each credential's controls in the use-template form now carry the field's label in their accessible name, so a template with two credentials no longer lists two "Use a stored secret" radios, and the publish dialog's narration heading is an h3 under the dialog title.
 - docs:check passes a second edit of a doc on the day its base was vetted (REQ-577, D-2927, #1315): a changed doc may keep the base's vetted date when that date is today in Gulf time, the zone the headers are written in; an older unchanged date still fails.
 - The REQ-256 browser test that wakes the 400% zoom extension worker no longer hangs to its 45 s timeout (#1305, D-2915): the test wakes the stopped worker through its ping page before evaluating anything in it, since Playwright holds an evaluate on a stopped worker until the worker restarts. Test-only; no console change.
 - Publish cost estimate (REQ-373, D-2748, #898): reopening the publish dialog offline, or while the last opening's breakdown read is still out, no longer shows that opening's AI cost; closing the dialog cancels its read, and an AI step no path reaches no longer sends the read.

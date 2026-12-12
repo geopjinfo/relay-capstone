@@ -219,6 +219,7 @@ export function PublishDialog(props: {
         definition={definition}
         names={props.names}
         heading="What the published workflow will do"
+        level={3}
       />
       {state.kind === 'failed' && (
         <>

@@ -2987,6 +2987,7 @@ Decision D-1485.
 - "Publish…" opens the publish dialog: the errors that block it (Publish stays disabled while any stand, or while the latest edit isn't checked yet), the warnings publish allows, the number of suggestions, the changes since the saved definition (steps keyed by id), and the narration of what the published workflow will do (REQ-327).
 - Publishing an edited definition saves it with `PUT /workflows/{id}`, then publishes; an unchanged one only publishes. If publish refuses after the save, the dialog says the edits are kept as the draft, and the saved definition becomes the baseline for the next try.
 - Publish validation stays structural: the dialog blocks only on publish's own errors, never on a warning or lint finding.
+- The dialog's narration heading is an h3, under the dialog title's h2 (#519).
 
 ### REQ-373 Step and cost estimate at publish (v2 Should, G7b, size S)
 Depends on REQ-312, REQ-323 and, for cost, REQ-281. Decisions D-1751, D-1936 and D-2748. Built in two parts: the step estimate, then a cost estimate from the REQ-281 cost ledger.
@@ -3319,6 +3320,7 @@ Depends on REQ-341 and REQ-342. Decision D-1425.
 - On success, focus moves to "Draft created", which names the draft and says it isn't published. A webhook template's URL is shown with a copy button. A generated secret is shown once with a copy button and never kept in the query or mutation cache. A "Before you publish" list follows the template: copy the secret, share the webhook safely, check example settings, try a sample, decide approvers, and publish from the builder. A link opens the draft in the builder.
 - Graded has no templates, so it uses literal secrets only. In production the webhook secret stays the trigger's own secret; secret-store references for step credentials come with the templates that need them (REQ-344).
 - Axe finds no violations on the form, with or without problems shown, or on the result.
+- No two controls on the form share an accessible name (#519, D-2938). Each credential's "Paste the token", "Use a stored secret", "Stored secret name" and value box add "for" and the field's label, read by screen readers but not shown.
 
 ### REQ-507 Showcase templates first, part one (v2 Must, G7d, size S)
 

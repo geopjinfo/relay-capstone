@@ -392,6 +392,13 @@ function CredentialInput(props: {
   // A saved template can strip a value that isn't a header (a query parameter, say; REQ-345).
   const isHeader = f.header !== false;
   const hint = `${id}-hint`;
+  // Every credential has these controls, so name each for its field in a screen reader's list.
+  const of = (
+    <>
+      {' '}
+      <span className="sr-only">{`for ${f.label}`}</span>
+    </>
+  );
   const input = {
     id,
     required: true,
@@ -418,6 +425,7 @@ function CredentialInput(props: {
               }}
             />
             Paste the token
+            {of}
           </label>
           <label className="flex items-center gap-2">
             <input
@@ -429,17 +437,20 @@ function CredentialInput(props: {
               }}
             />
             Use a stored secret
+            {of}
           </label>
         </div>
       )}
       {stored ? (
         <label className={LABEL}>
           Stored secret name
+          {of}
           <input {...input} autoComplete="off" spellCheck={false} />
         </label>
       ) : (
         <label className={LABEL}>
           {isHeader ? 'Header value (hidden as you type)' : 'Value (hidden as you type)'}
+          {of}
           {/* A vendor's token, not a console password: keep password managers from saving or
           generating one. */}
           <input
