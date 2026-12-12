@@ -230,6 +230,43 @@ describe('overview motion (REQ-357)', () => {
     expect(flashes).toEqual([tile('Runs')]);
   });
 
+  it('REQ-357: cached stats a first poll refreshes do not flash; a later poll with a new value flashes once (D-2983)', async () => {
+    window.localStorage.setItem('relay.appearance.motion', 'full');
+    let n7 = 0;
+    const seven = [40, 41, 42];
+    renderSignedIn({
+      hash: '#/',
+      routes: routes({
+        [`GET ${STATS_24H}`]: () => json(200, stats(5)),
+        [`GET ${STATS_7D}`]: () => {
+          n7 += 1;
+          return json(200, stats(seven[n7 - 1] ?? 42, { from: FROM_7D, bucket: 'day' }));
+        },
+      }),
+    });
+    await screen.findByRole('list', { name: CHART_24H });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: '7 days' }));
+    await screen.findByRole('list', { name: 'Runs created in the last 7 days, per day' });
+    await waitFor(() => {
+      expect(tile('Runs')).toHaveTextContent('40');
+    });
+    await user.click(screen.getByRole('link', { name: '24 hours' }));
+    await screen.findByRole('list', { name: CHART_24H });
+    // Back on 7 days: the cached 40 shows and the first refetch brings 41, which nobody watched change.
+    vi.setSystemTime(Date.now() + 1000);
+    await user.click(screen.getByRole('link', { name: '7 days' }));
+    await waitFor(() => {
+      expect(tile('Runs')).toHaveTextContent('41');
+    });
+    expect(flashes).toEqual([]);
+    poll();
+    await waitFor(() => {
+      expect(tile('Runs')).toHaveTextContent('42');
+    });
+    expect(flashes).toEqual([tile('Runs')]);
+  });
+
   it('REQ-357: a bar a poll adds after the first reveal just appears', async () => {
     window.localStorage.setItem('relay.appearance.motion', 'full');
     let n = 0;

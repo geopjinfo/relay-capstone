@@ -194,6 +194,41 @@ describe('describe into a builder draft', () => {
     ).toBeTruthy();
   });
 
+  it('REQ-562: after Keep the editor stays on the definition it sent, and Undo history is unchanged (D-2984)', async () => {
+    // The server's stored copy fills a default the draft did not carry.
+    const reshaped: WorkflowDefinition = {
+      ...DRAFTED,
+      nodes: DRAFTED.nodes.map((n) => ({ ...n, params: { ...n.params, priority: 'normal' } })),
+    };
+    const { canvas, user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => json(200, described(3)),
+      [`POST /workflows/${WF}/builder/draft/commit`]: () =>
+        json(200, {
+          workflow: { ...workflow, status: 'draft', definition: reshaped },
+          ui: described(3).draft.ui,
+          revision: 1,
+          updated_at: null,
+        }),
+    });
+    const edit = screen.getByRole('toolbar', { name: 'Edit' });
+    await user.click(within(edit).getByRole('button', { name: 'JSON' }));
+    const box = (): string => {
+      const el = screen.getByRole('textbox', { name: 'Definition JSON' });
+      return el instanceof HTMLTextAreaElement ? el.value : '';
+    };
+    const review = await draftIt(user);
+    const sent = box();
+    expect(JSON.parse(sent)).toEqual(DRAFTED);
+    await user.click(within(review).getByRole('button', { name: 'Keep' }));
+    await screen.findByText('Kept. The workflow now has what the editor shows.');
+    expect(box()).toBe(sent);
+    // One step back reaches the old definition and no further: Keep added no step of its own.
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await within(canvas).findByText('refund_gate');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Nothing to undo.')).toBeTruthy();
+  });
+
   it("REQ-328: Keep stores the review's marks in the layout, so they outlast the visit", async () => {
     const committed = { ...workflow, status: 'draft', definition: DRAFTED };
     const SAVE = `PUT /workflows/${WF}/builder/ui`;

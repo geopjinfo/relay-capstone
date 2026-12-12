@@ -9127,3 +9127,24 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** the builder canvas draws a frame behind every group of 2 or more steps that `conditionGroupOf` finds: a rounded rectangle 12 px outside the union of the member cards, 1 px dashed in `--border-strong`, filled with the accent tint at low opacity, labelled "AND group · N" or "OR group · N" in the caption style. It is derived from card positions on each render, so it follows moves, and it is skipped when visible-only drawing (80+ cards) shows none of the members. It is not focusable and is `aria-hidden`; each member card's description adds "in an AND group of N". There is no animation, with or without reduced motion.
 - **Why:** the shape of the group is the one thing the chain doesn't show; a quiet frame shows it without a new control or a change to the definition or sidecar.
 - **Trade-off:** the frame is a canvas node, which React Flow draws above its edge layer, so the faint tint can sit over edges rather than under them. Frames of groups that overlap in space would stack. With visible-only drawing a frame needs at least two of its cards drawn (a frame around one card says nothing), while its label still counts the whole group.
+
+## D-2983 Overview tiles flash only for a change the person could have watched (REQ-357)
+- **Date:** 2026-12-12
+- **Context:** open since D-1754 and D-2934. A range switched to from the cache shows stored stats, and its first poll may bring different numbers.
+- **Decision:** cached stats that a first poll confirms or refreshes do not flash. Only a value fetched after the range was shown, replaced by a different value, flashes, once. A test pins it in `overview-motion.test.tsx`; no product change.
+- **Why:** a refresh of what was already on screen is not news the person watched arrive, and a flash on every range switch would turn a signal into noise.
+- **Trade-off:** a figure that moved while the range was out of view changes without a flash.
+
+## D-2984 After Keep the editor stays on the definition it sent (REQ-562)
+- **Date:** 2026-12-12
+- **Context:** open since D-2906 and D-2928. Commit answers with the stored copy, which can differ from what was sent (a filled default, for example).
+- **Decision:** the editor does not adopt the server's reshaped copy until a reload. A test pins that after Keep, with a response that fills a default, the editor's definition equals what was sent and Undo history is unchanged.
+- **Why:** adopting would add an undo step and move what the author is looking at; tests run against the stored copy, so any behavioural reshape fails visibly.
+- **Trade-off:** the editor can differ from the stored copy in filled defaults until the page is reloaded.
+
+## D-2985 The dark-mode disabled look stays (REQ-343)
+- **Date:** 2026-12-12
+- **Context:** open since D-2938. `button.tsx` gives `aria-disabled` the same muted tokens as `disabled`, in both themes.
+- **Decision:** keep it; it matches the App Preview. The existing REQ-240 test in `button.test.tsx` already asserts the `aria-disabled:` classes, so no test is added.
+- **Why:** a busy or blocked control that keeps focus should look like a disabled one in either theme, and one set of tokens keeps the two from drifting.
+- **Trade-off:** `aria-disabled` and `disabled` cannot be told apart by look alone.
