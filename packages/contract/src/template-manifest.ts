@@ -180,6 +180,21 @@ export const TemplateManifest = z
       }
     }
     const nodeIds = new Set(definition.nodes.map((n) => n.id));
+    for (const [index, { fixtures }] of samples.entries()) {
+      // Every fixture kind but the trigger body is keyed by node id; a stale key is never read.
+      for (const [kind, byNode] of Object.entries(fixtures)) {
+        if (kind === 'trigger' || byNode === undefined) continue;
+        for (const nodeId of Object.keys(byNode)) {
+          if (!nodeIds.has(nodeId)) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['samples', index, 'fixtures', kind, nodeId],
+              message: 'must name a node in the definition',
+            });
+          }
+        }
+      }
+    }
     for (const [index, { sends = [] }] of samples.entries()) {
       for (const [at, id] of sends.entries()) {
         if (!nodeIds.has(id)) {

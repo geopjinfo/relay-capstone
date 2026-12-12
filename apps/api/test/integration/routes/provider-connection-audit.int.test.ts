@@ -253,10 +253,6 @@ describe('provider connection audit (REQ-424 part two)', () => {
     };
     expect((await register(admin)).statusCode).toBe(400);
     expect((await toggle(admin, true)).statusCode).toBe(400);
-    gw.reply = (_req, res) => {
-      json(res, 400, { error: { code: 'connection_limit', message: 'limit' } });
-    };
-    expect((await register(admin)).statusCode).toBe(400);
     const calls = gw.calls.length;
     expect((await register(editor)).statusCode).toBe(403);
     expect((await toggle(editor, true)).statusCode).toBe(403);
@@ -292,5 +288,48 @@ describe('provider connection audit (REQ-424 part two)', () => {
         'DROP TRIGGER refuse_connection_audit ON audit_events; DROP FUNCTION refuse_connection_audit()',
       );
     }
+  });
+
+  it('REQ-411: a full workspace answers 409 connection_limit_reached and writes no row (#464)', async () => {
+    const before = (await rows()).length;
+    gw.reply = (_req, res) => {
+      json(res, 400, { error: { code: 'connection_limit', message: 'limit' } });
+    };
+    const full = await register(admin);
+    expect(full.statusCode).toBe(409);
+    expect(errorOf(full.body)).toEqual({
+      code: 'connection_limit_reached',
+      message: 'Workspace provider connection limit reached',
+    });
+    expect(await rows()).toHaveLength(before);
+  });
+
+  it('REQ-424: each connection test writes one ai_connection_tested row with its outcome (#464)', async () => {
+    const before = (await rows()).length;
+    const probe = (headers: Record<string, string>) =>
+      send(headers, 'POST', `/ai/connections/${CONNECTION.id}/test`, {});
+    for (const ok of [true, false]) {
+      gw.reply = (_req, res) => {
+        json(res, 200, { ok });
+      };
+      const res = await probe(admin);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(JSON.parse(res.body)).toEqual({ ok });
+    }
+    expect((await rows()).slice(before)).toEqual([
+      { action: 'ai_connection_tested', target_id: CONNECTION.id, summary: { ok: true } },
+      { action: 'ai_connection_tested', target_id: CONNECTION.id, summary: { ok: false } },
+    ]);
+    // A lost answer may still have probed the provider, so it is logged like a lost change.
+    const unknown = lines.filter((l) => l.includes('ai connection change outcome unknown')).length;
+    gw.reply = (_req, res) => {
+      json(res, 502, {});
+    };
+    expect((await probe(admin)).statusCode).toBe(500);
+    expect((await probe(editor)).statusCode).toBe(403);
+    expect(await rows()).toHaveLength(before + 2);
+    const lost = lines.filter((l) => l.includes('ai connection change outcome unknown'));
+    expect(lost).toHaveLength(unknown + 1);
+    expect(lost.at(-1)).toContain(CONNECTION.id);
   });
 });

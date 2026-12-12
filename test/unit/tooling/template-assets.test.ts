@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   REDACTED,
   TEMPLATE_FLAGS,
@@ -40,6 +42,31 @@ describe('template assets', () => {
     expect(templates.length).toBeGreaterThanOrEqual(4);
     for (const { directory, manifest } of templates) {
       expect(manifest.id).toBe(directory);
+    }
+  });
+
+  it('REQ-340: a stray file or a symlinked template under templates/ fails the read (#464)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'relay-templates-'));
+    const rootUrl = pathToFileURL(`${root}/`);
+    try {
+      mkdirSync(join(root, 'real'));
+      writeFileSync(
+        join(root, 'real', 'manifest.json'),
+        JSON.stringify({
+          ...manifest,
+          id: 'real',
+          definition: { ...manifest.definition, id: 'real' },
+        }),
+      );
+      expect(readTemplates(rootUrl).map(({ directory }) => directory)).toEqual(['real']);
+      writeFileSync(join(root, 'notes.md'), 'not a template');
+      expect(() => readTemplates(rootUrl)).toThrow('notes.md is not a template directory');
+      rmSync(join(root, 'notes.md'));
+      // A junction needs no admin rights on Windows and is a plain symlink elsewhere.
+      symlinkSync(join(root, 'real'), join(root, 'linked'), 'junction');
+      expect(() => readTemplates(rootUrl)).toThrow('linked is not a template directory');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -110,6 +137,40 @@ describe('template assets', () => {
         }),
       ).success,
     ).toBe(true);
+  });
+
+  it('REQ-340: a fixture can only name nodes of its template (#464)', () => {
+    const withFixtures = (fixtures: Record<string, unknown>) =>
+      TemplateManifest.safeParse({
+        ...manifest,
+        samples: [{ name: 'Example', fixtures, expected_status: 'succeeded' }],
+      });
+    expect(withFixtures({ trigger: { body: {} }, pins: { step: {} } }).success).toBe(true);
+    // A renamed node would otherwise leave its fixture behind, silently unused.
+    for (const kind of ['ai', 'http', 'approvals', 'pins'] as const) {
+      const answer = { ai: { answer: 1 }, http: { status: 200 }, approvals: 'reject', pins: {} };
+      const result = withFixtures({ [kind]: { renamed: answer[kind] } });
+      expect(result.success, kind).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues[0]?.path).toEqual(['samples', 0, 'fixtures', kind, 'renamed']);
+      }
+    }
+  });
+
+  it('REQ-340: a checked-in template carries its id in definition.id (#464)', () => {
+    const renamed = { ...manifest, definition: { ...manifest.definition, id: 'other' } };
+    // A workspace template keeps its source workflow's id (REQ-345), so the schema allows it.
+    expect(TemplateManifest.safeParse(renamed).success).toBe(true);
+    const root = mkdtempSync(join(tmpdir(), 'relay-templates-'));
+    try {
+      mkdirSync(join(root, 'example'));
+      writeFileSync(join(root, 'example', 'manifest.json'), JSON.stringify(renamed));
+      expect(() => readTemplates(pathToFileURL(`${root}/`))).toThrow(
+        'Template example must carry its id in definition.id',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it.each([
@@ -192,14 +253,43 @@ describe('template assets', () => {
   });
 
   it('REQ-340: overlapping support triage branches use separate thumbnail lanes', () => {
-    const triage = readTemplates().find(({ directory }) => directory === 'wf_support_triage');
-    if (!triage) throw new Error('Missing support triage template');
-    const thumbnail = renderThumbnail(triage.manifest);
-    const routeToSupport = /<path d="M256 106 H(\d+) V258 H256"\/>/.exec(thumbnail);
-    const refundToCustomer = /<path d="M256 182 H(\d+) V220 H256"\/>/.exec(thumbnail);
-    expect(routeToSupport?.[1]).toBeDefined();
-    expect(refundToCustomer?.[1]).toBeDefined();
-    expect(routeToSupport?.[1]).not.toBe(refundToCustomer?.[1]);
+    const edgesOf = (svg: string) =>
+      [...svg.matchAll(/<path d="M256 (\d+) H(\d+) V(\d+) H256"\/>/g)].map(([, a, x, b]) => ({
+        top: Math.min(Number(a), Number(b)),
+        bottom: Math.max(Number(a), Number(b)),
+        x: Number(x),
+      }));
+    let overlaps = 0;
+    for (const { directory, manifest } of readTemplates()) {
+      const edges = edgesOf(renderThumbnail(manifest));
+      for (const [i, a] of edges.entries()) {
+        for (const b of edges.slice(i + 1)) {
+          if (a.top > b.bottom || b.top > a.bottom) continue;
+          overlaps += 1;
+          expect(a.x, `${directory}: two overlapping edges share x=${String(a.x)}`).not.toBe(b.x);
+        }
+      }
+    }
+    // The support triage's branches overlap, so the check above is never vacuous.
+    expect(overlaps).toBeGreaterThan(0);
+  });
+
+  it('REQ-340: a thumbnail escapes manifest text as XML (#464)', () => {
+    const svg = renderThumbnail(
+      TemplateManifest.parse({
+        ...manifest,
+        definition: {
+          ...manifest.definition,
+          name: '<script>a & b</script>\u0007',
+          entry: 'a<b&c',
+          nodes: [{ id: 'a<b&c', type: 'notify', params: {}, next: null }],
+        },
+      }),
+    );
+    expect(svg).toContain('<title>&lt;script&gt;a &amp; b&lt;/script&gt;</title>');
+    expect(svg).toContain('>a&lt;b&amp;c</text>');
+    expect(svg).not.toContain('<script');
+    expect(svg).not.toContain('\u0007');
   });
 
   it('REQ-340: templates are opt-in under production and unavailable under graded', () => {

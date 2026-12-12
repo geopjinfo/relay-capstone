@@ -867,6 +867,10 @@ test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > still 
 test/unit/tooling/lint-type-safety.test.ts > type-safety lint rules > REQ-068: %s fails lint with %s
 test/unit/tooling/lint-type-safety.test.ts > type-safety lint rules > REQ-068: an exhaustive switch passes
 test/unit/tooling/lint-type-safety.test.ts > type-safety lint rules > REQ-068: as const is still allowed
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: a checked-in template carries its id in definition.id (#464)
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: a fixture can only name nodes of its template (#464)
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: a stray file or a symlinked template under templates/ fails the read (#464)
+test/unit/tooling/template-assets.test.ts > template assets > REQ-340: a thumbnail escapes manifest text as XML (#464)
 test/unit/tooling/template-assets.test.ts > template assets > REQ-340: accepts an existing editable field at %s
 test/unit/tooling/template-assets.test.ts > template assets > REQ-340: all four checked-in seed manifests match generator output
 test/unit/tooling/template-assets.test.ts > template assets > REQ-340: every checked-in thumbnail matches regeneration byte for byte
