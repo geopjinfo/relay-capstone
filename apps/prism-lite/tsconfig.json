@@ -8,5 +8,9 @@
     "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo"
   },
   "include": ["src"],
-  "references": [{ "path": "../../packages/clients" }, { "path": "../../packages/engine" }]
+  "references": [
+    { "path": "../../packages/clients" },
+    { "path": "../../packages/contract" },
+    { "path": "../../packages/engine" }
+  ]
 }
