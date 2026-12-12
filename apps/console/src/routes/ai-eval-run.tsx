@@ -248,7 +248,13 @@ function Comparison(props: { data: EvalRunComparison }): JSX.Element {
 function CompareRuns(props: { suite: string; id: string; createdAt: string }): JSX.Element | null {
   const runs = useEvalRuns(props.suite);
   const picker = useRef<HTMLSelectElement>(null);
-  const loadOlder = useLoadOlderRuns(runs, () => picker.current);
+  const none = useRef<HTMLParagraphElement>(null);
+  const [searched, setSearched] = useState(false);
+  const loadMore = useLoadOlderRuns(runs, () => picker.current ?? none.current);
+  const loadOlder = (): void => {
+    setSearched(true);
+    loadMore();
+  };
   const [against, setAgainst] = useState<string | null>(null);
   const compare = useEvalCompare(props.id, against);
   const started = Date.parse(props.createdAt);
@@ -273,7 +279,17 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
     );
   }
   // Page one may hold nothing earlier while an older page does.
-  if (others.length === 0 && !runs.hasNextPage) return null;
+  if (others.length === 0 && !runs.hasNextPage) {
+    // After a search through older pages the section stays, so focus has somewhere to land.
+    if (!searched) return null;
+    return (
+      <section aria-label="Compare runs" className="border-t border-border px-4 py-3">
+        <p ref={none} tabIndex={-1} className="m-0 text-sm text-fg-muted">
+          No earlier runs of this suite.
+        </p>
+      </section>
+    );
+  }
   return (
     <section
       aria-label="Compare runs"

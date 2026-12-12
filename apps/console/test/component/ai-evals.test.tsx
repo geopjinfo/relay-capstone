@@ -1198,6 +1198,25 @@ describe('REQ-501: comparing runs', () => {
     expect(document.activeElement).not.toBe(document.body);
   });
 
+  it('REQ-501: an older page with nothing earlier leaves a focused note, not the page body', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => json(200, { runs: [run()], next_cursor: 'c2' }),
+        'GET /ai/eval-runs?suite=triage&cursor=c2': () =>
+          json(200, { runs: [], next_cursor: null }),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Compare runs' });
+    await user.click(within(section).getByRole('button', { name: 'Load older runs' }));
+    const note = await screen.findByText('No earlier runs of this suite.');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(note);
+    });
+  });
+
   it('REQ-501: a 0% tile against a <0.1% one reads as a signed change under a tenth, coloured by its sign', async () => {
     const user = userEvent.setup();
     renderSignedIn({
