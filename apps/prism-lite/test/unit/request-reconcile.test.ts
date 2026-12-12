@@ -92,7 +92,11 @@ describe('request log reconciliation fields (REQ-529)', () => {
   });
 
   it('REQ-529: a cacheable call logs a miss, then a hit with no attempts and no charge', async () => {
-    const { gateway, log } = setup(scriptedUpstream([ok()]), fakeMeter(), fakeCache());
+    const { gateway, log } = setup(
+      scriptedUpstream([ok(JSON.stringify({ a: 1 }))]),
+      fakeMeter(),
+      fakeCache(),
+    );
     const allow = request({ cacheAllowed: true });
     await gateway.chat(allow);
     await gateway.chat(allow);

@@ -7,7 +7,7 @@ import {
   type GatewayConfig,
 } from '../../src/services/gateway-service.js';
 import type { VirtualKey } from '../../src/domain/keys.js';
-import type { Upstream } from '../../src/domain/ports.js';
+import type { Upstream, UpstreamResult } from '../../src/domain/ports.js';
 import {
   failed,
   fakeCache,
@@ -377,6 +377,8 @@ describe('gateway: routing', () => {
 
 describe('gateway: exact-match cache (REQ-280)', () => {
   const TTL = 60_000;
+  // A finished answer a Relay run key may keep: its ai steps answer a JSON object (REQ-422).
+  const OBJECT = JSON.stringify({ a: 1 });
   // Built, not written out, so the secret scan doesn't read a test key as a real one.
   const KEY2 = 'pk_test_' + 'f'.repeat(32);
   function cached(
@@ -405,7 +407,7 @@ describe('gateway: exact-match cache (REQ-280)', () => {
   }
 
   it('REQ-280: an allowed temperature-0 call is stored on a miss and served on the next identical call without upstream or budget', async () => {
-    const up = scriptedUpstream([ok('cached answer', 10, 5)]);
+    const up = scriptedUpstream([ok(OBJECT, 10, 5)]);
     const cache = fakeCache();
     const { gateway, log, meter } = cached(up, cache);
     const first = await gateway.chat(request({ cacheAllowed: true }));
@@ -436,7 +438,7 @@ describe('gateway: exact-match cache (REQ-280)', () => {
   });
 
   it('REQ-422: a repair-phase call is never answered from the exact cache, nor stored in it', async () => {
-    const up = scriptedUpstream([ok(), ok()]);
+    const up = scriptedUpstream([ok(OBJECT), ok(OBJECT)]);
     const cache = fakeCache();
     const { gateway } = cached(up, cache);
     await gateway.chat(
@@ -451,8 +453,72 @@ describe('gateway: exact-match cache (REQ-280)', () => {
     expect(cache.puts).toHaveLength(1);
   });
 
+  function finishedWith(content: string, finishReason: string): UpstreamResult {
+    return {
+      kind: 'ok',
+      body: {
+        id: 'cmpl-1',
+        object: 'chat.completion',
+        choices: [
+          { index: 0, message: { role: 'assistant', content }, finish_reason: finishReason },
+        ],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      },
+      usage: { prompt: 10, completion: 5 },
+    };
+  }
+  // Showcase, not external: an external key needs the PRISM_EXTERNAL_KEYS flag, off in this setup.
+  const nonRelayKeys = () =>
+    fakeKeys({ [KEY]: { ...VKEY, policy: { ...VKEY.policy, origin: 'showcase' } } });
+
+  it.each(['length', 'content_filter'])(
+    'REQ-422: a built-in alias answer cut at %s is returned but not stored',
+    async (reason) => {
+      const up = scriptedUpstream([finishedWith(OBJECT, reason), finishedWith(OBJECT, reason)]);
+      const cache = fakeCache();
+      const { gateway } = cached(up, cache);
+      const first = await gateway.chat(request({ cacheAllowed: true }));
+      expect(first.status).toBe(200);
+      expect(cache.puts).toHaveLength(0);
+      const second = await gateway.chat(request({ cacheAllowed: true }));
+      expect(second.headers['x-prism-cache']).toBe('miss');
+      expect(up.calls).toHaveLength(2);
+    },
+  );
+
+  it('REQ-422: a relay key answer in prose on a built-in alias is returned but not stored', async () => {
+    const up = scriptedUpstream([ok('Sure, here you go'), ok('Sure, here you go')]);
+    const cache = fakeCache();
+    const { gateway } = cached(up, cache);
+    const first = await gateway.chat(request({ cacheAllowed: true }));
+    expect(first.status).toBe(200);
+    expect(cache.puts).toHaveLength(0);
+    await gateway.chat(request({ cacheAllowed: true }));
+    expect(up.calls).toHaveLength(2);
+  });
+
+  it('REQ-422: a relay key answer that stopped with a JSON object is stored and served', async () => {
+    const up = scriptedUpstream([ok(OBJECT), ok(OBJECT)]);
+    const cache = fakeCache();
+    const { gateway } = cached(up, cache);
+    await gateway.chat(request({ cacheAllowed: true }));
+    const second = await gateway.chat(request({ cacheAllowed: true }));
+    expect(second.headers['x-prism-cache']).toBe('hit');
+    expect(up.calls).toHaveLength(1);
+  });
+
+  it('REQ-422: a non-relay key keeps a finished plain-text answer without response_format', async () => {
+    const up = scriptedUpstream([ok('plain words'), ok('plain words')]);
+    const cache = fakeCache();
+    const { gateway } = cached(up, cache, TTL, fakeMeter(), nonRelayKeys());
+    await gateway.chat(request({ cacheAllowed: true }));
+    const second = await gateway.chat(request({ cacheAllowed: true }));
+    expect(second.headers['x-prism-cache']).toBe('hit');
+    expect(up.calls).toHaveLength(1);
+  });
+
   it('REQ-422: a cache scope keeps a shared key apart per tenant, and a malformed one turns the cache off', async () => {
-    const up = scriptedUpstream([ok(), ok(), ok(), ok()]);
+    const up = scriptedUpstream([ok(OBJECT), ok(OBJECT), ok(OBJECT), ok(OBJECT)]);
     const cache = fakeCache();
     const { gateway } = cached(up, cache);
     const as = (cacheScope: string | null, idempotencyKey: string) =>
@@ -500,7 +566,7 @@ describe('gateway: exact-match cache (REQ-280)', () => {
       ]).toEqual([name, 'miss', 2, 0, 0]);
     }
     // Same everything but the prompt, max_tokens or the alias: a different entry.
-    const up = scriptedUpstream([ok(), ok(), ok(), ok()]);
+    const up = scriptedUpstream([ok(OBJECT), ok(OBJECT), ok(OBJECT), ok(OBJECT)]);
     const { gateway } = cached(up, fakeCache());
     await gateway.chat(request({ cacheAllowed: true }));
     const otherPrompt = await gateway.chat(
@@ -520,7 +586,7 @@ describe('gateway: exact-match cache (REQ-280)', () => {
   });
 
   it('REQ-280: the same body with its fields in another order is the same entry', async () => {
-    const up = scriptedUpstream([ok()]);
+    const up = scriptedUpstream([ok(OBJECT)]);
     const { gateway } = cached(up, fakeCache());
     await gateway.chat(request({ cacheAllowed: true }));
     const reordered = await gateway.chat(
@@ -536,7 +602,7 @@ describe('gateway: exact-match cache (REQ-280)', () => {
   it("REQ-280: a key never reads another key's entry, and a disabled key gets a 401 before the cache", async () => {
     // The fake looks up by hash alone, so only the gateway's key scoping keeps the keys apart.
     const cache = fakeCache();
-    const up = scriptedUpstream([ok('for k1'), ok('for k2')]);
+    const up = scriptedUpstream([ok(OBJECT), ok(OBJECT)]);
     const keys = fakeKeys({ [KEY]: VKEY, [KEY2]: { ...VKEY, id: 'k2' } });
     const { gateway } = cached(up, cache, TTL, fakeMeter(), keys);
     await gateway.chat(request({ cacheAllowed: true }));
@@ -548,7 +614,7 @@ describe('gateway: exact-match cache (REQ-280)', () => {
     const disabled = fakeKeys({ [KEY]: VKEY, [KEY2]: { ...VKEY, enabled: false } });
     const denyCache = fakeCache();
     const { gateway: denying } = cached(
-      scriptedUpstream([ok()]),
+      scriptedUpstream([ok(OBJECT)]),
       denyCache,
       TTL,
       fakeMeter(),
@@ -561,7 +627,7 @@ describe('gateway: exact-match cache (REQ-280)', () => {
   });
 
   it('REQ-280: a failed read is logged and served as a paid miss', async () => {
-    const up = scriptedUpstream([ok('paid', 10, 5)]);
+    const up = scriptedUpstream([ok(OBJECT, 10, 5)]);
     const { gateway, warnings } = cached(up, fakeCache('get'));
     const reply = await gateway.chat(request({ cacheAllowed: true }));
     expect([reply.status, reply.headers['x-prism-cache']]).toEqual([200, 'miss']);
@@ -570,7 +636,7 @@ describe('gateway: exact-match cache (REQ-280)', () => {
   });
 
   it('REQ-280: a failed store is logged and the paid answer still goes back', async () => {
-    const up = scriptedUpstream([ok('paid', 10, 5)]);
+    const up = scriptedUpstream([ok(OBJECT, 10, 5)]);
     const { gateway, warnings } = cached(up, fakeCache('put'));
     const reply = await gateway.chat(request({ cacheAllowed: true }));
     expect([reply.status, reply.headers['x-prism-cache']]).toEqual([200, 'miss']);
