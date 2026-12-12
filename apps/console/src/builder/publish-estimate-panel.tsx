@@ -31,19 +31,22 @@ export function PublishEstimate(props: {
   definition: WorkflowDefinition;
   /** RELAY_ENFORCE_LIMITS: the timeout and AI token caps stop a run, not just get recorded. */
   limitsEnforced: boolean;
+  /** The api's ENGINE_MAX_STEPS_CEILING; left out while the flags load or an older api omits it. */
+  stepCeiling?: number;
   /** Left out, there's no AI cost line: the api books no spend here. */
   cost?: PublishCost;
 }): JSX.Element {
   const { limits } = props.definition;
   const headingId = useId();
   const price = props.cost?.kind === 'priced' ? props.cost.price : undefined;
-  const e = estimatePublish(props.definition, price);
+  const e = estimatePublish(props.definition, price, props.stepCeiling);
+  const cap = e.cap;
   const aiCost = costLine(props.cost, e);
   const steps = e.loops
-    ? `Up to ${String(limits.max_steps)}, the step cap: a loop can repeat until the run stops there.`
+    ? `Up to ${NUMBER.format(cap)}, the step cap: a loop can repeat until the run stops there.`
     : e.overCap
-      ? `The longest path is longer than the step cap of ${String(limits.max_steps)}, so a run that takes it fails at the cap.`
-      : `Up to ${String(e.steps)} (the cap is ${String(limits.max_steps)}).`;
+      ? `The longest path is longer than the step cap of ${NUMBER.format(cap)}, so a run that takes it fails at the cap.`
+      : `Up to ${NUMBER.format(e.steps)} (the cap is ${NUMBER.format(cap)}).`;
   const ai =
     e.aiSteps === 0
       ? 'None.'
@@ -77,7 +80,10 @@ export function PublishEstimate(props: {
       : [count(limits.max_ai_tokens, 'AI token', 'AI tokens')]),
   ];
   const caps =
-    count(limits.max_steps, 'step', 'steps') +
+    count(cap, 'step', 'steps') +
+    (cap < limits.max_steps
+      ? ` (the server's ceiling; the workflow sets ${NUMBER.format(limits.max_steps)})`
+      : '') +
     (recorded.length === 0
       ? ''
       : props.limitsEnforced
