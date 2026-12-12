@@ -99,7 +99,7 @@ export function countLabel(c: { readonly fix: number; readonly check: number }):
 }
 
 /** A step's card, or in the builder a note or a group's frame drawn among them (REQ-326 part four). */
-export type StepNode = Node<StepCardData, 'step' | 'note' | 'frame'>;
+export type StepNode = Node<StepCardData, 'step' | 'note' | 'frame' | 'condition-frame'>;
 export type GraphEdge = Edge<GraphEdgeData>;
 
 export interface Graph {

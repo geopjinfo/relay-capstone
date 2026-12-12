@@ -2999,6 +2999,7 @@ Decision D-1485.
 - A lone condition's settings offer "Add an AND condition" and "Add an OR condition". Either adds one new condition after the last step of the group, wired as above, as one undo step, and selects it.
 - A condition that is part of a group shows the group under its sentence, read back from the chain's shape from any of its steps: its kind ("AND group"), "Yes only when all (any) of" its step ids, and its step cost, "A run spends 1 to N steps here, of the M it may take (max_steps)", adding that a run can stop at the cap when N is more than M. Only the group's own kind can be added to it.
 - A chain step another step also leads into, or whose branches don't meet as above, isn't part of the group, since a run could reach it another way.
+- The builder canvas draws a still frame behind each group of 2 or more steps (D-2981, #1339): a rounded rectangle 12 px outside its cards, dashed in the strong border colour with a faint tint, labelled "AND group · N" or "OR group · N". It is not focusable and hidden from assistive tech; each member card's description adds "in an AND group of N". It follows card moves, and with visible-only drawing a group with no card in view has none.
 
 ### REQ-321 "Ask AI" composer (v2 Must, G7b)
 - An AI step's settings show a composer instead of the raw prompt and schema: instructions, inputs chosen with the data picker (REQ-319), and answer fields. It writes the same `prompt` and `output_schema` params the AI node already runs, so the engine, the api and publish are unchanged.

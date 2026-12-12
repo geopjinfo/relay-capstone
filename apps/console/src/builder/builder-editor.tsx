@@ -1121,6 +1121,7 @@ export function BuilderEditor(props: {
                       <TestRunContext.Provider value={testRun}>
                         <Canvas
                           graph={drawn}
+                          definition={definition}
                           label="Builder canvas"
                           mode="edit"
                           developer

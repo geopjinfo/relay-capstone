@@ -272,6 +272,16 @@
   pointer-events: none !important;
 }
 
+/* An AND/OR group's frame (REQ-320): still, below the cards and edges, the selection's tint. */
+.graph-canvas .react-flow__node-condition-frame {
+  pointer-events: none !important;
+}
+
+.graph-cond-frame {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
 .graph-group {
   border-color: var(--border-strong);
   color: var(--fg-muted);
