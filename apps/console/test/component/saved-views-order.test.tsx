@@ -248,4 +248,49 @@ describe('saved views order (REQ-358)', () => {
     expect(row('Failures')).toHaveAttribute('data-landed', 'snap-back');
     expect(live()).toBe('View Failures not moved.');
   });
+
+  it('REQ-358: each landing on a row flips its mark, even when the lift between two is never drawn', async () => {
+    setup(['Failures', 'Slow', 'Webhooks']);
+    const user = userEvent.setup();
+    screen.getByRole('button', { name: 'Move view Failures down' }).focus();
+    await user.keyboard('{Enter}');
+    expect(row('Failures')).toHaveAttribute('data-landed', 'settle');
+    let mark = row('Failures').hasAttribute('data-again');
+    // A lift and a landing can fall in one frame, so the browser never draws the lift between
+    // them; only a flipped mark then gives the row a new animation name and restarts the tint.
+    const liftAndLand = (land: () => void): void => {
+      fireEvent.dragStart(row('Failures'), { dataTransfer: transfer });
+      land();
+      expect(row('Failures').hasAttribute('data-again')).toBe(!mark);
+      mark = !mark;
+    };
+    liftAndLand(() => {
+      fireEvent.dragOver(row('Webhooks'), { dataTransfer: transfer });
+      fireEvent.drop(row('Webhooks'), { dataTransfer: transfer });
+    });
+    expect(row('Failures')).toHaveAttribute('data-landed', 'settle');
+    liftAndLand(() => {
+      fireEvent.dragEnd(row('Failures'), { dataTransfer: transfer });
+    });
+    expect(row('Failures')).toHaveAttribute('data-landed', 'snap-back');
+    liftAndLand(() => {
+      fireEvent.dragEnd(row('Failures'), { dataTransfer: transfer });
+    });
+    expect(row('Failures')).toHaveAttribute('data-landed', 'snap-back');
+  });
+
+  it('REQ-358: a view another tab replaces mid-drag stops taking the drop, so the gap refuses it', () => {
+    setup(['Failures', 'Slow', 'Webhooks']);
+    fireEvent.dragStart(row('Failures'), { dataTransfer: transfer });
+    fireEvent.dragOver(row('Slow'), { dataTransfer: transfer });
+    otherTabWrites(KEY, ['Failures', 'Quick', 'Webhooks']);
+    // Not cancelled: the browser shows no drop here instead of a move that does nothing.
+    expect(fireEvent.dragOver(screen.getByRole('list'), { dataTransfer: transfer })).toBe(true);
+    // The row now under the pointer takes the drop as usual.
+    fireEvent.dragOver(row('Quick'), { dataTransfer: transfer });
+    expect(row('Quick')).toHaveAttribute('data-drop', 'after');
+    fireEvent.drop(screen.getByRole('list'), { dataTransfer: transfer });
+    fireEvent.dragEnd(row('Failures'), { dataTransfer: transfer });
+    expect(order()).toEqual(['Quick', 'Failures', 'Webhooks']);
+  });
 });
