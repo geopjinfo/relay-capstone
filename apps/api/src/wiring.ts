@@ -540,10 +540,10 @@ import {
   slackRoutesFor,
   teamsRoutesFor,
 } from './wiring/approval-channels.js';
+import { connectionRoutesFor, mcpConnectionViews } from './wiring/connections.js';
 
 // Re-exported so callers keep importing the api's composition helpers from one place.
 export { createBotFrameworkFetch, createSlackResponder } from './wiring/approval-channels.js';
-import { connectionRoutesFor, mcpConnectionViews } from './wiring/connections.js';
 export {
   createConnectionCodeExchange,
   createConnectionProbe,
@@ -1100,10 +1100,6 @@ export type WiredApi = ApiDeps & {
   readonly insightDigests?: InsightDigestSweeper;
 };
 
-/**
- * Services, controllers and routes over one data source. main.ts and the in-process test
- * harness (D-018) both build the api through this, so tests run the production wiring.
- */
 function routeService(
   w: Wiring,
   gateway: GatewayAdmin,
@@ -1204,6 +1200,10 @@ function knowledgeBaseServiceOf(
   });
 }
 
+/**
+ * Services, controllers and routes over one data source. main.ts and the in-process test
+ * harness (D-018) both build the api through this, so tests run the production wiring.
+ */
 export function wireApi(w: Wiring): WiredApi {
   // REQ-746: only request transactions carry the hold cap. Background work (the bulk processor,
   // the scheduler, the child-run and failure routers, the approval and AI sweepers) gets bgHooks
