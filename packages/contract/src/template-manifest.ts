@@ -159,14 +159,7 @@ export const TemplateManifest = z
      */
     requires: z.array(z.enum(FLAG_NAMES)).min(1).optional(),
   })
-  .superRefine(({ id, definition, fields, samples, requires = [] }, ctx) => {
-    if (definition.id !== id) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['definition', 'id'],
-        message: 'must equal the manifest id',
-      });
-    }
+  .superRefine(({ definition, fields, samples, requires = [] }, ctx) => {
     for (const { flag, why } of flagsNeeded(definition)) {
       if (!requires.includes(flag)) {
         ctx.addIssue({ code: 'custom', path: ['requires'], message: `${why} needs ${flag}` });

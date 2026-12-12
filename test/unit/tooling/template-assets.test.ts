@@ -139,6 +139,40 @@ describe('template assets', () => {
     ).toBe(true);
   });
 
+  it('REQ-340: a fixture can only name nodes of its template (#464)', () => {
+    const withFixtures = (fixtures: Record<string, unknown>) =>
+      TemplateManifest.safeParse({
+        ...manifest,
+        samples: [{ name: 'Example', fixtures, expected_status: 'succeeded' }],
+      });
+    expect(withFixtures({ trigger: { body: {} }, pins: { step: {} } }).success).toBe(true);
+    // A renamed node would otherwise leave its fixture behind, silently unused.
+    for (const kind of ['ai', 'http', 'approvals', 'pins'] as const) {
+      const answer = { ai: { answer: 1 }, http: { status: 200 }, approvals: 'reject', pins: {} };
+      const result = withFixtures({ [kind]: { renamed: answer[kind] } });
+      expect(result.success, kind).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues[0]?.path).toEqual(['samples', 0, 'fixtures', kind, 'renamed']);
+      }
+    }
+  });
+
+  it('REQ-340: a checked-in template carries its id in definition.id (#464)', () => {
+    const renamed = { ...manifest, definition: { ...manifest.definition, id: 'other' } };
+    // A workspace template keeps its source workflow's id (REQ-345), so the schema allows it.
+    expect(TemplateManifest.safeParse(renamed).success).toBe(true);
+    const root = mkdtempSync(join(tmpdir(), 'relay-templates-'));
+    try {
+      mkdirSync(join(root, 'example'));
+      writeFileSync(join(root, 'example', 'manifest.json'), JSON.stringify(renamed));
+      expect(() => readTemplates(pathToFileURL(`${root}/`))).toThrow(
+        'Template example must carry its id in definition.id',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     '',
     '#/trigger/type',
@@ -218,7 +252,7 @@ describe('template assets', () => {
     }
   });
 
-  it('REQ-340: thumbnail edges whose spans overlap never share a lane, in any template (#464)', () => {
+  it('REQ-340: overlapping support triage branches use separate thumbnail lanes', () => {
     const edgesOf = (svg: string) =>
       [...svg.matchAll(/<path d="M256 (\d+) H(\d+) V(\d+) H256"\/>/g)].map(([, a, x, b]) => ({
         top: Math.min(Number(a), Number(b)),
@@ -791,32 +825,5 @@ describe('template content', () => {
     const unknown = named(['step', 'nope']);
     expect(unknown.success).toBe(false);
     if (!unknown.success) expect(unknown.error.issues[0]?.path).toEqual(['samples', 0, 'sends', 1]);
-  });
-
-  it('REQ-340: a fixture can only name nodes of its template (#464)', () => {
-    const withFixtures = (fixtures: Record<string, unknown>) =>
-      TemplateManifest.safeParse({
-        ...manifest,
-        samples: [{ name: 'Example', fixtures, expected_status: 'succeeded' }],
-      });
-    expect(withFixtures({ trigger: { body: {} }, pins: { step: {} } }).success).toBe(true);
-    // A renamed node would otherwise leave its fixture behind, silently unused.
-    for (const kind of ['ai', 'http', 'approvals', 'pins'] as const) {
-      const answer = { ai: { answer: 1 }, http: { status: 200 }, approvals: 'reject', pins: {} };
-      const result = withFixtures({ [kind]: { renamed: answer[kind] } });
-      expect(result.success, kind).toBe(false);
-      if (!result.success) {
-        expect(result.error.issues[0]?.path).toEqual(['samples', 0, 'fixtures', kind, 'renamed']);
-      }
-    }
-  });
-
-  it('REQ-340: the definition carries the manifest id (#464)', () => {
-    const renamed = TemplateManifest.safeParse({
-      ...manifest,
-      definition: { ...manifest.definition, id: 'other' },
-    });
-    expect(renamed.success).toBe(false);
-    if (!renamed.success) expect(renamed.error.issues[0]?.path).toEqual(['definition', 'id']);
   });
 });

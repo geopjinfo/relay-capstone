@@ -203,6 +203,9 @@ export function readTemplates(root: URL = templatesRoot) {
       const manifest = parsed.data;
       if (manifest.id !== directory)
         throw new Error(`Template id must match directory ${directory}`);
+      // Only checked-in templates: a workspace template keeps its source workflow's id (REQ-345).
+      if (manifest.definition.id !== manifest.id)
+        throw new Error(`Template ${directory} must carry its id in definition.id`);
       return { directory, manifest, source, url };
     });
 }
