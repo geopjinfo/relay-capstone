@@ -9058,16 +9058,16 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Why:** Relay has AI steps and AI nodes as product features, so "as an AI" alone is ordinary product wording. The phrase the rule exists for is the assistant-model one.
 - **Trade-off:** a looser "as an AI" phrasing that isn't followed by "model" is no longer caught by this rule; the other trace rules still apply.
 
-## D-2975 The eval compare change is the difference of the two displayed rates
-- **Date:** 2026-12-12
-- **Context:** REQ-501, #646. The compare view showed the api's exact pass-rate delta, truncated to 0.1, beside two rate tiles that are each truncated to 0.1. Rates of 1/6 and 5/6 read 16.6% and 83.3% but the change read +66.6 pts, which is not the difference of the tiles.
-- **Decision:** the console computes the change from the two rates as the tiles display them (each truncated to a tenth of a percent) and shows their difference, so 1/6 against 5/6 reads +66.7 pts. Rates that display alike read ±0 pts. The api's `pass_rate.delta` is unchanged.
-- **Why:** a reader subtracts the tiles; the change should agree with what they see.
-- **Trade-off:** the figure can differ by up to 0.1 from the exact change, and a real change smaller than a tenth can read ±0.
-
 ## D-2974 Eval runs page with the shared keyset cursor (REQ-283, REQ-501, #630, #646)
 - **Date:** 2026-12-12
 - **Context:** `GET /ai/eval-runs` answered the newest 100 runs and no more, so the evals page and the compare picker could never reach an older run (#630, #646). Both issues left paging as a design call.
 - **Decision:** the list takes an optional opaque `cursor` and answers `{ runs, next_cursor }`, keyset on `(created_at DESC, id DESC)` with the page size kept at 100. The cursor uses the api's shared page-cursor encoding under its own list name, so another list's cursor is a 400 `invalid_request`, as on the runs and approvals lists; the read stays under the workspace's row-level security, so a cursor can't reach another workspace's rows. The console shows "Showing the newest N runs" with "Load older runs" on the evals page and at the end of the compare picker, and the picker shows the run list's read error instead of hiding it.
 - **Why:** one cursor pattern across the api means one set of tests and one console hook shape; offset paging would skip or repeat runs as new ones start.
 - **Trade-off:** a run started while someone pages shows on a reload, not in the pages already loaded. Older runs come 100 at a time, so a picker search over thousands of runs means several presses.
+
+## D-2975 The eval compare change is the difference of the two displayed rates
+- **Date:** 2026-12-12
+- **Context:** REQ-501, #646. The compare view showed the api's exact pass-rate delta, truncated to 0.1, beside two rate tiles that are each truncated to 0.1. Rates of 1/6 and 5/6 read 16.6% and 83.3% but the change read +66.6 pts, which is not the difference of the tiles.
+- **Decision:** the console computes the change from the two rates as the tiles display them (each truncated to a tenth of a percent) and shows their difference, so 1/6 against 5/6 reads +66.7 pts. Rates that display alike read ±0 pts. The api's `pass_rate.delta` is unchanged.
+- **Why:** a reader subtracts the tiles; the change should agree with what they see.
+- **Trade-off:** the figure can differ by up to 0.1 from the exact change, and a real change smaller than a tenth can read ±0.
