@@ -1,3 +1,4 @@
+import type { AuthTrail } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type {
   SlackClick,
@@ -8,12 +9,12 @@ import type {
 export type { SlackClick, SlackReply };
 
 export interface SlackInteractionController {
-  press(click: SlackClick, log: Logger): Promise<SlackReply>;
+  press(click: SlackClick, log: Logger, trail: AuthTrail): Promise<SlackReply>;
 }
 
 /** Thin on purpose: a press always answers Slack with a reply, never an HTTP error. */
 export function createSlackInteractionController(
   service: SlackInteractionService,
 ): SlackInteractionController {
-  return { press: (click, log) => service.press(click, log) };
+  return { press: (click, log, trail) => service.press(click, log, trail) };
 }

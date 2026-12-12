@@ -272,12 +272,11 @@ describe('/integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on
     expect((await approval(approvalId)).status).toBe('pending');
   });
 
-  it('REQ-461: a linked approver approves from Slack as themselves, and the message shows it', async () => {
+  it('REQ-461: a linked approver approves from Slack as themselves, and the message shows it; the audit row carries the request id', async () => {
     const m = await linked('approver', 'U0ANA');
     const { runId, approvalId } = await pending();
-    expect((await press({ slackUser: 'U0ANA', action: 'relay_approve', runId })).statusCode).toBe(
-      200,
-    );
+    const res = await press({ slackUser: 'U0ANA', action: 'relay_approve', runId });
+    expect(res.statusCode).toBe(200);
     expect(await approval(approvalId)).toEqual({
       status: 'approved',
       decided_via: 'slack',
@@ -298,12 +297,14 @@ describe('/integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on
     });
     const audit = await h.db
       .selectFrom('audit_events')
-      .select(['actor_type', 'actor_id', 'channel', 'summary'])
+      .select(['actor_type', 'actor_id', 'channel', 'summary', 'request_id'])
       .where('area', '=', 'approvals')
       .where('target_id', '=', approvalId)
       .executeTakeFirstOrThrow();
     expect(audit).toMatchObject({ actor_type: 'user', actor_id: m.id, channel: 'api' });
     expect(audit.summary).toMatchObject({ decided_via: 'slack' });
+    expect(audit.request_id).toEqual(expect.any(String));
+    expect(audit.request_id).toBe(res.headers['x-request-id']);
     // A second press finds nothing pending and replaces the message with where it ended.
     replies.length = 0;
     await press({ slackUser: 'U0ANA', action: 'relay_reject', runId, reason: 'late' });

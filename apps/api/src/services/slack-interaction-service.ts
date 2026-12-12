@@ -1,6 +1,6 @@
 import type { WorkspaceRole } from '@relay/contract';
 import type { ApprovalRepository, SlackLinkRepository, UnitOfWork } from '@relay/db';
-import type { AuditSource } from '../lib/audit-source.js';
+import type { AuditSource, AuthTrail } from '../lib/audit-source.js';
 import { decide, type AccessResolver, type Actor } from '../lib/permissions.js';
 import type { Logger } from '../observability/logger.js';
 import type { ApprovalService } from './approval-service.js';
@@ -28,7 +28,8 @@ export type SlackReply =
   | { readonly kind: 'final'; readonly text: string };
 
 export interface SlackInteractionService {
-  press(click: SlackClick, log: Logger): Promise<SlackReply>;
+  /** `trail` is the interaction request's ids, for the decision's audit row. */
+  press(click: SlackClick, log: Logger, trail: AuthTrail): Promise<SlackReply>;
 }
 
 export interface SlackInteractionRepositories {
@@ -69,7 +70,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps): Slack
     `run ${plain(c.runId)} of workflow ${plain(workflowId ?? 'unknown')} at step ${plain(c.nodeId)}`;
 
   return {
-    async press(click, log) {
+    async press(click, log, trail) {
       const account = { teamId: click.teamId, userId: click.userId };
       const found = await uow.transaction(async (r) => ({
         ok: true as const,
@@ -162,8 +163,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps): Slack
         actorType: 'user',
         actorId: found.userId,
         channel: 'api',
-        requestId: null,
-        traceId: null,
+        requestId: trail.requestId,
+        traceId: trail.traceId,
       };
       const res = await deps.approvals.decide(
         found.approvalId,

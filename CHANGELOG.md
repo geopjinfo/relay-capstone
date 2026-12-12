@@ -87,6 +87,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Proof page leads with the graded gate's duplicate count, command, date, commit and record link (REQ-594, D-2385).
 
 ### Fixed
+- Slack press audit trail (REQ-461, D-2943, #513): the audit row of a decision pressed in Slack now records the interaction request's id and trace id instead of null, so it can be matched to the request's logs.
 - docs:check passes a second edit of a doc on the day its base was vetted (REQ-577, D-2927, #1315): a changed doc may keep the base's vetted date when that date is today in Gulf time, the zone the headers are written in; an older unchanged date still fails.
 - AI step health plan test (REQ-376, D-2926, #1307): with migration 0212 the planner picks between two runs indexes for the quiet and busy cases, so the test and the REQ-376 plan check now name the allowed pair and still pin the bound (window rows only, cap + 1 runs, no sort, no sequential scan); 20 of 20 runs green.
 - `pnpm docs:check` link check (REQ-577): a missing heading is reported as `docs/a.md` on Windows too, not `docs\a.md`; links resolve as repo-relative paths with `/` on every platform. Tooling only.

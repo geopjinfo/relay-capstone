@@ -19,6 +19,7 @@ import { teamsBotUrl, type WorkspaceRole } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { Wiring } from '../wiring.js';
 import type { Logger } from '../observability/logger.js';
+import type { AuthTrail } from '../lib/audit-source.js';
 import type { AccessResolver } from '../lib/permissions.js';
 import { createBotFrameworkVerifier } from '../lib/bot-framework-token.js';
 import { shutdownSignal } from '../shutdown-signal.js';
@@ -286,7 +287,7 @@ export function slackRoutesFor(
             ? {
                 press: inWorkspaceOf(
                   ([c]) => runLookup.workspaceOfRun(c.runId),
-                  (c: SlackClick, log: Logger) => service.press(c, log),
+                  (c: SlackClick, log: Logger, trail: AuthTrail) => service.press(c, log, trail),
                 ),
               }
             : service,

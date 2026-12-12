@@ -13,6 +13,7 @@ import type { SlackLinkService } from '../../../src/services/slack-link-service.
 
 // REQ-461 part two: the press paths that are awkward to reach through the real api.
 const log = pino({ level: 'silent' });
+const trail = { requestId: 'req_1', traceId: null };
 const click: SlackClick = {
   teamId: 'T0TEAM',
   teamDomain: 'acme',
@@ -71,7 +72,7 @@ function service(opts: {
 describe('slack interaction service', () => {
   it('REQ-461: an admin who still has to enrol TOTP is refused and nothing is decided', async () => {
     const s = service({ mustEnrolTotp: true });
-    expect(await s.svc.press(click, log)).toEqual({
+    expect(await s.svc.press(click, log, trail)).toEqual({
       kind: 'private',
       text: 'Set up two-factor sign-in in Relay before deciding approvals.',
     });
@@ -82,7 +83,7 @@ describe('slack interaction service', () => {
     const s = service({
       decide: () => Promise.resolve(fail('approval_already_decided', 'You have already approved')),
     });
-    expect(await s.svc.press(click, log)).toEqual({
+    expect(await s.svc.press(click, log, trail)).toEqual({
       kind: 'private',
       text: 'You have already voted on this approval; it still needs more votes.',
     });
@@ -94,9 +95,27 @@ describe('slack interaction service', () => {
       pending: () => (answers.length === 0 ? null : (answers.shift() ?? null)),
       decide: () => Promise.resolve(fail('approval_already_decided', 'Already decided')),
     });
-    expect(await s.svc.press(click, log)).toEqual({
+    expect(await s.svc.press(click, log, trail)).toEqual({
       kind: 'final',
       text: 'Approval for run run_1 of workflow wf_1 at step gate: already decided.',
+    });
+  });
+
+  it("REQ-461: the decision's audit source carries the interaction request's id and trace id", async () => {
+    let source: unknown;
+    const s = service({
+      decide: (_id, _decision, _by, _log, src) => {
+        source = src;
+        return Promise.resolve(fail('approval_already_decided', 'Already decided'));
+      },
+    });
+    await s.svc.press(click, log, { requestId: 'req_9', traceId: 'a'.repeat(32) });
+    expect(source).toEqual({
+      actorType: 'user',
+      actorId: 'usr_1',
+      channel: 'api',
+      requestId: 'req_9',
+      traceId: 'a'.repeat(32),
     });
   });
 
@@ -105,7 +124,7 @@ describe('slack interaction service', () => {
       linkedTo: null,
       offer: () => Promise.resolve(fail('database_unavailable', 'down')),
     });
-    const reply = await s.svc.press(click, log);
+    const reply = await s.svc.press(click, log, trail);
     expect(reply.kind).toBe('private');
     expect(reply.text).toContain('could not make a link');
   });
