@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkflowDefinition } from '@relay/contract';
-import { addToGroup, groupCost, conditionGroupOf } from '../../../src/builder/condition-group.js';
+import {
+  addToGroup,
+  groupCost,
+  conditionGroupOf,
+  groupShrunk,
+  removeFromGroup,
+  switchJoin,
+} from '../../../src/builder/condition-group.js';
 import { workflowFor } from '../../support/fixtures.js';
 
 const triage = workflowFor('wf_support_triage').definition;
@@ -91,5 +98,109 @@ describe('Condition groups (REQ-320)', () => {
     expect(groupCost(group, 2)).toBe(
       'A run spends 1 to 3 steps here, of the 2 it may take (max_steps). A run can stop at the cap here.',
     );
+  });
+
+  const ports = (d: WorkflowDefinition, ids: readonly string[]) =>
+    ids.map((id) => {
+      const n = node(d, id);
+      return [id, n?.on_true ?? null, n?.on_false ?? null];
+    });
+  const edited = (r: ReturnType<typeof switchJoin>): WorkflowDefinition => {
+    if (!r.ok) throw new Error(r.message);
+    return r.definition;
+  };
+
+  it('REQ-320: switching a 2-step AND group to OR chains on No and shares the old No as Yes', () => {
+    const d = edited(switchJoin(flow([cond('a', 'b', 'no'), cond('b', 'yes', 'no')]), 'b'));
+    expect(ports(d, ['a', 'b'])).toEqual([
+      ['a', 'no', 'b'],
+      ['b', 'no', 'yes'],
+    ]);
+    expect(conditionGroupOf(d, 'a')).toEqual({ join: 'or', ids: ['a', 'b'] });
+  });
+
+  it('REQ-320: switching a 3-step AND group to OR keeps its members in order', () => {
+    const d0 = flow([cond('a', 'b', 'no'), cond('b', 'c', 'no'), cond('c', 'yes', 'no')]);
+    const d = edited(switchJoin(d0, 'a'));
+    expect(ports(d, ['a', 'b', 'c'])).toEqual([
+      ['a', 'no', 'b'],
+      ['b', 'no', 'c'],
+      ['c', 'no', 'yes'],
+    ]);
+    expect(conditionGroupOf(d, 'c')).toEqual({ join: 'or', ids: ['a', 'b', 'c'] });
+    // And back again is the group it started as.
+    expect(edited(switchJoin(d, 'b'))).toEqual(d0);
+  });
+
+  it('REQ-320: switching a 2-step OR group to AND chains on Yes and shares the old Yes as No', () => {
+    const d = edited(switchJoin(flow([cond('a', 'yes', 'b'), cond('b', 'yes', 'no')]), 'a'));
+    expect(ports(d, ['a', 'b'])).toEqual([
+      ['a', 'b', 'yes'],
+      ['b', 'no', 'yes'],
+    ]);
+    expect(conditionGroupOf(d, 'a')).toEqual({ join: 'and', ids: ['a', 'b'] });
+  });
+
+  it('REQ-320: switching a 3-step OR group to AND keeps its members in order', () => {
+    const d0 = flow([cond('a', 'yes', 'b'), cond('b', 'yes', 'c'), cond('c', 'yes', 'no')]);
+    const d = edited(switchJoin(d0, 'c'));
+    expect(conditionGroupOf(d, 'a')).toEqual({ join: 'and', ids: ['a', 'b', 'c'] });
+    expect(ports(d, ['c'])).toEqual([['c', 'no', 'yes']]);
+    expect(edited(switchJoin(d, 'a'))).toEqual(d0);
+  });
+
+  it('REQ-320: switching a lone condition changes nothing, and an unknown step is refused', () => {
+    const r = switchJoin(triage, 'route');
+    expect(r.ok && r.definition).toBe(triage);
+    expect(switchJoin(triage, 'nope')).toMatchObject({ ok: false, reason: 'unknown_node' });
+  });
+
+  const and3 = () => flow([cond('a', 'b', 'no'), cond('b', 'c', 'no'), cond('c', 'yes', 'no')]);
+
+  it('REQ-320: removing the head makes the next step the head and leaves it on the exits', () => {
+    const d = edited(removeFromGroup(and3(), 'a'));
+    expect(d.entry).toBe('b');
+    expect(ports(d, ['a'])).toEqual([['a', 'yes', 'no']]);
+    expect(conditionGroupOf(d, 'b')).toEqual({ join: 'and', ids: ['b', 'c'] });
+    expect(conditionGroupOf(d, 'a')).toEqual({ join: null, ids: ['a'] });
+  });
+
+  it('REQ-320: removing a middle step links its predecessor straight to its successor', () => {
+    const d = edited(removeFromGroup(and3(), 'b'));
+    expect(ports(d, ['a', 'b'])).toEqual([
+      ['a', 'c', 'no'],
+      ['b', 'yes', 'no'],
+    ]);
+    expect(conditionGroupOf(d, 'a')).toEqual({ join: 'and', ids: ['a', 'c'] });
+    expect(conditionGroupOf(d, 'b')).toEqual({ join: null, ids: ['b'] });
+  });
+
+  it('REQ-320: removing the tail of an OR group passes its exit on to the step before', () => {
+    const d0 = flow([cond('a', 'yes', 'b'), cond('b', 'yes', 'c'), cond('c', 'yes', 'no')]);
+    const d = edited(removeFromGroup(d0, 'c'));
+    expect(ports(d, ['b', 'c'])).toEqual([
+      ['b', 'yes', 'no'],
+      ['c', 'yes', 'no'],
+    ]);
+    expect(conditionGroupOf(d, 'a')).toEqual({ join: 'or', ids: ['a', 'b'] });
+    expect(conditionGroupOf(d, 'c')).toEqual({ join: null, ids: ['c'] });
+  });
+
+  it('REQ-320: a smaller group or none is worded, a switch or a bigger group is not', () => {
+    const and = (...ids: string[]) => ({ join: 'and' as const, ids });
+    expect(groupShrunk(and('a', 'b'), { join: null, ids: ['a'] })).toBe(
+      'This condition left its AND group.',
+    );
+    expect(groupShrunk(and('a', 'b', 'c'), and('a', 'b'))).toBe(
+      'The AND group now has 2 conditions.',
+    );
+    expect(groupShrunk(and('a', 'b'), { join: 'or', ids: ['a', 'b'] })).toBeNull();
+    expect(groupShrunk(and('a', 'b'), and('a', 'b', 'c'))).toBeNull();
+    expect(groupShrunk({ join: null, ids: ['a'] }, { join: null, ids: ['a'] })).toBeNull();
+  });
+
+  it('REQ-320: a step outside a group has nothing to be removed from', () => {
+    expect(removeFromGroup(triage, 'route')).toMatchObject({ ok: false, reason: 'invalid_type' });
+    expect(removeFromGroup(triage, 'nope')).toMatchObject({ ok: false, reason: 'unknown_node' });
   });
 });

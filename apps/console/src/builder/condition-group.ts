@@ -100,6 +100,58 @@ export function addToGroup(
   return { ...done({ ...definition, nodes: [...nodes, node] }), id: added };
 }
 
+/**
+ * Switches the step's group between AND and OR (D-2980): every member's Yes and No swap, so the
+ * chain moves to the other port with its members in order and the old shared exit becomes the
+ * new one on the opposite port. A lone condition comes back unchanged.
+ */
+export function switchJoin(definition: WorkflowDefinition, id: string): EditResult {
+  if (!isCond(definition.nodes.find((n) => n.id === id))) {
+    return fail('unknown_node', `There's no condition ${id}.`);
+  }
+  const group = conditionGroupOf(definition, id);
+  if (group.join === null) return done(definition);
+  const members = new Set(group.ids);
+  const nodes = definition.nodes.map((n) =>
+    members.has(n.id) ? { ...n, on_true: n.on_false ?? null, on_false: n.on_true ?? null } : n,
+  );
+  return done({ ...definition, nodes });
+}
+
+/**
+ * Cuts the step out of its group (D-2980): whatever led into it goes on to its successor on the
+ * chain port, and it stays as a lone condition whose two ports lead where the group's exits did.
+ */
+export function removeFromGroup(definition: WorkflowDefinition, id: string): EditResult {
+  const step = definition.nodes.find((n) => n.id === id);
+  if (!isCond(step)) return fail('unknown_node', `There's no condition ${id}.`);
+  const group = conditionGroupOf(definition, id);
+  if (group.join === null) return fail('invalid_type', `${id} isn't in an AND or OR group.`);
+  const tail = definition.nodes.find((n) => n.id === group.ids.at(-1));
+  if (tail === undefined) return fail('unknown_node', `There's no condition ${id}.`);
+  // The tail's chain port is the group's own exit there, so a removed tail passes that on.
+  const onward = (group.join === 'and' ? step.on_true : step.on_false) ?? null;
+  const relink = (t: string | null | undefined): string | null => (t === id ? onward : (t ?? null));
+  const nodes = definition.nodes.map((n): NodeDef => {
+    if (n.id === id)
+      return { ...n, on_true: tail.on_true ?? null, on_false: tail.on_false ?? null };
+    if (n.type !== 'condition') return n.next === id ? { ...n, next: onward } : n;
+    return n.on_true === id || n.on_false === id
+      ? { ...n, on_true: relink(n.on_true), on_false: relink(n.on_false) }
+      : n;
+  });
+  const entry = definition.entry === id && onward !== null ? onward : definition.entry;
+  return done({ ...definition, entry, nodes });
+}
+
+/** What to say when an edit leaves a condition in a smaller group or none, else null. */
+export function groupShrunk(before: ConditionGroup, after: ConditionGroup): string | null {
+  if (before.join === null) return null;
+  if (after.join === null) return `This condition left its ${before.join.toUpperCase()} group.`;
+  if (after.ids.length >= before.ids.length) return null;
+  return `The ${after.join.toUpperCase()} group now has ${String(after.ids.length)} conditions.`;
+}
+
 /** A group's step cost in words: each condition the run checks is one step against max_steps. */
 export function groupCost(group: ConditionGroup, maxSteps: number): string {
   const n = group.ids.length;

@@ -202,6 +202,75 @@ describe('condition builder', () => {
     expect(await axeViolations(added)).toEqual([]);
   });
 
+  const routeNode = (d: WorkflowDefinition) => d.nodes.find((n) => n.id === 'route');
+  const addAnd = async (user: ReturnType<typeof userEvent.setup>) => {
+    const form = await screen.findByRole('region', { name: /^Settings/ });
+    await user.click(within(form).getByRole('button', { name: 'Add an AND condition' }));
+    const added = await screen.findByRole('region', { name: /^Settings/ });
+    await within(added).findByRole('region', { name: /group$/ });
+    return added;
+  };
+
+  it('REQ-320: the AND/OR switch rewires the group in one edit that Undo takes back', async () => {
+    const { user, route, latest } = await openBuilder();
+    await route();
+    const added = await addAnd(user);
+    const kind = within(added).getByRole('group', { name: 'Group kind' });
+    expect(within(kind).getByRole('button', { name: 'All must pass (AND)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await user.click(within(kind).getByRole('button', { name: 'Any can pass (OR)' }));
+    await latest((d) => {
+      expect(routeNode(d)).toMatchObject({ on_true: 'notify_support', on_false: 'condition' });
+      expect(d.nodes.find((n) => n.id === 'condition')).toMatchObject({
+        on_true: 'notify_support',
+        on_false: 'refund_gate',
+      });
+    });
+    expect(await within(added).findByRole('region', { name: 'OR group' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Undo/ }));
+    await latest((d) => {
+      expect(routeNode(d)).toMatchObject({ on_true: 'condition', on_false: 'notify_support' });
+    });
+    expect(await within(added).findByRole('region', { name: 'AND group' })).toBeInTheDocument();
+  });
+
+  it('REQ-320: Remove from group cuts the step out, says so, and Undo puts it back', async () => {
+    const { user, route, latest } = await openBuilder();
+    await route();
+    const added = await addAnd(user);
+    await user.click(within(added).getByRole('button', { name: 'Remove from group' }));
+    await latest((d) => {
+      expect(routeNode(d)?.on_true).toBe('refund_gate');
+      expect(d.nodes.find((n) => n.id === 'condition')).toMatchObject({
+        on_true: 'refund_gate',
+        on_false: 'notify_support',
+      });
+    });
+    expect(await screen.findByText(/^This condition left its AND group\.\s*$/)).toBeInTheDocument();
+    expect(within(added).queryByRole('region', { name: /group$/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Undo/ }));
+    await latest((d) => {
+      expect(routeNode(d)?.on_true).toBe('condition');
+    });
+  });
+
+  it('REQ-320: an edit that shrinks the selected condition’s group announces its new size', async () => {
+    const { user, route } = await openBuilder();
+    await route();
+    await addAnd(user);
+    await addAnd(user);
+    const form = await route();
+    expect(within(form).getByRole('region', { name: 'AND group' })).toHaveTextContent(
+      'route, condition, condition_2',
+    );
+    await user.click(screen.getByRole('button', { name: /^Undo/ }));
+    expect(
+      await screen.findByText(/^The AND group now has 2 conditions\.\s*$/),
+    ).toBeInTheDocument();
+  });
+
   it('REQ-518: a branch name typed in one go is one undo step, and undo takes it off the canvas', async () => {
     const { user, route, canvas } = await openBuilder();
     const form = await route();

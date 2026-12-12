@@ -56,7 +56,14 @@ import { copySteps, parseClip, pasteSteps } from './clipboard.js';
 import { unshownAt } from './approval-context.js';
 import { type ApprovalData } from './approval-form.js';
 import { type ConditionData } from './condition-form.js';
-import { addToGroup, conditionGroupOf } from './condition-group.js';
+import {
+  addToGroup,
+  conditionGroupOf,
+  groupShrunk,
+  removeFromGroup,
+  switchJoin,
+  type ConditionGroup,
+} from './condition-group.js';
 import { choicesFor, isNumericOp, numericProblem } from './condition-model.js';
 import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
 import {
@@ -633,6 +640,7 @@ export function BuilderEditor(props: {
     const nodes = catalog.data?.nodes ?? [];
     const numeric = isNumericOp(only.params?.['op']);
     const id = only.id;
+    const group = conditionGroupOf(definition, id);
     return {
       choices: choicesFor(definition, nodes, only.params?.['left']),
       numeric: numeric
@@ -642,7 +650,7 @@ export function BuilderEditor(props: {
           }
         : null,
       names: Object.hasOwn(branchNames, id) ? (branchNames[id] ?? {}) : {},
-      group: conditionGroupOf(definition, id),
+      group,
       maxSteps: definition.limits.max_steps,
       onAddToGroup: (join) => {
         const added = addToGroup(definition, id, join);
@@ -651,6 +659,13 @@ export function BuilderEditor(props: {
           `Added ${added.id ?? 'a condition'} to the ${join.toUpperCase()} group.`,
           added.id === undefined ? undefined : [added.id],
         );
+      },
+      onSwitchJoin: () => {
+        const to = group.join === 'and' ? 'OR' : 'AND';
+        apply(switchJoin(definition, id), `The group is now an ${to} group.`);
+      },
+      onRemoveFromGroup: () => {
+        apply(removeFromGroup(definition, id), `Removed ${id} from its group.`);
       },
       onNames: (next) => {
         setHistory((h) =>
@@ -663,6 +678,20 @@ export function BuilderEditor(props: {
       },
     };
   })();
+  // Any edit that shrinks the selected condition's group says so, since nothing else shows it.
+  const onlyCondition = only?.type === 'condition' ? only.id : undefined;
+  const seenGroup = useRef<{ id: string; group: ConditionGroup } | null>(null);
+  useEffect(() => {
+    const was = seenGroup.current;
+    const now =
+      onlyCondition === undefined
+        ? null
+        : { id: onlyCondition, group: conditionGroupOf(definition, onlyCondition) };
+    seenGroup.current = now;
+    if (was === null || now === null || was.id !== now.id) return;
+    const words = groupShrunk(was.group, now.group);
+    if (words !== null) setStatus(words);
+  }, [definition, onlyCondition, setStatus]);
   // The selected approval's missing values and where it leads (REQ-322).
   const approvalData = useMemo((): ApprovalData | undefined => {
     if (only === undefined || only.type !== 'approval') return undefined;
