@@ -533,3 +533,57 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     expect(mild.rows).toEqual([{ steps: 40, troubled: 23 }]);
   });
 });
+
+describe('the wired drift sweep (REQ-376, #1359)', () => {
+  let wired: ApiHarness;
+  /** The day the wired sweep judges by the database's clock when seeding, and the day after. */
+  let day = '';
+  let next = '';
+
+  beforeAll(async () => {
+    wired = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: KEK.toString('base64'),
+        RELAY_AI_DRIFT: 'true',
+      },
+    });
+    await wired.seed();
+    const read = await wired.tdb.pool.query<{ day: string; next: string }>(
+      `SELECT to_char(d - 1, 'YYYY-MM-DD') AS day, to_char(d, 'YYYY-MM-DD') AS next
+       FROM (SELECT ((now() - interval '1 minute') AT TIME ZONE 'UTC')::date AS d) t`,
+    );
+    day = read.rows[0]?.day ?? '';
+    next = read.rows[0]?.next ?? '';
+    const at = (d: string, daysBack = 0) =>
+      new Date(Date.parse(`${d}T12:00:00Z`) - daysBack * DAY_MS);
+    // early drifts on `day`, late on the day after: whichever day the sweep lands on, one flags.
+    await aiRun(wired, 'wf_support_triage', 'early', at(day), { steps: 20, invalid: 20 });
+    await aiRun(wired, 'wf_support_triage', 'early', at(day, 3), { steps: 50 });
+    await aiRun(wired, 'wf_support_triage', 'late', at(next), { steps: 20, invalid: 20 });
+    await aiRun(wired, 'wf_support_triage', 'late', at(day, 3), { steps: 50 });
+  });
+  afterAll(async () => {
+    await wired.close();
+  });
+
+  it('REQ-376: the wired sweep on the real clock judges the database clock day, either side of UTC midnight', async () => {
+    const sweeper = wired.aiDrift;
+    if (sweeper === undefined) throw new Error('the drift sweep is not wired');
+    const { drifts } = await sweeper.sweep();
+    expect(drifts).toHaveLength(1);
+    const flag = drifts[0];
+    expect([day, next]).toContain(flag?.day);
+    expect([flag?.nodeId, flag?.steps, flag?.troubled]).toEqual([
+      flag?.day === day ? 'early' : 'late',
+      20,
+      20,
+    ]);
+    const marks = await wired.tdb.pool.query(
+      `SELECT flags FROM ai_health_drift_days WHERE day = $1::date`,
+      [flag?.day],
+    );
+    expect(marks.rows).toEqual([{ flags: 1 }]);
+  });
+});

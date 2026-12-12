@@ -341,16 +341,17 @@ describe('eval runner', () => {
     );
   });
 
-  it('REQ-500: the schedule loop backs off a failing pass up to 30 s and polls again after one that works', async () => {
+  it('REQ-500: the schedule loop backs off a failing pass up to 30 s, holds 30 s on the 4th and 5th failure, and polls again after one that works', async () => {
     vi.useFakeTimers();
+    let fires: { stop: () => Promise<void> } | undefined;
     try {
       const repo = fakeRepo([]);
       const at: number[] = [];
       const warned: string[] = [];
-      // Fires 1-3 and 5-6 fail as a whole (the database down); fire 4 goes through.
+      // Fires 1-5 and 7 fail as a whole (the database down); fires 6 and 8 go through.
       repo.fireDue = () => {
         at.push(Date.now());
-        return [1, 2, 3, 5, 6].includes(at.length)
+        return [1, 2, 3, 4, 5, 7].includes(at.length)
           ? Promise.reject(new Error('connection reset'))
           : Promise.resolve({ fired: [], failed: [] });
       };
@@ -360,7 +361,7 @@ describe('eval runner', () => {
       const runner = createEvalRunner(deps(repo, p, { schedules }));
       const start = Date.now();
       // Wired as composeWorker wires the eval schedule loop.
-      const fires = startWebhookLoop({
+      fires = startWebhookLoop({
         pass: () => runner.fireSchedules(),
         batch: EVAL_FIRES_PER_PASS,
         pollMs: EVAL_SCHEDULE_POLL_MS,
@@ -368,11 +369,15 @@ describe('eval runner', () => {
         log: loopLog,
         label: 'eval schedule',
       });
-      await vi.advanceTimersByTimeAsync(80_000);
-      await fires.stop();
-      expect(at.map((t) => t - start)).toEqual([5_000, 15_000, 35_000, 65_000, 70_000, 80_000]);
-      expect(warned.filter((l) => l.includes('eval schedule pass failed'))).toHaveLength(5);
+      await vi.advanceTimersByTimeAsync(140_000);
+      // Waits after fires 1-5 are 10, 20, then 30, 30, 30 s (uncapped would be 40, 80, 160).
+      expect(at.map((t) => t - start)).toEqual([
+        5_000, 15_000, 35_000, 65_000, 95_000, 125_000, 130_000, 140_000,
+      ]);
+      expect(warned.filter((l) => l.includes('eval schedule pass failed'))).toHaveLength(6);
     } finally {
+      // Stop the loop even when an assertion above fails, so no timer outlives the test.
+      await fires?.stop();
       vi.useRealTimers();
     }
   });
