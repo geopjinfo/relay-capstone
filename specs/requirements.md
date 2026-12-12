@@ -3008,6 +3008,7 @@ Decision D-1485.
 - A group is read through the ways out a step's type has: `on_true` and `on_false` on a condition, `next` on any other step. A stale `on_true` left on another step neither counts as a way in nor hides the group's head (D-2953, #1345).
 - Adding works from any step of a group: the new condition goes after the tail and takes the tail's two ways out, and every step keeps the branch the group shares.
 - Editing a branch of one step so it no longer meets the others breaks the group into single conditions, with no warning (D-2942).
+- A group's settings switch it between "All must pass (AND)" and "Any can pass (OR)", and offer "Remove from group" on each step; each is one undo step. A switch keeps the group's pass and fail exits and its members' order, and chains them on the other port. A removed step is cut out of the chain (whatever led into it goes on to the next step) and stays a lone condition whose two branches lead where the group's did. When any edit leaves the selected condition in a smaller group or none, the builder's live region says "The AND group now has N conditions" or "This condition left its AND group" (D-2980).
 
 ### REQ-321 "Ask AI" composer (v2 Must, G7b)
 - An AI step's settings show a composer instead of the raw prompt and schema: instructions, inputs chosen with the data picker (REQ-319), and answer fields. It writes the same `prompt` and `output_schema` params the AI node already runs, so the engine, the api and publish are unchanged.

@@ -16,14 +16,43 @@ export interface ConditionData {
   readonly group: ConditionGroup;
   readonly maxSteps: number;
   readonly onAddToGroup: (join: Join) => void;
+  /** Rewires the group to the other join, as one edit. */
+  readonly onSwitchJoin: () => void;
+  /** Cuts this step out of its group, as one edit. */
+  readonly onRemoveFromGroup: () => void;
 }
 
 const JOIN_WORDS: Record<Join, string> = { and: 'all', or: 'any' };
+const JOIN_LABELS: Record<Join, string> = {
+  and: 'All must pass (AND)',
+  or: 'Any can pass (OR)',
+};
+
+/** Two-option segmented control for the group's join; pressing the other one switches it. */
+function JoinSwitch(props: { join: Join; onSwitch: () => void }): JSX.Element {
+  return (
+    <div role="group" aria-label="Group kind" className="flex">
+      {(['and', 'or'] as const).map((j, i) => (
+        <Button
+          key={j}
+          variant="secondary"
+          aria-pressed={props.join === j}
+          className={`aria-pressed:border-accent aria-pressed:bg-subtle ${i === 0 ? 'rounded-r-none' : '-ml-px rounded-l-none'}`}
+          onClick={() => {
+            if (props.join !== j) props.onSwitch();
+          }}
+        >
+          {JOIN_LABELS[j]}
+        </Button>
+      ))}
+    </div>
+  );
+}
 
 /** The group a condition is in, its step cost, and buttons to add to it (REQ-320). */
 function GroupSection(props: { data: ConditionData }): JSX.Element {
   const id = useId();
-  const { group, maxSteps, onAddToGroup } = props.data;
+  const { group, maxSteps, onAddToGroup, onSwitchJoin, onRemoveFromGroup } = props.data;
   const joins: readonly Join[] = group.join === null ? ['and', 'or'] : [group.join];
   const buttons = (
     <div className="flex flex-wrap gap-1">
@@ -46,9 +75,15 @@ function GroupSection(props: { data: ConditionData }): JSX.Element {
       <h4 id={id} className="m-0 text-sm">
         {`${group.join.toUpperCase()} group`}
       </h4>
+      <JoinSwitch join={group.join} onSwitch={onSwitchJoin} />
       <p className="m-0">{`Yes only when ${JOIN_WORDS[group.join]} of ${group.ids.join(', ')} hold.`}</p>
       <p className="m-0 text-xs">{groupCost(group, maxSteps)}</p>
-      {buttons}
+      <div className="flex flex-wrap gap-1">
+        {buttons}
+        <Button variant="ghost" onClick={onRemoveFromGroup}>
+          Remove from group
+        </Button>
+      </div>
     </section>
   );
 }
