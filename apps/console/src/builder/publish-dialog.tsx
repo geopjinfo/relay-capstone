@@ -213,6 +213,7 @@ export function PublishDialog(props: {
       <PublishEstimate
         definition={definition}
         limitsEnforced={limitsEnforced(boot)}
+        {...(boot?.step_ceiling === undefined ? {} : { stepCeiling: boot.step_ceiling })}
         {...(cost === undefined ? {} : { cost })}
       />
       <Narration

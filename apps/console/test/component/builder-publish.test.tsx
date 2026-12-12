@@ -331,6 +331,24 @@ describe('builder checks and publish', () => {
     expect(calls.some((c) => c.method !== 'GET' && c.path !== '/workflows/validate')).toBe(false);
   });
 
+  it('REQ-373: the dialog caps the estimate at the step ceiling the api reports in its flags', async () => {
+    const { user } = await openBuilder(() => json(200, CLEAN), {
+      'GET /ops/flags': () => json(200, { profile: 'production', flags: [], step_ceiling: 3 }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    const estimate = within(dialog).getByRole('region', { name: 'The most one run can take' });
+    const rows = Object.fromEntries(
+      within(estimate)
+        .getAllByRole('term')
+        .map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]),
+    );
+    expect(rows['Steps']).toBe(
+      'The longest path is longer than the step cap of 3, so a run that takes it fails at the cap.',
+    );
+    expect(rows['Caps']).toMatch(/^3 steps \(the server's ceiling; the workflow sets 50\)\./);
+  });
+
   it("REQ-373: with the cost ledger on, the dialog prices AI calls from this workflow's last 30 days", async () => {
     const totals = { prompt_tokens: 0, completion_tokens: 0, unpriced_calls: 0, cache_hits: 0 };
     const now = Date.parse('2026-12-09T12:00:00.000Z');

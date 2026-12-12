@@ -375,7 +375,11 @@ export {
   CompileRefusalResponse,
   CompileRequest,
 } from './compile.js';
-export { FeatureFlagsResponse } from './feature-flags.js';
+export {
+  FeatureFlagsResponse,
+  GradedFlagsResponse,
+  ProductionFlagsResponse,
+} from './feature-flags.js';
 export {
   IDEMPOTENCY_SOURCES,
   IDEMPOTENCY_SUPPORT,

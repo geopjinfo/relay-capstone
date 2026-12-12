@@ -1433,7 +1433,7 @@ export function wireApi(w: Wiring): WiredApi {
             }),
       })
     : undefined;
-  const ops = createOpsController(readiness, flags);
+  const ops = createOpsController(readiness, flags, w.stepCeiling ?? DEFAULT_STEP_CEILING);
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.
   const keyRoutes = flagOn(flags.flags, 'RELAY_API_KEYS')
@@ -3205,7 +3205,7 @@ export function wireApi(w: Wiring): WiredApi {
           ]),
     ],
     platformRoutes: [
-      opsFlagsRoutes(ops),
+      opsFlagsRoutes(ops, { production }),
       ...(addons === undefined ? [] : [addonPlatformRoutes(addons)]),
       ...(production && flagOn(flags.flags, 'RELAY_SETUP_WIZARD')
         ? [

@@ -207,8 +207,10 @@ describe('route scopes', () => {
       const flags = FlagsResponse.parse(boot.json());
       const features = await api.inject({ method: 'GET', url: '/admin/features', headers });
       expect(features.statusCode).toBe(200);
+      // Features lists the flags without /ops/flags's step ceiling (REQ-373).
       expect(features.json()).toEqual({
-        ...flags,
+        profile: flags.profile,
+        flags: flags.flags,
         registry: FLAG_REGISTRY.map(({ name, description, graded, defaults }) => ({
           name,
           description,

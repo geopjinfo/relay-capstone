@@ -13,6 +13,8 @@ export interface PathEstimate {
   readonly loops: boolean;
   /** No loop, but the longest path is longer than the cap: such a run fails at the cap. */
   readonly overCap: boolean;
+  /** The step cap a run is held to: `max_steps`, or the server's step ceiling when lower. */
+  readonly cap: number;
   /** AI steps on the path with the most of them (each visit counted once per pass without loops). */
   readonly aiSteps: number;
   /** Worst-case model calls, AI_CALLS_PER_STEP per AI step; null when a loop can repeat them. */
@@ -64,9 +66,11 @@ const ZERO: Totals = { steps: 0, ai: 0, approvals: 0, delay: 0, cost: 0n };
 export function estimatePublish(
   definition: WorkflowDefinition,
   callPrice: CallPrice = () => 0n,
+  stepCeiling = Infinity,
 ): PathEstimate {
   const byId = new Map(definition.nodes.map((n) => [n.id, n]));
-  const cap = definition.limits.max_steps;
+  // The engine clamps max_steps to its ceiling, so the lower of the two is the real cap.
+  const cap = Math.min(definition.limits.max_steps, stepCeiling);
   // Set from inside the walk; an object, so the reads after it aren't narrowed to the start value.
   const found = { loop: false, delayUnknown: false, unpriced: false };
   const memo = new Map<string, Totals>();
@@ -150,6 +154,7 @@ export function estimatePublish(
     steps: loops ? cap : Math.min(totals.steps, cap),
     loops,
     overCap: !loops && totals.steps > cap,
+    cap,
     aiSteps: totals.ai,
     // Around a loop the count depends on how often it turns, so no single number is honest.
     aiCalls: loops && totals.ai > 0 ? null : totals.ai * AI_CALLS_PER_STEP,

@@ -2,7 +2,14 @@ import { z } from 'zod';
 import type { GRADED_POLICIES, ResolvedFlag } from './feature-flags.js';
 import { RELAY_PROFILES } from './relay-profiles.js';
 
-export { FLAG_SOURCES, FlagsResponse, GRADED_POLICIES, ResolvedFlag } from './feature-flags.js';
+export {
+  FLAG_SOURCES,
+  FlagsResponse,
+  GRADED_POLICIES,
+  GradedFlagsResponse,
+  ProductionFlagsResponse,
+  ResolvedFlag,
+} from './feature-flags.js';
 export { RELAY_PROFILES } from './relay-profiles.js';
 
 /** `graded` keeps v1 behaviour for the pack's checks; `production` is the hosted shape (REQ-201). */

@@ -1,4 +1,10 @@
-import type { ClientErrorReport, ErrorBody, FlagsResponse, SystemHealth } from '@relay/contract';
+import type {
+  ClientErrorReport,
+  ErrorBody,
+  FlagsResponse,
+  GradedFlagsResponse,
+  SystemHealth,
+} from '@relay/contract';
 import type { Logger } from '../observability/logger.js';
 import type { ClientErrorService } from '../services/client-error-service.js';
 import type { HealthService } from '../services/health-service.js';
@@ -26,11 +32,17 @@ export function createHealthController(service: HealthService): HealthController
 
 export function createOpsController(
   readiness: ReadinessService,
-  flags: FlagsResponse,
+  flags: GradedFlagsResponse,
+  stepCeiling: number,
 ): OpsController {
+  // Graded keeps v1's body; production adds the ceiling runs are held to (REQ-373, D-2940).
+  const body: FlagsResponse =
+    flags.profile === 'production'
+      ? { profile: flags.profile, flags: flags.flags, step_ceiling: stepCeiling }
+      : { profile: flags.profile, flags: flags.flags };
   return {
     flags() {
-      return { status: SUCCESS_STATUS.flags, body: flags };
+      return { status: SUCCESS_STATUS.flags, body };
     },
     async ready(log) {
       const res = await readiness.check(log);
