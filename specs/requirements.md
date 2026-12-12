@@ -2206,6 +2206,8 @@ Depends on REQ-340 and REQ-327. Decision D-1758.
 - A template with no team, or a team entry naming a template that is gone, stops the build. Thumbnails ship as same-origin files at `/templates/<id>.svg`.
 - A team entry for one of the two demo flows, or a template id outside `[a-z0-9_-]` (which the thumbnail address can't carry), stops the build too. The dev server sends thumbnails with `nosniff`, as Caddy does (D-1814).
 - With the page's one script, a "Show templates for" group of toggle buttons (All, Finance, Support, Ops, IT, each with its count) shows one team's cards. A polite live line says how many show.
+- With JavaScript off the empty live line is hidden, so it takes no space above the grid; the script shows it. Pressing the already-pressed button says the count again: the line empties and refills a moment later, and a different button pressed in between wins (D-2914, #748).
+- The dev server reads a thumbnail on each request, so an edited `thumbnail.svg` shows without a restart, and it serves `/templates/<id>.svg` with a query string, as the built site does (D-2914, #748).
 
 ### REQ-397 Trust and security (v2 Should, G7h)
 - A section names six facts, in this order: the audit log no role can edit, sealed per workspace; roles checked on every request (a worker can open an approval, never pass one); values in the secrets store never kept in plain text; the SSRF guard on outbound calls; self-hosting with Docker Compose; data kept in the operator's Postgres.

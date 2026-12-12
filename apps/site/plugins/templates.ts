@@ -85,29 +85,55 @@ export function shownTemplateIds(
   return ids.filter((id) => !NOT_SHOWN.has(id)).sort();
 }
 
+/** The parts of a dev server request and response the thumbnail route uses. */
+export interface DevRequest {
+  url?: string | undefined;
+}
+export interface DevResponse {
+  setHeader(name: string, value: string): unknown;
+  end(body: string): unknown;
+}
+
+const readThumbnail = (dir: string, id: string): string =>
+  readFileSync(join(dir, id, 'thumbnail.svg'), 'utf8');
+
+/**
+ * The dev server's `/templates/<id>.svg`. It reads the file on each request, so an edited
+ * thumbnail shows without a restart, and ignores a query string, as the built site does.
+ */
+export function thumbnailRoute(
+  dir: string,
+  shown: ReadonlySet<string>,
+): (req: DevRequest, res: DevResponse, next: () => void) => void {
+  return (req, res, next) => {
+    const path = (req.url ?? '').split('?')[0] ?? '';
+    const id = /^\/templates\/([a-z0-9_-]+)\.svg$/.exec(path)?.[1];
+    if (id === undefined || !shown.has(id)) {
+      next();
+      return;
+    }
+    const svg = readThumbnail(dir, id);
+    res.setHeader('content-type', 'image/svg+xml');
+    // Caddy sends it in production; the dev server matches.
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.end(svg);
+  };
+}
+
 export function templateShowcase(dir: string = templatesDir()): Plugin {
-  const thumbnails = new Map(
-    shownTemplateIds(dir).map((id) => [id, readFileSync(join(dir, id, 'thumbnail.svg'), 'utf8')]),
-  );
+  const shown = new Set(shownTemplateIds(dir));
   return {
     name: 'relay-template-showcase',
     configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        const id = /^\/templates\/([a-z0-9_-]+)\.svg$/.exec(req.url ?? '')?.[1];
-        const svg = id === undefined ? undefined : thumbnails.get(id);
-        if (svg === undefined) {
-          next();
-          return;
-        }
-        res.setHeader('content-type', 'image/svg+xml');
-        // Caddy sends it in production; the dev server matches.
-        res.setHeader('x-content-type-options', 'nosniff');
-        res.end(svg);
-      });
+      server.middlewares.use(thumbnailRoute(dir, shown));
     },
     generateBundle() {
-      for (const [id, svg] of thumbnails) {
-        this.emitFile({ type: 'asset', fileName: `templates/${id}.svg`, source: svg });
+      for (const id of shown) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `templates/${id}.svg`,
+          source: readThumbnail(dir, id),
+        });
       }
     },
   };
