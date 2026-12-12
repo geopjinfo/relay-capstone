@@ -402,6 +402,43 @@ describe('provider connections', () => {
     }
   });
 
+  const goodCompletion = { choices: [{ message: { content: 'pong' } }] };
+  it.each([
+    ['status_500', 'openai', { status: 500, tooLarge: true }],
+    ['status_429', 'openai', { status: 429, unparsedJson: true }],
+    ['status_503', 'openai', { status: 503, body: goodCompletion }],
+    ['response_too_large', 'openai', { tooLarge: true, unparsedJson: true }],
+    ['unparsed_json', 'openai', { unparsedJson: true }],
+    ['unexpected_shape', 'openai', { body: { choices: [] } }],
+    ['status_500', 'anthropic', { status: 500, tooLarge: true }],
+  ] as const)(
+    'REQ-411: the probe reports %s before any lesser reason (%s)',
+    async (reason, api, answer) => {
+      const exchange = vi.spyOn(clients, 'exchange').mockResolvedValue({
+        status: 200,
+        headers: {},
+        tooLarge: false,
+        unparsedJson: false,
+        body: {},
+        ...answer,
+      });
+      const warn = vi.fn();
+      const client = createConnectionClient({
+        timeoutMs: 30_000,
+        maxResponseBytes: 1_024,
+        signal: new AbortController().signal,
+        log: { warn },
+      });
+      try {
+        expect(await client.probe(origin.baseUrl, apiKey, input.models, api)).toBe(false);
+        expect(warn).toHaveBeenCalledWith({ reason, api }, 'provider probe failed');
+      } finally {
+        exchange.mockRestore();
+        await client.close();
+      }
+    },
+  );
+
   it.each([
     ['upstream_timeout', Object.assign(new Error('timed out'), { code: 'upstream_timeout' })],
     [
@@ -509,7 +546,7 @@ describe('provider connections', () => {
     expect(requests.rows.at(-1)).toMatchObject({ costMicros: 525n, chargedMicros: 525n });
   });
 
-  it("REQ-411: prompt capture stores a workspace connection call only under that workspace's own switch, so no other workspace can turn it on or read it", async () => {
+  it("REQ-411: a connection call is captured only under its own workspace's switch", async () => {
     const { service } = fixture();
     const connection = await service.register(workspace, input);
     const id = connection?.id ?? '';

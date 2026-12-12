@@ -5240,7 +5240,7 @@ apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > 
 apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: blocks loopback destinations even when a provider URL was allowlisted, logging the reason code
 apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: configuration is off by default and scoped to production
 apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: probes only a saved connection in the current workspace and supports enable and disable
-apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: prompt capture stores a workspace connection call only under that workspace's own switch, so no other workspace can turn it on or read it
+apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: a connection call is captured only under its own workspace's switch
 apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: rechecks configured model prices before testing or routing saved connections
 apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: reports a full workspace using a safe registration error
 apps/prism-lite/test/unit/provider-connections.test.ts > provider connections > REQ-411: reserves UTF-8 text and chat framing before calling the provider, then logs full usage
