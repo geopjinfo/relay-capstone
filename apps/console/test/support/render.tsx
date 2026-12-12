@@ -105,6 +105,15 @@ export function pageHeading(name: string | RegExp): Promise<HTMLElement> {
   return screen.findByRole('heading', { level: 1, name });
 }
 
+/**
+ * Waits for the toast region, a portal on body that the shell loads in its own chunk after first
+ * paint. Axe matches headings by their CSS path, and a body child added mid-run moves those
+ * paths, so a whole-page axe check waits for it first (issue #1358).
+ */
+export function shellSettled(): Promise<HTMLElement> {
+  return screen.findByRole('region', { name: 'Notifications' }, { timeout: 3_000 });
+}
+
 /** The signed-in run page at `#/runs/{id}` has shown its heading. */
 export function openRun(id: string): Promise<HTMLElement> {
   return pageHeading(new RegExp(`^Run ${id}\\b`));

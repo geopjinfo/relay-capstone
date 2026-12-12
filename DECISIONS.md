@@ -9169,3 +9169,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** the console computes the change from the two rates as the tiles display them (each truncated to a tenth of a percent) and shows their difference, so 1/6 against 5/6 reads +66.7 pts. Rates that display alike read ±0 pts. The api's `pass_rate.delta` is unchanged.
 - **Why:** a reader subtracts the tiles; the change should agree with what they see.
 - **Trade-off:** the figure can differ by up to 0.1 from the exact change, and a real change smaller than a tenth can read ±0.
+
+## D-2986 Whole-page axe checks wait for the toast region (REQ-731, #1358)
+- **Date:** 2026-12-12
+- **Context:** #1358. The REQ-731 org switcher test's axe check failed under full-suite load (batches 135, 145, 150) with `heading-order` incomplete on all four Overview headings, and passed alone. Waiting for the Overview h1 (#1350) did not help. Recording DOM changes during the failing `axe.run` showed one: the toast region, a portal on body from a chunk the shell loads after first paint (REQ-244), mounting mid-run. axe's heading-order check matches headings by their CSS path; the first heading it evaluates records the paths, and the result nodes get theirs later. A second body child turns `body > div` into a path with `:nth-child`, so no heading matches and each one reads as "Unable to determine previous heading".
+- **Decision:** a test helper, `shellSettled()`, waits for the Notifications region, and the org switcher test calls it before its whole-page axe check. The axe rules stay as they were.
+- **Why:** the region is the last body child the shell adds, so after it the paths axe records stay put. It is a real rendered state, not a delay. Loaded runs (the console component tests at 8 workers beside 4 busy CPU loops) failed 4 of 4 before the change and passed 3 of 3 after.
+- **Trade-off:** other whole-page axe checks taken right after a page heading can hit the same race. They haven't failed yet, and each can call the helper when it does.
