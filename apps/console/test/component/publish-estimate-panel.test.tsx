@@ -114,7 +114,7 @@ describe('publish estimate panel (REQ-373)', () => {
       'Up to 1,000, the step cap: a loop can repeat until the run stops there.',
     );
     expect(rows['Caps']).toBe(
-      "1,000 steps (the server's ceiling; the workflow sets 5,000). Recorded, not enforced yet: 5 min to finish.",
+      "1,000 steps (the api server's ceiling, workers may differ; the workflow sets 5,000). Recorded, not enforced yet: 5 min to finish.",
     );
     const under = rowsOf(flow([{ id: 'a', type: 'notify', params: {}, next: null }]), false, 1000);
     expect(under['Steps']).toBe('Up to 1 (the cap is 10).');

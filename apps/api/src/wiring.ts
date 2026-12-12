@@ -3205,7 +3205,7 @@ export function wireApi(w: Wiring): WiredApi {
           ]),
     ],
     platformRoutes: [
-      opsFlagsRoutes(ops, { production }),
+      opsFlagsRoutes(ops),
       ...(addons === undefined ? [] : [addonPlatformRoutes(addons)]),
       ...(production && flagOn(flags.flags, 'RELAY_SETUP_WIZARD')
         ? [
