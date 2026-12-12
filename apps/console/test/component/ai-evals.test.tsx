@@ -1211,9 +1211,9 @@ describe('REQ-501: comparing runs', () => {
     });
     const section = await screen.findByRole('region', { name: 'Compare runs' });
     await user.click(within(section).getByRole('button', { name: 'Load older runs' }));
-    const note = await screen.findByText('No earlier runs of this suite.');
+    await screen.findByText('No earlier runs of this suite.');
     await waitFor(() => {
-      expect(document.activeElement).toBe(note);
+      expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Compare runs' }));
     });
   });
 

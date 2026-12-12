@@ -8,6 +8,7 @@ import type {
 import { formatMicros } from '../app/ai-request-filter.js';
 import { useAnnounce } from '../app/announcer.js';
 import { Button } from '../components/button.js';
+import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Kpi, KpiStrip } from '../components/kpi-strip.js';
 import { Loading } from '../components/loading.js';
@@ -248,7 +249,7 @@ function Comparison(props: { data: EvalRunComparison }): JSX.Element {
 function CompareRuns(props: { suite: string; id: string; createdAt: string }): JSX.Element | null {
   const runs = useEvalRuns(props.suite);
   const picker = useRef<HTMLSelectElement>(null);
-  const none = useRef<HTMLParagraphElement>(null);
+  const none = useRef<HTMLElement>(null);
   const [searched, setSearched] = useState(false);
   const loadMore = useLoadOlderRuns(runs, () => picker.current ?? none.current);
   const loadOlder = (): void => {
@@ -283,10 +284,13 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
     // After a search through older pages the section stays, so focus has somewhere to land.
     if (!searched) return null;
     return (
-      <section aria-label="Compare runs" className="border-t border-border px-4 py-3">
-        <p ref={none} tabIndex={-1} className="m-0 text-sm text-fg-muted">
-          No earlier runs of this suite.
-        </p>
+      <section
+        ref={none}
+        tabIndex={-1}
+        aria-label="Compare runs"
+        className="border-t border-border px-4 py-3"
+      >
+        <EmptyState compact title="No earlier runs of this suite." />
       </section>
     );
   }
