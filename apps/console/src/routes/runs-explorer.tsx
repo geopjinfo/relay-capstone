@@ -48,6 +48,8 @@ import { useFailureRoutingOn } from '../hooks/use-failure-groups.js';
 import { FILTER_LABEL } from '../components/field.js';
 
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
+// A select as wide as its chosen option, so its arrow sits by the text (#662).
+const SELECT = `${CONTROL} field-sizing-content`;
 // Under 768 px each row is a card: cells stack, each led by its column name.
 const CELL =
   'max-md:flex max-md:gap-2 max-md:border-0 max-md:py-0.5 max-md:before:w-24 ' +
@@ -487,7 +489,7 @@ export function RunsExplorer(props: {
               <label className={FILTER_LABEL}>
                 Created
                 <select
-                  className={CONTROL}
+                  className={SELECT}
                   value={filter.range ?? ''}
                   onChange={(e) => {
                     onChange({ ...filter, range: toTimeRange(e.currentTarget.value) });
@@ -504,7 +506,7 @@ export function RunsExplorer(props: {
               <label className={FILTER_LABEL}>
                 Sort
                 <select
-                  className={CONTROL}
+                  className={SELECT}
                   value={filter.sort}
                   onChange={(e) => {
                     onChange({ ...filter, sort: toRunSort(e.currentTarget.value) });
