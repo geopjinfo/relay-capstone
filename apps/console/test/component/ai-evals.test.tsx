@@ -1134,7 +1134,7 @@ describe('REQ-501: comparing runs', () => {
     expect(screen.queryByLabelText('Compare with an earlier run')).not.toBeInTheDocument();
   });
 
-  it('REQ-501: the change is the difference of the two tiles as displayed', () => {
+  it('REQ-501: the change reads in signed points, rounded toward zero', () => {
     expect(delta(null, 0.5)).toBe('–');
     expect(delta(0.5, null)).toBe('–');
     expect(delta(0.5, 0.5)).toBe('±0 pts');
@@ -1142,7 +1142,7 @@ describe('REQ-501: comparing runs', () => {
     expect(delta(0.5, 2 / 3)).toBe('+16.6 pts');
     expect(delta(2 / 5, 3 / 5)).toBe('+20 pts');
     expect(delta(7 / 10, 2 / 10)).toBe('−50 pts');
-    // Tiles read 16.6% and 83.3%, so the change is 66.7, not the true 66.666…
+    // The difference of the two tiles as displayed: they read 16.6% and 83.3%, so 66.7.
     expect(percent(1 / 6)).toBe('16.6%');
     expect(percent(5 / 6)).toBe('83.3%');
     expect(delta(1 / 6, 5 / 6)).toBe('+66.7 pts');
