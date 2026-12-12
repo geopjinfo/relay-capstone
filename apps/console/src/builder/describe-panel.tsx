@@ -3,6 +3,8 @@ import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import {
+  LATE_SAVE_WINDOW_MS,
+  mightStillSave,
   useDescribeDraft,
   useWaitingDraft,
   type Described,
@@ -40,8 +42,20 @@ export function DescribePanel(props: {
   const blank = text.trim() === '';
 
   const describe = useDescribeDraft(props.workflowId);
-  const waitingDraft = useWaitingDraft(props.workflowId, true);
+  // A save can land after its request failed (#1345), so the draft is read again for a while.
+  const [watching, setWatching] = useState(false);
+  useEffect(() => {
+    if (!watching) return;
+    const done = setTimeout(() => {
+      setWatching(false);
+    }, LATE_SAVE_WINDOW_MS);
+    return () => {
+      clearTimeout(done);
+    };
+  }, [watching]);
+  const waitingDraft = useWaitingDraft(props.workflowId, true, watching);
   const settle = (res: DescribeOutcome, earlier = false) => {
+    setWatching(res.kind === 'failed' && mightStillSave(res.error));
     if (res.kind === 'drafted') {
       props.onDrafted(res.drafted, earlier);
       setOutcome({ kind: 'idle' });

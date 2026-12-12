@@ -774,6 +774,51 @@ describe('REQ-283: AI evals page', () => {
     );
   }, 15_000);
 
+  it('REQ-283: a run reopened from the cache says its fresh state at once, never the cached one (#1345)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const go = (hash: string): void => {
+      window.location.hash = hash;
+      window.dispatchEvent(new HashChangeEvent('hashchange', { newURL: window.location.href }));
+    };
+    const said: string[] = [];
+    const watch = new MutationObserver(() => {
+      said.push(live().textContent);
+    });
+    try {
+      let state: EvalRun['state'] = 'running';
+      renderSignedIn({
+        hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+        routes: {
+          ...ON,
+          [`GET /ai/eval-runs/${RUN_ID}`]: () =>
+            json(200, detail({ state, finished_at: state === 'running' ? null : AT })),
+        },
+      });
+      await waitFor(() => {
+        expect(live()).toHaveTextContent('Running: 3 of 3 cases done.');
+      });
+      go('#/ai/evals?suite=triage');
+      await waitFor(() => {
+        expect(screen.queryByRole('table', { name: 'Cases' })).toBeNull();
+      });
+      // Past the announcer's gap, so nothing said before holds the next line back.
+      await vi.advanceTimersByTimeAsync(6_000);
+      state = 'succeeded';
+      watch.observe(live(), { childList: true, characterData: true, subtree: true });
+      go(`#/ai/evals?suite=triage&run=${RUN_ID}`);
+      await waitFor(
+        () => {
+          expect(live()).toHaveTextContent('Finished: 3 of 3 cases done.');
+        },
+        { timeout: 2_000 },
+      );
+      expect(said.filter((m) => m.startsWith('Running'))).toEqual([]);
+    } finally {
+      watch.disconnect();
+      vi.useRealTimers();
+    }
+  }, 15_000);
+
   it('REQ-283: the page passes axe with a run open', async () => {
     renderSignedIn({ hash: `#/ai/evals?suite=triage&run=${RUN_ID}`, routes: ON });
     await screen.findByRole('table', { name: 'Cases' });
