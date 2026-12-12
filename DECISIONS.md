@@ -9023,3 +9023,24 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** a small Zod serializer compiler in `apps/prism-lite/src/routes/zod-serializer.ts` parses each declared 2xx body with its schema and sends the parsed value; a mismatch is a 500 `internal` whose error names issue paths only. The connection and workspace route admin JSON routes declare the shared schemas. Chat completions, health and the static console page declare none, and neither do admin-routes (their bodies are an untyped `AdminReply.body` with no single shared schema per route), run keys and external keys (their schemas live in `@relay/contract`, which Prism-lite does not depend on); those are left for a second part.
 - **Why:** fail at the source rather than at the caller, and keep one schema per wire shape. Reusing the contract's Zod schemas avoids a second, hand-written JSON Schema; writing the compiler here avoids a new dependency for about 30 lines.
 - **Trade-off:** each admin answer is parsed once more (small bodies, admin-only traffic). Chat completions stay unchecked because they pass a provider's body through and stream.
+
+## D-2983 Overview tiles flash only for a change the person could have watched (REQ-357)
+- **Date:** 2026-12-12
+- **Context:** open since D-1754 and D-2934. A range switched to from the cache shows stored stats, and its first poll may bring different numbers.
+- **Decision:** cached stats that a first poll confirms or refreshes do not flash. Only a value fetched after the range was shown, replaced by a different value, flashes, once. A test pins it in `overview-motion.test.tsx`; no product change.
+- **Why:** a refresh of what was already on screen is not news the person watched arrive, and a flash on every range switch would turn a signal into noise.
+- **Trade-off:** a figure that moved while the range was out of view changes without a flash.
+
+## D-2984 After Keep the editor stays on the definition it sent (REQ-562)
+- **Date:** 2026-12-12
+- **Context:** open since D-2906 and D-2928. Commit answers with the stored copy, which can differ from what was sent (a filled default, for example).
+- **Decision:** the editor does not adopt the server's reshaped copy until a reload. A test pins that after Keep, with a response that fills a default, the editor's definition equals what was sent and Undo history is unchanged.
+- **Why:** adopting would add an undo step and move what the author is looking at; tests run against the stored copy, so any behavioural reshape fails visibly.
+- **Trade-off:** the editor can differ from the stored copy in filled defaults until the page is reloaded.
+
+## D-2985 The dark-mode disabled look stays (REQ-343)
+- **Date:** 2026-12-12
+- **Context:** open since D-2938. `button.tsx` gives `aria-disabled` the same muted tokens as `disabled`, in both themes.
+- **Decision:** keep it; it matches the App Preview. The existing REQ-240 test in `button.test.tsx` already asserts the `aria-disabled:` classes, so no test is added.
+- **Why:** a busy or blocked control that keeps focus should look like a disabled one in either theme, and one set of tokens keeps the two from drifting.
+- **Trade-off:** `aria-disabled` and `disabled` cannot be told apart by look alone.
