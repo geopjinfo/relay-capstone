@@ -183,13 +183,16 @@ export function simulationFor(manifest: TemplateManifest): SimulateRequestOption
   };
 }
 
-export function readTemplates() {
-  return readdirSync(templatesRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map(({ name: directory }) => directory)
+/** Every template under `root`; anything there but a plain directory is a mistake, so it throws. */
+export function readTemplates(root: URL = templatesRoot) {
+  return readdirSync(root, { withFileTypes: true })
+    .map((entry) => {
+      if (!entry.isDirectory()) throw new Error(`${entry.name} is not a template directory`);
+      return entry.name;
+    })
     .sort()
     .map((directory) => {
-      const url = new URL(`${encodeURIComponent(directory)}/`, templatesRoot);
+      const url = new URL(`${encodeURIComponent(directory)}/`, root);
       const source = readFileSync(new URL('manifest.json', url), 'utf8');
       const raw: unknown = JSON.parse(source);
       const parsed = TemplateManifest.safeParse(raw);

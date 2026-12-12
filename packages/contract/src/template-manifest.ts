@@ -159,7 +159,14 @@ export const TemplateManifest = z
      */
     requires: z.array(z.enum(FLAG_NAMES)).min(1).optional(),
   })
-  .superRefine(({ definition, fields, samples, requires = [] }, ctx) => {
+  .superRefine(({ id, definition, fields, samples, requires = [] }, ctx) => {
+    if (definition.id !== id) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['definition', 'id'],
+        message: 'must equal the manifest id',
+      });
+    }
     for (const { flag, why } of flagsNeeded(definition)) {
       if (!requires.includes(flag)) {
         ctx.addIssue({ code: 'custom', path: ['requires'], message: `${why} needs ${flag}` });
@@ -180,6 +187,21 @@ export const TemplateManifest = z
       }
     }
     const nodeIds = new Set(definition.nodes.map((n) => n.id));
+    for (const [index, { fixtures }] of samples.entries()) {
+      // Every fixture kind but the trigger body is keyed by node id; a stale key is never read.
+      for (const [kind, byNode] of Object.entries(fixtures)) {
+        if (kind === 'trigger' || byNode === undefined) continue;
+        for (const nodeId of Object.keys(byNode)) {
+          if (!nodeIds.has(nodeId)) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['samples', index, 'fixtures', kind, nodeId],
+              message: 'must name a node in the definition',
+            });
+          }
+        }
+      }
+    }
     for (const [index, { sends = [] }] of samples.entries()) {
       for (const [at, id] of sends.entries()) {
         if (!nodeIds.has(id)) {
