@@ -2,7 +2,7 @@ import { pino } from 'pino';
 import { FlagsResponse } from '@relay/contract';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApi, type RelayFastify } from '../../../src/app.js';
-import { loadApiConfig } from '../../../src/config.js';
+import { bootFlags, loadApiConfig } from '../../../src/config.js';
 import { DatabaseFailureError } from '@relay/engine';
 import {
   createHealthController,
@@ -33,7 +33,7 @@ function build(state: DrainState, up: boolean): RelayFastify {
       Promise.resolve(up ? { ok: true } : { ok: false, reason: 'error', cause: new Error('down') }),
     timeoutMs: 1_000,
   });
-  const ops = createOpsController(readiness, { profile: config.profile, flags: [...config.flags] });
+  const ops = createOpsController(readiness, bootFlags(config));
   app = buildApi(config, {
     logger: pino({ level: 'silent' }),
     platformRoutes: [opsFlagsRoutes(ops)],
@@ -112,6 +112,22 @@ describe('ops routes', () => {
       'RELAY_FAILURE_ROUTING',
       'RELAY_AI_INPUT_GUARD',
     ]);
+  });
+
+  it('REQ-373: /ops/flags gives the step ceiling the api is configured with', async () => {
+    const res = await build({ draining: false }, true).inject({
+      method: 'GET',
+      url: '/ops/flags',
+      headers: { authorization: `Bearer ${'t'.repeat(43)}` },
+    });
+    expect(FlagsResponse.parse(res.json()).step_ceiling).toBe(1000);
+    const lowered = loadApiConfig({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
+      RELAY_DEMO_TOKEN: 't'.repeat(43),
+      ENGINE_MAX_STEPS_CEILING: '300',
+    });
+    expect(bootFlags(lowered).step_ceiling).toBe(300);
   });
 
   it.each(['owner', 'admin', 'editor', 'approver', 'viewer'] as const)(

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FLAG_NAMES,
   FLAG_REGISTRY,
+  FlagsResponse,
   flagOn,
   resolveProfile,
   type FlagDefinition,
@@ -485,4 +486,15 @@ it('REQ-548: the desk is opt-in under production and cannot be enabled under gra
   const graded = resolveProfile({ RELAY_PROFILE: 'graded' }, 'api');
   expect(graded.ok && graded.flags.some((flag) => flag.name === name)).toBe(false);
   expect(resolveProfile({ RELAY_PROFILE: 'graded', [name]: 'true' }, 'api').ok).toBe(false);
+});
+
+it("REQ-373: the flags response may carry the api's step ceiling, a whole number of at least 1", () => {
+  const ok = { profile: 'graded', flags: [], step_ceiling: 1000 };
+  expect(FlagsResponse.parse(ok)).toEqual(ok);
+  expect(FlagsResponse.parse({ profile: 'graded', flags: [] })).toEqual({
+    profile: 'graded',
+    flags: [],
+  });
+  expect(() => FlagsResponse.parse({ ...ok, step_ceiling: 0 })).toThrow();
+  expect(() => FlagsResponse.parse({ ...ok, step_ceiling: 1.5 })).toThrow();
 });
