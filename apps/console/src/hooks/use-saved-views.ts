@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 /** A named filter set: the page's URL query, as it was when saved (REQ-246). */
 export interface SavedView {
@@ -51,6 +51,16 @@ export function useSavedViews(key: string): {
   move: (name: string, index: number) => void;
 } {
   const [views, setViews] = useState(() => read(key));
+  // Another tab's write shows here at once, so this tab's next write starts from it (#714).
+  useEffect(() => {
+    const onStorage = (e: StorageEvent): void => {
+      if (e.key === key || e.key === null) setViews(read(key));
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [key]);
   const save = useCallback(
     (view: SavedView) => {
       setViews((current) => {

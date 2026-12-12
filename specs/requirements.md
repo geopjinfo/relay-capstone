@@ -1950,6 +1950,8 @@ Depends on REQ-246 and REQ-347. Decision D-1753. The console's one list a person
 - Dropped on another view, it takes that place, the new order is kept in this browser (`relay.views.runs`), and the moved view settles: its background tints once and fades over `--dur-base`. Dropped on itself or outside the list, the order doesn't change, it snaps back to its place over `--dur-fast`, and the announcer says "View {name} not moved."
 - Each view has Move up and Move down buttons (WCAG 2.5.7), named "Move view {name} up" and "... down". At the top or the bottom that button is aria-disabled. A keyboard move keeps focus on the button pressed, settles the view as a drop does and announces "Moved view {name} to position N of M." A drop announces the same.
 - Under reduced motion (REQ-348) the lift, settle and snap-back are cut; the line, the new order and the announcements stay (rule 5).
+- A view moved again before its settle ends tints again (#714, D-2931). Every move and "not moved" is said at once under one announcer key, which skips the announcer's gap, so the announcer keeps one entry for the list however many moves are made.
+- Another tab's change to the saved views (save, move, delete, clear) shows in this tab without a reload, so the next write here starts from it. A view saved or removed while a drag is under way leaves the line and the drop on the view the pointer was over; if the dragged view or that view is gone, nothing moves and the dragged view snaps back.
 
 ### REQ-357 KPI and chart motion (v2 Could, G7e, size S)
 Depends on REQ-248 and REQ-352. Decision D-1754.
