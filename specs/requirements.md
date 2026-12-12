@@ -4080,6 +4080,7 @@ Part three (the message and the console link page, D-1354):
 - The link and approvals addresses in Slack's private replies are `{RELAY_PUBLIC_URL}/console/#/link/slack/{code}` and `{RELAY_PUBLIC_URL}/console/#/approvals`. A press on a gate with a form gets the approvals address and decides nothing.
 - `POST /slack/links` also takes `slack_team_id` and `slack_user_id`, together or not at all (400 otherwise). Given, a code for any other Slack account is 422 `slack_link_invalid` and stays unspent.
 - `#/link/slack/{code}` is a signed-in session's page (a token tab gets Page not found and calls nothing). It previews the code, shows the Slack user and workspace with their ids and the expiry, warns that a link someone else sent would let their Slack presses decide as you, and links only when the person confirms, sending the account it showed. An unknown, spent, expired or refused code says to press in Slack again; with the flag off it says Slack approvals aren't on; another failure shows the error and the confirm can be sent again. The tab title is "Link Slack · Relay", without the code.
+- Follow-up (#513, D-2943): the audit row of a decision pressed in Slack carries the interaction request's id (the response's `x-request-id`) and its trace id when tracing is on, as a console decision does.
 
 ### REQ-449 Organization admin (v2 Must, G9, size M)
 

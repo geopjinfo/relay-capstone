@@ -16,6 +16,7 @@ import type {
   SlackInteractionController,
   SlackReply,
 } from '../controllers/slack-interaction-controller.js';
+import { authTrailFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
 
 /** Where a reply goes back to Slack; only Slack's own host, so a forged URL can't aim it. */
@@ -207,6 +208,7 @@ export function slackInteractionRoutes(deps: {
               })(),
             },
             req.log,
+            authTrailFor(req),
           );
           // Sent after the 200 so Slack's 3-second wait never covers the outbound call. A lost
           // reply leaves the decision made; the next press says where it ended.

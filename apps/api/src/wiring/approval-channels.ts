@@ -287,7 +287,7 @@ export function slackRoutesFor(
             ? {
                 press: inWorkspaceOf(
                   ([c]) => runLookup.workspaceOfRun(c.runId),
-                  (c: SlackClick, log: Logger) => service.press(c, log),
+                  (c: SlackClick, log: Logger, trail: AuthTrail) => service.press(c, log, trail),
                 ),
               }
             : service,

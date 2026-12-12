@@ -8943,3 +8943,9 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** nothing is stored. `condition-group.ts` reads a group from the shape around a condition: an AND link is a Yes into a condition that shares the No, an OR link is a No into one that shares the Yes, and the linked step must have no other way in. The step cost is the chain's length, one step per condition checked, set against `limits.max_steps`.
 - **Why:** the chain is exactly what the engine runs, so reading it back can never disagree with a run, and it needs no contract, api or engine change. The composer (D-1040) reads its parts back the same way.
 - **Trade-off:** a group isn't a named thing: a chain an author wired by hand reads as a group too, which is right since it runs the same, and editing a branch of one step breaks the group into single conditions without a word.
+
+## D-2943 A Slack press's audit row takes the interaction request's ids (REQ-461, #513)
+- **Context:** #513 (the Slack half of its press point): the audit row of a decision pressed in Slack had a null request id and trace id, so it could not be tied to the request's log lines.
+- **Decision:** `SlackInteractionService.press` and its controller take the request's `AuthTrail`, and the route passes `authTrailFor(req)`, so the decision's row carries the request id and trace id. The actor stays the linked user on channel `api`. This follows the approach of the Teams press change (PR #1336) without depending on it.
+- **Why:** the route is public, with no signed-in actor, so it hands down only the ids (an `AuthTrail`, as the sign-in routes do) rather than a whole audit source whose actor the service would overwrite. The service stays free of Fastify.
+- **Trade-off:** the multi-mode pass-through in `wiring/approval-channels.ts` gains the argument in place, so `wiring.ts` does not grow.
