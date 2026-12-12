@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { FRAME_PAD, groupFrames, type Box } from '../../../src/builder/condition-frames.js';
+import {
+  FRAME_PAD,
+  conditionGroupFrames,
+  type Box,
+} from '../../../src/builder/condition-frames.js';
 import { definitionOf } from '../../support/definitions.js';
 
 const box = (x: number, y: number): Box => ({ x, y, width: 224, height: 88 });
@@ -17,7 +21,7 @@ describe('condition group frames', () => {
       ['b', box(300, 150)],
       ['c', box(100, 300)],
     ]);
-    const [frame, ...rest] = groupFrames(def, at);
+    const [frame, ...rest] = conditionGroupFrames(def, at);
     expect(rest).toEqual([]);
     expect(FRAME_PAD).toBe(12);
     expect(frame).toMatchObject({ join: 'and', count: 3, x: -12, y: -12, width: 548, height: 412 });
@@ -34,22 +38,43 @@ describe('condition group frames', () => {
       ['y', 'notify', null],
     ]);
     const at = new Map(def.nodes.map((n, i) => [n.id, box(i * 10, i * 100)] as const));
-    const frames = groupFrames(def, at);
+    const frames = conditionGroupFrames(def, at);
     expect(frames.map((f) => [f.join, f.ids])).toEqual([
       ['and', ['a', 'b']],
       ['or', ['c', 'd']],
     ]);
   });
 
-  it('REQ-320: members without a box are left out, and a group with none has no frame', () => {
+  it('REQ-320: fewer than two drawn members is no frame, and the count stays the full group', () => {
     const def = definitionOf([
       ['a', 'condition', 'b', 'z'],
-      ['b', 'condition', 'z', 'z'],
+      ['b', 'condition', 'c', 'z'],
+      ['c', 'condition', 'z', 'z'],
       ['z', 'notify', null],
     ]);
-    const one = groupFrames(def, new Map([['b', box(10, 20)]]));
-    expect(one).toHaveLength(1);
-    expect(one[0]).toMatchObject({ count: 2, ids: ['b'], x: -2, y: 8 });
-    expect(groupFrames(def, new Map())).toEqual([]);
+    expect(conditionGroupFrames(def, new Map([['b', box(10, 20)]]))).toEqual([]);
+    expect(conditionGroupFrames(def, new Map())).toEqual([]);
+    const two = conditionGroupFrames(
+      def,
+      new Map([
+        ['a', box(0, 0)],
+        ['c', box(0, 200)],
+      ]),
+    );
+    expect(two).toHaveLength(1);
+    expect(two[0]).toMatchObject({ count: 3, ids: ['a', 'c'] });
+  });
+
+  it('REQ-320: the key is the join and the first member, whatever is drawn or where', () => {
+    const def = definitionOf([
+      ['a', 'condition', 'b', 'z'],
+      ['b', 'condition', 'c', 'z'],
+      ['c', 'condition', 'z', 'z'],
+      ['z', 'notify', null],
+    ]);
+    const at = (...ids: string[]): Map<string, Box> =>
+      new Map(ids.map((id, i) => [id, box(i * 7, i * 90)]));
+    expect(conditionGroupFrames(def, at('a', 'b', 'c'))[0]?.key).toBe('and:a');
+    expect(conditionGroupFrames(def, at('b', 'c'))[0]?.key).toBe('and:a');
   });
 });

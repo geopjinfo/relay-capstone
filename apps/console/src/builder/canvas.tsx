@@ -1,3 +1,4 @@
+import type { WorkflowDefinition } from '@relay/contract';
 import type { CardPosition } from './card-position.js';
 import {
   useCallback,
@@ -45,7 +46,6 @@ import {
   type StepNode,
 } from './graph-model.js';
 import { CARD, layoutGraph, withLanes, type FlowDirection } from './layout.js';
-import type { WorkflowDefinition } from '@relay/contract';
 import { DraftedContext } from './drafted-steps.js';
 import {
   DirectionContext,
@@ -60,11 +60,14 @@ import { ConditionFrame } from './condition-frame.js';
 import {
   frameDescription,
   frameLabel,
-  groupFrames as conditionFrames,
+  conditionGroupFrames,
   type Box,
 } from './condition-frames.js';
 import { groupFrames, groupName, type Group } from './groups.js';
 import { movedNotes, noteCardId, noteCards, noteIdOf, type Note } from './notes.js';
+
+// A step id may hold a space, which would split the id list in aria-describedby.
+const spanId = (flowId: string, key: string): string => `${flowId}-cond-${encodeURIComponent(key)}`;
 
 const NODE_TYPES: NodeTypes = {
   step: StepCard,
@@ -713,19 +716,19 @@ export function Canvas(props: CanvasProps): JSX.Element {
       boxes.set(n.id, {
         x: n.position.x,
         y: n.position.y,
-        width: n.width ?? CARD.width,
-        height: n.height ?? CARD.height,
+        width: n.measured?.width ?? n.width ?? CARD.width,
+        height: n.measured?.height ?? n.height ?? CARD.height,
       });
     }
-    return conditionFrames(definition, boxes);
+    return conditionGroupFrames(definition, boxes);
   }, [definition, nodes, rendered]);
   const joinNodes = useMemo(() => {
     const described = new Map<string, string>();
-    condFrames.forEach((f, i) => {
-      for (const id of f.ids) described.set(id, `${flowId}-cond-group-${String(i)}`);
-    });
-    const frameNodes: StepNode[] = condFrames.map((f, i) => ({
-      id: `\u0000cond-group:${String(i)}`,
+    for (const f of condFrames) {
+      for (const id of f.ids) described.set(id, spanId(flowId, f.key));
+    }
+    const frameNodes: StepNode[] = condFrames.map((f) => ({
+      id: `\u0000cond-group:${f.key}`,
       type: 'condition-frame',
       position: { x: f.x, y: f.y },
       width: f.width,
@@ -742,10 +745,16 @@ export function Canvas(props: CanvasProps): JSX.Element {
     }));
     return { described, frameNodes };
   }, [condFrames, flowId]);
+  // React Flow's own move help, read off the page it drew; our group text is added after it.
+  const [moveHelpId, setMoveHelpId] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const id = box.current?.querySelector('[id^="react-flow__node-desc"]')?.id;
+    if (id !== undefined && id !== '') setMoveHelpId(id);
+  }, []);
   const flowNodes = useMemo(() => {
     const { described, frameNodes } = joinNodes;
     const cards =
-      described.size === 0
+      described.size === 0 || moveHelpId === null
         ? shownNodes
         : shownNodes.map((n) => {
             const desc = described.get(n.id);
@@ -755,14 +764,14 @@ export function Canvas(props: CanvasProps): JSX.Element {
                   ...n,
                   domAttributes: {
                     ...n.domAttributes,
-                    'aria-describedby': `react-flow__node-desc-${flowId} ${desc}`,
+                    'aria-describedby': `${moveHelpId} ${desc}`,
                   },
                 };
           });
     return frames.length === 0 && frameNodes.length === 0
       ? cards
       : [...frameNodes, ...frames, ...cards];
-  }, [frames, joinNodes, shownNodes, flowId]);
+  }, [frames, joinNodes, shownNodes, moveHelpId]);
   const cardOf = (target: EventTarget): HTMLElement | null =>
     target instanceof HTMLElement ? target.closest<HTMLElement>('.react-flow__node') : null;
 
@@ -1060,12 +1069,8 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 : undefined
             }
           >
-            {condFrames.map((f, i) => (
-              <span
-                key={`${f.join}:${f.ids.join(',')}`}
-                id={`${flowId}-cond-group-${String(i)}`}
-                hidden
-              >
+            {condFrames.map((f) => (
+              <span key={f.key} id={spanId(flowId, f.key)} hidden>
                 {frameDescription(f)}
               </span>
             ))}
