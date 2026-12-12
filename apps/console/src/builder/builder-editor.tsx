@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -402,11 +403,16 @@ export function BuilderEditor(props: {
   // REQ-562: a description drafted on the server, shown here until it is kept or discarded.
   const canDescribe = nlCompilerEnabled(useBootFlags());
   const review = useDescribeReview(props.workflowId);
-  // What the editor shows right now, read when a draft arrives after a long model call.
+  // What the editor shows right now, read when a draft arrives after a long model call. Synced as
+  // the render commits, so no answer landing before a passive effect reads the one before.
   const shownNow = useRef(definition);
-  useEffect(() => {
+  const historyNow = useRef(history);
+  useLayoutEffect(() => {
     shownNow.current = definition;
-  }, [definition]);
+    historyNow.current = history;
+  }, [definition, history]);
+  // The undo history as the draft found it, so Discard drops the drafted states from it.
+  const beforeDraft = useRef<History<Draft> | null>(null);
   // REQ-328: a workflow the describe page just drafted carries the compiler's words and marks.
   const [fromDescription] = useState(() => heldHandoff(props.workflowId));
   const [noteOpen, setNoteOpen] = useState(fromDescription !== null);
@@ -553,6 +559,8 @@ export function BuilderEditor(props: {
     setHistory((h) => record(h, { ...h.present, notes: change(h.present.notes) }, typing));
   };
   const step = (move: typeof undo, verb: string): void => {
+    // A redo brings drafted cards back as new ones; their fade has been seen once.
+    review.stopArriving();
     const next = move(history);
     setStatus(next === history ? `Nothing to ${verb.toLowerCase()}.` : `${verb} done.`);
     setHistory(next);
@@ -978,8 +986,27 @@ export function BuilderEditor(props: {
           busy={review.busy}
           error={review.error}
           onKeep={() => {
-            void review.keep(definition).then((kept) => {
+            if (described === null) return;
+            const seedNow = {
+              names,
+              branchNames,
+              pinned,
+              notes,
+              knownNotes: knownNotes.current,
+              groups,
+              groupOf,
+              knownGroups: knownGroups.current,
+              drafted: prints,
+            };
+            const editorUi = uiFor(
+              described.ui,
+              definition,
+              seedNow,
+              layoutGraph(buildGraph(definition)),
+            );
+            void review.keep(definition, editorUi).then((kept) => {
               if (kept === null) return;
+              beforeDraft.current = null;
               // The kept review's marks are stored like a handoff's (REQ-328 part three).
               // From the committed definition, so a step the server normalised isn't left unmarked.
               const keptMarks = kept.definition.nodes.filter((n) => drafted.has(n.id));
@@ -996,7 +1023,13 @@ export function BuilderEditor(props: {
           onDiscard={() => {
             void review.discard().then((previous) => {
               if (previous === null) return;
-              setHistory((h) => withDefinition(h, previous));
+              const was = beforeDraft.current;
+              beforeDraft.current = null;
+              setHistory((h) => {
+                const back = withDefinition(h, previous);
+                // Undo goes on from before the draft, never back to it (its secret is a marker).
+                return was === null ? back : { past: was.past, present: back.present, future: [] };
+              });
               setStatus('Discarded. The editor shows what it had before.');
               toHeading();
             });
@@ -1007,14 +1040,18 @@ export function BuilderEditor(props: {
           <DescribePanel
             workflowId={props.workflowId}
             current={definition}
-            onDrafted={(d) => {
+            onDrafted={(d, earlier) => {
               const before = shownNow.current;
+              beforeDraft.current = historyNow.current;
               setHistory((h) => withDefinition(h, d.drafted));
               setSelected(new Set());
               review.start({ ...d, previous: before, added: addedSteps(before, d.drafted) });
               const n = d.drafted.nodes.length;
+              const steps = `${String(n)} ${n === 1 ? 'step' : 'steps'}`;
               setStatus(
-                `Drafted ${String(n)} ${n === 1 ? 'step' : 'steps'} from your description. Keep or discard it.`,
+                earlier
+                  ? `Showing the draft saved earlier, ${steps}. Keep or discard it.`
+                  : `Drafted ${steps} from your description. Keep or discard it.`,
               );
             }}
           />

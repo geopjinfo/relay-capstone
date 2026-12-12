@@ -148,6 +148,8 @@ export function useDescribeDraft(
           res.commit_unpublishes,
         );
       } catch (error) {
+        // A timed-out answer can still mean a saved draft: read again so the panel offers it.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.builderDraft(workflowId) });
         return { kind: 'failed', error };
       }
     },
@@ -218,10 +220,26 @@ export interface DescribeReviewState {
   /** The steps fading in now; empty once the fade has had its time, so it never replays. */
   readonly arriving: ReadonlySet<string>;
   readonly start: (described: Described) => void;
-  /** Saves what the editor shows into the draft if it changed, then commits it. */
-  readonly keep: (shown: WorkflowDefinition) => Promise<Workflow | null>;
+  /** Ends the fade at once, so an undo and redo don't play it again. */
+  readonly stopArriving: () => void;
+  /**
+   * Saves what the editor shows into the draft if it changed, then commits it. `editorUi` is the
+   * editor's layout for `shown`; it fills in steps the draft's layout lacks.
+   */
+  readonly keep: (shown: WorkflowDefinition, editorUi: WorkflowUi) => Promise<Workflow | null>;
   /** Deletes the draft; the caller puts `previous` back. */
   readonly discard: () => Promise<WorkflowDefinition | null>;
+}
+
+/**
+ * The draft's layout, plus the editor's entries for steps it lacks: an edit can bring back a step
+ * the draft dropped, and commit replaces the stored layout with the draft's.
+ */
+function keptUi(draftUi: WorkflowUi, editorUi: WorkflowUi): WorkflowUi {
+  const missing = Object.entries(editorUi.nodes).filter(
+    ([id]) => !Object.hasOwn(draftUi.nodes, id),
+  );
+  return { ...draftUi, nodes: { ...Object.fromEntries(missing), ...draftUi.nodes } };
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -255,7 +273,10 @@ export function useDescribeReview(workflowId: string): DescribeReviewState {
       setArriving(d.added);
       setError(null);
     },
-    keep: async (shown) => {
+    stopArriving: () => {
+      setArriving(NONE);
+    },
+    keep: async (shown, editorUi) => {
       if (described === null || busy !== null) return null;
       setBusy('keep');
       setError(null);
@@ -263,7 +284,8 @@ export function useDescribeReview(workflowId: string): DescribeReviewState {
       try {
         let revision = described.revision;
         if (shown !== described.drafted) {
-          const saved = await saveBuilderDraft(client, workflowId, shown, described.ui, revision);
+          const ui = keptUi(described.ui, editorUi);
+          const saved = await saveBuilderDraft(client, workflowId, shown, ui, revision);
           revision = saved.draft?.revision ?? revision;
           // The draft now holds the edit: a retry after a failed commit must send this revision.
           const at = revision;
