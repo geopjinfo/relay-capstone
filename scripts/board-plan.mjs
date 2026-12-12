@@ -5,6 +5,7 @@
 // that gate's REQs as issues of their own, labelled by gate and priority, for when the gate starts.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // A cell may hold an escaped pipe (`a\\|b`), which is text, not a column break.
 const cells = (line) =>
@@ -122,7 +123,7 @@ export function boardIssues(gates, done, gateId = null) {
   return [...parents, ...reqs];
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const plan = process.argv[2];
   if (!plan || plan.startsWith('--')) {
     console.error('usage: node scripts/board-plan.mjs <PLAN-v2.md> [--gate <id>]');

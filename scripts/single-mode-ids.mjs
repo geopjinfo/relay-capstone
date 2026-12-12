@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export const SINGLE_PIN_FILE = 'test/single-mode-test-ids.txt';
 
@@ -38,7 +39,7 @@ export function singlePinnedIds(root = process.cwd()) {
     .filter((l) => l !== '' && !l.startsWith('#'));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const current = currentSuiteIds();
   if (process.argv.includes('--write')) {
     const all = [...new Set([...singlePinnedIds(), ...current])].sort();
