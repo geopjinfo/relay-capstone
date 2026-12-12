@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as AnnouncerModule from '../../src/app/announcer.js';
@@ -83,6 +83,12 @@ const row = (name: string): HTMLElement => {
   return li;
 };
 const live = (): string => document.querySelector('[aria-live="polite"]')?.textContent ?? '';
+// jsdom has no DragEvent, so fireEvent drops `relatedTarget`; set it on the event as a browser does.
+const dragLeave = (target: Element, relatedTarget: EventTarget | null): void => {
+  const event = createEvent.dragLeave(target);
+  Object.defineProperty(event, 'relatedTarget', { value: relatedTarget });
+  fireEvent(target, event);
+};
 const transfer = { setData: () => undefined, effectAllowed: '', dropEffect: '' };
 
 afterEach(() => {
@@ -133,7 +139,7 @@ describe('saved views order (REQ-358)', () => {
     fireEvent.dragStart(row('Slow'), { dataTransfer: transfer });
     fireEvent.dragOver(row('Failures'), { dataTransfer: transfer });
     expect(row('Failures')).toHaveAttribute('data-drop', 'before');
-    fireEvent.dragLeave(screen.getByRole('list'), { relatedTarget: document.body });
+    dragLeave(screen.getByRole('list'), document.body);
     expect(row('Failures')).not.toHaveAttribute('data-drop');
     fireEvent.dragEnd(row('Slow'), { dataTransfer: transfer });
     expect(order()).toEqual(['Failures', 'Slow']);
@@ -292,5 +298,31 @@ describe('saved views order (REQ-358)', () => {
     fireEvent.drop(screen.getByRole('list'), { dataTransfer: transfer });
     fireEvent.dragEnd(row('Failures'), { dataTransfer: transfer });
     expect(order()).toEqual(['Quick', 'Failures', 'Webhooks']);
+  });
+
+  it('REQ-358: a dragleave with no relatedTarget (Safari between child elements) keeps the line', () => {
+    setup(['Failures', 'Slow', 'Webhooks']);
+    fireEvent.dragStart(row('Failures'), { dataTransfer: transfer });
+    fireEvent.dragOver(row('Slow'), { dataTransfer: transfer });
+    dragLeave(row('Slow'), null);
+    expect(row('Slow')).toHaveAttribute('data-drop', 'after');
+    dragLeave(row('Slow'), row('Webhooks'));
+    expect(row('Slow')).toHaveAttribute('data-drop', 'after');
+    dragLeave(screen.getByRole('list'), document.body);
+    expect(row('Slow')).not.toHaveAttribute('data-drop');
+  });
+
+  it('REQ-358: a drop on the list with no drop on a row (Firefox gap release) commits to the nearest row', () => {
+    setup(['Failures', 'Slow', 'Webhooks']);
+    fireEvent.dragStart(row('Failures'), { dataTransfer: transfer });
+    fireEvent.dragOver(row('Slow'), { dataTransfer: transfer });
+    dragLeave(row('Slow'), null);
+    expect(fireEvent.dragOver(screen.getByRole('list'), { dataTransfer: transfer })).toBe(false);
+    fireEvent.drop(screen.getByRole('list'), { dataTransfer: transfer });
+    fireEvent.dragEnd(row('Failures'), { dataTransfer: transfer });
+    expect(order()).toEqual(['Slow', 'Failures', 'Webhooks']);
+    expect(row('Failures')).toHaveAttribute('data-landed', 'settle');
+    expect(row('Failures')).not.toHaveAttribute('data-drag');
+    expect(live()).toBe('Moved view Failures to position 2 of 3.');
   });
 });
