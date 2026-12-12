@@ -1,5 +1,5 @@
-import { useEffect, useId, useState, type JSX, type KeyboardEvent } from 'react';
-import { MOTION } from '../motion/tokens.js';
+import { useId, useState, type AnimationEvent, type JSX, type KeyboardEvent } from 'react';
+import { prefersReducedMotion } from '../motion/reduced.js';
 import { niceMax, type Bucket, type Column } from '../app/overview-range.js';
 import { plural } from '../app/format.js';
 
@@ -196,20 +196,15 @@ export function RunsChart(props: {
   entrance?: 'grow' | 'fade';
 }): JSX.Element {
   const { columns, bucket, label, entrance } = props;
-  // The entrance class goes once it has played, so a bar a later poll adds just appears.
-  const [entered, setEntered] = useState(false);
-  useEffect(() => {
-    if (entrance === undefined) return;
-    const done = setTimeout(
-      () => {
-        setEntered(true);
-      },
-      entrance === 'grow' ? MOTION.watch : MOTION.base,
-    );
-    return () => {
-      clearTimeout(done);
-    };
-  }, [entrance]);
+  // The entrance class goes once it has played, so a bar a later poll adds just appears. Motion
+  // cut, or no bar to grow, means nothing would play, so it never goes on.
+  const [entered, setEntered] = useState(
+    () => prefersReducedMotion() || (entrance === 'grow' && columns.every((c) => c.total === 0)),
+  );
+  // The animation's own end, not a timer, so a late frame never cuts the last step (#723).
+  const ended = (e: AnimationEvent<HTMLElement>): void => {
+    if (e.animationName === `chart-${entrance ?? ''}`) setEntered(true);
+  };
   const [active, setActive] = useState(columns.length - 1);
   const [shown, setShown] = useState<number | null>(null);
   const max = niceMax(Math.max(0, ...columns.map((c) => c.total)));
@@ -247,6 +242,7 @@ export function RunsChart(props: {
   return (
     <figure
       className={`m-0 grid gap-2${entrance === undefined || entered ? '' : ` chart-enter-${entrance}`}`}
+      onAnimationEnd={ended}
     >
       <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="font-medium">{label}</span>
