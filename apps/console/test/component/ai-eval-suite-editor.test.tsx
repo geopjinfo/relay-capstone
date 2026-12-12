@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { EvalSuite, WorkspaceRole } from '@relay/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,6 +31,15 @@ const saved =
   (version: number): Responder =>
   () =>
     json(201, { ...suite, version });
+const LATEST = 'The suite changed since that version; the latest is 3';
+const conflict: Responder = () =>
+  json(409, {
+    error: {
+      code: 'eval_suite_version_conflict',
+      message: LATEST,
+      details: [{ code: 'latest_version', path: 'expectedVersion', message: '3' }],
+    },
+  });
 
 function open(role: WorkspaceRole, routes: Record<string, Responder> = {}) {
   return renderSignedIn({
@@ -164,6 +173,81 @@ describe('eval suite editor', () => {
       '"refunds" is not one of the enum values of "category"',
     );
     expect(screen.getByRole('region', { name: 'Edit cases: triage' })).toBeInTheDocument();
+  });
+
+  it('REQ-283: a save that lost the race shows the 409 and keeps the edits', async () => {
+    const user = userEvent.setup();
+    open('editor', { 'POST /ai/eval-suites/triage': conflict });
+    await user.click(await screen.findByRole('button', { name: 'Edit cases' }));
+    setText('Case 1 input', '{"subject":"refund please"}');
+    await user.click(screen.getByRole('button', { name: 'Save version 3' }));
+    const banner = await screen.findByText(LATEST);
+    expect(banner.closest('[role="alert"]')).toHaveTextContent('eval_suite_version_conflict');
+    expect(screen.getByText(/Someone saved this suite since you opened it/)).toHaveTextContent(
+      'your unsaved edits here are dropped',
+    );
+    expect(screen.getByRole('region', { name: 'Edit cases: triage' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Case 1 id')).toHaveValue('refund');
+    expect(screen.getByLabelText('Case 1 input')).toHaveValue('{"subject":"refund please"}');
+  });
+
+  it('REQ-283: an edit after a failed save clears the stale error', async () => {
+    const user = userEvent.setup();
+    open('editor', { 'POST /ai/eval-suites/triage': conflict });
+    await user.click(await screen.findByRole('button', { name: 'Edit cases' }));
+    await user.click(screen.getByRole('button', { name: 'Save version 3' }));
+    await screen.findByText(LATEST);
+    setText('Case 1 input', '{"subject":"refund please"}');
+    expect(screen.queryByText(LATEST)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reload suite' })).toBeNull();
+  });
+
+  it('REQ-283: Reload suite after a 409 opens the newest version and drops the edits', async () => {
+    const user = userEvent.setup();
+    let latest = suite;
+    const crash = { id: 'crash', input: { s: 'x' }, expected: { category: 'bug' } };
+    const { calls } = open('editor', {
+      'GET /ai/eval-suites/triage': () => json(200, latest),
+      'POST /ai/eval-suites/triage': (call) => {
+        latest = { ...suite, version: 3, case_count: 2, cases: [refund, crash] };
+        return conflict(call);
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Edit cases' }));
+    setText('Case 1 input', '{"subject":"refund please"}');
+    await user.click(screen.getByRole('button', { name: 'Save version 3' }));
+    await user.click(await screen.findByRole('button', { name: 'Reload suite' }));
+    expect(await screen.findByRole('button', { name: 'Save version 4' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Case 1 input')).toHaveValue('{"subject":"refund"}');
+    expect(screen.getByLabelText('Case 2 id')).toHaveValue('crash');
+    expect(screen.queryByText(LATEST)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save version 4' }));
+    await waitFor(() => {
+      expect(posts(calls)).toHaveLength(2);
+    });
+    expect(JSON.parse(posts(calls)[1]?.body ?? '')).toMatchObject({ expectedVersion: 3 });
+  });
+
+  it('REQ-283: Saved version N. does not come back after leaving the suite or opening the editor', async () => {
+    const user = userEvent.setup();
+    open('editor', { 'POST /ai/eval-suites/triage': saved(3) });
+    await user.click(await screen.findByRole('button', { name: 'Edit cases' }));
+    await user.click(screen.getByRole('button', { name: 'Save version 3' }));
+    await screen.findByText('Saved version 3.');
+    window.location.hash = '#/ai/evals';
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'triage' })).toBeNull();
+    });
+    window.location.hash = '#/ai/evals?suite=triage';
+    const edit = await screen.findByRole('button', { name: 'Edit cases' });
+    expect(screen.queryByText('Saved version 3.')).toBeNull();
+
+    await user.click(edit);
+    await user.click(screen.getByRole('button', { name: 'Save version 3' }));
+    await screen.findByText('Saved version 3.');
+    await user.click(screen.getByRole('button', { name: 'Edit cases' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Saved version 3.')).toBeNull();
   });
 
   it('REQ-283: New suite saves version 1 under the name given', async () => {

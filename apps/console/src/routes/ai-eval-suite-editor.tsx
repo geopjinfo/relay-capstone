@@ -14,7 +14,7 @@ import { Panel } from '../components/panel.js';
 import { useUndoToast } from '../components/undo-toast.js';
 import { VERBS } from '../copy/copy.js';
 import { useEvalSuite, useSaveEvalSuite } from '../hooks/use-evals.js';
-import { CARD_CELL, CARD_ROW, Table } from './ai-evals-parts.js';
+import { CARD_CELL, CARD_ROW, retryUnlessRefused, Table } from './ai-evals-parts.js';
 
 interface Row {
   key: string;
@@ -23,8 +23,11 @@ interface Row {
   expected: string;
 }
 
+// A counter, not crypto.randomUUID: that needs a secure context, and a plain-HTTP console has none.
+let rowKeys = 0;
+
 const toRow = (c?: EvalCase): Row => ({
-  key: crypto.randomUUID(),
+  key: `case-${String(++rowKeys)}`,
   id: c?.id ?? '',
   input: c === undefined ? '{}' : JSON.stringify(c.input),
   expected: c === undefined ? '{}' : JSON.stringify(c.expected),
@@ -125,6 +128,8 @@ function SuiteEditor(props: {
   base: EvalSuite | null;
   onCancel: () => void;
   onSaved: (saved: EvalSuite) => void;
+  /** Reads the suite again and reopens the editor on it; absent for a new suite. */
+  onReload?: () => Promise<void>;
 }): JSX.Element {
   // Held from the first read, so a later refetch can't move expectedVersion past what was edited.
   const [base] = useState(props.base);
@@ -140,18 +145,25 @@ function SuiteEditor(props: {
   const [pasteError, setPasteError] = useState<string | undefined>();
   const [tried, setTried] = useState(false);
   const [server, setServer] = useState<Errors>(NONE);
+  const [reloading, setReloading] = useState(false);
   const save = useSaveEvalSuite();
+  const conflict = save.error instanceof ApiError && save.error.status === 409;
   const undo = useUndoToast(`eval-suite-cases:${base?.name ?? 'new'}`);
   const { withdraw } = undo;
   useEffect(() => withdraw, [withdraw]);
 
   const result = check({ name, prompt, schema, model, rows }, base);
   const errors: Errors = tried ? new Map([...result.errors, ...server]) : server;
-  // Any edit makes the api's last answer stale.
+  // Any edit makes the api's last answer stale. Only a failed save is reset: resetting a pending
+  // one would drop its onSuccess.
+  const stale = () => {
+    setServer(NONE);
+    if (save.isError) save.reset();
+  };
   const edit =
     <T,>(set: (value: T) => void) =>
     (value: T) => {
-      setServer(NONE);
+      stale();
       set(value);
     };
   const setRow = (key: string, patch: Partial<Row>) => {
@@ -170,7 +182,7 @@ function SuiteEditor(props: {
       title: `Removed case ${gone.id === '' ? String(index + 1) : gone.id}`,
       label: VERBS.undo,
       undo: () => {
-        setServer(NONE);
+        stale();
         setRows((now) => [...now.slice(0, index), gone, ...now.slice(index)]);
         return Promise.resolve();
       },
@@ -218,7 +230,8 @@ function SuiteEditor(props: {
       {
         onSuccess: props.onSaved,
         onError: (error) => {
-          if (error instanceof ApiError) {
+          // A 409's detail is the latest version, which the conflict banner already covers.
+          if (error instanceof ApiError && error.status !== 409) {
             setServer(new Map(error.details.map((d) => [d.path, d.message])));
           }
         },
@@ -326,6 +339,26 @@ function SuiteEditor(props: {
           </ul>
         )}
         {save.isError && <ErrorBanner error={save.error} />}
+        {conflict && props.onReload !== undefined && (
+          <div className="grid justify-items-start gap-2 text-sm">
+            <p className="m-0">
+              Someone saved this suite since you opened it. Reload suite to edit the newest version;
+              your unsaved edits here are dropped.
+            </p>
+            <Button
+              variant="secondary"
+              disabled={reloading}
+              onClick={() => {
+                setReloading(true);
+                void props.onReload?.().finally(() => {
+                  setReloading(false);
+                });
+              }}
+            >
+              Reload suite
+            </Button>
+          </div>
+        )}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={props.onCancel}>
             Cancel
@@ -359,7 +392,28 @@ function ExistingSuiteEditor(props: {
   onSaved: (saved: EvalSuite) => void;
 }): JSX.Element {
   const suite = useEvalSuite(props.name);
+  // Bumped by Reload suite: a new key remounts the editor on the version just read.
+  const [loads, setLoads] = useState(0);
   if (suite.isPending) return <Loading />;
-  if (suite.isError) return <ErrorBanner error={suite.error} />;
-  return <SuiteEditor base={suite.data} onCancel={props.onCancel} onSaved={props.onSaved} />;
+  if (suite.isError) {
+    return (
+      <ErrorBanner
+        error={suite.error}
+        {...retryUnlessRefused(suite.error, () => void suite.refetch())}
+      />
+    );
+  }
+  const reload = async () => {
+    const read = await suite.refetch();
+    if (read.isSuccess) setLoads((n) => n + 1);
+  };
+  return (
+    <SuiteEditor
+      key={loads}
+      base={suite.data}
+      onCancel={props.onCancel}
+      onSaved={props.onSaved}
+      onReload={reload}
+    />
+  );
 }

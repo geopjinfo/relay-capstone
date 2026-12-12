@@ -310,6 +310,13 @@ export function AiEvalsPage(props: {
   // `name` null is a new suite; an open editor for another suite than the URL's is left behind.
   const [editing, setEditing] = useState<{ name: string | null } | null>(null);
   const [saved, setSaved] = useState<{ name: string; version: number } | null>(null);
+  // Leaving for another suite drops the note, so coming back can't show a version since replaced.
+  // The saved suite itself is spared: a new suite's note is set before the URL moves to it.
+  const [shownFor, setShownFor] = useState(suite);
+  if (suite !== shownFor) {
+    setShownFor(suite);
+    if (saved !== null && saved.name !== suite) setSaved(null);
+  }
   const editor =
     editing !== null && (editing.name === null || editing.name === suite) ? editing : null;
   return (
@@ -330,6 +337,7 @@ export function AiEvalsPage(props: {
             onNew={
               canSave
                 ? () => {
+                    setSaved(null);
                     setEditing({ name: null });
                   }
                 : undefined
@@ -360,11 +368,13 @@ export function AiEvalsPage(props: {
                 name={suite}
                 run={run}
                 onOpenRun={(id) => {
+                  setSaved(null);
                   props.onChange({ suite, run: id });
                 }}
                 onEdit={
                   canSave
                     ? () => {
+                        setSaved(null);
                         setEditing({ name: suite });
                       }
                     : undefined
