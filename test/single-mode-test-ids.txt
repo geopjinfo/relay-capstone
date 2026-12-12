@@ -1994,9 +1994,9 @@ apps/api/test/unit/services/gateway-key-service.test.ts > gateway key service (R
 apps/api/test/unit/services/gateway-key-service.test.ts > gateway key service (REQ-423 part two) > REQ-423: a mint answer that fails the shape check logs the minted key id when it has one, never the key
 apps/api/test/unit/services/gateway-key-service.test.ts > gateway key service (REQ-423 part two) > REQ-423: a mint answer that is not a key is refused, and a lost answer is logged as an unknown outcome
 apps/api/test/unit/services/gateway-key-service.test.ts > gateway key service (REQ-423 part two) > REQ-423: a mint goes to the gateway for the session workspace, answers the key once, and audits it without the key
+apps/api/test/unit/services/gateway-key-service.test.ts > gateway key service (REQ-423 part two) > REQ-423: a retried revoke whose first revoke was audited adds no row, and says so
 apps/api/test/unit/services/gateway-key-service.test.ts > gateway key service (REQ-423 part two) > REQ-423: a revocation is audited with the key it revoked
 apps/api/test/unit/services/gateway-key-service.test.ts > gateway key service (REQ-423 part two) > REQ-423: refusals map to 400, 404 and 409, and none is audited
-apps/api/test/unit/services/gateway-key-service.test.ts > gateway key service (REQ-423 part two) > REQ-423: revoking a key the gateway already listed as revoked answers it again with no second audit row, and says so
 apps/api/test/unit/services/gateway-key-service.test.ts > gateway key service (REQ-423 part two) > REQ-423: the list is checked against the contract and never audited
 apps/api/test/unit/services/gateway-key-service.test.ts > gateway key service (REQ-423 part two) > REQ-423: when the read before a revoke fails or misses the key, the revoke is still audited
 apps/api/test/unit/services/health-service.test.ts > System health (REQ-375) > REQ-375: a healthy deployment is ok, with every check in order and retention off

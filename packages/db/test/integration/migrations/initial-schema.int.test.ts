@@ -249,6 +249,7 @@ describe('initial migration', () => {
       '0210_api_key_tenant_fixed',
       '0211_demo_mock_ledger_prune',
       '0212_runs_workflow_created_id_idx',
+      '0213_audit_gateway_key_revoked_idx',
     ]);
   });
 

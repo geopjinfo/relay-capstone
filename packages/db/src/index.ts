@@ -259,6 +259,7 @@ export {
 } from './repositories/webhook-send-repository.js';
 export {
   auditSealHash,
+  createAuditOnceRepository,
   createAuditRepository,
   ensureAuditPartitions,
   SEAL_BATCH_MAX,
@@ -267,6 +268,8 @@ export {
   type AuditActorType,
   type AuditArea,
   type AuditChannel,
+  type AuditOnceRepository,
+  type AuditOnceTarget,
   type AuditOutcome,
   type AuditRepository,
   type NewAuditEvent,

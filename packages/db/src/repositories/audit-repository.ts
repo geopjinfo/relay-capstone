@@ -67,6 +67,50 @@ export function createAuditRepository(
   };
 }
 
+/**
+ * An action that is audited at most once per target. Each one listed has a partial index on
+ * `audit_events` (0212 for a gateway key revoke), so its lookup never reads the whole trail.
+ */
+export interface AuditOnceTarget {
+  readonly action: 'ai_gateway_key_revoked';
+  readonly targetType: 'ai_gateway_key';
+  readonly targetId: string;
+}
+
+export interface AuditOnceRepository {
+  /**
+   * Locks the target until the caller's transaction ends, then says whether the workspace keeps a
+   * row for it, however old (REQ-423). A second caller waits on the lock, so it sees the first
+   * one's row once that commits, and two retries can't both append.
+   */
+  lockKept(target: AuditOnceTarget): Promise<boolean>;
+}
+
+/** Needs the caller's transaction: outside one the lock ends with the statement. */
+export function createAuditOnceRepository(
+  db: Kysely<Database>,
+  scope: WorkspaceScope = DEFAULT_SCOPE,
+): AuditOnceRepository {
+  return {
+    async lockKept(t) {
+      const ws = scope.workspaceId;
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`relay.audit_once:${ws}:${t.action}:${t.targetId}`}, 0))`.execute(
+        db,
+      );
+      const kept = await db
+        .selectFrom('audit_events')
+        .select('id')
+        .where('workspace_id', '=', ws)
+        .where('action', '=', t.action)
+        .where('target_type', '=', t.targetType)
+        .where('target_id', '=', t.targetId)
+        .limit(1)
+        .executeTakeFirst();
+      return kept !== undefined;
+    },
+  };
+}
+
 /** The columns a seal hashes, each as Postgres renders it as text, so the hash never drifts. */
 export interface SealedAuditRow {
   readonly id: string;

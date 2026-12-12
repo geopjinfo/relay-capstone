@@ -5,7 +5,7 @@ import {
   GatewayKeyList,
   MintedGatewayKey,
 } from '@relay/contract';
-import type { AuditRepository, UnitOfWork } from '@relay/db';
+import type { AuditOnceRepository, AuditRepository, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { GatewayAdmin, GatewayKeyRequest } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
@@ -30,7 +30,10 @@ const KeyIdOnly = z.looseObject({ id: GatewayKey.shape.id });
 export function createGatewayKeyService(deps: {
   readonly gateway: Pick<GatewayAdmin, 'gatewayKey'>;
   /** Per workspace, so each audit row lands in the workspace whose key changed. */
-  readonly uow: (workspaceId: string) => UnitOfWork<{ readonly audit: AuditRepository }>;
+  readonly uow: (workspaceId: string) => UnitOfWork<{
+    readonly audit: AuditRepository;
+    readonly auditOnce: AuditOnceRepository;
+  }>;
   readonly logger: Logger;
 }): GatewayKeyService {
   const log = deps.logger;
@@ -112,6 +115,57 @@ export function createGatewayKeyService(deps: {
     }
   }
 
+  /**
+   * Writes a revoke's row unless the workspace already keeps one for the key, however old. A first
+   * revoke and a retry of one that lost its row (a 500 "unaudited" or "outcome unknown") both come
+   * here, under one database lock per key, so concurrent calls write the row once (REQ-423).
+   */
+  async function auditedRevoke(
+    workspaceId: string,
+    source: AuditSource,
+    key: GatewayKey,
+    retried: boolean,
+  ): Promise<Result<GatewayKey>> {
+    const target = {
+      action: 'ai_gateway_key_revoked',
+      targetType: 'ai_gateway_key',
+      targetId: key.id,
+    } as const;
+    // Named in the log, so a failed lookup isn't reported as a lost write.
+    const at: { step: 'lookup' | 'write' } = { step: 'lookup' };
+    try {
+      const { value: wrote } = await deps
+        .uow(workspaceId)
+        .transaction(async ({ audit, auditOnce }) => {
+          if (await auditOnce.lockKept(target)) return { ok: true as const, value: false };
+          at.step = 'write';
+          await recordAudit(audit, source, {
+            area: 'platform',
+            ...target,
+            // The gateway's own revoke time, kept as it said it; nothing here depends on its clock.
+            summary: retried
+              ? { label: key.label, revoked_at: key.revoked_at, recorded_on_retry: true }
+              : { label: key.label },
+          });
+          return { ok: true as const, value: true };
+        });
+      if (!wrote) {
+        log.warn({ key_id: key.id }, 'gateway key already revoked and audited, no new audit row');
+      } else if (retried) {
+        log.warn({ key_id: key.id }, 'gateway key revoke recorded on retry');
+      }
+      return ok(key);
+    } catch (err) {
+      log.error(
+        { err, step: at.step, audit_action: target.action, key_id: key.id },
+        at.step === 'lookup'
+          ? 'gateway key revoke audit lookup failed'
+          : 'gateway key change unaudited',
+      );
+      return fail('internal_error', INTERNAL_ERROR_MESSAGE);
+    }
+  }
+
   return {
     list(workspaceId) {
       return ask(workspaceId, { operation: 'list' }, GatewayKeyList);
@@ -135,26 +189,15 @@ export function createGatewayKeyService(deps: {
       );
     },
     async revoke(workspaceId, keyId, source) {
-      // The gateway answers a repeat revoke with the first revoke time, and its clock isn't ours,
-      // so the key's state before the call decides whether this one changed anything. A read that
-      // fails or misses the key counts as a change: an extra row beats a missing one.
+      // The key's state before the call says whether this is a retry, which the row records; the
+      // audit lookup alone decides whether a row is written, so a read that fails or misses the
+      // key can't add a second one.
       const before = await ask(workspaceId, { operation: 'list' }, GatewayKeyList);
       const already =
         before.ok && before.value.keys.some((k) => k.id === keyId && k.revoked_at !== null);
       const res = await ask(workspaceId, { operation: 'revoke', keyId }, GatewayKey);
       if (!res.ok) return res;
-      if (already) {
-        log.warn({ key_id: keyId }, 'gateway key already revoked, no new audit row');
-        return res;
-      }
-      return audited(
-        workspaceId,
-        source,
-        'ai_gateway_key_revoked',
-        keyId,
-        { label: res.value.label },
-        res.value,
-      );
+      return auditedRevoke(workspaceId, source, res.value, already);
     },
   };
 }

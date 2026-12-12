@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   auditSealHash,
+  createAuditOnceRepository,
   createAuditRepository,
   createDb,
   ensureAuditPartitions,
@@ -13,6 +14,7 @@ import {
   sealedRowColumns,
   type NewAuditEvent,
   type SealedAuditRow,
+  withWorkspace,
 } from '@relay/db';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
@@ -441,4 +443,88 @@ describe('audit events', () => {
     const total = seals.reduce((a, x) => a + x.event_count, 0);
     expect(total).toBe((await rowsOf('ws_batch')).length);
   }, 60_000);
+});
+
+describe('once-only audit rows (REQ-423)', () => {
+  const target = {
+    action: 'ai_gateway_key_revoked',
+    targetType: 'ai_gateway_key',
+    targetId: `ext_once_${suffix}`,
+  } as const;
+  const revokeRow = (): NewAuditEvent =>
+    event({ area: 'platform', ...target, summary: { label: 'Support bot' } });
+
+  beforeAll(async () => {
+    await db.pool.query(
+      `INSERT INTO workspaces (id, org_id, name)
+       VALUES ('ws_once', 'org_default', 'Once'), ('ws_once_other', 'org_default', 'Other')`,
+    );
+  });
+
+  it('REQ-423: a second transaction on the same target waits for the first, then finds its row', async () => {
+    const api = createDb(poolAs(LOGINS.api));
+    // Waits until some advisory lock is held (granted) or waited for (not granted); false on timeout.
+    const advisory = async (granted: boolean): Promise<boolean> => {
+      for (let i = 0; i < 300; i += 1) {
+        const res = await db.pool.query(
+          `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted = $1
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+          [granted],
+        );
+        if ((res.rowCount ?? 0) > 0) return true;
+        await sleep(10);
+      }
+      return false;
+    };
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const first = withWorkspace(api, 'ws_once', async (trx) => {
+      const kept = await createAuditOnceRepository(trx, { workspaceId: 'ws_once' }).lockKept(
+        target,
+      );
+      await held;
+      if (!kept) await createAuditRepository(trx, { workspaceId: 'ws_once' }).append(revokeRow());
+      return kept;
+    });
+    // The first holds its lock before the second asks for it.
+    expect(await advisory(true)).toBe(true);
+    const second = withWorkspace(api, 'ws_once', async (trx) => {
+      const kept = await createAuditOnceRepository(trx, { workspaceId: 'ws_once' }).lockKept(
+        target,
+      );
+      if (!kept) await createAuditRepository(trx, { workspaceId: 'ws_once' }).append(revokeRow());
+      return kept;
+    });
+    expect(await advisory(false)).toBe(true);
+    release();
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    const rows = await db.pool.query(
+      `SELECT 1 FROM audit_events WHERE workspace_id = 'ws_once' AND target_id = $1`,
+      [target.targetId],
+    );
+    expect(rows.rowCount).toBe(1);
+  });
+
+  it('REQ-423: a row kept long before today is found, and another workspace’s row is not', async () => {
+    const api = createDb(poolAs(LOGINS.api));
+    const old = `ext_old_${suffix}`;
+    // The owner backdates a row, as months of retention would leave it; the api can't set the time.
+    await db.pool.query(
+      `INSERT INTO audit_events (occurred_at, workspace_id, actor_type, channel, area, action,
+         target_type, target_id, outcome)
+       VALUES ('2025-01-15', 'ws_once', 'system', 'system', 'platform', 'ai_gateway_key_revoked',
+         'ai_gateway_key', $1, 'success'),
+         (now(), 'ws_once_other', 'system', 'system', 'platform', 'ai_gateway_key_revoked',
+         'ai_gateway_key', $2, 'success')`,
+      [old, `ext_elsewhere_${suffix}`],
+    );
+    const lockKept = (workspaceId: string, targetId: string) =>
+      withWorkspace(api, workspaceId, (trx) =>
+        createAuditOnceRepository(trx, { workspaceId }).lockKept({ ...target, targetId }),
+      );
+    expect(await lockKept('ws_once', old)).toBe(true);
+    expect(await lockKept('ws_once', `ext_elsewhere_${suffix}`)).toBe(false);
+    expect(await lockKept('ws_once_other', `ext_elsewhere_${suffix}`)).toBe(true);
+  });
 });

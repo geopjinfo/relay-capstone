@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ErrorBody,
@@ -298,6 +299,115 @@ describe('gateway keys API (REQ-423 part two)', () => {
       `SELECT 1 FROM audit_events WHERE action LIKE 'ai_gateway_key_%'`,
     );
     expect(audit.rowCount).toBe(2);
+  });
+
+  it('REQ-423: a retried revoke of a key the gateway already revoked writes the missing row once, in its workspace', async () => {
+    // The first revoke landed at the gateway but its row was lost, so the retry finds no row.
+    const retryId = `ext_${randomUUID()}`;
+    const revokedAt = '2026-12-08T11:00:00.000Z';
+    const revoked = { ...view(revokedAt), id: retryId };
+    gw.reply = (req, res) => {
+      if (req.method === 'GET') json(res, 200, { keys: [revoked] });
+      else json(res, 200, revoked);
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: `/ai/gateway-keys/${retryId}/revoke`,
+        headers: admin,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(GatewayKey.parse(res.json()).revoked_at).toBe(revokedAt);
+    }
+    const audit = await h.tdb.pool.query<{
+      actor_type: string;
+      summary: unknown;
+      workspace_id: string;
+    }>(
+      `SELECT actor_type, summary, workspace_id FROM audit_events
+        WHERE action = 'ai_gateway_key_revoked' AND target_id = $1`,
+      [retryId],
+    );
+    expect(audit.rows).toEqual([
+      {
+        actor_type: 'user',
+        summary: { label: 'Support bot', revoked_at: revokedAt, recorded_on_retry: true },
+        workspace_id: DEFAULT_WORKSPACE_ID,
+      },
+    ]);
+  });
+
+  /** Points the fake gateway at a key it already revoked, as a retry finds it. */
+  function revokedAtGateway(id: string): void {
+    const revoked = { ...view('2026-12-08T11:00:00.000Z'), id };
+    gw.reply = (req, res) => {
+      if (req.method === 'GET') json(res, 200, { keys: [revoked] });
+      else json(res, 200, revoked);
+    };
+  }
+  const revokeRows = async (id: string) =>
+    (
+      await h.tdb.pool.query<{ summary: Record<string, unknown> }>(
+        `SELECT summary FROM audit_events WHERE action = 'ai_gateway_key_revoked' AND target_id = $1`,
+        [id],
+      )
+    ).rows;
+
+  it('REQ-423: two concurrent retries of a revoke whose row was lost write it once', async () => {
+    const id = `ext_${randomUUID()}`;
+    revokedAtGateway(id);
+    const retry = () =>
+      h.app.inject({ method: 'POST', url: `/ai/gateway-keys/${id}/revoke`, headers: admin });
+    // A SHARE lock lets both retries read but holds back any insert, so both reach the database
+    // before either can write: the race happens every run, not by luck.
+    const locker = await h.tdb.pool.connect();
+    let answers: Awaited<ReturnType<typeof retry>>[];
+    try {
+      await locker.query('BEGIN');
+      await locker.query('LOCK TABLE audit_events IN SHARE MODE');
+      const both = Promise.all([retry(), retry()]);
+      let waiting = 0;
+      for (let i = 0; i < 300 && waiting < 2; i += 1) {
+        const res = await locker.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+        );
+        waiting = res.rows[0]?.n ?? 0;
+        if (waiting < 2) await sleep(10);
+      }
+      expect(waiting).toBe(2);
+      await locker.query('COMMIT');
+      answers = await both;
+    } catch (err) {
+      await locker.query('ROLLBACK');
+      throw err;
+    } finally {
+      locker.release();
+    }
+    expect(answers.map((r) => r.statusCode)).toEqual([200, 200]);
+    const rows = await revokeRows(id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.summary).toMatchObject({ recorded_on_retry: true });
+  });
+
+  it('REQ-423: a retry finds a revoke row kept long before the gateway says the key was made, and adds none', async () => {
+    const id = `ext_${randomUUID()}`;
+    revokedAtGateway(id);
+    // Backdated by the owner, more than a day before the gateway's created_at: no time bound may hide it.
+    await h.tdb.pool.query(
+      `INSERT INTO audit_events (occurred_at, workspace_id, actor_type, channel, area, action,
+         target_type, target_id, outcome, summary)
+       VALUES ('2025-06-01', $1, 'system', 'system', 'platform', 'ai_gateway_key_revoked',
+         'ai_gateway_key', $2, 'success', '{"label": "Support bot"}')`,
+      [DEFAULT_WORKSPACE_ID, id],
+    );
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/ai/gateway-keys/${id}/revoke`,
+      headers: admin,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await revokeRows(id)).toEqual([{ summary: { label: 'Support bot' } }]);
   });
 });
 
