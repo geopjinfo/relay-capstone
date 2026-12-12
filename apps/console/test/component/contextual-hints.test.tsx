@@ -114,6 +114,54 @@ describe('contextual hints (REQ-367)', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Runs' })).toHaveFocus();
   });
 
+  // Runs above covers its own heading; each other screen wires its heading differently.
+  const builderWf = workflowFor('wf_support_triage');
+  const FOCUS_SCREENS = [
+    { name: 'workflows', hash: '#/workflows', title: 'Workflows', routes: ROUTES },
+    { name: 'approvals', hash: '#/approvals', title: 'Approvals', routes: ROUTES },
+    {
+      name: 'builder',
+      hash: `#/workflows/${builderWf.id}/builder`,
+      title: `Builder: ${builderWf.name}`,
+      routes: { [`GET /workflows/${builderWf.id}`]: () => json(200, builderWf) },
+    },
+  ] as const;
+
+  async function openTip(entry: (typeof FOCUS_SCREENS)[number]): Promise<HTMLElement> {
+    renderSignedIn({ hash: entry.hash, routes: entry.routes });
+    await pageHeading(entry.title);
+    const note = await screen.findByRole('note', { name: 'Tip' });
+    expect(note).toHaveTextContent(HINTS[entry.name]);
+    return note;
+  }
+
+  it.each(FOCUS_SCREENS)(
+    'REQ-367: on $name, Got it hides the tip and puts focus on the page heading',
+    async (entry) => {
+      const note = await openTip(entry);
+      await userEvent.setup().click(within(note).getByRole('button', { name: 'Got it' }));
+      expect(tip()).toBeNull();
+      expect(screen.getByRole('heading', { level: 1, name: entry.title })).toHaveFocus();
+      expect(window.localStorage.getItem(`relay.hints.${entry.name}`)).toBe('dismissed');
+    },
+  );
+
+  it.each(FOCUS_SCREENS)(
+    'REQ-367: on $name, another tab dismissing the tip while Got it has focus moves focus to the heading',
+    async (entry) => {
+      const note = await openTip(entry);
+      act(() => {
+        within(note).getByRole('button', { name: 'Got it' }).focus();
+      });
+      act(() => {
+        window.localStorage.setItem(`relay.hints.${entry.name}`, 'dismissed');
+        window.dispatchEvent(new StorageEvent('storage', { key: `relay.hints.${entry.name}` }));
+      });
+      expect(tip()).toBeNull();
+      expect(screen.getByRole('heading', { level: 1, name: entry.title })).toHaveFocus();
+    },
+  );
+
   it('REQ-367: a viewer gets no builder tip about moving steps; other screens keep theirs', async () => {
     const wf = workflowFor('wf_support_triage');
     renderSignedIn({
