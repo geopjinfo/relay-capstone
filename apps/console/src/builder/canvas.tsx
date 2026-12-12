@@ -1,3 +1,4 @@
+import type { WorkflowDefinition } from '@relay/contract';
 import type { CardPosition } from './card-position.js';
 import { edgeFollowDelta } from './edge-follow.js';
 import {
@@ -45,7 +46,7 @@ import {
   type GraphEdge,
   type StepNode,
 } from './graph-model.js';
-import { layoutGraph, withLanes, type FlowDirection } from './layout.js';
+import { CARD, layoutGraph, withLanes, type FlowDirection } from './layout.js';
 import { DraftedContext } from './drafted-steps.js';
 import {
   DirectionContext,
@@ -56,10 +57,25 @@ import {
 } from './step-card.js';
 import { NoteCard } from './note-card.js';
 import { GroupFrame } from './group-frame.js';
+import { ConditionFrame } from './condition-frame.js';
+import {
+  frameDescription,
+  frameLabel,
+  conditionGroupFrames,
+  type Box,
+} from './condition-frames.js';
 import { groupFrames, groupName, type Group } from './groups.js';
 import { movedNotes, noteCardId, noteCards, noteIdOf, type Note } from './notes.js';
 
-const NODE_TYPES: NodeTypes = { step: StepCard, note: NoteCard, frame: GroupFrame };
+// A step id may hold a space, which would split the id list in aria-describedby.
+const spanId = (flowId: string, key: string): string => `${flowId}-cond-${encodeURIComponent(key)}`;
+
+const NODE_TYPES: NodeTypes = {
+  step: StepCard,
+  note: NoteCard,
+  frame: GroupFrame,
+  'condition-frame': ConditionFrame,
+};
 
 const ZOOM_HELP =
   'Equals or plus zooms in and minus zooms out, 0 goes back to actual size and F fits the whole workflow; Ctrl with the mouse wheel zooms too.';
@@ -166,6 +182,8 @@ export interface CardMove {
 
 export interface CanvasProps {
   readonly graph: Graph;
+  /** The definition behind the graph; with it, each AND/OR condition group is framed (REQ-320). */
+  readonly definition?: WorkflowDefinition;
   /** The region's accessible name. */
   readonly label: string;
   /** On a run: links each reached card to its step; the link is then the card's tab stop. */
@@ -686,10 +704,73 @@ export function Canvas(props: CanvasProps): JSX.Element {
         : groupFrames(nodes, groups, groupOf),
     [editing, groups, groupOf, nodes],
   );
-  const flowNodes = useMemo(
-    () => (frames.length === 0 ? shownNodes : [...frames, ...shownNodes]),
-    [frames, shownNodes],
-  );
+  // REQ-320: a frame around each AND/OR group, from the cards drawn. Under visible-only drawing a
+  // card React Flow dropped has no box, so a group with none in view has no frame.
+  const definition = props.definition;
+  const condFrames = useMemo(() => {
+    if (definition === undefined) return [];
+    const boxes = new Map<string, Box>();
+    for (const n of nodes) {
+      if (n.data.kind !== 'step' || (rendered !== null && !rendered.has(n.id))) continue;
+      boxes.set(n.id, {
+        x: n.position.x,
+        y: n.position.y,
+        width: n.measured?.width ?? n.width ?? CARD.width,
+        height: n.measured?.height ?? n.height ?? CARD.height,
+      });
+    }
+    return conditionGroupFrames(definition, boxes);
+  }, [definition, nodes, rendered]);
+  const joinNodes = useMemo(() => {
+    const described = new Map<string, string>();
+    for (const f of condFrames) {
+      for (const id of f.ids) described.set(id, spanId(flowId, f.key));
+    }
+    const frameNodes: StepNode[] = condFrames.map((f) => ({
+      id: `\u0000cond-group:${f.key}`,
+      type: 'condition-frame',
+      position: { x: f.x, y: f.y },
+      width: f.width,
+      height: f.height,
+      zIndex: -1,
+      data: { kind: 'group', label: frameLabel(f), type: null, goesTo: '', current: false },
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      connectable: false,
+      deletable: false,
+      // The drawing is decoration; the cards carry the group in their description.
+      domAttributes: { 'aria-hidden': true, 'aria-describedby': undefined },
+    }));
+    return { described, frameNodes };
+  }, [condFrames, flowId]);
+  // React Flow's own move help, read off the page it drew; our group text is added after it.
+  const [moveHelpId, setMoveHelpId] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const id = box.current?.querySelector('[id^="react-flow__node-desc"]')?.id;
+    if (id !== undefined && id !== '') setMoveHelpId(id);
+  }, []);
+  const flowNodes = useMemo(() => {
+    const { described, frameNodes } = joinNodes;
+    const cards =
+      described.size === 0 || moveHelpId === null
+        ? shownNodes
+        : shownNodes.map((n) => {
+            const desc = described.get(n.id);
+            return desc === undefined
+              ? n
+              : {
+                  ...n,
+                  domAttributes: {
+                    ...n.domAttributes,
+                    'aria-describedby': `${moveHelpId} ${desc}`,
+                  },
+                };
+          });
+    return frames.length === 0 && frameNodes.length === 0
+      ? cards
+      : [...frameNodes, ...frames, ...cards];
+  }, [frames, joinNodes, shownNodes, moveHelpId]);
   const cardOf = (target: EventTarget): HTMLElement | null =>
     target instanceof HTMLElement ? target.closest<HTMLElement>('.react-flow__node') : null;
 
@@ -997,6 +1078,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 : undefined
             }
           >
+            {condFrames.map((f) => (
+              <span key={f.key} id={spanId(flowId, f.key)} hidden>
+                {frameDescription(f)}
+              </span>
+            ))}
             <ReactFlow
               id={flowId}
               nodes={flowNodes}
