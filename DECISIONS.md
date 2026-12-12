@@ -8807,3 +8807,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** `connectionLogReason` in `provider-connection-routes.ts` switches on the answer kind, ends in the shared `assertNever`, and returns the exported `ConnectionLogReason` (an unavailable reason, `unexpected_shape`, or another non-ok kind). The unit test pins both `ConnectionUnavailableReason` and `ConnectionLogReason` to spelled-out unions with `expectTypeOf`, which `pnpm typecheck` checks, and runs every reason through the function.
 - **Why:** a `never` check covers new answer kinds at compile time; a new reason widens the type silently, so only a test that names every reason makes someone look at it. A `satisfies Record<…>` table would need a value per reason with nothing to put in it.
 - **Trade-off:** the test's list must be edited with every new reason, which is the point; the `status_<n>` reasons stay one template type, not a list of codes.
+
+## D-2942 A condition group is its chain of conditions, read back from the definition
+- **Date:** 2026-12-12
+- **Context:** REQ-320, #346. AND/OR groups compile to chains of condition steps; the open question was where a group is kept so a reopened step still shows it. `WorkflowUiNode` is a strict object with no field for it, so a sidecar field would change the contract.
+- **Decision:** nothing is stored. `condition-group.ts` reads a group from the shape around a condition: an AND link is a Yes into a condition that shares the No, an OR link is a No into one that shares the Yes, and the linked step must have no other way in. The step cost is the chain's length, one step per condition checked, set against `limits.max_steps`.
+- **Why:** the chain is exactly what the engine runs, so reading it back can never disagree with a run, and it needs no contract, api or engine change. The composer (D-1040) reads its parts back the same way.
+- **Trade-off:** a group isn't a named thing: a chain an author wired by hand reads as a group too, which is right since it runs the same, and editing a branch of one step breaks the group into single conditions without a word.
