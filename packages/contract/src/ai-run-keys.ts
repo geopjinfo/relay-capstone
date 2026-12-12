@@ -15,6 +15,13 @@ export const AiRunKey = z.strictObject({
 });
 export type AiRunKey = z.infer<typeof AiRunKey>;
 
+/** The gateway's answer to a run key mint: the key shows once (REQ-416). */
+export const GatewayRunKeyMint = z.strictObject({
+  keyId: z.string(),
+  key: z.string().regex(/^prk_[A-Za-z0-9_-]{43}$/),
+});
+export type GatewayRunKeyMint = z.infer<typeof GatewayRunKeyMint>;
+
 /** A route name as the gateway accepts it (REQ-415): never a `connectionId/model` selector. */
 const RouteName = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
 

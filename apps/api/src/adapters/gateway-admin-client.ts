@@ -7,7 +7,7 @@ import {
   type RouteRetire,
 } from '@relay/clients';
 import { isIP } from 'node:net';
-import type { GatewayKeyInput } from '@relay/contract';
+import { GatewayRunKeyMint, type GatewayKeyInput } from '@relay/contract';
 import { UpstreamError, type UpstreamErrorCode } from '@relay/engine';
 import { z } from 'zod';
 import { shutdownSignal } from '../shutdown-signal.js';
@@ -169,11 +169,6 @@ const RouteRefusal = z.object({
     z.object({ code: z.literal('route_limit') }),
     z.object({ code: z.literal('route_version_limit') }),
   ]),
-});
-
-const RunKeyMint = z.strictObject({
-  keyId: z.string(),
-  key: z.string().regex(/^prk_[A-Za-z0-9_-]{43}$/),
 });
 
 function codeOf(body: unknown): string | undefined {
@@ -422,7 +417,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
       if (response.status !== 200) {
         return { kind: 'unavailable', reason: `status_${String(response.status)}` };
       }
-      const minted = RunKeyMint.safeParse(response.body);
+      const minted = GatewayRunKeyMint.safeParse(response.body);
       if (!minted.success) return { kind: 'unavailable', reason: 'unexpected_shape' };
       // A key for any other workspace must never be stored as this one's.
       if (minted.data.keyId !== `run:${workspaceId}`) {

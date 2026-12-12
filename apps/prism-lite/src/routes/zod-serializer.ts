@@ -9,8 +9,13 @@ export class ResponseShapeError extends Error {
   }
 }
 
+/** Route options declaring 2xx bodies by status; error bodies keep the default serializer. */
+export const replies = (schemas: Readonly<Partial<Record<200 | 201, z.ZodType>>>) => ({
+  schema: { response: { ...schemas } },
+});
+
 /** Route options declaring the 200 body; only 2xx, so error bodies keep the default serializer. */
-export const reply200 = (schema: z.ZodType) => ({ schema: { response: { 200: schema } } });
+export const reply200 = (schema: z.ZodType) => replies({ 200: schema });
 
 /**
  * Serializes a route's declared response with its Zod schema and sends the parsed value, so the

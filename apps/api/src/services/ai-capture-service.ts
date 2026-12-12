@@ -1,6 +1,7 @@
 import {
   AiCapture,
   AiCaptureChange,
+  AiCaptureRemoved,
   AiRequestContent,
   type AiCaptureUpdate,
 } from '@relay/contract';
@@ -8,7 +9,6 @@ import type { AuditRepository, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { GatewayAdmin, GatewayAnswer } from '../adapters/gateway-admin-client.js';
 import type { Logger } from '../observability/logger.js';
-import { z } from 'zod';
 import { recordAudit } from './audit.js';
 import { fail, INTERNAL_ERROR_MESSAGE, ok, type Result } from './result.js';
 
@@ -30,8 +30,6 @@ export interface AiCaptureService {
 }
 
 type Shape<T> = { safeParse(v: unknown): { success: true; data: T } | { success: false } };
-
-const RemovedCapture = z.strictObject({ removed: z.boolean() });
 
 export function createAiCaptureService(deps: {
   readonly gateway: GatewayAdmin;
@@ -110,7 +108,7 @@ export function createAiCaptureService(deps: {
     }
     const undo = await deps.gateway.removeCapture(workspaceId, updatedAt);
     if (undo.kind === 'ok') {
-      const removed = RemovedCapture.safeParse(undo.body);
+      const removed = AiCaptureRemoved.safeParse(undo.body);
       if (removed.success && removed.data.removed) {
         log.warn('ai capture change undone: its audit row could not be written');
         return;

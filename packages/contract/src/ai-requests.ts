@@ -133,6 +133,10 @@ export type AiCaptureUpdate = z.infer<typeof AiCaptureUpdate>;
 export const AiCaptureChange = z.strictObject({ before: AiCapture, after: AiCapture });
 export type AiCaptureChange = z.infer<typeof AiCaptureChange>;
 
+/** `DELETE /ai/capture` answer: whether a setting row was there to remove. */
+export const AiCaptureRemoved = z.strictObject({ removed: z.boolean() });
+export type AiCaptureRemoved = z.infer<typeof AiCaptureRemoved>;
+
 export const AiRequestIdParams = z.strictObject({
   requestId: z.uuid().describe("The call's id from GET /ai/requests"),
 });

@@ -1,8 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { GatewayKey, GatewayKeyList, MintedGatewayKey } from '@relay/contract';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { ExternalKeyController, KeyReply } from '../controllers/external-key-controller.js';
 import type { PrismFastify } from './chat-routes.js';
+import { replies, ResponseShapeError } from './zod-serializer.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
 const ClientStatus = z.object({
@@ -11,7 +13,6 @@ const ClientStatus = z.object({
 // Only a SQLSTATE: a database error's detail or message can quote the row, hash included.
 const SqlState = z.object({ code: z.string().regex(/^[0-9A-Z]{5}$/) });
 const error = (code: string, message: string) => ({ error: { code, message } });
-// No response schema yet: the wire schemas are in @relay/contract, which Prism-lite does not import (D-2962).
 const send = (reply: FastifyReply, out: KeyReply) => reply.code(out.status).send(out.body);
 
 /**
@@ -44,23 +45,28 @@ export function externalKeyRoutes(
       const state = SqlState.safeParse(err);
       // The class tells a pool timeout from a parse failure; a message could hold a row or host.
       req.log.error(
-        state.success
-          ? { sqlstate: state.data.code }
-          : { error: err instanceof Error ? err.name : typeof err },
+        err instanceof ResponseShapeError
+          ? { error: err.name, issues: err.issues }
+          : state.success
+            ? { sqlstate: state.data.code }
+            : { error: err instanceof Error ? err.name : typeof err },
         'gateway key request failed',
       );
       return reply.code(500).send(error('internal', 'internal error'));
     });
-    routes.get<{ Params: { workspaceId: string } }>(base, async (req, reply) =>
-      send(reply, await controller.list(req.params.workspaceId)),
+    routes.get<{ Params: { workspaceId: string } }>(
+      base,
+      replies({ 200: GatewayKeyList }),
+      async (req, reply) => send(reply, await controller.list(req.params.workspaceId)),
     );
     routes.post<{ Params: { workspaceId: string } }>(
       base,
-      { bodyLimit: 16_384 },
+      { bodyLimit: 16_384, ...replies({ 201: MintedGatewayKey }) },
       async (req, reply) => send(reply, await controller.mint(req.params.workspaceId, req.body)),
     );
     routes.post<{ Params: { workspaceId: string; keyId: string } }>(
       `${base}/:keyId/revoke`,
+      replies({ 200: GatewayKey }),
       async (req, reply) =>
         send(reply, await controller.revoke(req.params.workspaceId, req.params.keyId)),
     );
