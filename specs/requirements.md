@@ -1292,6 +1292,8 @@ Part three:
 - The caller holds the position and the play state. The bar keeps only the field's half-typed text, and every caller gets the same field rules (a whole number in range moves; anything else waits; Enter or leaving the field clamps). Every caller plays at the same 700 ms pace through one timer hook.
 - Unavailable controls stay focusable with `aria-disabled` and a muted look. When the simulation is out of date, every control is unavailable and the field is read-only.
 - The bar lives outside the builder's chunk, so the template gallery still loads without it.
+- A half-typed field value left when the bar turns unavailable is not committed by Enter or leaving the field, and Live does nothing while the bar is unavailable (it stays focusable with `aria-disabled`).
+- A step that loops straight back to itself makes that self-loop the latest edge, and its trace class name swaps each step round it, as on a longer loop.
 
 ### REQ-365 Getting-started checklist (v2 Should, G7f, size M)
 Depends on REQ-248 and REQ-354. Decision D-1587.

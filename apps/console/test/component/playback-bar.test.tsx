@@ -147,4 +147,55 @@ describe('shared playback bar (REQ-354 part three)', () => {
     expect(field()).toHaveAttribute('readonly');
     expect(screen.getByText('Showing 4 of 4')).toBeInTheDocument();
   });
+
+  it('REQ-354: a draft typed before the bar turns unavailable is not committed', async () => {
+    const user = userEvent.setup();
+    const onGo = vi.fn();
+    const props: PlaybackBarProps = {
+      noun: 'event',
+      at: 2,
+      total: 5,
+      playing: false,
+      onGo,
+      onPlay: vi.fn(),
+      onPause: vi.fn(),
+      onHold: vi.fn(),
+    };
+    const { rerender } = render(<PlaybackBar {...props} />);
+    await user.tripleClick(field());
+    await user.keyboard('9');
+    expect(onGo).not.toHaveBeenCalled();
+    // An edit makes the simulation stale while 9 waits in the field: Enter must not move.
+    rerender(<PlaybackBar {...props} unavailable />);
+    await user.keyboard('{Enter}');
+    expect(onGo).not.toHaveBeenCalled();
+    expect(field()).toHaveValue(2);
+  });
+
+  it('REQ-354: Live is pressed while on, and an unavailable bar ignores it', async () => {
+    const user = userEvent.setup();
+    const onLive = vi.fn();
+    const props: PlaybackBarProps = {
+      noun: 'step',
+      at: 3,
+      total: 3,
+      playing: false,
+      live: { on: true, onLive },
+      onGo: vi.fn(),
+      onPlay: vi.fn(),
+      onPause: vi.fn(),
+      onHold: vi.fn(),
+    };
+    const { rerender } = render(<PlaybackBar {...props} />);
+    expect(button('Live')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('Live')).not.toHaveAttribute('aria-disabled');
+    await user.click(button('Live'));
+    expect(onLive).toHaveBeenCalledTimes(1);
+    rerender(<PlaybackBar {...props} live={{ on: false, onLive }} unavailable />);
+    expect(button('Live')).toHaveAttribute('aria-pressed', 'false');
+    expect(button('Live')).toHaveAttribute('aria-disabled', 'true');
+    expect(button('Live')).not.toBeDisabled();
+    await user.click(button('Live'));
+    expect(onLive).toHaveBeenCalledTimes(1);
+  });
 });
