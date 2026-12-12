@@ -13,7 +13,11 @@ import { createTestDatabase, type TestDatabase } from '../../../../test/harness/
 
 // REQ-376: the health window reads the newest 1,000 runs (AI_HEALTH_RUN_CAP in @relay/contract,
 // which db doesn't depend on) and the runs scan stops at cap + 1 under both plans: a quiet
-// workflow walks runs_workflow_created_idx, a busy one runs_created_id_idx filtered by workflow.
+// workflow reads only its window through a workflow-led index, a busy one walks an index in
+// window order. With 0212 the planner picks between two indexes for each (D-2926), so the
+// tests pin the set of indexes that bound the read, not one of them.
+const QUIET_INDEXES = ['runs_workflow_created_idx', 'runs_workflow_created_id_idx'];
+const ORDERED_INDEXES = ['runs_created_id_idx', 'runs_workflow_created_id_idx'];
 const RUN_CAP = 1_000;
 const BUSY_RUNS = 20_000;
 const OTHER_WORKFLOWS = 10;
@@ -150,37 +154,36 @@ const runScans = (plan: ExplainResult): PlanNode[] =>
   );
 
 describe('AI step health window plan (REQ-376)', () => {
-  it('REQ-376: a quiet workflow reads its window through runs_workflow_created_idx and no older run', async () => {
+  it('REQ-376: a quiet workflow reads its window through one workflow-led runs index and no older run', async () => {
     const { read, query } = await windowRead(quiet);
     expect(read).toMatchObject({ runsRead: QUIET_RUNS, capped: false });
     expect(read.steps).toHaveLength(QUIET_RUNS);
 
-    // An Index Scan, or a Bitmap Index Scan under its heap scan: either way the index bounds
-    // the read to the window, so the older runs are never fetched.
+    // A Bitmap Index Scan on the old index plus a sort of 40 rows, or an Index Scan on 0212's:
+    // either way the index bounds the read to the window, so the older runs are never fetched.
     const scans = runScans(await explain(query));
-    expect(scans.map((n) => n['Index Name']).filter(Boolean)).toEqual([
-      'runs_workflow_created_idx',
-    ]);
+    const used = scans.map((n) => n['Index Name']).filter(Boolean);
+    expect(used).toHaveLength(1);
+    expect(QUIET_INDEXES).toContain(used[0]);
     expect(scans.map((n) => n['Node Type'])).not.toContain('Seq Scan');
     for (const n of scans) expect(n['Actual Rows']).toBe(QUIET_RUNS);
   });
 
-  it('REQ-376: a busy workflow walked through runs_created_id_idx stops at cap + 1 runs with no sort', async () => {
+  it('REQ-376: a busy workflow walks a runs index in window order and stops at cap + 1 runs with no sort', async () => {
     const { read, query } = await windowRead(busy);
     expect(read).toMatchObject({ runsRead: RUN_CAP, capped: true });
     expect(read.steps).toHaveLength(RUN_CAP);
 
-    // Which index wins for a busy workflow shifts with the statistics, so the plan is pinned:
-    // with no bitmap, sequential or incremental-sort plan left, the time-ordered walk is it.
+    // With no bitmap, sequential or incremental-sort plan left, the walk is an Index Scan on one
+    // of the two indexes that give (created_at DESC, id DESC); which one shifts with ANALYZE.
     const plan = await explain(query, [
       'enable_seqscan',
       'enable_bitmapscan',
       'enable_incremental_sort',
     ]);
     const scans = runScans(plan);
-    expect(scans.map((n) => [n['Node Type'], n['Index Name']])).toEqual([
-      ['Index Scan', 'runs_created_id_idx'],
-    ]);
+    expect(scans.map((n) => n['Node Type'])).toEqual(['Index Scan']);
+    expect(ORDERED_INDEXES).toContain(scans[0]?.['Index Name']);
     // The index gives the window's order, so nothing sorts runs by time, and the walk ends at
     // the LIMIT: cap + 1 rows of this workflow, read once.
     const timeSorts = nodes(plan.Plan).filter((n) =>
