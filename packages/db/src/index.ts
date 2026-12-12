@@ -669,7 +669,9 @@ export {
   createEvalRunRepository,
   type EvalResult,
   type EvalRun,
+  type EvalRunPage,
   type EvalRunRepository,
+  toEvalRunPageKey,
   type EvalRunState,
   type NewEvalRun,
 } from './repositories/eval-run-repository.js';

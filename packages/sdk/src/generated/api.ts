@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source c65afa45dc0cb9c61ea3962ff6cbf5933901d11d3c136c5b55cd674bcce11ede, body 00a62afa6d7cc3f1d90a7e92e07e7280a8819c208260e8bde7458f075c2f80e9.
+// Stamp: source 066a12afeacb038cac08a4c06b955cc5f865873976b50850c134ef2fa34f08bc, body c05dea789599859341ef5e18b94e7cc4820625d5a7a1529fa53a9b04cb752c95.
 
 export interface paths {
   '/account': {
@@ -3137,10 +3137,12 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The workspace's eval runs, newest first, at most 100; `suite` narrows to one suite. */
+    /** @description The workspace's eval runs, newest first, at most 100 a page; `suite` narrows to one suite, `cursor` is the previous page's `next_cursor`. */
     get: {
       parameters: {
         query?: {
+          /** @description The previous page's next_cursor, with the same suite; opaque */
+          cursor?: string;
           /** @description 1 to 64 lowercase letters, digits, _, . and -, starting with a letter or digit */
           suite?: string;
         };
@@ -3157,6 +3159,8 @@ export interface paths {
           };
           content: {
             'application/json': {
+              /** @description Pass back as cursor; null on the last page */
+              next_cursor: string | null;
               runs: components['schemas']['Shared_293a88acd9a8'][];
             };
           };

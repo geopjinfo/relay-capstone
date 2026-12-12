@@ -1,5 +1,6 @@
 import { sql, type Kysely } from 'kysely';
 import type { Database, EvalRunState } from '../schema/tables.js';
+import { createdKey, emitKey, toPageKey, type PageKey } from './page-key.js';
 import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 
 export type { EvalRunState } from '../schema/tables.js';
@@ -54,6 +55,18 @@ export interface NewEvalRun {
   readonly routeVersion?: number;
 }
 
+const EVAL_RUN_KEY_ID = /^[\s\S]{1,64}$/;
+
+/** A decoded eval-runs cursor's parts, or null when they aren't a key this list emits. */
+export const toEvalRunPageKey = (createdAt: string, id: string): PageKey | null =>
+  toPageKey(createdAt, id, EVAL_RUN_KEY_ID);
+
+export interface EvalRunPage {
+  readonly runs: EvalRun[];
+  /** Null on the last page. */
+  readonly next: PageKey | null;
+}
+
 export interface EvalRunRepository {
   /**
    * Serializes run starts in the workspace for the rest of the transaction, so the active count
@@ -63,8 +76,8 @@ export interface EvalRunRepository {
   /** Runs `queued` or `running` in the workspace. */
   countActive(): Promise<number>;
   insert(run: NewEvalRun, by: string | null): Promise<EvalRun>;
-  /** Newest first, at most `limit`, optionally one suite's. */
-  list(limit: number, suiteName?: string): Promise<EvalRun[]>;
+  /** Newest first by (created_at, id), at most `limit`, optionally one suite's, after `after`. */
+  listPage(limit: number, suiteName?: string, after?: PageKey): Promise<EvalRunPage>;
   get(id: string): Promise<EvalRun | null>;
   /** In case order. */
   results(id: string): Promise<EvalResult[]>;
@@ -167,15 +180,28 @@ export function createEvalRunRepository(
       return toRun(row);
     },
 
-    async list(limit, suiteName) {
-      let q = runs().select(RUN);
-      if (suiteName !== undefined) q = q.where('suite_name', '=', suiteName);
-      const rows = await q
+    async listPage(limit, suiteName, after) {
+      let q = runs()
+        .select([...RUN, createdKey('created_at').as('created_key')])
         .orderBy('created_at', 'desc')
         .orderBy('id', 'desc')
-        .limit(limit)
-        .execute();
-      return rows.map(toRun);
+        // One extra row says whether another page exists.
+        .limit(limit + 1);
+      if (suiteName !== undefined) q = q.where('suite_name', '=', suiteName);
+      if (after !== undefined)
+        q = q.where(
+          sql<boolean>`(created_at, id) < (${after.createdAt}::timestamptz, ${after.id})`,
+        );
+      const rows = await q.execute();
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        runs: page.map(toRun),
+        next:
+          rows.length > limit && last !== undefined
+            ? emitKey(last.created_key, last.id, EVAL_RUN_KEY_ID, 'eval_runs')
+            : null,
+      };
     },
 
     async get(id) {

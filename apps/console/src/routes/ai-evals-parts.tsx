@@ -1,6 +1,9 @@
-import { type JSX, type ReactNode } from 'react';
-import type { EvalRun } from '@relay/contract';
+import { useEffect, useRef, type JSX, type ReactNode } from 'react';
+import type { UseInfiniteQueryResult } from '@tanstack/react-query';
+import type { EvalRun, EvalRunList } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
+import { Button } from '../components/button.js';
+import { ErrorBanner } from '../components/error-banner.js';
 import { STATUS_ICONS } from '../components/status-chip.js';
 import { ICON } from '../components/icons.js';
 
@@ -36,9 +39,17 @@ export const count = (n: number): string => n.toLocaleString('en-US');
  */
 export function percent(rate: number | null): string {
   if (rate === null) return '–';
-  if (rate === 0 || rate === 1) return `${String(rate * 100)}%`;
-  const tenths = Math.floor(rate * 1000);
-  return tenths === 0 ? '<0.1%' : `${(tenths / 10).toFixed(1)}%`;
+  const tenths = displayedTenths(rate);
+  if (tenths === 0) return rate === 0 ? '0%' : '<0.1%';
+  return tenths === 1000 ? '100%' : `${(tenths / 10).toFixed(1)}%`;
+}
+
+/** A rate in tenths of a percent exactly as `percent` shows it (a whole number). */
+export function displayedTenths(rate: number): number {
+  // Rounded to a millionth first, so 0.7999999999999999 floors to 800, not 799.
+  const tenths = Math.floor(Math.round(rate * 1e6) / 1e3);
+  // That rounding must not lift a near pass to 100%.
+  return rate < 1 ? Math.min(tenths, 999) : tenths;
 }
 
 export const STATE_LABEL: Record<EvalRun['state'], string> = {
@@ -66,8 +77,69 @@ export function RunState(props: { state: EvalRun['state'] }): JSX.Element {
 
 export const OUTCOME_LABEL = { pass: 'Pass', fail: 'Fail', error: 'Error' } as const;
 
-/** The api lists at most this many runs of a suite, newest first (`RUNS_LISTED` in the api). */
-export const RUNS_LISTED = 100;
+type PagedRuns = Pick<
+  UseInfiniteQueryResult<EvalRunList>,
+  'data' | 'hasNextPage' | 'isFetchingNextPage' | 'isFetchNextPageError' | 'error' | 'fetchNextPage'
+>;
+
+/**
+ * Loads the next page of `runs`. When the load that ends paging lands, the button that had focus
+ * is gone, so focus moves to `target(loadedBefore)` (given the number of runs shown before it)
+ * rather than dropping to the page body.
+ */
+export function useLoadOlderRuns(
+  runs: PagedRuns,
+  target: (loadedBefore: number) => HTMLElement | null,
+): () => void {
+  const pending = useRef<number | null>(null);
+  useEffect(() => {
+    if (pending.current === null || runs.hasNextPage) return;
+    const before = pending.current;
+    pending.current = null;
+    const active = document.activeElement;
+    // Only rescue focus that was dropped; one moved elsewhere meanwhile stays put.
+    if (active === null || active === document.body || !active.isConnected) target(before)?.focus();
+  });
+  return () => {
+    pending.current = runs.data?.runs.length ?? 0;
+    void runs.fetchNextPage().then((page) => {
+      if (page.isError || page.hasNextPage) pending.current = null;
+    });
+  };
+}
+
+/**
+ * "Load older runs" for a paged run list: busy while loading, its read error inline with Try
+ * again. Where the same list shows twice, the second placement passes `quiet`, so its error is a
+ * plain note and the page has one alert for it.
+ */
+export function LoadOlderRuns(props: {
+  runs: PagedRuns;
+  load: () => void;
+  quiet?: boolean;
+}): JSX.Element | null {
+  const { runs, load } = props;
+  if (!runs.hasNextPage) return null;
+  return (
+    <>
+      {runs.isFetchNextPageError &&
+        (props.quiet === true ? (
+          <p className="m-0 text-sm text-fg-muted">Older runs couldn’t be read.</p>
+        ) : (
+          <ErrorBanner error={runs.error} {...retryUnlessRefused(runs.error, load)} />
+        ))}
+      <Button
+        variant="secondary"
+        className="w-fit"
+        disabled={runs.isFetchingNextPage}
+        aria-busy={runs.isFetchingNextPage}
+        onClick={load}
+      >
+        {runs.isFetchingNextPage ? 'Loading older runs…' : 'Load older runs'}
+      </Button>
+    </>
+  );
+}
 
 /**
  * The error banner's "Try again" for a failed read, unless the api refused it with a 4xx that

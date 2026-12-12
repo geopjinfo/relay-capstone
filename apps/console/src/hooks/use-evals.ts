@@ -1,4 +1,11 @@
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseInfiniteQueryResult,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import type {
   EvalRunComparison,
   EvalRunDetail,
@@ -105,14 +112,27 @@ export function useEvalSchedule(suite: string): UseQueryResult<EvalSchedule | nu
   return query;
 }
 
-/** The suite's runs, read again while any of them is still going. */
-export function useEvalRuns(suite: string): UseQueryResult<EvalRunList> {
+const initialCursor: string | null = null;
+
+/**
+ * The suite's runs, newest first, as one list of every page loaded so far; `next_cursor` is the
+ * last page's. Read again (all loaded pages) while any run in them is still going.
+ */
+export function useEvalRuns(suite: string): UseInfiniteQueryResult<EvalRunList> {
   const { client } = useApi();
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: queryKeys.evalRuns(suite),
-    queryFn: ({ signal }) => listEvalRuns(client, suite, signal),
+    queryFn: ({ pageParam, signal }) => listEvalRuns(client, suite, pageParam, signal),
+    initialPageParam: initialCursor,
+    getNextPageParam: (last: EvalRunList) => last.next_cursor,
+    select: (data): EvalRunList => ({
+      runs: data.pages.flatMap((p) => p.runs),
+      next_cursor: data.pages[data.pages.length - 1]?.next_cursor ?? null,
+    }),
     refetchInterval: (query) =>
-      query.state.data?.runs.some((r) => active(r.state)) === true ? EVAL_POLL_MS : false,
+      query.state.data?.pages.some((p) => p.runs.some((r) => active(r.state))) === true
+        ? EVAL_POLL_MS
+        : false,
   });
 }
 

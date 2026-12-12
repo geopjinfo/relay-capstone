@@ -33,9 +33,12 @@ export async function getEvalSuite(
 export async function listEvalRuns(
   client: ApiClient,
   suite: string,
+  cursor: string | null,
   signal: AbortSignal,
 ): Promise<EvalRunList> {
-  const path = `/ai/eval-runs?${new URLSearchParams({ suite }).toString()}`;
+  const query = new URLSearchParams({ suite });
+  if (cursor !== null) query.set('cursor', cursor);
+  const path = `/ai/eval-runs?${query.toString()}`;
   return (await client.request<EvalRunList>(path, { ...SESSION, signal })).body;
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import type {
   EvalCaseChange,
   EvalRunComparison,
@@ -17,7 +17,9 @@ import {
   CARD_CELL,
   CARD_ROW,
   count,
+  displayedTenths,
   evalsHref,
+  LoadOlderRuns,
   OUTCOME_LABEL,
   PassBar,
   percent,
@@ -26,6 +28,7 @@ import {
   runTarget,
   STATE_LABEL,
   Table,
+  useLoadOlderRuns,
 } from './ai-evals-parts.js';
 
 // One eval run's view on `#/ai/evals?suite=&run=`: scores, confusion, results and the compare picker.
@@ -151,13 +154,27 @@ const CHANGE_LABEL = {
   answer_changed: 'Answer changed',
 } as const;
 
-/** The pass-rate change in points, signed, with the same rounding as the rates. */
-export function delta(d: number | null): string {
-  if (d === null) return '–';
-  if (d === 0) return '±0 pts';
-  // Rounded to a millionth first: 3/5 - 2/5 arrives as 0.19999999999999996, which is 20 points.
-  const points = Math.trunc(Math.round(Math.abs(d) * 1e6) / 1e3) / 10;
-  return `${d > 0 ? '+' : '−'}${points === 0 ? '<0.1' : String(points)} pts`;
+/** The change between the two rates as the tiles show them, in tenths of a point; null if either is unset. */
+export function changeTenths(base: number | null, head: number | null): number | null {
+  return base === null || head === null ? null : displayedTenths(head) - displayedTenths(base);
+}
+
+/** Which way the tiles moved; a 0% tile against a "<0.1%" one moved by under a tenth. */
+export function changeSign(base: number | null, head: number | null): -1 | 0 | 1 | null {
+  const t = changeTenths(base, head);
+  if (t === null || base === null || head === null) return null;
+  if (t !== 0) return t > 0 ? 1 : -1;
+  if (base === 0 && head > 0) return 1;
+  return head === 0 && base > 0 ? -1 : 0;
+}
+
+/** The pass-rate change in points, signed: always the difference of the two tiles (D-2975). */
+export function delta(base: number | null, head: number | null): string {
+  const t = changeTenths(base, head);
+  const sign = changeSign(base, head);
+  if (t === null || sign === null) return '–';
+  if (sign === 0) return '±0 pts';
+  return `${sign > 0 ? '+' : '−'}${t === 0 ? '<0.1' : String(Math.abs(t) / 10)} pts`;
 }
 
 const answer = (side: EvalCaseChange['base']): string =>
@@ -168,6 +185,7 @@ const answer = (side: EvalCaseChange['base']): string =>
 function Comparison(props: { data: EvalRunComparison }): JSX.Element {
   const { data } = props;
   const going = [data.base.state, data.head.state].some((s) => s === 'queued' || s === 'running');
+  const change = changeSign(data.pass_rate.base, data.pass_rate.head);
   return (
     <div className="grid content-start gap-3">
       <KpiStrip>
@@ -177,14 +195,14 @@ function Comparison(props: { data: EvalRunComparison }): JSX.Element {
         <Kpi label="Change">
           <span
             className={
-              data.pass_rate.delta === null || data.pass_rate.delta === 0
+              change === null || change === 0
                 ? undefined
-                : data.pass_rate.delta > 0
+                : change > 0
                   ? 'text-success-text'
                   : 'text-danger-text'
             }
           >
-            {delta(data.pass_rate.delta)}
+            {delta(data.pass_rate.base, data.pass_rate.head)}
           </span>
         </Kpi>
         <Kpi label="Fixed / broke">
@@ -229,6 +247,14 @@ function Comparison(props: { data: EvalRunComparison }): JSX.Element {
 /** Pick an earlier run of the suite and see what changed since (REQ-501). */
 function CompareRuns(props: { suite: string; id: string; createdAt: string }): JSX.Element | null {
   const runs = useEvalRuns(props.suite);
+  const picker = useRef<HTMLSelectElement>(null);
+  const none = useRef<HTMLParagraphElement>(null);
+  const [searched, setSearched] = useState(false);
+  const loadMore = useLoadOlderRuns(runs, () => picker.current ?? none.current);
+  const loadOlder = (): void => {
+    setSearched(true);
+    loadMore();
+  };
   const [against, setAgainst] = useState<string | null>(null);
   const compare = useEvalCompare(props.id, against);
   const started = Date.parse(props.createdAt);
@@ -237,7 +263,7 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
     (r) => r.id !== props.id && Date.parse(r.created_at) < started,
   );
   if (runs.data === undefined && runs.isError) {
-    // The suite panel already shows the error itself, so this is a note, not a second alert.
+    // The suite panel shows the error itself, so this is a note, not a second alert.
     return (
       <section
         aria-label="Compare runs"
@@ -252,7 +278,18 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
       </section>
     );
   }
-  if (others.length === 0) return null;
+  // Page one may hold nothing earlier while an older page does.
+  if (others.length === 0 && !runs.hasNextPage) {
+    // After a search through older pages the section stays, so focus has somewhere to land.
+    if (!searched) return null;
+    return (
+      <section aria-label="Compare runs" className="border-t border-border px-4 py-3">
+        <p ref={none} tabIndex={-1} className="m-0 text-sm text-fg-muted">
+          No earlier runs of this suite.
+        </p>
+      </section>
+    );
+  }
   return (
     <section
       aria-label="Compare runs"
@@ -261,6 +298,7 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
       <label className="grid w-fit gap-1 text-sm">
         Compare with an earlier run
         <select
+          ref={picker}
           className="font-sans text-sm"
           value={against ?? ''}
           onChange={(e) => {
@@ -277,6 +315,7 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
           ))}
         </select>
       </label>
+      <LoadOlderRuns runs={runs} load={loadOlder} quiet />
       {against !== null && compare.isPending && <Loading />}
       {compare.isError && (
         <ErrorBanner error={compare.error} onRetry={() => void compare.refetch()} />

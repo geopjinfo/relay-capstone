@@ -8,7 +8,7 @@ import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
 import { delta, heatLevel } from '../../src/routes/ai-eval-run.js';
-import { percent, runTarget } from '../../src/routes/ai-evals-parts.js';
+import { displayedTenths, percent, runTarget } from '../../src/routes/ai-evals-parts.js';
 
 // REQ-283 part three: #/ai/evals lists a workspace's eval suites, a suite's runs, and one run's
 // scores, starts and cancels runs, and reads an unfinished run again until it ends.
@@ -701,20 +701,73 @@ describe('REQ-283: AI evals page', () => {
     for (const call of evals) expect(call.headers.get('authorization')).toBeNull();
   });
 
-  it('REQ-283: a full run list says older runs are not listed', async () => {
-    const full = Array.from({ length: 100 }, (_, i) =>
-      run({ id: `evr_${String(i).padStart(8, '0')}-2222-3333-4444-555555555555` }),
-    );
-    renderSignedIn({
+  it('REQ-283: Load older runs appends page two, and the button goes away on the last page', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
       hash: '#/ai/evals?suite=triage',
-      routes: { ...ON, 'GET /ai/eval-runs?suite=triage': () => json(200, { runs: full }) },
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => json(200, { runs: [run()], next_cursor: 'c2' }),
+        'GET /ai/eval-runs?suite=triage&cursor=c2': () =>
+          json(200, { runs: [run({ id: NEW_ID })], next_cursor: null }),
+      },
     });
-    expect(
-      await screen.findByText('Showing the newest 100 runs. Older runs aren’t listed.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Showing the newest 1 run.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Load older runs' }));
+    expect(await screen.findByRole('link', { name: NEW_ID })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: RUN_ID })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load older runs' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Showing the newest/)).not.toBeInTheDocument();
+    expect(evalCalls(calls)).toContain('GET /ai/eval-runs?suite=triage&cursor=c2');
   });
 
-  it('REQ-283: a short run list has no full-list note', async () => {
+  it('REQ-283: the load that ends paging moves focus to the first appended run, not the page body', async () => {
+    const user = userEvent.setup();
+    const older = 'evr_88888888-2222-3333-4444-555555555555';
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () =>
+          json(200, { runs: [run(), run({ id: NEW_ID })], next_cursor: 'c2' }),
+        'GET /ai/eval-runs?suite=triage&cursor=c2': () =>
+          json(200, { runs: [run({ id: older })], next_cursor: null }),
+      },
+    });
+    expect(await screen.findByText('Showing the newest 2 runs.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Load older runs' }));
+    const appended = await screen.findByRole('link', { name: older });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(appended);
+    });
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('REQ-283: a failed older page shows its error with Try again, and the loaded runs stay', async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => json(200, { runs: [run()], next_cursor: 'c2' }),
+        'GET /ai/eval-runs?suite=triage&cursor=c2': () =>
+          failing
+            ? apiError(500, 'internal', 'The api hit an error')
+            : json(200, { runs: [run({ id: NEW_ID })], next_cursor: null }),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Load older runs' }));
+    const alert = await screen.findByRole('alert', undefined, { timeout: 5_000 });
+    expect(alert).toHaveTextContent('internal (HTTP 500)');
+    expect(screen.getByRole('link', { name: RUN_ID })).toBeInTheDocument();
+    failing = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: NEW_ID })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  }, 15_000);
+
+  it('REQ-283: a last page has no Showing the newest note', async () => {
     renderSignedIn({ hash: '#/ai/evals?suite=triage', routes: ON });
     await screen.findByRole('table', { name: 'Runs, newest first' });
     expect(screen.queryByText(/Showing the newest/)).not.toBeInTheDocument();
@@ -1064,6 +1117,132 @@ describe('REQ-501: comparing runs', () => {
     await within(section).findByLabelText('Compare with an earlier run');
   });
 
+  it('REQ-501: the picker reaches a run that is only on page two', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => json(200, { runs: [run()], next_cursor: 'c2' }),
+        'GET /ai/eval-runs?suite=triage&cursor=c2': () =>
+          json(200, {
+            runs: [run({ id: NEW_ID, created_at: '2026-12-07T07:00:00.000000Z' })],
+            next_cursor: null,
+          }),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Compare runs' });
+    await user.click(within(section).getByRole('button', { name: 'Load older runs' }));
+    const picker = await within(section).findByLabelText('Compare with an earlier run');
+    expect(within(picker).getByRole('option', { name: new RegExp(NEW_ID) })).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: 'Load older runs' })).toBeNull();
+  });
+
+  it('REQ-501: a failed run list read is one alert, in the suite panel; the picker says it in plain text', async () => {
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => apiError(500, 'internal', 'The api hit an error'),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Compare runs' });
+    expect(section).toHaveTextContent('The suite’s runs couldn’t be read');
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent('internal (HTTP 500)');
+    expect(within(section).queryByRole('alert')).toBeNull();
+  });
+
+  it('REQ-501: a failed older page is one alert, from the suite panel; the picker says it in plain text', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => json(200, { runs: [run()], next_cursor: 'c2' }),
+        'GET /ai/eval-runs?suite=triage&cursor=c2': () =>
+          apiError(500, 'internal', 'The api hit an error'),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Compare runs' });
+    await user.click(within(section).getByRole('button', { name: 'Load older runs' }));
+    const alert = await screen.findByRole('alert', undefined, { timeout: 5_000 });
+    expect(alert).toHaveTextContent('internal (HTTP 500)');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(within(section).queryByRole('alert')).toBeNull();
+    expect(section).toHaveTextContent('Older runs couldn’t be read.');
+  }, 15_000);
+
+  it('REQ-501: the load that ends paging in the picker moves focus to the picker, not the page body', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => json(200, { runs: [run()], next_cursor: 'c2' }),
+        'GET /ai/eval-runs?suite=triage&cursor=c2': () =>
+          json(200, {
+            runs: [run({ id: NEW_ID, created_at: '2026-12-07T07:00:00.000000Z' })],
+            next_cursor: null,
+          }),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Compare runs' });
+    await user.click(within(section).getByRole('button', { name: 'Load older runs' }));
+    const picker = await within(section).findByLabelText('Compare with an earlier run');
+    await within(picker).findByRole('option', { name: new RegExp(NEW_ID) });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(picker);
+    });
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('REQ-501: an older page with nothing earlier leaves a focused note, not the page body', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => json(200, { runs: [run()], next_cursor: 'c2' }),
+        'GET /ai/eval-runs?suite=triage&cursor=c2': () =>
+          json(200, { runs: [], next_cursor: null }),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Compare runs' });
+    await user.click(within(section).getByRole('button', { name: 'Load older runs' }));
+    const note = await screen.findByText('No earlier runs of this suite.');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(note);
+    });
+  });
+
+  it('REQ-501: a 0% tile against a <0.1% one reads as a signed change under a tenth, coloured by its sign', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () =>
+          json(200, {
+            runs: [run(), run({ id: NEW_ID, created_at: '2026-12-07T07:00:00.000000Z' })],
+          }),
+        [`GET /ai/eval-runs/${RUN_ID}/compare?against=${NEW_ID}`]: () =>
+          json(200, {
+            base: run({ id: NEW_ID }),
+            head: run(),
+            pass_rate: { base: 0.0004, head: 0, delta: -0.0004 },
+            counts: { compared: 3, fixed: 0, broke: 0, answer_changed: 0, unchanged: 3 },
+            changes: [],
+            only_in_base: [],
+            only_in_head: [],
+          }),
+      },
+    });
+    await user.selectOptions(await screen.findByLabelText('Compare with an earlier run'), NEW_ID);
+    expect(await screen.findByText('−<0.1 pts')).toHaveClass('text-danger-text');
+  });
+
   it('REQ-501: a suite with one run offers nothing to compare', async () => {
     renderSignedIn({ hash: `#/ai/evals?suite=triage&run=${RUN_ID}`, routes: ON });
     await screen.findByRole('table', { name: 'Cases' });
@@ -1071,14 +1250,27 @@ describe('REQ-501: comparing runs', () => {
   });
 
   it('REQ-501: the change reads in signed points, rounded toward zero', () => {
-    expect(delta(null)).toBe('–');
-    expect(delta(0)).toBe('±0 pts');
-    expect(delta(0.25)).toBe('+25 pts');
-    expect(delta(-0.0004)).toBe('−<0.1 pts');
-    expect(delta(2 / 3 - 0.5)).toBe('+16.6 pts');
-    // 3/5 - 2/5 in floating point is just under 0.2.
-    expect(delta(3 / 5 - 2 / 5)).toBe('+20 pts');
-    expect(delta(2 / 10 - 7 / 10)).toBe('−50 pts');
+    expect(delta(null, 0.5)).toBe('–');
+    expect(delta(0.5, null)).toBe('–');
+    expect(delta(0.5, 0.5)).toBe('±0 pts');
+    expect(delta(0, 0.25)).toBe('+25 pts');
+    expect(delta(0.5, 2 / 3)).toBe('+16.6 pts');
+    expect(delta(2 / 5, 3 / 5)).toBe('+20 pts');
+    expect(delta(7 / 10, 2 / 10)).toBe('−50 pts');
+    // The difference of the two tiles as displayed: they read 16.6% and 83.3%, so 66.7.
+    expect(percent(1 / 6)).toBe('16.6%');
+    expect(percent(5 / 6)).toBe('83.3%');
+    expect(delta(1 / 6, 5 / 6)).toBe('+66.7 pts');
+    // Two rates that display alike show no change, however small the true one.
+    expect(delta(0.5001, 0.5009)).toBe('±0 pts');
+  });
+
+  it('REQ-501: a 0% rate against a <0.1% one is a change under a tenth, with its sign', () => {
+    expect(percent(0.0004)).toBe('<0.1%');
+    expect(delta(0, 0.0004)).toBe('+<0.1 pts');
+    expect(delta(0.0004, 0)).toBe('−<0.1 pts');
+    // Both under a tenth read alike, so there is no change to show.
+    expect(delta(0.0002, 0.0009)).toBe('±0 pts');
   });
 });
 
@@ -1091,5 +1283,25 @@ describe('percent', () => {
     // Rounded down, so one failure in thousands never reads as a full pass.
     expect(percent(0.9996)).toBe('99.9%');
     expect(percent(0.0004)).toBe('<0.1%');
+  });
+
+  it('REQ-283: percent shows displayedTenths, the exact floor of p/n in tenths, for every n up to 1000', () => {
+    const shown = (t: number, rate: number): string =>
+      rate === 0 ? '0%' : t === 1000 ? '100%' : t === 0 ? '<0.1%' : `${(t / 10).toFixed(1)}%`;
+    const wrong: string[] = [];
+    for (let n = 1; n <= 1000; n++) {
+      for (let p = 0; p <= n; p++) {
+        const t = displayedTenths(p / n);
+        // Exact integers divided once, so this floor carries no float noise.
+        if (t !== Math.floor((1000 * p) / n) || percent(p / n) !== shown(t, p / n))
+          wrong.push(`${String(p)}/${String(n)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    // A rate summed to 0.7999999999999999 is 80%, not 79.9%.
+    expect(displayedTenths(0.7 + 0.1)).toBe(800);
+    expect(percent(0.7 + 0.1)).toBe('80.0%');
+    // A share a hair under a full pass still never reads 100%.
+    expect(percent(1 - 1e-9)).toBe('99.9%');
   });
 });

@@ -344,6 +344,81 @@ describe('eval runs (REQ-283)', () => {
     expect((await get('/ai/eval-runs?suite=Bad')).statusCode).toBe(400);
   });
 
+  it('REQ-283: runs page past 100 by cursor, in a stable order, and a bad cursor is 400', async () => {
+    const made = await post('/ai/eval-suites/pager', suiteBody());
+    expect(made.statusCode, made.body).toBe(201);
+    // 150 runs, 50 of them sharing one instant, so the id tiebreak is what keeps pages apart.
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_runs (id, workspace_id, suite_name, suite_version, cases_total, state, created_at, finished_at)
+       SELECT 'evr_00000000-0000-0000-0000-' || lpad(n::text, 12, '0'), 'ws_default', 'pager', 1, 1,
+              'cancelled', t, t
+         FROM generate_series(1, 150) AS n,
+              LATERAL (SELECT CASE WHEN n <= 50 THEN timestamptz '2026-01-01 00:00:00+00'
+                   ELSE timestamptz '2026-02-01 00:00:00+00' + n * interval '1 second' END AS t) AS at`,
+    );
+    const first = EvalRunList.parse((await get('/ai/eval-runs?suite=pager')).json());
+    expect(first.runs).toHaveLength(100);
+    expect(first.next_cursor).not.toBeNull();
+    const second = EvalRunList.parse(
+      (
+        await get(`/ai/eval-runs?suite=pager&cursor=${encodeURIComponent(first.next_cursor ?? '')}`)
+      ).json(),
+    );
+    expect(second.runs).toHaveLength(50);
+    expect(second.next_cursor).toBeNull();
+    const ids = [...first.runs, ...second.runs].map((r) => r.id);
+    // Newest first; within the shared instant, id descending.
+    expect(ids).toEqual(
+      Array.from(
+        { length: 150 },
+        (_, i) => `evr_00000000-0000-0000-0000-${String(150 - i).padStart(12, '0')}`,
+      ),
+    );
+    const foreign = Buffer.from(JSON.stringify(['approvals', 'a', 'b'])).toString('base64url');
+    for (const bad of ['!!', 'bm90LWpzb24', foreign]) {
+      const res = await get(`/ai/eval-runs?suite=pager&cursor=${bad}`);
+      expect(res.statusCode, bad).toBe(400);
+      expect(ErrorBody.parse(res.json()).error.code).toBe('invalid_request');
+    }
+  });
+
+  it("REQ-283: another workspace's cursor pages only this workspace's runs", async () => {
+    // Its own ws_default `pager` run, dated before the forged cursor, so the page has a known row.
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, cases)
+       VALUES ('ws_default', 'pager', 1, 'p', '{}', '[{"id":"a","input":{},"expected":{"x":1}}]')
+       ON CONFLICT DO NOTHING`,
+    );
+    const ours = 'evr_00000000-0000-0000-0000-000000000201';
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_runs (id, workspace_id, suite_name, suite_version, cases_total, state, created_at, finished_at)
+       VALUES ($1, 'ws_default', 'pager', 1, 1, 'cancelled', '2026-03-01 00:00:00+00', '2026-03-01 00:00:00+00')`,
+      [ours],
+    );
+    await prod.tdb.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_evals_other', $1, 'Other')
+       ON CONFLICT DO NOTHING`,
+      [DEFAULT_ORG_ID],
+    );
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, cases)
+       VALUES ('ws_evals_other', 'pager', 1, 'p', '{}', '[{"id":"a","input":{},"expected":{"x":1}}]')
+       ON CONFLICT DO NOTHING`,
+    );
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_runs (id, workspace_id, suite_name, suite_version, cases_total, created_at)
+       VALUES ('evr_11111111-0000-0000-0000-000000000001', 'ws_evals_other', 'pager', 1, 1, '2026-01-01 00:00:00+00')`,
+    );
+    const theirs = Buffer.from(
+      JSON.stringify(['eval_runs', '2030-01-01T00:00:00.000000Z', 'evr_theirs_0002']),
+    ).toString('base64url');
+    const res = await get(`/ai/eval-runs?suite=pager&cursor=${theirs}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const page = EvalRunList.parse(res.json());
+    expect(page.runs.some((r) => r.id === ours)).toBe(true);
+    expect(page.runs.some((r) => r.id === 'evr_11111111-0000-0000-0000-000000000001')).toBe(false);
+  });
+
   it('REQ-283: cancel stops a queued or running run once, keeps its results, and is audited', async () => {
     const run = await start('triage');
     await result(run.id, 0, { outcome: 'pass', output: { category: 'billing' } });
