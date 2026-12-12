@@ -3189,6 +3189,9 @@ Moves are edits (D-1759):
 - A run of arrow presses on the same cards is one undo step, ended by any other change that Undo steps through (a step edit, a drag, Tidy, a note change, a step or branch name, a group change).
 - Step names and branch names are undo steps: a name typed into one field without leaving it is one step, and Undo takes it off the card or the branch (D-2909).
 - Grouping, Remove from group, renaming a group in the Groups list, folding or unfolding it and Ungroup are each one undo step, and Undo puts the frame, its name and its members back.
+- A group name typed in one go is one undo step; leaving the field and typing into it again is a second (#1306).
+- Grouping and Remove from group are recorded against the latest draft, so a change it hadn't drawn yet isn't lost (#1306).
+- A definition typed in one go (the JSON panel) is judged against where the typing started: an id renamed away and back, or taken out and put back, keeps its name, branch names, group and place, a run that ends where it began records no undo step, and only an id new to the run starts unnamed (D-2928).
 - Adding, deleting and writing notes are undo steps; writing one note without another edit in between is one step.
 - A step that comes back under an id a deleted step had starts on the layout, unnamed and in no group, not where and as the old card was left; undoing the edit that added it gives the old card its place, name, branch names and group back.
 - Moves still save the layout as in REQ-326 part three, and so does an undone or redone move.

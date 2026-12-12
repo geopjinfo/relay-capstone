@@ -75,7 +75,7 @@ import {
 } from './edits.js';
 import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
-import { withDefinition, withLayout, type Draft } from './draft.js';
+import { regrouped, withDefinition, withLayout, type Draft } from './draft.js';
 import { InsertContext } from './insert-edge.js';
 import { useStableHandler } from '../hooks/use-stable-handler.js';
 import { IdempotencyContext, IdempotencyNote } from './idempotency-badge.js';
@@ -355,11 +355,12 @@ export function BuilderEditor(props: {
     setStatus(folded ? `Folded ${name} into one card.` : `Unfolded ${name}.`);
   };
   /** Applies new memberships and drops the groups they leave empty, saying which. */
-  const regroup = (next: Readonly<Record<string, string>>, added?: Group): string => {
+  const regroup = (assign: Readonly<Record<string, string>>, added?: Group): string => {
+    // Recorded against the latest draft; the render's copy only words the status line.
+    setHistory((h) => withLayout(h, (d) => regrouped(d, assign, added)));
     const all = added === undefined ? groups : [...groups, added];
-    const kept = withMembers(all, next);
+    const kept = withMembers(all, { ...groupOf, ...assign });
     const emptied = all.filter((g) => !kept.includes(g)).map(groupName);
-    setHistory((h) => withLayout(h, () => ({ groupOf: next, groups: kept })));
     if (emptied.length === 0) return '';
     return ` ${emptied.join(', ')} had no steps left and ${emptied.length === 1 ? 'is' : 'are'} gone.`;
   };
@@ -1322,10 +1323,10 @@ export function BuilderEditor(props: {
                       const id = newGroupId(groups);
                       const label = nextGroupLabel(groups);
                       knownGroups.current.add(id);
-                      const gone = regroup(
-                        { ...groupOf, ...Object.fromEntries(picked.map((step) => [step, id])) },
-                        { id, label },
-                      );
+                      const gone = regroup(Object.fromEntries(picked.map((step) => [step, id])), {
+                        id,
+                        label,
+                      });
                       const n = picked.length;
                       setStatus(
                         `Grouped ${String(n)} ${n === 1 ? 'step' : 'steps'} as ${label}. Name it in the Groups list.${gone}`,
@@ -1341,10 +1342,7 @@ export function BuilderEditor(props: {
                     className={SMALL}
                     onClick={() => {
                       // '' records "ungrouped here", so a conflict save can't take another tab's group.
-                      const gone = regroup({
-                        ...groupOf,
-                        ...Object.fromEntries(picked.map((step) => [step, ''])),
-                      });
+                      const gone = regroup(Object.fromEntries(picked.map((step) => [step, ''])));
                       setStatus(
                         `${picked.length === 1 ? `${picked[0] ?? ''} is` : 'The selected steps are'} in no group now.${gone}`,
                       );
@@ -1367,10 +1365,11 @@ export function BuilderEditor(props: {
               withLayout(
                 h,
                 (d) => ({ groups: d.groups.map((g) => (g.id === id ? { ...g, label } : g)) }),
-                `group\u0000${id}`,
+                `group\u0000${id}\u0000${String(typingRound)}`,
               ),
             );
           }}
+          onLeave={endTyping}
           onSelect={(steps) => {
             setSelected(new Set(steps));
             setStatus(selectionSaid(steps));
