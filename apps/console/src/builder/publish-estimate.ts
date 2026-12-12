@@ -198,7 +198,7 @@ export function callPriceFromSpend(
 /** A length of time as a person reads it: its two largest units, "2 h 5 min", "3 d 4 h". */
 export function formatSpan(seconds: number): string {
   // Only a draft that fails validation can sum its delays past what a number holds.
-  if (!Number.isFinite(seconds)) return 'too long to show';
+  if (!Number.isFinite(seconds)) return 'no limit';
   if (seconds > 0 && seconds < 0.5) return 'under 1 s';
   let rest = Math.round(seconds);
   const parts: string[] = [];
