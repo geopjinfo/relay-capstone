@@ -8856,3 +8856,9 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** each guard becomes `process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href`, as `release-notes.mjs` already does. A unit test spawns `docs-check.mjs` on a tree with a dead link and expects exit 1, and another fails when any script under `scripts/` builds the URL by hand.
 - **Why:** `pathToFileURL` encodes drive letters, backslashes and spaces the way Node builds `import.meta.url`, and it is one line per script, so the edits stay clear of other open changes to these files.
 - **Trade-off:** a script started through a symlink still won't match, since `import.meta.url` is the real path; `brand-assets` and `check-bundle-size` resolve real paths for that case, and none of these six is run through a link.
+
+## D-2933 REQ-354's Play tick on a changed total is held by a test, not new code (#665)
+- **Date:** 2026-12-12
+- **Context:** #665 said the Play timer restarted when a poll changed the step total, letting a tick slip by up to 700 ms. Since 8fb07091d, `usePlayTimer` keeps the tick in a ref and restarts only on a new position or play state, but no test changed the total during a wait.
+- **Decision:** add a run page test where a poll raises the total 500 ms into a wait and the next step still lands at 700 ms; no product change. The REQ-354 spec section and traceability row move next to REQ-353, the other G7e entries. The stale status line in replay and whether a step opened from the address moves the replay stay open in #665 as design calls.
+- **Why:** the code is already right; the test stops a later change from putting `total` back into the timer's restart.
