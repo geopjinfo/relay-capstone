@@ -638,6 +638,119 @@ describe('REQ-501: comparing runs', () => {
     }
   });
 
+  it('REQ-501: a failed read of a compare still going keeps reading, slower, until both runs finish', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+      let reads = 0;
+      const empty = {
+        pass_rate: { base: null, head: null, delta: null },
+        counts: { compared: 0, fixed: 0, broke: 0, answer_changed: 0, unchanged: 0 },
+        changes: [],
+        only_in_base: [],
+        only_in_head: [],
+      };
+      renderSignedIn({
+        hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+        routes: {
+          ...ON,
+          'GET /ai/eval-runs?suite=triage': () =>
+            json(200, {
+              runs: [run(), run({ id: NEW_ID, created_at: '2026-12-07T07:00:00.000000Z' })],
+            }),
+          [`GET /ai/eval-runs/${RUN_ID}/compare?against=${NEW_ID}`]: () => {
+            reads += 1;
+            // Running, then one failed read, then finished.
+            if (reads === 2) return apiError(500, 'internal', 'The api hit an error');
+            const head = reads === 1 ? run({ state: 'running', finished_at: null }) : run();
+            return json(200, { base: run({ id: NEW_ID }), head, ...empty });
+          },
+        },
+      });
+      await user.selectOptions(await screen.findByLabelText('Compare with an earlier run'), NEW_ID);
+      await screen.findByText('Over the 0 cases both runs scored, while a run is still going.');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(reads).toBe(2);
+      const section = screen.getByRole('region', { name: 'Compare runs' });
+      await within(section).findByText('The api hit an error');
+      // After a failure it waits four times as long before asking again.
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(reads).toBe(2);
+      await vi.advanceTimersByTimeAsync(6_000);
+      await screen.findByText('Over the 0 cases both runs scored.');
+      expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(reads).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('REQ-501: a compare that answers 404 while a run is going stops reading', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+      let reads = 0;
+      renderSignedIn({
+        hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+        routes: {
+          ...ON,
+          'GET /ai/eval-runs?suite=triage': () =>
+            json(200, {
+              runs: [run(), run({ id: NEW_ID, created_at: '2026-12-07T07:00:00.000000Z' })],
+            }),
+          [`GET /ai/eval-runs/${RUN_ID}/compare?against=${NEW_ID}`]: () => {
+            reads += 1;
+            if (reads > 1) return apiError(404, 'not_found', 'eval run not found');
+            return json(200, {
+              base: run({ id: NEW_ID }),
+              head: run({ state: 'running', finished_at: null }),
+              pass_rate: { base: null, head: null, delta: null },
+              counts: { compared: 0, fixed: 0, broke: 0, answer_changed: 0, unchanged: 0 },
+              changes: [],
+              only_in_base: [],
+              only_in_head: [],
+            });
+          },
+        },
+      });
+      await user.selectOptions(await screen.findByLabelText('Compare with an earlier run'), NEW_ID);
+      await screen.findByText('Over the 0 cases both runs scored, while a run is still going.');
+      await vi.advanceTimersByTimeAsync(2_000);
+      await screen.findByText('eval run not found');
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(reads).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("REQ-501: when the suite's runs can't be read, the compare says so and can read them again", async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () =>
+          failing
+            ? apiError(500, 'internal', 'The api hit an error')
+            : json(200, {
+                runs: [run(), run({ id: NEW_ID, created_at: '2026-12-07T07:00:00.000000Z' })],
+              }),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Compare runs' });
+    expect(section).toHaveTextContent(
+      'The suite’s runs couldn’t be read, so there are no earlier runs to compare with.',
+    );
+    expect(within(section).queryByLabelText('Compare with an earlier run')).not.toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+    failing = false;
+    await user.click(within(section).getByRole('button', { name: 'Try again' }));
+    await within(section).findByLabelText('Compare with an earlier run');
+  });
+
   it('REQ-501: a suite with one run offers nothing to compare', async () => {
     renderSignedIn({ hash: `#/ai/evals?suite=triage&run=${RUN_ID}`, routes: ON });
     await screen.findByRole('table', { name: 'Cases' });

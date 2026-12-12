@@ -229,6 +229,22 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
   const others = (runs.data?.runs ?? []).filter(
     (r) => r.id !== props.id && Date.parse(r.created_at) < started,
   );
+  if (runs.data === undefined && runs.isError) {
+    // The suite panel already shows the error itself, so this is a note, not a second alert.
+    return (
+      <section
+        aria-label="Compare runs"
+        className="grid content-start gap-2 border-t border-border px-4 py-3"
+      >
+        <p className="m-0 text-sm text-fg-muted">
+          The suite’s runs couldn’t be read, so there are no earlier runs to compare with.
+        </p>
+        <Button variant="secondary" className="w-fit" onClick={() => void runs.refetch()}>
+          Try again
+        </Button>
+      </section>
+    );
+  }
   if (others.length === 0) return null;
   return (
     <section
