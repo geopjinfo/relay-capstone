@@ -1,50 +1,39 @@
 import * as z from 'zod/mini';
+import {
+  EVAL_CASE_ID,
+  EVAL_SUITE_LIMITS,
+  EVAL_SUITE_MESSAGES as M,
+  evalSuiteIssues,
+  PROMPT_REF,
+  utf8Bytes,
+} from './eval-suite-rules.js';
 import { isJsonObject } from './json-object.js';
 
-/** Eval suites (REQ-283): the limits the api, the table and the console share. */
-export const EVAL_SUITE_LIMITS = Object.freeze({
-  cases: 200,
-  expectedFields: 20,
-  promptBytes: 32 * 1024,
-  outputSchemaBytes: 16 * 1024,
-  caseInputBytes: 8 * 1024,
-  bodyBytes: 1024 * 1024,
-  /** Runs queued or running per workspace; the api's start and the schedule fire both hold it. */
-  activeRuns: 3,
-});
+export { EVAL_SUITE_LIMITS, EVAL_SUITE_NAME, utf8Bytes } from './eval-suite-rules.js';
 
-export const EVAL_SUITE_NAME = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
-
-export const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
-
-const JsonObjectCheck = z.custom<Record<string, unknown>>(
-  (v) => isJsonObject(v) && !Object.hasOwn(v, '__proto__'),
-  { error: 'must be a JSON object' },
-);
+// common.ts's JsonObject, in Mini.
+const JsonObjectCheck = z
+  .custom<Record<string, unknown>>(isJsonObject, { error: 'must be a JSON object' })
+  .check(z.refine((v) => !Object.hasOwn(v, '__proto__'), 'must not have a __proto__ key'));
 
 /**
  * EvalSuiteSave's checks in Zod Mini, so the console can run them under its CSP (D-2976). The
- * api keeps parsing with EvalSuiteSave; a contract test holds the two to the same issue paths.
- * The NUL and lone-surrogate check stays the api's: it answers 400.
+ * api keeps parsing with EvalSuiteSave; both build from eval-suite-rules, and a contract test
+ * holds the two to the same issue paths.
  */
 export const EvalCaseCheck = z.strictObject({
-  id: z.string().check(z.regex(/^[a-z0-9_.-]{1,64}$/, '1 to 64 of a-z, 0-9, _, . and -')),
+  id: z.string().check(z.regex(EVAL_CASE_ID, M.caseId)),
   input: JsonObjectCheck,
   expected: z
     .record(
       z.string().check(z.minLength(1), z.maxLength(200)),
-      z.union([z.string(), z.number(), z.boolean(), z.null()], {
-        error: 'each value is a string, number, boolean or null',
-      }),
+      z.union([z.string(), z.number(), z.boolean(), z.null()], { error: M.expectedValue }),
     )
     .check(
-      z.refine(
-        (e) => {
-          const n = Object.keys(e).length;
-          return n >= 1 && n <= EVAL_SUITE_LIMITS.expectedFields;
-        },
-        `1 to ${String(EVAL_SUITE_LIMITS.expectedFields)} fields`,
-      ),
+      z.refine((e) => {
+        const n = Object.keys(e).length;
+        return n >= 1 && n <= EVAL_SUITE_LIMITS.expectedFields;
+      }, M.expectedFields),
     ),
 });
 
@@ -55,9 +44,9 @@ export const EvalSuiteSaveCheck = z
       [
         z.string().check(
           z.minLength(1),
-          z.refine((p) => utf8Bytes(p) <= EVAL_SUITE_LIMITS.promptBytes, 'at most 32 KiB'),
+          z.refine((p) => utf8Bytes(p) <= EVAL_SUITE_LIMITS.promptBytes, M.promptBytes),
         ),
-        z.strictObject({ $prompt: z.string().check(z.regex(/^[0-9a-f]{64}$/)) }),
+        z.strictObject({ $prompt: z.string().check(z.regex(PROMPT_REF, M.promptRef)) }),
       ],
       { error: '1 byte to 32 KiB of text' },
     ),
@@ -65,22 +54,10 @@ export const EvalSuiteSaveCheck = z
     model: z.nullable(z.string().check(z.minLength(1), z.maxLength(200))),
     cases: z
       .array(EvalCaseCheck)
-      .check(
-        z.minLength(1, 'at least one case'),
-        z.maxLength(EVAL_SUITE_LIMITS.cases, `at most ${String(EVAL_SUITE_LIMITS.cases)} cases`),
-      ),
+      .check(z.minLength(1, M.casesMin), z.maxLength(EVAL_SUITE_LIMITS.cases, M.casesMax)),
   })
   .check(
     z.superRefine((body, ctx) => {
-      const seen = new Set<string>();
-      body.cases.forEach((c, i) => {
-        if (seen.has(c.id)) {
-          ctx.addIssue({ code: 'custom', path: ['cases', i, 'id'], message: 'duplicate case id' });
-        }
-        seen.add(c.id);
-        if (utf8Bytes(JSON.stringify(c.input)) > EVAL_SUITE_LIMITS.caseInputBytes) {
-          ctx.addIssue({ code: 'custom', path: ['cases', i, 'input'], message: 'at most 8 KiB' });
-        }
-      });
+      for (const issue of evalSuiteIssues(body)) ctx.addIssue({ code: 'custom', ...issue });
     }),
   );

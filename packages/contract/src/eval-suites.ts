@@ -1,6 +1,14 @@
 import { z } from 'zod';
 import { JsonObject, QueryInt, Timestamp } from './common.js';
-import { EVAL_SUITE_LIMITS, EVAL_SUITE_NAME, utf8Bytes } from './eval-suite-save.js';
+import {
+  EVAL_CASE_ID,
+  EVAL_SUITE_LIMITS,
+  EVAL_SUITE_MESSAGES as M,
+  EVAL_SUITE_NAME,
+  evalSuiteIssues,
+  PROMPT_REF,
+  utf8Bytes,
+} from './eval-suite-rules.js';
 
 export { EVAL_SUITE_LIMITS };
 
@@ -9,49 +17,19 @@ export const EvalSuiteName = z
   .regex(EVAL_SUITE_NAME)
   .describe('1 to 64 lowercase letters, digits, _, . and -, starting with a letter or digit');
 
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-
-/**
- * Whether a string or key anywhere in `value` holds NUL or an unpaired surrogate. Postgres refuses
- * both in jsonb and turns a surrogate in text into U+FFFD, so the next equal save would no longer
- * look equal.
- */
-function holdsUnstorable(value: unknown): boolean {
-  const bad = (s: string): boolean => s.includes('\u0000') || LONE_SURROGATE.test(s);
-  const stack: unknown[] = [value];
-  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-    if (typeof next === 'string') {
-      if (bad(next)) return true;
-    } else if (Array.isArray(next)) {
-      const items: unknown[] = next;
-      for (const item of items) stack.push(item);
-    } else if (typeof next === 'object' && next !== null) {
-      for (const [key, v] of Object.entries(next)) {
-        if (bad(key)) return true;
-        stack.push(v);
-      }
-    }
-  }
-  return false;
-}
-
-const ExpectedValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const ExpectedValue = z.union([z.string(), z.number(), z.boolean(), z.null()], {
+  error: M.expectedValue,
+});
 
 export const EvalCase = z.strictObject({
-  id: z
-    .string()
-    .regex(/^[a-z0-9_.-]{1,64}$/)
-    .describe('Unique within the suite'),
+  id: z.string().regex(EVAL_CASE_ID, M.caseId).describe('Unique within the suite'),
   input: JsonObject.describe('Fills the prompt as {{trigger.body.…}}; at most 8 KiB'),
   expected: z
     .record(z.string().min(1).max(200), ExpectedValue)
-    .refine(
-      (e) => {
-        const n = Object.keys(e).length;
-        return n >= 1 && n <= EVAL_SUITE_LIMITS.expectedFields;
-      },
-      `1 to ${String(EVAL_SUITE_LIMITS.expectedFields)} fields`,
-    )
+    .refine((e) => {
+      const n = Object.keys(e).length;
+      return n >= 1 && n <= EVAL_SUITE_LIMITS.expectedFields;
+    }, M.expectedFields)
     .describe(
       'Output fields and the values a pass must have; each a property output_schema declares',
     ),
@@ -70,11 +48,11 @@ export const EvalSuiteSave = z
         z
           .string()
           .min(1)
-          .refine((p) => utf8Bytes(p) <= EVAL_SUITE_LIMITS.promptBytes, 'at most 32 KiB'),
+          .refine((p) => utf8Bytes(p) <= EVAL_SUITE_LIMITS.promptBytes, M.promptBytes),
         z.strictObject({
           $prompt: z
             .string()
-            .regex(/^[0-9a-f]{64}$/, 'a lowercase hex sha256')
+            .regex(PROMPT_REF, M.promptRef)
             .describe('A prompt registry version; its text is frozen into the suite version'),
         }),
       ])
@@ -90,26 +68,10 @@ export const EvalSuiteSave = z
       .max(200)
       .nullable()
       .describe("The model to run on; null for the worker's default"),
-    cases: z.array(EvalCase).min(1).max(EVAL_SUITE_LIMITS.cases),
+    cases: z.array(EvalCase).min(1, M.casesMin).max(EVAL_SUITE_LIMITS.cases, M.casesMax),
   })
   .superRefine((body, ctx) => {
-    const seen = new Set<string>();
-    body.cases.forEach((c, i) => {
-      if (seen.has(c.id)) {
-        ctx.addIssue({ code: 'custom', path: ['cases', i, 'id'], message: 'duplicate case id' });
-      }
-      seen.add(c.id);
-      if (utf8Bytes(JSON.stringify(c.input)) > EVAL_SUITE_LIMITS.caseInputBytes) {
-        ctx.addIssue({ code: 'custom', path: ['cases', i, 'input'], message: 'at most 8 KiB' });
-      }
-    });
-    if (holdsUnstorable(body)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: [],
-        message: 'a NUL character or an unpaired surrogate can not be stored',
-      });
-    }
+    for (const issue of evalSuiteIssues(body)) ctx.addIssue({ code: 'custom', ...issue });
   });
 
 /** One version without its prompt, schema or cases. */
