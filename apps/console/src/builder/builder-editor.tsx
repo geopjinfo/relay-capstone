@@ -1273,7 +1273,7 @@ export function BuilderEditor(props: {
                   />
                 )}
                 {onlyTest !== undefined && (
-                  <TestRunCard visit={onlyTest} end={testRun?.end ?? null} badge={onlyBadge} />
+                  <TestRunCard run={testRun} id={only.id} names={names} badge={onlyBadge} />
                 )}
                 {onlyBadge !== undefined && <IdempotencyNote badge={onlyBadge} />}
                 {catalog.data?.nodes.find((n) => n.type === only.type)?.side_effect === true && (

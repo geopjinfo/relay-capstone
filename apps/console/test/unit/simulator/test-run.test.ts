@@ -1,6 +1,11 @@
 import type { SimulationEvent, WorkflowDefinition } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
-import { testRunOf, TEST_STATE_LABELS } from '../../../src/simulator/test-run.js';
+import {
+  sameTestStates,
+  testRunOf,
+  testStatesOf,
+  TEST_STATE_LABELS,
+} from '../../../src/simulator/test-run.js';
 
 const DEF: WorkflowDefinition = {
   id: 'wf_t',
@@ -180,7 +185,36 @@ describe('test run overlay', () => {
       step(1, 'classify', 'succeeded', 0),
       { type: 'end', status: 'stopped', node_id: 'classify', steps_executed: 1, at_ms: 0 },
     ];
-    expect(testRunOf(DEF, stopped).end).toEqual({ status: 'stopped', node: 'classify' });
+    expect(testRunOf(DEF, stopped).end).toMatchObject({ status: 'stopped', node: 'classify' });
     expect(testRunOf(DEF, stopped, 1).end).toBeNull();
+  });
+
+  it('REQ-517: a stop names only the steps it leads to as cut off, not an untaken branch', () => {
+    const stopped: SimulationEvent[] = [
+      step(1, 'classify', 'succeeded', 0),
+      step(2, 'route', 'succeeded', 0, { output: { result: true } }),
+      { type: 'approval', node_id: 'gate', message: 'ok?', decision: 'approve', at_ms: 0 },
+      step(3, 'gate', 'succeeded', 0),
+      { type: 'end', status: 'stopped', node_id: 'gate', steps_executed: 3, at_ms: 0 },
+    ];
+    expect([...(testRunOf(DEF, stopped).end?.ahead ?? [])].sort()).toEqual(['gate', 'tell']);
+    // Only a stop cuts a run short; a run that ended on its own leads nowhere further.
+    const done = [...stopped.slice(0, 4), end('succeeded', 0)];
+    expect(testRunOf(DEF, done).end?.ahead.size).toBe(0);
+  });
+
+  it('REQ-517: playback steps that change no pill keep the same states', () => {
+    const events: SimulationEvent[] = [
+      step(1, 'classify', 'retry', 0, { error: { code: 'x', message: 'down' } }),
+      step(1, 'classify', 'retry', 2000, { attempt: 2, error: { code: 'x', message: 'down' } }),
+      step(1, 'classify', 'succeeded', 4000, { attempt: 3 }),
+    ];
+    const at = (n: number) => testStatesOf(testRunOf(DEF, events, n));
+    expect(at(1)?.get('classify')).toBe('running');
+    expect(sameTestStates(at(1), at(2))).toBe(true);
+    expect(sameTestStates(at(2), at(3))).toBe(false);
+    expect(sameTestStates(null, null)).toBe(true);
+    expect(sameTestStates(at(1), null)).toBe(false);
+    expect(testStatesOf(null)).toBeNull();
   });
 });

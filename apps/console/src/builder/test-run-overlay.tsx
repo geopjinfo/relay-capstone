@@ -1,4 +1,4 @@
-import { createContext, type JSX } from 'react';
+import { createContext, useContext, useState, type JSX } from 'react';
 import type { StepIdempotency } from '@relay/contract/idempotency';
 import { IdempotencyBadge } from './idempotency-badge.js';
 import {
@@ -14,6 +14,8 @@ import {
 } from '../components/icons.js';
 import { formatDuration } from '../components/time.js';
 import {
+  sameTestStates,
+  testStatesOf,
   TEST_STATE_LABELS,
   type TestEnd,
   type TestRun,
@@ -21,9 +23,23 @@ import {
   type TestVisit,
 } from '../simulator/test-run.js';
 import { plural } from '../app/format.js';
+import { stepName } from './data-sources.js';
 
 /** The shown simulation's steps by node id, for the builder's cards. Null when none is shown. */
 export const TestRunContext = createContext<TestRun | null>(null);
+
+/**
+ * The shown test run's pills by step, the same map while no pill changes: playback makes a new
+ * test run every step, and the canvas would otherwise rebuild its cards each time.
+ */
+export function useTestStates(): ReadonlyMap<string, TestState> | null {
+  const next = testStatesOf(useContext(TestRunContext));
+  const [kept, setKept] = useState(next);
+  if (sameTestStates(kept, next)) return kept;
+  // React's documented way to derive state: the next render returns this same map.
+  setKept(next);
+  return next;
+}
 
 const ICONS: Readonly<Record<TestState, LucideIcon>> = {
   queued: Clock,
@@ -87,28 +103,42 @@ export function TestCardLine(props: { visit: TestVisit }): JSX.Element {
   );
 }
 
-function untouched(state: TestState, end: TestEnd | null): string {
+const OFF_PATH = "The draft's path would not reach this step in this test run.";
+
+function untouched(
+  id: string,
+  state: TestState,
+  end: TestEnd | null,
+  names: Readonly<Record<string, string>>,
+): string {
   if (state !== 'skipped') return "The playback hasn't reached this step yet.";
   switch (end?.status) {
     case 'stopped':
-      return `The test stopped after ${end.node ?? 'the chosen step'}, as asked, before this step.`;
+      // A step on a branch the path left before the stop was never coming, stop or not.
+      if (end.node !== null && !end.ahead.has(id)) return OFF_PATH;
+      return `The test stopped after ${end.node === null ? 'the chosen step' : stepName(end.node, names)}, as asked, before this step.`;
     case 'budget_exceeded':
       return 'The simulation reached its limit before this step, so a longer run might still reach it.';
     case 'succeeded':
     case 'failed':
     case 'cancelled':
     case undefined:
-      return "The draft's path would not reach this step in this test run.";
+      return OFF_PATH;
   }
 }
 
 /** The inspector's card for the selected step while a test run is on the canvas (REQ-517). */
 export function TestRunCard(props: {
-  visit: TestVisit;
-  end: TestEnd | null;
+  run: TestRun | null;
+  id: string;
+  /** Plain step names by id (REQ-313), so a stop names the step as its card does. */
+  names: Readonly<Record<string, string>>;
   badge?: StepIdempotency | undefined;
 }): JSX.Element {
-  const { visit, badge } = props;
+  const { run, id, badge } = props;
+  const visit = run?.steps.get(id);
+  // The editor shows this card only for a step of the shown test run.
+  if (run === null || visit === undefined) throw new Error(`no test run visit for step ${id}`);
   return (
     <section
       aria-label="This test run"
@@ -120,7 +150,7 @@ export function TestRunCard(props: {
         {visit.ms !== null && <TestDuration ms={visit.ms} />}
       </span>
       {visit.visits === 0 ? (
-        <p className="m-0">{untouched(visit.state, props.end)}</p>
+        <p className="m-0">{untouched(id, visit.state, run.end, props.names)}</p>
       ) : (
         <>
           <ul className="m-0 pl-5">
