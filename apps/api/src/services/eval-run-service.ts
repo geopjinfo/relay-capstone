@@ -384,6 +384,13 @@ export function createEvalRunService(deps: {
     },
 
     async compare(id, against) {
+      // Against itself every case would read unchanged, which looks like a real answer.
+      if (against === id) {
+        const message = 'against: must be another run, not the run being compared';
+        return fail('invalid_request', message, [
+          { code: 'invalid_request', path: 'querystring.against', message },
+        ]);
+      }
       return deps.uow.transaction(async ({ evalRuns }): Promise<Result<EvalRunComparison>> => {
         const head = await evalRuns.get(id);
         if (head === null) return fail('not_found', `eval run ${id} not found`);

@@ -438,9 +438,21 @@ describe('eval run compare (REQ-501)', () => {
     const unknown = 'evr_00000000-0000-4000-8000-00000000dead';
     expect((await get(`/ai/eval-runs/${mine.id}/compare?against=${unknown}`)).statusCode).toBe(404);
     expect((await get(`/ai/eval-runs/${unknown}/compare?against=${mine.id}`)).statusCode).toBe(404);
-    expect((await get(`/ai/eval-runs/${mine.id}/compare`)).statusCode).toBe(400);
+    const missing = await get(`/ai/eval-runs/${mine.id}/compare`);
+    expect(missing.statusCode).toBe(400);
+    expect(ErrorBody.parse(missing.json()).error.details?.[0]?.path).toBe('querystring.against');
     await cancel(mine.id);
     await cancel(other.id);
+  });
+
+  it('REQ-501: a run compared with itself is 400 invalid_request at against', async () => {
+    const mine = await start('triage');
+    const res = await get(`/ai/eval-runs/${mine.id}/compare?against=${mine.id}`);
+    expect(res.statusCode, res.body).toBe(400);
+    const body = ErrorBody.parse(res.json());
+    expect(body.error.code).toBe('invalid_request');
+    expect(body.error.details?.map((d) => d.path)).toEqual(['querystring.against']);
+    await cancel(mine.id);
   });
 
   it("REQ-501: another workspace's run can't be compared against", async () => {
@@ -462,6 +474,7 @@ describe('eval run compare (REQ-501)', () => {
       [theirs],
     );
     expect((await get(`/ai/eval-runs/${mine.id}/compare?against=${theirs}`)).statusCode).toBe(404);
+    expect((await get(`/ai/eval-runs/${theirs}/compare?against=${mine.id}`)).statusCode).toBe(404);
     await cancel(mine.id);
   });
 
