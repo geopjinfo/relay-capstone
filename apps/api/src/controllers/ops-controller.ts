@@ -9,13 +9,14 @@ import type { Logger } from '../observability/logger.js';
 import type { ClientErrorService } from '../services/client-error-service.js';
 import type { HealthService } from '../services/health-service.js';
 import type { ReadinessService } from '../services/readiness-service.js';
+import { effectiveStepCeiling, lowestWorkerCeiling } from '../services/worker-ceiling.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 export interface OpsController {
   /** Whether this api serves production's flags document; the route picks its schema from it. */
   readonly production: boolean;
   ready(log: Logger): Promise<HttpResult<{ status: 'ready' } | ErrorBody>>;
-  flags(): HttpResult<FlagsResponse>;
+  flags(): Promise<HttpResult<FlagsResponse>>;
 }
 
 /** System health (REQ-375): production only. */
@@ -36,16 +37,26 @@ export function createOpsController(
   readiness: ReadinessService,
   flags: GradedFlagsResponse,
   stepCeiling: number,
+  /** The features of the workers seen live (null: none declared); read per request (D-2982). */
+  liveWorkerFeatures?: () => Promise<readonly (readonly string[] | null)[]>,
 ): OpsController {
-  // Graded keeps v1's body; production adds the api's own ceiling (REQ-373, D-2940, D-2952).
+  // Graded keeps v1's body; production adds the ceiling runs are held to (REQ-373, D-2940, D-2952, D-2982).
   const production = flags.profile === 'production';
-  const body: FlagsResponse = production
-    ? { profile: flags.profile, flags: flags.flags, step_ceiling: stepCeiling }
-    : { profile: flags.profile, flags: flags.flags };
   return {
     production,
-    flags() {
-      return { status: SUCCESS_STATUS.flags, body };
+    async flags() {
+      if (!production) {
+        return {
+          status: SUCCESS_STATUS.flags,
+          body: { profile: flags.profile, flags: flags.flags },
+        };
+      }
+      const workers = liveWorkerFeatures === undefined ? [] : await liveWorkerFeatures();
+      const ceiling = effectiveStepCeiling(stepCeiling, lowestWorkerCeiling(workers));
+      return {
+        status: SUCCESS_STATUS.flags,
+        body: { profile: flags.profile, flags: flags.flags, step_ceiling: ceiling },
+      };
     },
     async ready(log) {
       const res = await readiness.check(log);

@@ -181,7 +181,8 @@ describe('publish estimate (REQ-373)', () => {
     expect(formatSpan(0.2)).toBe('under 1 s');
     expect(formatSpan(0.49)).toBe('under 1 s');
     expect(formatSpan(0.5)).toBe('1 s');
-    expect(formatSpan(Number.POSITIVE_INFINITY)).toBe('too long to show');
+    expect(formatSpan(Number.POSITIVE_INFINITY)).toBe('no limit');
+    expect(formatSpan(Number.NaN)).toBe('no limit');
   });
 
   it("REQ-373: the server's step ceiling caps the estimate when it is below the workflow's own cap", () => {

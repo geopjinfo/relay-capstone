@@ -138,6 +138,7 @@ import { validateSessionLimits, type DemoSettings } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
+import { workerFeaturesRead } from './services/worker-ceiling.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
 import type { TemplateStore } from './lib/template-store.js';
@@ -1433,7 +1434,14 @@ export function wireApi(w: Wiring): WiredApi {
             }),
       })
     : undefined;
-  const ops = createOpsController(readiness, flags, w.stepCeiling ?? DEFAULT_STEP_CEILING);
+  // A worker set below the api's ceiling lowers what /ops/flags reports (D-2982).
+  const presence = createUnitOfWork(w.db, (ex) => ({ health: createHealthRepository(ex) }), hooks);
+  const ops = createOpsController(
+    readiness,
+    flags,
+    w.stepCeiling ?? DEFAULT_STEP_CEILING,
+    workerFeaturesRead(presence, PRESENCE_FRESH_SECONDS, w.logger),
+  );
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.
   const keyRoutes = flagOn(flags.flags, 'RELAY_API_KEYS')

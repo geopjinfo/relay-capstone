@@ -59,7 +59,7 @@ export function opsFlagsRoutes(controller: OpsController): RouteRegistrar {
           },
         },
       },
-      async (_req, reply) => sendResult(reply, controller.flags()),
+      async (_req, reply) => sendResult(reply, await controller.flags()),
     );
   };
 }

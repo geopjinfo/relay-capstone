@@ -347,7 +347,7 @@ describe('builder checks and publish', () => {
       'The longest path is longer than the step cap of 3, so a run that takes it fails at the cap.',
     );
     expect(rows['Caps']).toMatch(
-      /^3 steps \(the api server's ceiling, workers may differ; the workflow sets 50\)\./,
+      /^3 steps \(the lowest ceiling of the api and its live workers; the workflow sets 50\)\./,
     );
   });
 
