@@ -285,6 +285,17 @@ describe('internal links', () => {
     ]);
   });
 
+  it('REQ-577: a resolved link is reported repo-relative with / on every platform', () => {
+    const root = tree({
+      'docs/a.md': '# A\n',
+      'docs/guides/b.md': '[ok](../a.md#a) [bad](../a.md#nope) [up](./../../docs/a.md#nope)\n',
+    });
+    expect(checkLinks(root, ['docs/guides/b.md'])).toEqual([
+      'docs/guides/b.md:1: docs/a.md has no heading #nope',
+      'docs/guides/b.md:1: docs/a.md has no heading #nope',
+    ]);
+  });
+
   it('REQ-577: anchors follow GitHub: lower case, punctuation dropped, repeats numbered', () => {
     expect([...anchorsOf('## 1.3 Directory trees\n## A, b\n## A, b\n<a id="x"></a>\n')]).toEqual([
       '13-directory-trees',

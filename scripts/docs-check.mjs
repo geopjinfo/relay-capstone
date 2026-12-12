@@ -3,7 +3,7 @@
 // known limitation that v2 closed but the README still states. ci-local.sh runs it with its base.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, normalize } from 'node:path';
+import { join, posix } from 'node:path';
 
 const git = (root, args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' });
 
@@ -187,7 +187,9 @@ export function checkLinks(root, files) {
           const target = m[1] ?? '';
           if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
           const [path = '', anchor] = target.split('#');
-          const resolved = path === '' ? file : normalize(join(dirname(file), decodeURI(path)));
+          // posix, so the reported path is repo-relative with / on every platform; fs accepts it on Windows
+          const resolved =
+            path === '' ? file : posix.normalize(posix.join(posix.dirname(file), decodeURI(path)));
           const where = `${file}:${String(i + 1)}`;
           if (!existsSync(join(root, resolved)))
             problems.push(`${where}: ${target} does not exist`);
