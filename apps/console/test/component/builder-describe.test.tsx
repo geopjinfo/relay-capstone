@@ -6,6 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import {
+  BuilderDraftRequest,
   WorkflowUiRequest,
   type ValidateResponse,
   type WorkflowDefinition,
@@ -414,5 +415,128 @@ describe('describe into a builder draft', () => {
       callTo(calls, 'DELETE', `/workflows/${WF}/builder/draft`)[0]?.headers.get('if-match'),
     ).toBe('"6"');
     expect(screen.queryByRole('button', { name: 'Review it' })).toBeNull();
+  });
+
+  it('REQ-562: an edited Keep keeps the stored layout of steps the draft lacked', async () => {
+    // Placed by hand away from where the canvas would put it, so the place is a stored one.
+    const placed: WorkflowUi = {
+      schema: 1,
+      nodes: { refund_gate: { x: 1234, y: 567 } },
+      notes: [],
+      groups: [],
+    };
+    const { calls, canvas, user } = await openBuilder({
+      [`GET /workflows/${WF}/builder`]: () =>
+        json(200, { workflow, ui: placed, revision: 1, updated_at: null }),
+      [`PUT /workflows/${WF}/builder/ui`]: (req) =>
+        json(200, {
+          ui: WorkflowUiRequest.parse(JSON.parse(req.body ?? '{}')).ui,
+          revision: 2,
+          updated_at: null,
+        }),
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => json(200, described(1)),
+      [`PUT /workflows/${WF}/builder/draft`]: () => json(200, described(2)),
+      [`POST /workflows/${WF}/builder/draft/commit`]: () =>
+        json(200, { workflow, ui: placed, revision: 3, updated_at: null }),
+    });
+    const review = await draftIt(user);
+    // The edit brings back refund_gate, which the draft and its layout don't have.
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await within(canvas).findByText('refund_gate');
+    await user.click(within(review).getByRole('button', { name: 'Keep' }));
+    await waitFor(() => {
+      expect(callTo(calls, 'POST', `/workflows/${WF}/builder/draft/commit`)).toHaveLength(1);
+    });
+    const put = BuilderDraftRequest.parse(
+      JSON.parse(callTo(calls, 'PUT', `/workflows/${WF}/builder/draft`)[0]?.body ?? '{}'),
+    ).ui;
+    expect(put.nodes['refund_gate']).toMatchObject({ x: 1234, y: 567 });
+    expect(put.notes).toEqual(UI.notes);
+  });
+
+  it('REQ-562: after Discard, undo never goes back to the drafted definition', async () => {
+    const { canvas, user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => json(200, described(1)),
+      [`DELETE /workflows/${WF}/builder/draft`]: () => new Response(null, { status: 204 }),
+    });
+    const review = await draftIt(user);
+    await user.click(within(review).getByRole('button', { name: 'Discard' }));
+    await within(canvas).findByText('refund_gate');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Nothing to undo.')).toBeTruthy();
+    expect(canvas.querySelector('[data-id="tell_team"]')).toBeNull();
+    expect(canvas.querySelector('[data-id="refund_gate"]')).not.toBeNull();
+  });
+
+  it('REQ-562: undo then redo right after a draft arrives does not replay its fade-in', async () => {
+    const { canvas, user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => json(200, described(1)),
+    });
+    await draftIt(user);
+    expect(canvas.querySelector('[data-id="tell_team"]')?.className).toContain('describe-arrive');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await within(canvas).findByText('refund_gate');
+    await user.click(screen.getByRole('button', { name: 'Redo' }));
+    await waitFor(() => {
+      expect(canvas.querySelector('[data-id="tell_team"]')).not.toBeNull();
+    });
+    expect(canvas.querySelector('[data-id="tell_team"]')?.className).not.toContain(
+      'describe-arrive',
+    );
+  });
+
+  it('REQ-562: while a draft waits, the panel offers Review it and not Draft it', async () => {
+    const { user } = await openBuilder({
+      [`GET /workflows/${WF}/builder/draft`]: () => json(200, described(4)),
+      [`DELETE /workflows/${WF}/builder/draft`]: () => new Response(null, { status: 204 }),
+    });
+    await screen.findByRole('button', { name: 'Review it' });
+    expect(screen.queryByRole('button', { name: 'Draft it' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Discard it' }));
+    expect(await screen.findByRole('button', { name: 'Draft it' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Review it' })).toBeNull();
+  });
+
+  it('REQ-562: reviewing a waiting draft says it was saved earlier, not just drafted', async () => {
+    const { user } = await openBuilder({
+      [`GET /workflows/${WF}/builder/draft`]: () => json(200, described(4)),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Review it' }));
+    expect(
+      await screen.findByText('Showing the draft saved earlier, 1 step. Keep or discard it.'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/from your description\. Keep or discard it\./)).toBeNull();
+  });
+
+  it('REQ-562: a draft the server saved after the request failed is offered without a reload', async () => {
+    let saved = false;
+    const { user } = await openBuilder({
+      [`GET /workflows/${WF}/builder/draft`]: () => json(200, saved ? described(1) : NO_DRAFT),
+      [`POST /workflows/${WF}/builder/draft/compile`]: () => {
+        // The save lands, but the answer never reaches the page.
+        saved = true;
+        return json(504, { error: { code: 'timeout', message: 'The gateway timed out' } });
+      },
+    });
+    await user.type(await screen.findByLabelText('What should this workflow do?'), 'Tell support');
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    expect(await screen.findByRole('button', { name: 'Review it' })).toBeTruthy();
+  });
+
+  it('REQ-562: a draft arriving while focus is elsewhere leaves focus where it is', async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const { user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    await user.type(await screen.findByLabelText('What should this workflow do?'), 'Tell support');
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    undo.focus();
+    answer(json(200, described(1)));
+    await screen.findByRole('region', { name: 'Drafted from your description' });
+    expect(document.activeElement).toBe(undo);
   });
 });
