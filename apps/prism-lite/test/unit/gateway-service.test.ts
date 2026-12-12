@@ -538,7 +538,7 @@ describe('gateway: exact-match cache (REQ-280)', () => {
     expect(cache.puts).toHaveLength(0);
   });
 
-  it('REQ-422: a non-relay key keeps a finished plain-text answer without response_format',async () => {
+  it('REQ-422: a non-relay key keeps a finished plain-text answer without response_format', async () => {
     const up = scriptedUpstream([ok('plain words'), ok('plain words')]);
     const cache = fakeCache();
     const { gateway } = cached(up, cache, TTL, fakeMeter(), nonRelayKeys());
