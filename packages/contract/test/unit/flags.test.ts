@@ -4,6 +4,8 @@ import {
   FLAG_REGISTRY,
   FlagsResponse,
   flagOn,
+  GradedFlagsResponse,
+  ProductionFlagsResponse,
   resolveProfile,
   type FlagDefinition,
 } from '../../src/flags.js';
@@ -497,4 +499,18 @@ it("REQ-373: the flags response may carry the api's step ceiling, a whole number
   });
   expect(() => FlagsResponse.parse({ ...ok, step_ceiling: 0 })).toThrow();
   expect(() => FlagsResponse.parse({ ...ok, step_ceiling: 1.5 })).toThrow();
+});
+
+it('REQ-373: production flags must carry the step ceiling, and graded flags keep the v1 shape without it', () => {
+  expect(
+    ProductionFlagsResponse.parse({ profile: 'production', flags: [], step_ceiling: 300 }),
+  ).toEqual({ profile: 'production', flags: [], step_ceiling: 300 });
+  expect(() => ProductionFlagsResponse.parse({ profile: 'production', flags: [] })).toThrow();
+  expect(GradedFlagsResponse.parse({ profile: 'graded', flags: [] })).toEqual({
+    profile: 'graded',
+    flags: [],
+  });
+  expect(() =>
+    GradedFlagsResponse.parse({ profile: 'graded', flags: [], step_ceiling: 300 }),
+  ).toThrow();
 });

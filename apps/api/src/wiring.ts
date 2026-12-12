@@ -853,10 +853,10 @@ export const DEFAULT_EVENT_STREAM: EventStreamTuning = {
   recheckMs: 60_000,
 };
 
-function gradedDefaults(stepCeiling: number): FlagsResponse {
+function gradedDefaults(): FlagsResponse {
   const res = resolveProfile({}, 'api');
   if (!res.ok) throw new Error('the empty env must resolve to the graded defaults');
-  return { profile: res.profile, flags: [...res.flags], step_ceiling: stepCeiling };
+  return { profile: res.profile, flags: [...res.flags] };
 }
 
 /**
@@ -1220,7 +1220,7 @@ export function wireApi(w: Wiring): WiredApi {
     ping: () => pingDatabase(w.db),
     timeoutMs: READY_PING_TIMEOUT_MS,
   });
-  const flags = w.flags ?? gradedDefaults(w.stepCeiling ?? DEFAULT_STEP_CEILING);
+  const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const connectionsOn = flagOn(flags.flags, 'RELAY_CONNECTIONS');
   const secretBindingsOn = secretBindingsEnabled(flags.profile, flags.flags);
@@ -1621,7 +1621,7 @@ export function wireApi(w: Wiring): WiredApi {
             }),
       })
     : undefined;
-  const ops = createOpsController(readiness, flags);
+  const ops = createOpsController(readiness, flags, w.stepCeiling ?? DEFAULT_STEP_CEILING);
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.
   const keyRoutes = flagOn(flags.flags, 'RELAY_API_KEYS')
@@ -3408,7 +3408,7 @@ export function wireApi(w: Wiring): WiredApi {
           ]),
     ],
     platformRoutes: [
-      opsFlagsRoutes(ops),
+      opsFlagsRoutes(ops, { production }),
       ...(addons === undefined ? [] : [addonPlatformRoutes(addons)]),
       ...(production && flagOn(flags.flags, 'RELAY_SETUP_WIZARD')
         ? [

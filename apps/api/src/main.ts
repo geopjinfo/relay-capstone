@@ -40,7 +40,6 @@ import { CONSOLE_DIST } from './console.js';
 import { compilerProviderFor, recordedLabelOf } from './compiler-provider.js';
 import { byokServiceFor } from './byok-provider.js';
 import {
-  bootFlags,
   ConfigError,
   demoSweepProblem,
   loadApiConfigFromProcess,
@@ -330,7 +329,7 @@ const wired = wireApi({
   logger,
   state,
   metrics,
-  flags: bootFlags(config),
+  flags: { profile: config.profile, flags: [...config.flags] },
   apiKeyEnv: apiKeyEnvFor(config.nodeEnv),
   sessionLifetimes: {
     idleSeconds: config.auth.sessionIdleSeconds,

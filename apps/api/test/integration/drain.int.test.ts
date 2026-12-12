@@ -48,7 +48,7 @@ describe('api drain against a real listener', () => {
         logger: pino({ level: 'silent' }),
         platformRoutes: [],
         publicRoutes: [
-          opsRoutes(createOpsController(readiness, { profile: 'graded', flags: [] })),
+          opsRoutes(createOpsController(readiness, { profile: 'graded', flags: [] }, 1000)),
           (a) => {
             a.get('/slow', async () => {
               await sleep(400);

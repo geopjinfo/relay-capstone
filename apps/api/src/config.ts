@@ -11,7 +11,6 @@ import {
   RUNTIME_SETTINGS,
   type Environment,
   type RelayProfile,
-  type FlagsResponse,
   type ResolvedFlag,
 } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
@@ -1996,11 +1995,4 @@ export function secretsToolKeksFromProcess(): KekConfigResult {
 /** The process's env, read here only, so the lint rule has one place to allow. */
 export function loadApiConfigFromProcess(): ApiConfig {
   return loadApiConfig(process.env);
-}
-
-/** What GET /ops/flags serves: the profile, the flags and the step ceiling runs are held to (REQ-373). */
-export function bootFlags(
-  config: Pick<ApiConfig, 'profile' | 'flags' | 'stepCeiling'>,
-): FlagsResponse {
-  return { profile: config.profile, flags: [...config.flags], step_ceiling: config.stepCeiling };
 }
