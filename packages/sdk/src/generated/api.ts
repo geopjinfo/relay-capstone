@@ -1,6 +1,6 @@
 // Generated from apps/api/openapi.production.json by openapi-typescript. Do not edit:
 // run `pnpm openapi:update` after a route change (REQ-228).
-// Stamp: source c4d8f5e92aaf3745a1da3ae7da6353e1f4c040b546827990407b29a6cbb8a63b, body f41e00bb3268b987bb7522030768ff051a74d73eead06b8e904380f5d4975f90.
+// Stamp: source a22f832404d3bc107db1c687223ecc60998f3e73f07451f123421d7eefbbd2c7, body f697a80faac3bc93d0f4c46d36906370cc4d0be769fdc22cadb1dc7004a968ad.
 
 export interface paths {
   '/account': {
@@ -2248,6 +2248,15 @@ export interface paths {
         };
         /** @description Default Response */
         403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': components['schemas']['ApiError'];
+          };
+        };
+        /** @description Default Response */
+        409: {
           headers: {
             [name: string]: unknown;
           };
@@ -39963,6 +39972,7 @@ export interface components {
       | 'budget_not_nested'
       | 'key_rotation_in_progress'
       | 'key_limit_reached'
+      | 'connection_limit_reached'
       | 'invalid_route_step'
       | 'route_version_conflict'
       | 'route_cache_zero_retention'
