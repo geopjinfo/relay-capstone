@@ -14,6 +14,7 @@ import {
   docsCheck,
   summarize,
   unreleased,
+  vettedToday,
 } from '../../../scripts/docs-check.mjs';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
@@ -218,6 +219,25 @@ describe('CHANGELOG', () => {
     ]);
     commit(root, { 'docs/guide.md': '<!-- doc: vetted 2026-12-11 -->\n# Guide\nMore.\n' });
     expect(checkVetted(root, 'main')).toEqual([]);
+  });
+
+  it('REQ-577: a second edit on the day the base was vetted may keep that date (#1315)', () => {
+    const root = gitRepo();
+    const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args]);
+    git('checkout', '-q', 'main');
+    commit(root, { 'docs/guide.md': '<!-- doc: vetted 2026-12-12 -->\n# Guide\n' });
+    git('checkout', '-q', '-B', 'feature/x');
+    commit(root, { 'docs/guide.md': '<!-- doc: vetted 2026-12-12 -->\n# Guide\nMore.\n' });
+    expect(checkVetted(root, 'main', '2026-12-12')).toEqual([]);
+    // The next day the same date is stale again.
+    expect(checkVetted(root, 'main', '2026-12-13')).toEqual([
+      'docs/guide.md changed since main but is still vetted 2026-12-12',
+    ]);
+  });
+
+  it('REQ-577: today for the vetted check is the Gulf date the headers are written in', () => {
+    expect(vettedToday(new Date('2026-12-11T20:29:19Z'))).toBe('2026-12-12');
+    expect(vettedToday(new Date('2026-12-11T19:59:59Z'))).toBe('2026-12-11');
   });
 
   it('REQ-577: a stale vetted date fails docs:check like any other problem (D-2730)', () => {

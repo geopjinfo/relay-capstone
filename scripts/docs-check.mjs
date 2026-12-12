@@ -101,8 +101,16 @@ const UNDATED = new Set([
 ]);
 const VETTED = /<!-- doc: vetted (\d{4}-\d{2}-\d{2}) -->/;
 
-/** A vetted doc whose text changed since `base` carries a new vetted date (PLAYBOOK section 12). */
-export function checkVetted(root, base) {
+/** Today as vetted headers write it: the Gulf (UTC+4) calendar date, YYYY-MM-DD. */
+export function vettedToday(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(now);
+}
+
+/**
+ * A vetted doc whose text changed since `base` carries a new vetted date (PLAYBOOK section 12).
+ * The date has day resolution, so a base vetted today can't get newer: keeping it passes (D-2927).
+ */
+export function checkVetted(root, base, today = vettedToday()) {
   let diff;
   try {
     diff = git(root, ['diff', '--name-only', '--diff-filter=M', `${base}...HEAD`]);
@@ -127,7 +135,7 @@ export function checkVetted(root, base) {
     }
     const before = VETTED.exec(baseText)?.[1];
     const after = VETTED.exec(readFileSync(join(root, f), 'utf8'))?.[1];
-    if (before !== undefined && after === before)
+    if (before !== undefined && after === before && before !== today)
       problems.push(`${f} changed since ${base} but is still vetted ${before}`);
   }
   return problems;
