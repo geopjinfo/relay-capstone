@@ -8,6 +8,7 @@ import {
   removeFromGroup,
   switchJoin,
 } from '../../../src/builder/condition-group.js';
+import { connect } from '../../../src/builder/edits.js';
 import { workflowFor } from '../../support/fixtures.js';
 
 const triage = workflowFor('wf_support_triage').definition;
@@ -58,6 +59,35 @@ describe('Condition groups (REQ-320)', () => {
     ).toBeNull();
     const loop = flow([cond('a', 'b', 'no'), cond('b', 'a', 'no')], 'yes');
     expect(conditionGroupOf(loop, 'a').ids.length).toBeLessThanOrEqual(2);
+  });
+
+  it('REQ-320: a stale on_true on a step that has only next does not hide the head of a group', () => {
+    // Any node may carry on_true, but only a condition runs it; listed first, it used to be
+    // taken as the one way into `b`, so `b` read as a lone condition.
+    const stale: Node = { id: 'note', type: 'delay', next: 'a', on_true: 'b' };
+    const d = flow([stale, cond('a', 'b', 'no'), cond('b', 'yes', 'no')], 'note');
+    expect(conditionGroupOf(d, 'b')).toEqual({ join: 'and', ids: ['a', 'b'] });
+    expect(addToGroup(d, 'b', 'or')).toMatchObject({ ok: false, reason: 'invalid_type' });
+  });
+
+  it('REQ-320: adding from any step of a group goes after its tail, and every step keeps the shared branch', () => {
+    const d0 = flow([cond('a', 'b', 'no'), cond('b', 'c', 'no'), cond('c', 'yes', 'no')]);
+    const added = addToGroup(d0, 'b', 'and');
+    if (!added.ok || added.id === undefined) throw new Error('not added');
+    const d = added.definition;
+    expect(node(d, 'c')?.on_true).toBe(added.id);
+    expect(node(d, added.id)).toMatchObject({ on_true: 'yes', on_false: 'no' });
+    for (const id of ['a', 'b', 'c', added.id]) expect(node(d, id)?.on_false).toBe('no');
+    expect(conditionGroupOf(d, 'a')).toEqual({ join: 'and', ids: ['a', 'b', 'c', added.id] });
+  });
+
+  it('REQ-320: editing one branch of a step breaks the group into single conditions, without a word', () => {
+    const d0 = flow([cond('a', 'b', 'no'), cond('b', 'c', 'no'), cond('c', 'yes', 'no')]);
+    const edited = connect(d0, { from: 'b', port: 'on_false' }, 'yes');
+    if (!edited.ok) throw new Error(edited.message);
+    // `b` no longer shares the No, so neither of its links holds and nothing else reads as one.
+    for (const id of ['a', 'b', 'c'])
+      expect(conditionGroupOf(edited.definition, id)).toEqual({ join: null, ids: [id] });
   });
 
   it('REQ-320: adding an AND condition chains a new step on Yes that shares the No branch', () => {

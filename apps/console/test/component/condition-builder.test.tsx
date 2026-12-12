@@ -272,6 +272,30 @@ describe('condition builder', () => {
     ).toBeInTheDocument();
   });
 
+  it('REQ-320: adding an OR condition selects the new step, and one Undo takes the add back', async () => {
+    const { user, route, latest, canvas } = await openBuilder();
+    const form = await route();
+    await user.click(within(form).getByRole('button', { name: 'Add an OR condition' }));
+    expect(await screen.findByRole('heading', { name: 'Step condition' })).toBeInTheDocument();
+    const group = await screen.findByRole('region', { name: 'OR group' });
+    expect(group).toHaveTextContent('Yes only when any of route, condition hold.');
+    await latest((d) => {
+      expect(d.nodes.find((n) => n.id === 'route')?.on_false).toBe('condition');
+    });
+    await waitFor(() => {
+      expect(canvas.querySelector('[data-id="condition"]')).not.toBeNull();
+    });
+    // The definition before the add was checked at load, so Undo reads the cached check and
+    // sends nothing new; the canvas shows the step and its links are gone.
+    await user.click(screen.getByRole('button', { name: /^Undo/ }));
+    await waitFor(() => {
+      expect(canvas.querySelector('[data-id="condition"]')).toBeNull();
+    });
+    expect(
+      within(canvas).getByRole('button', { name: /^Add a step: route to notify_support, No\b/ }),
+    ).toBeInTheDocument();
+  });
+
   it('REQ-518: a branch name typed in one go is one undo step, and undo takes it off the canvas', async () => {
     const { user, route, canvas } = await openBuilder();
     const form = await route();
