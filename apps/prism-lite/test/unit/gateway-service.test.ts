@@ -507,7 +507,38 @@ describe('gateway: exact-match cache (REQ-280)', () => {
     expect(up.calls).toHaveLength(1);
   });
 
-  it('REQ-422: a non-relay key keeps a finished plain-text answer without response_format', async () => {
+  it.each(['42', 'null', '"text"'])(
+    'REQ-422: a relay key answer that parses to a scalar (%s) is not stored',
+    async (content) => {
+      const up = scriptedUpstream([ok(content)]);
+      const cache = fakeCache();
+      const { gateway } = cached(up, cache);
+      const first = await gateway.chat(request({ cacheAllowed: true }));
+      expect(first.status).toBe(200);
+      expect(cache.puts).toHaveLength(0);
+    },
+  );
+
+  it('REQ-422: a relay key answer that is a JSON array is stored', async () => {
+    const up = scriptedUpstream([ok('[1,2]'), ok('[1,2]')]);
+    const cache = fakeCache();
+    const { gateway } = cached(up, cache);
+    await gateway.chat(request({ cacheAllowed: true }));
+    const second = await gateway.chat(request({ cacheAllowed: true }));
+    expect(second.headers['x-prism-cache']).toBe('hit');
+    expect(up.calls).toHaveLength(1);
+  });
+
+  it('REQ-422: a non-relay key answer cut at length is not stored', async () => {
+    const up = scriptedUpstream([finishedWith('plain words', 'length')]);
+    const cache = fakeCache();
+    const { gateway } = cached(up, cache, TTL, fakeMeter(), nonRelayKeys());
+    const first = await gateway.chat(request({ cacheAllowed: true }));
+    expect(first.status).toBe(200);
+    expect(cache.puts).toHaveLength(0);
+  });
+
+  it('REQ-422: a non-relay key keeps a finished plain-text answer without response_format',async () => {
     const up = scriptedUpstream([ok('plain words'), ok('plain words')]);
     const cache = fakeCache();
     const { gateway } = cached(up, cache, TTL, fakeMeter(), nonRelayKeys());

@@ -262,7 +262,7 @@ function answerOf(body: unknown): string | null {
 /**
  * Whether an answer may be kept by an exact-match cache write, on a route or a built-in alias
  * (REQ-422, D-1892, D-2961): it finished on its own (`stop`, not cut at `length` or filtered),
- * and its content parses as JSON when the call sent a `response_format` or came from a Relay run
+ * and its content parses as a JSON object or array when the call sent a `response_format` or came from a Relay run
  * key, whose ai steps always answer a JSON object with the schema in the prompt. The schema
  * itself isn't checked; the worker's repair handles that.
  */

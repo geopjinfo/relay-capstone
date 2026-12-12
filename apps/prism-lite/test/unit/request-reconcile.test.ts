@@ -93,6 +93,7 @@ describe('request log reconciliation fields (REQ-529)', () => {
 
   it('REQ-529: a cacheable call logs a miss, then a hit with no attempts and no charge', async () => {
     const { gateway, log } = setup(
+      // A relay key keeps only a finished JSON answer (REQ-422, D-2961).
       scriptedUpstream([ok(JSON.stringify({ a: 1 }))]),
       fakeMeter(),
       fakeCache(),
