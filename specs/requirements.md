@@ -5611,6 +5611,8 @@ Decisions D-2621 onward. Follows the 2026-12-11 backend reuse audit (api, worker
 - The wiring-modules test parses each module's imports rather than matching text, so a comment that mentions `import type` doesn't hide a value import after it, and it scans `apps/api/src/wiring/` recursively, so a nested module that imports the composition root (`../../wiring.js`) fails it too (D-2916, #1294).
 - A unit test fails when the Slack reply cap is anything but `CONNECTION_CHECK_MAX_BYTES` (D-2916, #1294).
 
+- The third slice moves the background jobs (limits sweeper, usage rollup, retention job, trial sweep) to `wiring/jobs.ts`, and the unit-of-work hooks, the cancel metrics dependency and the Stripe timeout that `wiring.ts` and the jobs both use to `wiring/unit-of-work.ts`; `wiring.ts` re-exports the job builders, so `main.ts` imports them as before (D-2917).
+
 ## v3 console contracts (T2, T3, T5)
 Request and response schemas in `packages/contract` that the v3 console screens are built against before the api routes exist (D-2090). Each entry lists the contract part; the routes land once requests are routed to a tenant.
 
