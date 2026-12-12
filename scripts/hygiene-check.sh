@@ -55,7 +55,7 @@ code_md_ok='(^|/)(README|CHANGELOG|LICENSE|CONTRIBUTING)\.md$'
 blocked_root='^(docs/)?(research|drafts?|review-notes|reviews|notes|plan|prompts|case-studies)/|(^|/)prompts/|^\.github/(prompts|instructions)/'
 
 # Process traces. Product AI terms (AiProvider, ai node, OpenAI-compatible) aren't matched.
-trace='(co-authored-by:|assisted-by:|session_[A-Za-z0-9]{12,}|\bsub-?agents?\b|multi-agent review|\b(ai|coding) assistant\b|/mnt/project-files|docs-review/|\bas an ai\b)'
+trace='(co-authored-by:|assisted-by:|session_[A-Za-z0-9]{12,}|\bsub-?agents?\b|multi-agent review|\b(ai|coding) assistant\b|/mnt/project-files|docs-review/|\bas an ai( language)? (model|assistant)\b|^as an ai,)'
 
 # Names of specific local tools live in an untracked file, so the repo doesn't list them.
 # One rule per line: `path <ERE>` (case-sensitive) or `text <ERE>` (case-insensitive);
@@ -74,7 +74,8 @@ elif [[ "$mode" == all ]]; then
 fi
 local_text_re=$(IFS='|'; echo "${local_text[*]}")
 
-secret='(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[bp]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+# A letter or digit before sk- is a word like Zendesk-Webhook-..., not a key.
+secret='((^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[bp]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
 
 conflict='^(<<<<<<<|>>>>>>>)( |$)|^=======$'
 
@@ -165,7 +166,25 @@ scan texty -l -E -- . files
 scan secret_hit -n -E -- "$secret"
 scan conflict_hit -n -E -- "$conflict"
 scan trace_hit -n -E -i -- "$trace"
-if [[ -n "$local_text_re" ]]; then scan local_hit -n -E -i -- "$local_text_re"; fi
+# Local text rules see only the lines being added, so old product lines don't block a commit;
+# --all has nothing being added and skips them. The whole-file scan only picks which files to diff.
+if [[ -n "$local_text_re" && "$mode" != all ]]; then
+  declare -A local_any=()
+  scan local_any -l -E -i -- "$local_text_re" files
+  added=$(mktemp); added_nums=$(mktemp)
+  trap 'rm -f "$tmp" "$added" "$added_nums"' EXIT
+  for f in "${!local_any[@]}"; do
+    case "$mode" in
+      staged) g diff --cached -U0 --no-color --no-ext-diff -- ":(literal)$f" ;;
+      commit) g diff-tree -p -U0 --no-color --no-ext-diff --root "$rev" -- ":(literal)$f" ;;
+    esac | awk -v nums="$added_nums" '
+      /^@@/ { split($3, h, ","); n = substr(h[1], 2) + 0; hunk = 1; next }
+      hunk && /^\+/ { print substr($0, 2); print n > nums; n++ }' > "$added"
+    if hit=$(grep -Ein -m1 "$local_text_re" "$added"); then
+      local_hit[$f]="$(sed -n "${hit%%:*}p" "$added_nums"):${hit#*:}"
+    fi
+  done
+fi
 # --commit skips the header: it is checked on the final tree by --all, and
 # commits made before the rule existed would otherwise fail.
 if [[ "$mode" != commit ]]; then scan header_hit -n -E -- "$doc_header"; fi

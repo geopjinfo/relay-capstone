@@ -93,6 +93,40 @@ describe('hygiene-check.sh generic rules', () => {
     expect(r.out).toContain('process trace in: apps/api/src/b.ts');
   });
 
+  it('REQ-021: passes product prose that says "as an AI step" but blocks the stock phrase', () => {
+    // Joined at runtime so this file doesn't carry the phrase it tests.
+    const phrase = ['As an', 'AI language model'].join(' ');
+    stage('apps/api/src/c.ts', '// the walk counts it as an AI step\n');
+    expect(hygiene().status).toBe(0);
+    stage('apps/api/src/d.ts', `// ${phrase}, I can't\n`);
+    const r = hygiene();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('process trace in: apps/api/src/d.ts');
+    expect(r.out).not.toContain('apps/api/src/c.ts');
+  });
+
+  // Built at runtime so this file holds no key-shaped string.
+  const SK = ['sk', 'proj', 'a1B2'.repeat(6)].join('-');
+  it.each([`${SK}\n`, `OPENAI_API_KEY=${SK}\n`, `const key = '${SK}';\n`])(
+    'REQ-021: reports a real-shaped sk- key (%#)',
+    (content) => {
+      stage('apps/api/src/key.ts', content);
+      const r = hygiene();
+      expect(r.status).toBe(1);
+      expect(r.out).toContain('possible secret in: apps/api/src/key.ts');
+    },
+  );
+
+  it('REQ-021: passes a header name with sk- inside a word', () => {
+    stage(
+      'apps/api/src/zendesk.ts',
+      "const h = ['X-Zendesk-Webhook-Signature', 'X-Zendesk-Webhook-Signature-Timestamp'];\n",
+    );
+    const r = hygiene();
+    expect(r.out).toContain('hygiene check passed');
+    expect(r.status).toBe(0);
+  });
+
   it.each([
     ['<'.repeat(7) + ' HEAD', 2],
     ['='.repeat(7), 3],
@@ -117,6 +151,57 @@ describe('hygiene-check.sh generic rules', () => {
   });
 });
 
+// Git Bash on Windows never finishes a here-string past its 64 KiB pipe buffer.
+describe('hygiene-check.sh large files', () => {
+  const big = (tail: string): string =>
+    `${'export const filler = 1;\n'.repeat(Math.ceil((72 * 1024) / 24))}${tail}`;
+  const run = (): { status: number | null; out: string; error: Error | undefined } => {
+    const r = spawnSync('bash', ['scripts/hygiene-check.sh'], {
+      cwd: repo,
+      encoding: 'utf8',
+      timeout: 20_000,
+      env: { ...process.env, RELAY_HYGIENE_LOCAL: join(repo, 'no-rules') },
+    });
+    return { status: r.status, out: r.stdout + r.stderr, error: r.error };
+  };
+
+  it('REQ-021: passes a clean staged file over 70 KiB without hanging', () => {
+    stage('apps/console/src/big.tsx', big(''));
+    const r = run();
+    expect(r.error).toBeUndefined();
+    expect(r.out).toContain('hygiene check passed');
+    expect(r.status).toBe(0);
+  });
+
+  it('REQ-021: reports a secret-shaped string past the 64 KiB mark', () => {
+    stage('apps/console/src/big.tsx', big(`const k = '${['AKIA', 'A'.repeat(16)].join('')}';\n`));
+    const r = run();
+    expect(r.error).toBeUndefined();
+    expect(r.out).toContain('possible secret in: apps/console/src/big.tsx');
+    expect(r.status).toBe(1);
+  });
+
+  it('REQ-021: still scans a file large enough that git show is cut off by the binary probe', () => {
+    const filler = 'export const filler = 1;\n'.repeat(Math.ceil((300 * 1024) / 24));
+    stage('apps/console/src/big.tsx', `${filler}// ${SESSION}\n`);
+    const r = run();
+    expect(r.error).toBeUndefined();
+    expect(r.out).toContain('process trace in: apps/console/src/big.tsx');
+    expect(r.status).toBe(1);
+  });
+
+  it('REQ-021: reports a conflict marker past the 64 KiB mark with its line', () => {
+    const content = big(`${'='.repeat(7)}\n`);
+    stage('apps/console/src/big.tsx', content);
+    const r = run();
+    expect(r.error).toBeUndefined();
+    expect(r.out).toContain(
+      `conflict marker in: apps/console/src/big.tsx (line ${String(content.split('\n').length - 1)})`,
+    );
+    expect(r.status).toBe(1);
+  });
+});
+
 describe('hygiene-check.sh local rules', () => {
   it('applies path and text rules from the local file', () => {
     stage('apps/api/acme.toml');
@@ -131,6 +216,55 @@ describe('hygiene-check.sh local rules', () => {
     writeFileSync(join(repo, 'scripts/commit-msg-check.sh'), '# acmebot\n');
     git('add', 'scripts/commit-msg-check.sh');
     expect(hygiene({ RELAY_HYGIENE_LOCAL: rules }).status).toBe(1);
+  });
+
+  // George's choice in D-2950: local text rules guard the lines a commit adds.
+  const commitFile = (path: string, content: string): void => {
+    stage(path, content);
+    git('commit', '-q', '-m', `Add ${path}`);
+  };
+  const runMode = (...args: string[]): { status: number | null; out: string } => {
+    const r = spawnSync('bash', ['scripts/hygiene-check.sh', ...args], {
+      cwd: repo,
+      encoding: 'utf8',
+      env: { ...process.env, RELAY_HYGIENE_LOCAL: rules },
+    });
+    return { status: r.status, out: r.stdout + r.stderr };
+  };
+
+  it('REQ-021: blocks a text rule match on a line added to an existing file, with its line', () => {
+    commitFile('apps/api/src/c.ts', 'one\ntwo\n');
+    stage('apps/api/src/c.ts', 'one\n// written with acmebot\ntwo\n');
+    const r = hygiene({ RELAY_HYGIENE_LOCAL: rules });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('local rule match in: apps/api/src/c.ts (2:// written with acmebot)');
+  });
+
+  it('REQ-021: passes an old unchanged line with a text rule match when other lines change', () => {
+    commitFile('apps/api/src/c.ts', '// written with acmebot\none\n');
+    stage('apps/api/src/c.ts', '// written with acmebot\none\ntwo\n');
+    const r = hygiene({ RELAY_HYGIENE_LOCAL: rules });
+    expect(r.out).toContain('hygiene check passed');
+    expect(r.status).toBe(0);
+  });
+
+  it('REQ-021: --commit applies text rules to the lines that commit adds only', () => {
+    commitFile('apps/api/src/c.ts', '// written with acmebot\none\n');
+    commitFile('apps/api/src/c.ts', '// written with acmebot\none\ntwo\n');
+    expect(runMode('--commit', 'HEAD').status).toBe(0);
+    commitFile('apps/api/src/c.ts', '// written with acmebot\none\ntwo\nacmebot again\n');
+    const r = runMode('--commit', 'HEAD');
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('local rule match in: apps/api/src/c.ts (4:acmebot again)');
+  });
+
+  it('REQ-021: --all skips text rules but keeps local path rules', () => {
+    commitFile('apps/api/src/c.ts', '// written with acmebot\n');
+    expect(runMode('--all').status).toBe(0);
+    commitFile('apps/api/acme.toml', 'x\n');
+    const r = runMode('--all');
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('blocked path: apps/api/acme.toml (local rule)');
   });
 
   it('passes the same files when no local file is installed', () => {
@@ -148,7 +282,7 @@ describe('hygiene-check.sh local rules', () => {
 });
 
 describe('hygiene-check.sh --all', () => {
-  it('REQ-702: reports a secret near the end of a large file among many small ones', () => {
+  it('REQ-021: reports a secret near the end of a large file among many small ones', () => {
     for (let i = 0; i < 300; i++) {
       stage(`apps/api/src/f${String(i)}.ts`, `export const n = ${String(i)};\n`);
     }
@@ -162,7 +296,7 @@ describe('hygiene-check.sh --all', () => {
     expect(r.out).not.toContain('possible secret in: apps/api/src/f1.ts');
   });
 
-  it('REQ-702: reports a doc whose header is on line 6', () => {
+  it('REQ-021: reports a doc whose header is on line 6', () => {
     stage('apps/api/README.md', 'a\nb\nc\nd\ne\n<!-- doc: vetted 2026-11-28 -->\n');
     stage('apps/api/src/README.md', HEADER);
     git('commit', '-q', '--no-verify', '-m', 'Add docs');
@@ -172,7 +306,7 @@ describe('hygiene-check.sh --all', () => {
     expect(r.out).not.toContain('header: apps/api/src/README.md');
   });
 
-  it('REQ-702: reports the first conflict marker line and a trace with its text', () => {
+  it('REQ-021: reports the first conflict marker line and a trace with its text', () => {
     stage('apps/api/src/m.ts', `a\n${'='.repeat(7)}\nb\n${'='.repeat(7)}\n`);
     stage('apps/api/src/t.ts', `x\n// ${SESSION}\n`);
     git('commit', '-q', '--no-verify', '-m', 'Add files');
