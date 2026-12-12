@@ -557,7 +557,7 @@ packages/db/test/integration/repositories/job-repository.int.test.ts > job repos
 packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-104: SKIP LOCKED hands concurrent claimers different jobs
 packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-643: counts due and leased jobs, including expired leases, and excludes other jobs
 packages/db/test/integration/repositories/run-list.int.test.ts > run list > D-170: runs in the same millisecond page apart by microsecond, none skipped
-packages/db/test/integration/repositories/run-list.int.test.ts > run list > D-171: with seq and bitmap scans off, the unfiltered page reads runs_created_id_idx with no sort and a filtered page 2 the workflow index
+packages/db/test/integration/repositories/run-list.int.test.ts > run list > D-171, REQ-077: with seq and bitmap scans off, the unfiltered page reads runs_created_id_idx with no sort and a filtered page 2 reads only its workflow through a workflow-led index
 packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-044: the workflowId filter returns only that workflow, rows carry summary fields only
 packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-077: a limit outside 1 to 200 or a malformed key is invalid_argument, not a SQL error
 packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-077: a page that ends exactly on the last run says there is no next page

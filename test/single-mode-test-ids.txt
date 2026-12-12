@@ -974,7 +974,7 @@ apps/api/test/integration/routes/signed-hooks.int.test.ts > signed webhooks with
 apps/api/test/integration/routes/slack-interactions.int.test.ts > /integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on) > REQ-461: Reject needs a reason from the box, which becomes the decision comment
 apps/api/test/integration/routes/slack-interactions.int.test.ts > /integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on) > REQ-461: a body that is not a Slack payload is a 400 once signed
 apps/api/test/integration/routes/slack-interactions.int.test.ts > /integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on) > REQ-461: a gate with a form sends the approver to the console, and nothing is decided
-apps/api/test/integration/routes/slack-interactions.int.test.ts > /integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on) > REQ-461: a linked approver approves from Slack as themselves, and the message shows it
+apps/api/test/integration/routes/slack-interactions.int.test.ts > /integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on) > REQ-461: a linked approver approves from Slack as themselves, and the message shows it; the audit row carries the request id
 apps/api/test/integration/routes/slack-interactions.int.test.ts > /integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on) > REQ-461: a linked person who left the workspace is refused
 apps/api/test/integration/routes/slack-interactions.int.test.ts > /integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on) > REQ-461: a linked viewer is refused privately and the approval stays pending
 apps/api/test/integration/routes/slack-interactions.int.test.ts > /integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on) > REQ-461: a press on an approval decided in the console replaces the message with where it ended
@@ -7047,7 +7047,7 @@ packages/db/test/integration/repositories/run-list-filters.int.test.ts > run lis
 packages/db/test/integration/repositories/run-list-filters.int.test.ts > run list filters > REQ-225: status, trigger, error code and time range each narrow the list, and they combine with AND
 packages/db/test/integration/repositories/run-list-filters.int.test.ts > run list filters > REQ-225: with seq and bitmap scans off, the SQL listPage builds reads the index for each filter
 packages/db/test/integration/repositories/run-list.int.test.ts > run list > D-170: runs in the same millisecond page apart by microsecond, none skipped
-packages/db/test/integration/repositories/run-list.int.test.ts > run list > D-171: with seq and bitmap scans off, the unfiltered page reads runs_created_id_idx with no sort and a filtered page 2 the workflow index
+packages/db/test/integration/repositories/run-list.int.test.ts > run list > D-171, REQ-077: with seq and bitmap scans off, the unfiltered page reads runs_created_id_idx with no sort and a filtered page 2 reads only its workflow through a workflow-led index
 packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-044: the workflowId filter returns only that workflow, rows carry summary fields only
 packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-077: a limit outside 1 to 200 or a malformed key is invalid_argument, not a SQL error
 packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-077: a page that ends exactly on the last run says there is no next page
