@@ -129,6 +129,7 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 - Webhook secrets and model keys never appear in traces, logs, console views or error bodies.
 - A test logs each seed definition at debug, nested at least two levels deep (for example `{run: {definition}}`), and the output contains none of the seed secrets (SAD §11 redact paths).
 - The api and the worker redact the same log paths, http node headers and a visitor's model key included; a test fails when the two lists differ (D-2620).
+- `scripts/hygiene-check.sh` scans the whole of every staged or committed text file, however large: a clean file over 70 KiB passes in seconds, and a secret, conflict marker or process trace past the 64 KiB mark (or at the end of a ~300 KB file) is still reported, and `--all` passes on the tree. A real-shaped `sk-` key is reported, while `sk-` right after a letter or digit (`X-Zendesk-Webhook-Signature`) is not (D-2950). Text rules from the untracked local rules file apply only to the lines a commit adds (staged lines, or the lines of the `--commit` commit) and are skipped by `--all`: a newly added matching line is reported with its line number, and an old unchanged matching line in the same file passes. Generic checks still scan whole files.
 
 ## Visibility and verification
 
