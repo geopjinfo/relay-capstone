@@ -59,7 +59,7 @@ export function createTeamsActivityController(
             });
       }
       if (read.event.kind === 'press') {
-        const card = await presses.press(read.event, log);
+        const card = await presses.press(read.event, log, source);
         return {
           status: SUCCESS_STATUS.teamsActivity,
           body: { statusCode: 200, type: 'application/vnd.microsoft.card.adaptive', value: card },

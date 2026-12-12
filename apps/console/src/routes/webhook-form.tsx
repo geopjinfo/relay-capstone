@@ -69,9 +69,13 @@ export function WebhookForm({
   const email = chosenKind === 'email';
   // Only a create picks a conversation; the bot kind is offered once the api lists where it is.
   const conversations = useTeamsConversations(webhook === undefined);
-  // Kept once loaded, so a failed refetch can't swap the picker back to a free URL mid-form.
-  const botOffered = webhook === undefined && conversations.data !== undefined;
-  const picking = botOffered && chosenKind === 'teams_bot';
+  // Kept once loaded, so a failed refetch can't swap the picker back to a free URL mid-form; a
+  // 404 (Teams approvals turned off since) replaces it with null and stops offering the kind.
+  const listed = webhook === undefined ? conversations.data : undefined;
+  const botOffered = listed !== undefined && listed !== null;
+  // A bot kind picked before the list went away falls back to a plain endpoint.
+  const kindShown = chosenKind === 'teams_bot' && !botOffered ? 'standard' : chosenKind;
+  const picking = botOffered && kindShown === 'teams_bot';
   // The api refuses ai.spend_anomaly, ai.spend_digest and ai.health_drift without the job that
   // sends them (REQ-598, REQ-599, REQ-376); an edit keeps one already set.
   const boot = useBootFlags();
@@ -95,7 +99,7 @@ export function WebhookForm({
     const url = fields.get('url');
     const description = fields.get('description');
     const workflow = fields.get('workflow');
-    const kind = webhook?.kind ?? chosenKind;
+    const kind = webhook?.kind ?? kindShown;
     const event_types = fields
       .getAll('events')
       .filter((value): value is WebhookEventType => WebhookEventType.safeParse(value).success);
@@ -144,7 +148,7 @@ export function WebhookForm({
           <select
             className={SETTINGS_INPUT}
             name="kind"
-            value={chosenKind}
+            value={kindShown}
             onChange={(e) => {
               const next = e.currentTarget.value;
               if (isKind(next)) setChosenKind(next);
@@ -167,17 +171,17 @@ export function WebhookForm({
               className={SETTINGS_INPUT}
               name="url"
               defaultValue=""
-              aria-describedby={conversations.data.length === 0 ? hintId : undefined}
+              aria-describedby={listed.length === 0 ? hintId : undefined}
             >
               <option value="">Choose a conversation</option>
-              {conversations.data.map((c) => (
+              {listed.map((c) => (
                 <option key={c.conversation_id} value={c.bot_url}>
                   {c.name} ({CONVERSATION_TYPES[c.conversation_type]})
                 </option>
               ))}
             </select>
           </label>
-          {conversations.data.length === 0 && (
+          {listed.length === 0 && (
             <p id={hintId} className="m-0 text-sm">
               The Relay bot isn’t in any Teams conversation yet. Add its app to a team or chat in
               Teams, then come back.

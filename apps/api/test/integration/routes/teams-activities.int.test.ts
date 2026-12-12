@@ -1,7 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ErrorBody, TeamsConversationList, teamsBotUrl, WebhookWithSecret } from '@relay/contract';
+import {
+  createApiKeyRepository,
+  createSessionRepository,
+  DEFAULT_ORG_ID,
+  DEFAULT_SCOPE,
+  DEFAULT_WORKSPACE_ID,
+} from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { BOT_FRAMEWORK_METADATA_URL } from '../../../src/lib/bot-framework-token.js';
+import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 // REQ-462 part one, D-1355: the Teams bot's messaging endpoint takes only Bot Framework tokens
@@ -58,6 +68,33 @@ async function post(body: unknown, auth: string | null) {
     },
     payload: JSON.stringify(body),
   });
+}
+
+/** A signed-in person with this workspace role, as the cookie and CSRF headers a console sends. */
+async function signedIn(role: 'admin' | 'viewer'): Promise<Record<string, string>> {
+  const id = `usr_${randomUUID()}`;
+  await h.db
+    .insertInto('users')
+    .values({ id, email: `${id}@example.com` })
+    .execute();
+  await h.db
+    .insertInto('org_memberships')
+    .values({ user_id: id, org_id: DEFAULT_ORG_ID, role: 'member' })
+    .execute();
+  await h.db
+    .insertInto('workspace_memberships')
+    .values({ workspace_id: DEFAULT_WORKSPACE_ID, user_id: id, role })
+    .execute();
+  const minted = mintSessionToken();
+  await createSessionRepository(h.db).create({
+    id: `ses_${randomUUID()}`,
+    tokenSha256: minted.tokenSha256,
+    userId: id,
+    method: 'local',
+    expiresAt: new Date(Date.now() + 60_000),
+    userAgent: null,
+  });
+  return { cookie: sessionCookie(minted.token, 60).split(';')[0] ?? '', 'x-relay-csrf': '1' };
 }
 
 const conversations = () =>
@@ -369,5 +406,29 @@ describe('/integrations/teams/messages (production, RELAY_TEAMS_APPROVALS on)', 
     expect(made.statusCode, made.body).toBe(201);
     const { id } = WebhookWithSecret.parse(JSON.parse(made.body));
     await h.app.inject({ method: 'DELETE', url: `/webhooks/${id}`, headers: AUTH });
+  });
+
+  it('REQ-462: GET /teams/conversations refuses a viewer session and an API key, whatever its scopes', async () => {
+    const list = (headers: Record<string, string>) =>
+      h.app.inject({ method: 'GET', url: '/teams/conversations', headers });
+    // An admin session is let in, so the refusals below are the role and the key, not the session.
+    expect((await list(await signedIn('admin'))).statusCode).toBe(200);
+    const viewer = await list(await signedIn('viewer'));
+    expect(viewer.statusCode, viewer.body).toBe(403);
+    expect(errorOf(viewer.body).code).toBe('forbidden');
+    const k = mintApiKey('test');
+    await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+      id: 'key_teams_conversations',
+      name: 'teams conversations',
+      prefix: k.prefix,
+      secretSha256: k.secretSha256,
+      // webhooks:manage is never a key scope, so the key holds other broad ones instead.
+      scopes: ['runs:read', 'workflows:write', 'settings:manage'],
+      createdByUserId: null,
+      expiresAt: null,
+    });
+    const keyed = await list({ authorization: `Bearer ${k.key}` });
+    expect(keyed.statusCode, keyed.body).toBe(403);
+    expect(errorOf(keyed.body).code).toBe('forbidden');
   });
 });

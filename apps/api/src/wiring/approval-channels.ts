@@ -19,6 +19,7 @@ import { teamsBotUrl, type WorkspaceRole } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { Wiring } from '../wiring.js';
 import type { Logger } from '../observability/logger.js';
+import type { AuthTrail } from '../lib/audit-source.js';
 import type { AccessResolver } from '../lib/permissions.js';
 import { createBotFrameworkVerifier } from '../lib/bot-framework-token.js';
 import { shutdownSignal } from '../shutdown-signal.js';
@@ -169,7 +170,7 @@ export function teamsRoutesFor(
           ? {
               press: inWorkspaceOf(
                 ([p]) => lookup.workspaceOfRun(p.runId),
-                (p: TeamsPress, log: Logger) => presses.press(p, log),
+                (p: TeamsPress, log: Logger, trail: AuthTrail) => presses.press(p, log, trail),
               ),
             }
           : presses,
