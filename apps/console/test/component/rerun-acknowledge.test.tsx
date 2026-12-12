@@ -204,7 +204,7 @@ describe('re-run preview badges (REQ-482)', () => {
     );
   });
 
-  it('REQ-482: a started re-run is a boxed notice that says the page still shows the original run', async () => {
+  it('REQ-482, REQ-303: a started re-run is a tinted callout that says the page still shows the original run', async () => {
     const user = userEvent.setup();
     open({ ...withSends, acknowledgement_required: false });
     await openRun('run_done');
@@ -217,7 +217,16 @@ describe('re-run preview badges (REQ-482)', () => {
     expect(notice).toHaveTextContent(
       'Re-run started as a new run. This page still shows the original run.',
     );
-    expect(notice).toHaveClass('border-success-solid');
+    // The REQ-303 callout (D-2162): hairline on three edges, the tone only on the leading rule.
+    expect(notice).toHaveClass(
+      'border',
+      'border-border',
+      'border-l-2',
+      'border-l-success-solid',
+      'bg-success-subtle',
+    );
+    expect(notice?.className).not.toMatch(/(^|\s)border-success-solid(\s|$)/);
+    expect(notice?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(notice).toHaveFocus();
   });
 
