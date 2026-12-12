@@ -299,6 +299,42 @@ describe('gateway keys API (REQ-423 part two)', () => {
     );
     expect(audit.rowCount).toBe(2);
   });
+
+  it('REQ-423: a retried revoke of a key the gateway already revoked writes the missing row once, in its workspace', async () => {
+    // The first revoke landed at the gateway but its row was lost, so the retry finds no row.
+    const retryId = `ext_${randomUUID()}`;
+    const revokedAt = '2026-12-08T11:00:00.000Z';
+    const revoked = { ...view(revokedAt), id: retryId };
+    gw.reply = (req, res) => {
+      if (req.method === 'GET') json(res, 200, { keys: [revoked] });
+      else json(res, 200, revoked);
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: `/ai/gateway-keys/${retryId}/revoke`,
+        headers: admin,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(GatewayKey.parse(res.json()).revoked_at).toBe(revokedAt);
+    }
+    const audit = await h.tdb.pool.query<{
+      actor_type: string;
+      summary: unknown;
+      workspace_id: string;
+    }>(
+      `SELECT actor_type, summary, workspace_id FROM audit_events
+        WHERE action = 'ai_gateway_key_revoked' AND target_id = $1`,
+      [retryId],
+    );
+    expect(audit.rows).toEqual([
+      {
+        actor_type: 'user',
+        summary: { label: 'Support bot', revoked_at: revokedAt, recorded_on_retry: true },
+        workspace_id: DEFAULT_WORKSPACE_ID,
+      },
+    ]);
+  });
 });
 
 describe('gateway keys API with the flag off (REQ-423 part two)', () => {
