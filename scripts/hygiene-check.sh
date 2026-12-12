@@ -55,7 +55,7 @@ code_md_ok='(^|/)(README|CHANGELOG|LICENSE|CONTRIBUTING)\.md$'
 blocked_root='^(docs/)?(research|drafts?|review-notes|reviews|notes|plan|prompts|case-studies)/|(^|/)prompts/|^\.github/(prompts|instructions)/'
 
 # Process traces. Product AI terms (AiProvider, ai node, OpenAI-compatible) aren't matched.
-trace='(co-authored-by:|assisted-by:|session_[A-Za-z0-9]{12,}|\bsub-?agents?\b|multi-agent review|\b(ai|coding) assistant\b|/mnt/project-files|docs-review/|\bas an ai( language)? (model|assistant)\b|^as an ai,)'
+trace='(co-authored-by:|assisted-by:|session_[A-Za-z0-9]{12,}|\bsub-?agents?\b|multi-agent review|\b(ai|coding) assistant\b|/mnt/project-files|docs-review/|\bas an ai( language)? (model|assistant)\b|(^|[^a-z0-9])as an ai,)'
 
 # Names of specific local tools live in an untracked file, so the repo doesn't list them.
 # One rule per line: `path <ERE>` (case-sensitive) or `text <ERE>` (case-insensitive);

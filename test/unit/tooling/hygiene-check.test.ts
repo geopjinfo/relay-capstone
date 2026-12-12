@@ -93,6 +93,9 @@ describe('hygiene-check.sh generic rules', () => {
     expect(r.out).toContain('process trace in: apps/api/src/b.ts');
   });
 
+  // Built at runtime so this file holds no key-shaped string.
+  const SK = ['sk', 'proj', 'a1B2'.repeat(6)].join('-');
+
   it('REQ-021: passes product prose that says "as an AI step" but blocks the stock phrase', () => {
     // Joined at runtime so this file doesn't carry the phrase it tests.
     const phrase = ['As an', 'AI language model'].join(' ');
@@ -105,8 +108,28 @@ describe('hygiene-check.sh generic rules', () => {
     expect(r.out).not.toContain('apps/api/src/c.ts');
   });
 
-  // Built at runtime so this file holds no key-shaped string.
-  const SK = ['sk', 'proj', 'a1B2'.repeat(6)].join('-');
+  it('REQ-021: blocks the comma form of the disclaimer inside a comment', () => {
+    stage('apps/api/src/e.ts', `// ${['As an', 'AI,'].join(' ')} I can't verify this\n`);
+    const r = hygiene();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('process trace in: apps/api/src/e.ts');
+  });
+
+  it('REQ-021: staged mode scans past the first batch of 200 files', () => {
+    for (let i = 0; i < 205; i++)
+      stage(`apps/api/src/many/f${String(i)}.ts`, `export const n${String(i)} = ${String(i)};\n`);
+    stage('apps/api/src/many/z-last.ts', `const k = '${SK}';\n`);
+    const r = hygiene();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('possible secret in: apps/api/src/many/z-last.ts');
+  });
+
+  it('REQ-021: an unreadable rev stops the check instead of passing', () => {
+    const r = hygiene({}, ['--commit', 'not-a-rev']);
+    expect(r.status).not.toBe(0);
+    expect(r.out).not.toContain('hygiene check passed');
+  });
+
   it.each([`${SK}\n`, `OPENAI_API_KEY=${SK}\n`, `const key = '${SK}';\n`])(
     'REQ-021: reports a real-shaped sk- key (%#)',
     (content) => {
@@ -151,7 +174,7 @@ describe('hygiene-check.sh generic rules', () => {
   });
 });
 
-// Git Bash on Windows never finishes a here-string past its 64 KiB pipe buffer.
+// Files past the 64 KiB pipe buffer were skipped before D-2950; these hold the scan to every byte.
 describe('hygiene-check.sh large files', () => {
   const big = (tail: string): string =>
     `${'export const filler = 1;\n'.repeat(Math.ceil((72 * 1024) / 24))}${tail}`;
@@ -302,7 +325,9 @@ describe('hygiene-check.sh --all', () => {
     git('commit', '-q', '--no-verify', '-m', 'Add docs');
     const r = hygiene({}, ['--all']);
     expect(r.status).toBe(1);
-    expect(r.out).toContain("doc without '<!-- doc: vetted YYYY-MM-DD -->' header: apps/api/README.md");
+    expect(r.out).toContain(
+      "doc without '<!-- doc: vetted YYYY-MM-DD -->' header: apps/api/README.md",
+    );
     expect(r.out).not.toContain('header: apps/api/src/README.md');
   });
 
