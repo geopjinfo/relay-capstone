@@ -435,7 +435,15 @@ export function createEvalRunService(deps: {
             return fail('not_found', `eval suite ${name} not found`);
           }
           // From the database clock; a paused schedule has no next occurrence until resumed.
-          const next = paused ? null : nextFireAfter(cron, timezone, await evalSchedules.now());
+          const upcoming = nextFireAfter(cron, timezone, await evalSchedules.now());
+          // Refused paused too: resuming it would only ever save a schedule that never fires.
+          if (upcoming === null) {
+            const message = `cron "${cron}" never fires in ${timezone}`;
+            return fail('invalid_eval_schedule', message, [
+              { code: 'invalid_eval_schedule', path: 'cron', message },
+            ]);
+          }
+          const next = paused ? null : upcoming;
           const saved = await evalSchedules.put(
             name,
             { cron, timezone, paused },

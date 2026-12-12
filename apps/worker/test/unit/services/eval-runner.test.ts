@@ -329,12 +329,14 @@ describe('eval runner', () => {
     expect(repo.calls).toEqual(['claim', 'fire']);
   });
 
-  it('REQ-500: a fire that fails is logged and reported as nothing taken', async () => {
+  it('REQ-500: a fire that fails throws, so the schedule loop backs off instead of polling flat', async () => {
     const repo = fakeRepo([]);
     repo.fireError = new Error('connection reset');
     const { p } = provider(() => reply('{}'));
     const schedules = { max: 10, activeLimit: 3, nextAfter: () => null };
-    expect(await createEvalRunner(deps(repo, p, { schedules })).fireSchedules()).toBe(0);
+    await expect(createEvalRunner(deps(repo, p, { schedules })).fireSchedules()).rejects.toThrow(
+      'connection reset',
+    );
   });
 
   it('REQ-500: failed fires do not count, so a pass of failing schedules waits for the next poll', async () => {

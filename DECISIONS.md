@@ -8863,3 +8863,15 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Context:** #665 said the Play timer restarted when a poll changed the step total, letting a tick slip by up to 700 ms. Since 8fb07091d, `usePlayTimer` keeps the tick in a ref and restarts only on a new position or play state, but no test changed the total during a wait.
 - **Decision:** add a run page test where a poll raises the total 500 ms into a wait and the next step still lands at 700 ms; no product change. The REQ-354 spec section and traceability row move next to REQ-353, the other G7e entries. The stale status line in replay and whether a step opened from the address moves the replay stay open in #665 as design calls.
 - **Why:** the code is already right; the test stops a later change from putting `total` back into the timer's restart.
+
+## D-2924 A never-firing eval schedule cron is refused in the api only (REQ-500, #639)
+- **Context:** #639. A five-field cron that parses but has no occurrence (`0 0 30 2 *`) saved unpaused with `next_fire_at: null`, so the schedule looked active and never ran. The engine's `checkCron` also serves REQ-233 workflow schedules, which behave the same today.
+- **Decision:** the eval service's `setSchedule` computes the next occurrence from the database clock for every save, paused or not, and answers 422 `invalid_eval_schedule` at `cron` when there is none. The engine's `checkCron` is unchanged. A pass of the worker's schedule loop that fails as a whole now throws, so the shared loop's backoff (up to 30 s) applies; per-schedule failures are still logged and retried next poll.
+- **Why:** the check sits where eval schedules are saved and touches no other caller. A paused save is refused too, because resuming it could only ever save a schedule that never fires.
+- **Trade-off:** workflow schedules (REQ-233) still accept a never-firing cron; whether `checkCron` should refuse it is left as a design call on #639. A schedule saved before this keeps its null `next_fire_at` until it is saved again or removed; nothing rewrites it. A whole failed pass now logs as the loop's warning (`eval schedule pass failed`) rather than an error.
+
+## D-2925 The eval schedule occurrence index stays non-concurrent (REQ-500, #639)
+- **Context:** #639 noted `CREATE UNIQUE INDEX eval_runs_schedule_occurrence` (migration `0098_eval_schedules.sql`, the issue said 0113) isn't `CONCURRENTLY`.
+- **Decision:** won't fix. 0098 has shipped and can't be edited, and node-pg-migrate runs every file in a transaction, where `CONCURRENTLY` is refused.
+- **Why:** `eval_runs` was new and small when 0098 ran, under `lock_timeout = 5s`. For a large table the RUNBOOK's "Indexes on a large table" pattern already applies: build the index by hand with `CONCURRENTLY` before the deploy, and the migration's `IF NOT EXISTS` then does nothing.
+- **Trade-off:** an install that runs 0098 against an unusually large `eval_runs` would hold a short write lock during the build; the runbook prebuild is the remedy.
