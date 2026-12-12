@@ -668,53 +668,31 @@ function extensionIdFromWorker(worker: Worker): string {
   return parsed.hostname;
 }
 
-function isStoppedWorkerError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.message.includes('Target page, context or browser has been closed') ||
-      error.message.includes('Target closed') ||
-      error.message.includes('Worker was closed') ||
-      error.message.includes('Execution context was destroyed') ||
-      error.message.includes('Service worker restarted'))
-  );
-}
-
-async function liveZoomWorker(context: BrowserContext): Promise<Worker | undefined> {
-  for (const worker of context.serviceWorkers()) {
-    try {
-      const id = extensionIdFromWorker(worker);
-      await worker.evaluate(() => true);
-      extensionId = id;
-      return worker;
-    } catch (error: unknown) {
-      if (!isStoppedWorkerError(error)) throw error;
-      // A stopped MV3 worker can remain in Playwright's list until Chromium reports it gone.
-    }
-  }
-  return undefined;
+function extensionWorker(context: BrowserContext): Worker | undefined {
+  return context.serviceWorkers().find((worker) => extensionIdFromWorker(worker) === extensionId);
 }
 
 async function zoomWorker(context: BrowserContext): Promise<Worker> {
-  const live = await liveZoomWorker(context);
-  if (live !== undefined) return live;
-
   if (extensionId === undefined) {
-    const worker = await context.waitForEvent('serviceworker', { timeout: 10_000 });
+    const worker =
+      context.serviceWorkers()[0] ??
+      (await context.waitForEvent('serviceworker', { timeout: 10_000 }));
     extensionId = extensionIdFromWorker(worker);
     return worker;
   }
 
+  // Wake the worker before any evaluate: Playwright parks evaluate on a stopped worker until it restarts.
   const page = await context.newPage();
   try {
     await page.goto(`chrome-extension://${extensionId}/ping.html`);
     await page.waitForFunction(() => document.documentElement.dataset.ping === 'ok');
-    await expect.poll(async () => (await liveZoomWorker(context)) !== undefined).toBe(true);
-    const worker = await liveZoomWorker(context);
-    if (worker === undefined) throw new Error('Zoom extension service worker did not wake');
-    return worker;
   } finally {
     await page.close();
   }
+  await expect.poll(() => extensionWorker(context) !== undefined).toBe(true);
+  const worker = extensionWorker(context);
+  if (worker === undefined) throw new Error('Zoom extension service worker did not wake');
+  return worker;
 }
 
 interface ZoomTabs {
