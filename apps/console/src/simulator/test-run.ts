@@ -1,4 +1,5 @@
 import type { SimulationEvent, WorkflowDefinition } from '@relay/contract';
+import { reachable } from '../builder/edits.js';
 import { describeEvent } from './simulation.js';
 
 /** What a card's pill says during a test run (REQ-517). Never the run page's status words. */
@@ -36,6 +37,8 @@ export interface TestVisit {
 export interface TestEnd {
   readonly status: Extract<SimulationEvent, { type: 'end' }>['status'];
   readonly node: string | null;
+  /** Steps the stopped step leads to: only these did "test up to here" keep from running. */
+  readonly ahead: ReadonlySet<string>;
 }
 
 export interface TestRun {
@@ -73,9 +76,18 @@ export function testRunOf(
   upto = events.length,
 ): TestRun {
   const shown = events.slice(0, upto);
-  const last = shown.find((e) => e.type === 'end');
+  const endEvent = shown.find((e) => e.type === 'end');
   const end: TestEnd | null =
-    last === undefined ? null : { status: last.status, node: last.node_id ?? null };
+    endEvent === undefined
+      ? null
+      : {
+          status: endEvent.status,
+          node: endEvent.node_id ?? null,
+          ahead:
+            endEvent.status === 'stopped' && endEvent.node_id !== undefined
+              ? reachable({ ...definition, entry: endEvent.node_id })
+              : new Set(),
+        };
   const ended = end !== null;
   const visits = new Map<string, TestVisit>();
   // The simulator resets `sent` per attempt; keep each attempt's latest count for the open visit.
@@ -150,4 +162,18 @@ export function testRunOf(
     );
   }
   return { ended, end, steps };
+}
+
+/** Each step's pill by node id; null when no test run is shown. */
+export function testStatesOf(run: TestRun | null): ReadonlyMap<string, TestState> | null {
+  return run === null ? null : new Map([...run.steps].map(([id, v]) => [id, v.state]));
+}
+
+/** Whether two playback steps show the same pills, so the canvas can keep its cards. */
+export function sameTestStates(
+  a: ReadonlyMap<string, TestState> | null,
+  b: ReadonlyMap<string, TestState> | null,
+): boolean {
+  if (a === null || b === null) return a === b;
+  return a.size === b.size && [...a].every(([id, state]) => b.get(id) === state);
 }

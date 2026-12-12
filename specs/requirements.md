@@ -3286,6 +3286,9 @@ Depends on REQ-335 and REQ-480. Decision D-1420.
 - The card's accessible name ends with ", test run: " and the pill's label. The run page's status chip, step number and "Not reached" stay off a test run's cards; the card's `data-status` is unchanged.
 - With one step selected, the inspector shows a "This test run" card: the pill and chip, the step's result lines for its latest visit, how many requests a real run would make there and that the simulation made none, and, for a side-effect step, its REQ-480 badge with what a retry in a real run would do. A step not reached says why.
 - All of it says "would"; nothing claims that a request was sent or that a step succeeded. The run detail page is unchanged (REQ-354 covers its playback).
+- After "test up to here", a step the stopped step leads to says the test stopped after that step, by its plain name (REQ-313) when it has one. A step it doesn't lead to, such as one on a branch the path left earlier, says the draft's path would not reach it (D-2941).
+- A step that used its pinned output says a real run would run it instead; a step past the simulator's limit says a longer run might still reach it.
+- Playback steps that change no step's pill keep the canvas's cards as they are; only a changed pill rebuilds them.
 
 ### REQ-336 Sample capture sessions, api part (v2 Should, G7c)
 Depends on REQ-334, REQ-260 and REQ-269. Decision D-1620.

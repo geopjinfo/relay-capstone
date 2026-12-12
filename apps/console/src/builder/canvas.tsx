@@ -30,8 +30,8 @@ import { settleAfter, STILL, linkKey } from './canvas-motion.js';
 import { MOTION } from '../motion/tokens.js';
 import { CategoryContext, categoryLabel, type CategoryLookup } from './categories.js';
 import { IdempotencyContext, idempotencyLabel, type StepBadges } from './idempotency-badge.js';
-import { TEST_STATE_LABELS, type TestRun } from '../simulator/test-run.js';
-import { TestRunContext } from './test-run-overlay.js';
+import { TEST_STATE_LABELS, type TestState } from '../simulator/test-run.js';
+import { useTestStates } from './test-run-overlay.js';
 import { CanvasMap, CanvasToolbar, type ViewKeyHandler } from './canvas-toolbar.js';
 import { FIT_PADDING, viewDuration } from './canvas-view.js';
 import { StepSearch, type FindableStep } from './step-search.js';
@@ -108,7 +108,7 @@ function ariaLabelOf(
   node: StepNode,
   categoryOf: CategoryLookup | null,
   badges: StepBadges | null,
-  testRun: TestRun | null,
+  tested: ReadonlyMap<string, TestState> | null,
 ): string {
   const { data } = node;
   const diff = data.diff === undefined ? '' : `, ${data.diff}`;
@@ -132,10 +132,9 @@ function ariaLabelOf(
   const badge = data.kind === 'step' ? badges?.get(node.id) : undefined;
   const repeat = badge === undefined ? '' : `, ${idempotencyLabel(badge.support)}`;
   const onPath = data.onPath === true ? ', on the shown path' : '';
-  const test =
-    data.kind === 'step' && data.duplicate !== true ? testRun?.steps.get(node.id) : undefined;
-  const tested = test === undefined ? '' : `, test run: ${TEST_STATE_LABELS[test.state]}`;
-  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${tested}${diff}`;
+  const test = data.kind === 'step' && data.duplicate !== true ? tested?.get(node.id) : undefined;
+  const testLine = test === undefined ? '' : `, test run: ${TEST_STATE_LABELS[test]}`;
+  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${repeat}${issues}${onPath}${testLine}${diff}`;
 }
 
 const OPENING_FIT = { minZoom: 0.85, maxZoom: 1, padding: FIT_PADDING } as const;
@@ -216,7 +215,7 @@ function placed(
   editing: boolean,
   categoryOf: CategoryLookup | null,
   badges: StepBadges | null,
-  testRun: TestRun | null,
+  tested: ReadonlyMap<string, TestState> | null,
 ): StepNode[] {
   return laid.map((n) => {
     const linked = stepHref !== undefined && n.data.visit != null;
@@ -234,7 +233,7 @@ function placed(
       focusable: !linked && !marker,
       // React Flow drops the group role with focus; the card still needs its name read.
       ariaRole: 'group' as const,
-      ariaLabel: ariaLabelOf(n, categoryOf, badges, testRun),
+      ariaLabel: ariaLabelOf(n, categoryOf, badges, tested),
       // React Flow describes every node with the move help; a marker can't be moved.
       ...(marker ? { domAttributes: { 'aria-describedby': undefined } } : {}),
     };
@@ -513,11 +512,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const laid = useMemo(() => layoutGraph(shown, direction), [shown, direction]);
   const categoryOf = useContext(CategoryContext);
   const badges = useContext(IdempotencyContext);
-  const testRun = useContext(TestRunContext);
+  const tested = useTestStates();
   const drafted = useContext(DraftedContext);
   const laidOut = useMemo(
-    () => placed(laid.nodes, stepHref, editing, categoryOf, badges, testRun),
-    [laid, stepHref, editing, categoryOf, badges, testRun],
+    () => placed(laid.nodes, stepHref, editing, categoryOf, badges, tested),
+    [laid, stepHref, editing, categoryOf, badges, tested],
   );
   const pinned = editing ? props.pinned : undefined;
   const notes = editing ? props.notes : undefined;

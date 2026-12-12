@@ -5,6 +5,7 @@ import '../support/builder-chunk.js';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import type { WorkflowUi } from '@relay/contract';
 import { axeViolations } from '../support/axe.js';
 import { json, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
@@ -64,7 +65,7 @@ const NOTIFIED = [
   { type: 'end', status: 'succeeded', steps_executed: 3, at_ms: 0 },
 ];
 
-async function openBuilder(events: unknown[]) {
+async function openBuilder(events: unknown[], routes: Record<string, Responder> = {}) {
   const simulate: Responder = () => ndjson(events);
   const view = renderSignedIn({
     hash: `#/workflows/${WF}/builder`,
@@ -72,6 +73,7 @@ async function openBuilder(events: unknown[]) {
       [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)),
       'GET /catalog': () => json(200, { nodes: [] }),
       'POST /sandbox/simulate': simulate,
+      ...routes,
     },
   });
   const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
@@ -214,5 +216,68 @@ describe('run overlay on cards (REQ-517)', () => {
     await select(user, card(canvas, 'route'));
     const run = await screen.findByRole('region', { name: 'This test run' });
     expect(run).toHaveTextContent('The test stopped after classify, as asked, before this step.');
+  });
+
+  it('REQ-517: a stop names the step by its plain name, and an untaken branch is not "stopped"', async () => {
+    // The production builder reads plain step names from the stored layout (REQ-313).
+    const ui: WorkflowUi = {
+      schema: 1,
+      nodes: { issue_refund: { x: 0, y: 0, label: 'Pay the refund' } },
+      notes: [],
+      groups: [],
+    };
+    const { canvas, user } = await openBuilder(
+      [
+        stepEvent(1, 'classify', 'ai', 0),
+        stepEvent(2, 'route', 'condition', 0, { output: { result: true } }),
+        { type: 'approval', node_id: 'refund_gate', message: 'm', decision: 'approve', at_ms: 0 },
+        stepEvent(3, 'refund_gate', 'approval', 0),
+        stepEvent(4, 'issue_refund', 'order_action', 0),
+        { type: 'end', status: 'stopped', node_id: 'issue_refund', steps_executed: 4, at_ms: 0 },
+      ],
+      {
+        'GET /ops/flags': () => json(200, { profile: 'production', flags: [] }),
+        [`GET /workflows/${WF}/builder`]: () =>
+          json(200, { workflow: workflowFor(WF), ui, revision: 1, updated_at: null }),
+      },
+    );
+    await within(canvas).findByText('Pay the refund');
+    await select(user, card(canvas, 'notify_customer'));
+    const after = await screen.findByRole('region', { name: 'This test run' });
+    expect(after).toHaveTextContent(
+      'The test stopped after Pay the refund, as asked, before this step.',
+    );
+    await select(user, card(canvas, 'notify_support'));
+    const branch = await screen.findByRole('region', { name: 'This test run' });
+    expect(branch).toHaveTextContent(
+      "The draft's path would not reach this step in this test run.",
+    );
+    expect(branch).not.toHaveTextContent(/stopped/);
+  });
+
+  it('REQ-517: a step that used its pinned output says a real run would run it', async () => {
+    const pinned = [stepEvent(1, 'classify', 'ai', 0, { pinned: true }), ...NOTIFIED.slice(1)];
+    const { canvas, user } = await openBuilder(pinned);
+    await select(user, card(canvas, 'classify'));
+    const run = await screen.findByRole('region', { name: 'This test run' });
+    expect(
+      within(run).getByText('A real run would run this step instead of using the pinned output.'),
+    ).toBeInTheDocument();
+    await select(user, card(canvas, 'route'));
+    const other = await screen.findByRole('region', { name: 'This test run' });
+    expect(other).not.toHaveTextContent(/pinned output/);
+  });
+
+  it("REQ-517: a step past the simulator's limit says a longer run might still reach it", async () => {
+    const { canvas, user } = await openBuilder([
+      stepEvent(1, 'classify', 'ai', 0),
+      { type: 'end', status: 'budget_exceeded', steps_executed: 1, at_ms: 0 },
+    ]);
+    expect(pillOf(canvas, 'route')).toBe('Skipped');
+    await select(user, card(canvas, 'route'));
+    const run = await screen.findByRole('region', { name: 'This test run' });
+    expect(run).toHaveTextContent(
+      'The simulation reached its limit before this step, so a longer run might still reach it.',
+    );
   });
 });
