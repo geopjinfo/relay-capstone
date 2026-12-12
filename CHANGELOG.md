@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Eval compare change (REQ-501, D-2975, #646): the points change between two runs is the difference of the two rate tiles as displayed, so 1/6 against 5/6 reads +66.7 pts beside 16.6% and 83.3%.
 - Index `runs_workflow_created_id_idx` on `runs (workflow_id, created_at DESC, id DESC)` (migration 0212, REQ-376, D-2911, #769): the AI step health window of a mid-size workflow now walks it in window order and stops at cap + 1 runs instead of a bitmap scan and a full sort, and the run list's workflow-filtered keyset page reads it as an index-only scan. The window bound is written as `now() - make_interval(days => N)` so the planner can estimate it; the window's start is unchanged.
 - Contextual tip focus tests for Workflows, Approvals and the builder (REQ-367, #732): Got it, and another tab dismissing the tip while Got it has focus, each put focus on that screen's page heading, as Runs already checked.
 - Run playback guard tests (REQ-354, #687): the shared playback bar commits no half-typed value once it turns unavailable and ignores Live while unavailable, and a graph-model test holds a self-loop as the latest edge with its trace class name swapping each step.

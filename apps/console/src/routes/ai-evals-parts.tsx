@@ -41,6 +41,9 @@ export function percent(rate: number | null): string {
   return tenths === 0 ? '<0.1%' : `${(tenths / 10).toFixed(1)}%`;
 }
 
+/** A rate in tenths of a percent exactly as `percent` shows it (a whole number). */
+export const displayedTenths = (rate: number): number => Math.floor(rate * 1000);
+
 export const STATE_LABEL: Record<EvalRun['state'], string> = {
   queued: 'Queued',
   running: 'Running',

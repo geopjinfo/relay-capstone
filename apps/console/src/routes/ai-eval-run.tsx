@@ -17,6 +17,7 @@ import {
   CARD_CELL,
   CARD_ROW,
   count,
+  displayedTenths,
   evalsHref,
   OUTCOME_LABEL,
   PassBar,
@@ -151,13 +152,17 @@ const CHANGE_LABEL = {
   answer_changed: 'Answer changed',
 } as const;
 
-/** The pass-rate change in points, signed, with the same rounding as the rates. */
-export function delta(d: number | null): string {
-  if (d === null) return '–';
-  if (d === 0) return '±0 pts';
-  // Rounded to a millionth first: 3/5 - 2/5 arrives as 0.19999999999999996, which is 20 points.
-  const points = Math.trunc(Math.round(Math.abs(d) * 1e6) / 1e3) / 10;
-  return `${d > 0 ? '+' : '−'}${points === 0 ? '<0.1' : String(points)} pts`;
+/** The change between the two rates as the tiles show them, in tenths of a point; null if either is unset. */
+export function changeTenths(base: number | null, head: number | null): number | null {
+  return base === null || head === null ? null : displayedTenths(head) - displayedTenths(base);
+}
+
+/** The pass-rate change in points, signed: always the difference of the two tiles (D-2975). */
+export function delta(base: number | null, head: number | null): string {
+  const t = changeTenths(base, head);
+  if (t === null) return '–';
+  if (t === 0) return '±0 pts';
+  return `${t > 0 ? '+' : '−'}${String(Math.abs(t) / 10)} pts`;
 }
 
 const answer = (side: EvalCaseChange['base']): string =>
@@ -168,6 +173,7 @@ const answer = (side: EvalCaseChange['base']): string =>
 function Comparison(props: { data: EvalRunComparison }): JSX.Element {
   const { data } = props;
   const going = [data.base.state, data.head.state].some((s) => s === 'queued' || s === 'running');
+  const change = changeTenths(data.pass_rate.base, data.pass_rate.head);
   return (
     <div className="grid content-start gap-3">
       <KpiStrip>
@@ -177,14 +183,14 @@ function Comparison(props: { data: EvalRunComparison }): JSX.Element {
         <Kpi label="Change">
           <span
             className={
-              data.pass_rate.delta === null || data.pass_rate.delta === 0
+              change === null || change === 0
                 ? undefined
-                : data.pass_rate.delta > 0
+                : change > 0
                   ? 'text-success-text'
                   : 'text-danger-text'
             }
           >
-            {delta(data.pass_rate.delta)}
+            {delta(data.pass_rate.base, data.pass_rate.head)}
           </span>
         </Kpi>
         <Kpi label="Fixed / broke">

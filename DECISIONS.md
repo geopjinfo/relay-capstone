@@ -9023,3 +9023,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** a small Zod serializer compiler in `apps/prism-lite/src/routes/zod-serializer.ts` parses each declared 2xx body with its schema and sends the parsed value; a mismatch is a 500 `internal` whose error names issue paths only. The connection and workspace route admin JSON routes declare the shared schemas. Chat completions, health and the static console page declare none, and neither do admin-routes (their bodies are an untyped `AdminReply.body` with no single shared schema per route), run keys and external keys (their schemas live in `@relay/contract`, which Prism-lite does not depend on); those are left for a second part.
 - **Why:** fail at the source rather than at the caller, and keep one schema per wire shape. Reusing the contract's Zod schemas avoids a second, hand-written JSON Schema; writing the compiler here avoids a new dependency for about 30 lines.
 - **Trade-off:** each admin answer is parsed once more (small bodies, admin-only traffic). Chat completions stay unchecked because they pass a provider's body through and stream.
+
+## D-2975 The eval compare change is the difference of the two displayed rates
+- **Date:** 2026-12-12
+- **Context:** REQ-501, #646. The compare view showed the api's exact pass-rate delta, truncated to 0.1, beside two rate tiles that are each truncated to 0.1. Rates of 1/6 and 5/6 read 16.6% and 83.3% but the change read +66.6 pts, which is not the difference of the tiles.
+- **Decision:** the console computes the change from the two rates as the tiles display them (each truncated to a tenth of a percent) and shows their difference, so 1/6 against 5/6 reads +66.7 pts. Rates that display alike read ±0 pts. The api's `pass_rate.delta` is unchanged.
+- **Why:** a reader subtracts the tiles; the change should agree with what they see.
+- **Trade-off:** the figure can differ by up to 0.1 from the exact change, and a real change smaller than a tenth can read ±0.

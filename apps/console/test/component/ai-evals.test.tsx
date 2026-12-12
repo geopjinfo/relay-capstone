@@ -1070,15 +1070,20 @@ describe('REQ-501: comparing runs', () => {
     expect(screen.queryByLabelText('Compare with an earlier run')).not.toBeInTheDocument();
   });
 
-  it('REQ-501: the change reads in signed points, rounded toward zero', () => {
-    expect(delta(null)).toBe('–');
-    expect(delta(0)).toBe('±0 pts');
-    expect(delta(0.25)).toBe('+25 pts');
-    expect(delta(-0.0004)).toBe('−<0.1 pts');
-    expect(delta(2 / 3 - 0.5)).toBe('+16.6 pts');
-    // 3/5 - 2/5 in floating point is just under 0.2.
-    expect(delta(3 / 5 - 2 / 5)).toBe('+20 pts');
-    expect(delta(2 / 10 - 7 / 10)).toBe('−50 pts');
+  it('REQ-501: the change is the difference of the two tiles as displayed', () => {
+    expect(delta(null, 0.5)).toBe('–');
+    expect(delta(0.5, null)).toBe('–');
+    expect(delta(0.5, 0.5)).toBe('±0 pts');
+    expect(delta(0, 0.25)).toBe('+25 pts');
+    expect(delta(0.5, 2 / 3)).toBe('+16.6 pts');
+    expect(delta(2 / 5, 3 / 5)).toBe('+20 pts');
+    expect(delta(7 / 10, 2 / 10)).toBe('−50 pts');
+    // Tiles read 16.6% and 83.3%, so the change is 66.7, not the true 66.666…
+    expect(percent(1 / 6)).toBe('16.6%');
+    expect(percent(5 / 6)).toBe('83.3%');
+    expect(delta(1 / 6, 5 / 6)).toBe('+66.7 pts');
+    // Two rates that display alike show no change, however small the true one.
+    expect(delta(0.5001, 0.5009)).toBe('±0 pts');
   });
 });
 
