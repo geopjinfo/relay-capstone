@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withTemplates, type TemplateCard } from '../../plugins/template-cards.js';
 import { mountTemplateFilter } from '../../src/templates/filter.js';
 
@@ -48,6 +48,8 @@ describe('template showcase filter (REQ-395)', () => {
     );
     const group = document.querySelector<HTMLElement>('.template-filter');
     expect(group?.hidden).toBe(true);
+    // An empty live line would only take space above the grid.
+    expect(document.querySelector<HTMLElement>('.template-status')?.hidden).toBe(true);
     expect(document.querySelectorAll('.template-card[hidden]')).toHaveLength(0);
   });
 
@@ -56,6 +58,7 @@ describe('template showcase filter (REQ-395)', () => {
     const group = root.querySelector<HTMLElement>('.template-filter');
     expect(group?.hidden).toBe(false);
     expect(group?.getAttribute('role')).toBe('group');
+    expect(root.querySelector<HTMLElement>('.template-status')?.hidden).toBe(false);
     const all = visible(root).length;
     const finance = button(root, /^Finance \(\d+\)$/);
     finance.click();
@@ -74,5 +77,33 @@ describe('template showcase filter (REQ-395)', () => {
     expect(root.querySelector('.template-status')?.textContent).toBe(
       `Showing all ${String(all)} templates.`,
     );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('REQ-395: pressing the pressed button again says the count again', () => {
+    vi.useFakeTimers();
+    const root = mount();
+    const status = (): string | undefined => root.querySelector('.template-status')?.textContent;
+    const finance = button(root, /^Finance/);
+    finance.click();
+    expect(status()).toBe('Showing 2 templates for Finance.');
+    finance.click();
+    // The line empties and refills, so a screen reader hears a change to read out.
+    expect(status()).toBe('');
+    vi.runAllTimers();
+    expect(status()).toBe('Showing 2 templates for Finance.');
+  });
+
+  it('REQ-395: a different button pressed before the line refills wins', () => {
+    vi.useFakeTimers();
+    const root = mount();
+    const finance = button(root, /^Finance/);
+    finance.click();
+    finance.click();
+    button(root, /^IT/).click();
+    vi.runAllTimers();
+    expect(root.querySelector('.template-status')?.textContent).toBe('Showing 1 template for IT.');
   });
 });
