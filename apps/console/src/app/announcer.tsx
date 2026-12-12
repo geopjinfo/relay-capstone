@@ -1,7 +1,10 @@
 import { createContext, use, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 
-/** Says `message` through the one polite live region; `key` groups what it is about. */
-export type Announce = (key: string, message: string) => void;
+/**
+ * Says `message` through the one polite live region; `key` groups what it is about. With
+ * `now`, the message is a direct answer to the person's own action, so it skips the gap.
+ */
+export type Announce = (key: string, message: string, options?: { now?: boolean }) => void;
 
 /** At most one announcement per key in this window, so a fast run can't flood a reader. */
 export const ANNOUNCE_GAP_MS = 5000;
@@ -20,7 +23,7 @@ export function AnnouncerProvider(props: { children: ReactNode }): JSX.Element {
   const lastSaid = useRef(new Map<string, number>());
   const waiting = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const [announce] = useState(() => {
-    const fn: Announce = (key, text) => {
+    const fn: Announce = (key, text, options) => {
       const pending = waiting.current.get(key);
       if (pending !== undefined) clearTimeout(pending);
       const say = (): void => {
@@ -30,7 +33,8 @@ export function AnnouncerProvider(props: { children: ReactNode }): JSX.Element {
         setMessage((current) => (current === text ? `${text}\u00a0` : text));
       };
       const last = lastSaid.current.get(key);
-      const wait = last === undefined ? 0 : last + ANNOUNCE_GAP_MS - Date.now();
+      const wait =
+        last === undefined || options?.now === true ? 0 : last + ANNOUNCE_GAP_MS - Date.now();
       if (wait <= 0) say();
       else waiting.current.set(key, setTimeout(say, wait));
     };

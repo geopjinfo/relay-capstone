@@ -566,6 +566,42 @@ describe('announcer', () => {
     expect(announcer()).not.toHaveTextContent('message 2');
   });
 
+  it('REQ-358: a message sent now is said at once under the same key, past the gap', () => {
+    vi.useFakeTimers();
+    function Mover(): JSX.Element {
+      const announce = useAnnounce();
+      const [n, setN] = useState(0);
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            setN(n + 1);
+            announce('move', `moved ${String(n + 1)}`, { now: true });
+          }}
+        >
+          Move
+        </button>
+      );
+    }
+    render(
+      <AnnouncerProvider>
+        <Mover />
+      </AnnouncerProvider>,
+    );
+    const move = screen.getByRole('button', { name: 'Move' });
+    fireEvent.click(move);
+    expect(announcer()).toHaveTextContent('moved 1');
+    fireEvent.click(move);
+    expect(announcer()).toHaveTextContent('moved 2');
+    fireEvent.click(move);
+    expect(announcer()).toHaveTextContent('moved 3');
+    // Nothing was left waiting to say an older move later.
+    act(() => {
+      vi.advanceTimersByTime(ANNOUNCE_GAP_MS);
+    });
+    expect(announcer()).toHaveTextContent('moved 3');
+  });
+
   it('REQ-253a: outside a signed-in shell announcing does nothing', () => {
     function Lone(): JSX.Element {
       const announce = useAnnounce();
