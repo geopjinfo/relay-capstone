@@ -701,20 +701,51 @@ describe('REQ-283: AI evals page', () => {
     for (const call of evals) expect(call.headers.get('authorization')).toBeNull();
   });
 
-  it('REQ-283: a full run list says older runs are not listed', async () => {
-    const full = Array.from({ length: 100 }, (_, i) =>
-      run({ id: `evr_${String(i).padStart(8, '0')}-2222-3333-4444-555555555555` }),
-    );
-    renderSignedIn({
+  it('REQ-283: Load older runs appends page two, and the button goes away on the last page', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
       hash: '#/ai/evals?suite=triage',
-      routes: { ...ON, 'GET /ai/eval-runs?suite=triage': () => json(200, { runs: full }) },
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => json(200, { runs: [run()], next_cursor: 'c2' }),
+        'GET /ai/eval-runs?suite=triage&cursor=c2': () =>
+          json(200, { runs: [run({ id: NEW_ID })], next_cursor: null }),
+      },
     });
-    expect(
-      await screen.findByText('Showing the newest 100 runs. Older runs aren’t listed.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Showing the newest 1 runs.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Load older runs' }));
+    expect(await screen.findByRole('link', { name: NEW_ID })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: RUN_ID })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load older runs' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Showing the newest/)).not.toBeInTheDocument();
+    expect(evalCalls(calls)).toContain('GET /ai/eval-runs?suite=triage&cursor=c2');
   });
 
-  it('REQ-283: a short run list has no full-list note', async () => {
+  it('REQ-283: a failed older page shows its error with Try again, and the loaded runs stay', async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    renderSignedIn({
+      hash: '#/ai/evals?suite=triage',
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => json(200, { runs: [run()], next_cursor: 'c2' }),
+        'GET /ai/eval-runs?suite=triage&cursor=c2': () =>
+          failing
+            ? apiError(500, 'internal', 'The api hit an error')
+            : json(200, { runs: [run({ id: NEW_ID })], next_cursor: null }),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Load older runs' }));
+    const alert = await screen.findByRole('alert', undefined, { timeout: 5_000 });
+    expect(alert).toHaveTextContent('internal (HTTP 500)');
+    expect(screen.getByRole('link', { name: RUN_ID })).toBeInTheDocument();
+    failing = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: NEW_ID })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  }, 15_000);
+
+  it('REQ-283: a last page has no Showing the newest note', async () => {
     renderSignedIn({ hash: '#/ai/evals?suite=triage', routes: ON });
     await screen.findByRole('table', { name: 'Runs, newest first' });
     expect(screen.queryByText(/Showing the newest/)).not.toBeInTheDocument();
@@ -1062,6 +1093,39 @@ describe('REQ-501: comparing runs', () => {
     failing = false;
     await user.click(within(section).getByRole('button', { name: 'Try again' }));
     await within(section).findByLabelText('Compare with an earlier run');
+  });
+
+  it('REQ-501: the picker reaches a run that is only on page two', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => json(200, { runs: [run()], next_cursor: 'c2' }),
+        'GET /ai/eval-runs?suite=triage&cursor=c2': () =>
+          json(200, {
+            runs: [run({ id: NEW_ID, created_at: '2026-12-07T07:00:00.000000Z' })],
+            next_cursor: null,
+          }),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Compare runs' });
+    await user.click(within(section).getByRole('button', { name: 'Load older runs' }));
+    const picker = await within(section).findByLabelText('Compare with an earlier run');
+    expect(within(picker).getByRole('option', { name: new RegExp(NEW_ID) })).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: 'Load older runs' })).toBeNull();
+  });
+
+  it('REQ-501: the picker shows the run list read error', async () => {
+    renderSignedIn({
+      hash: `#/ai/evals?suite=triage&run=${RUN_ID}`,
+      routes: {
+        ...ON,
+        'GET /ai/eval-runs?suite=triage': () => apiError(500, 'internal', 'The api hit an error'),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Compare runs' });
+    expect(await within(section).findByRole('alert')).toHaveTextContent('internal (HTTP 500)');
   });
 
   it('REQ-501: a suite with one run offers nothing to compare', async () => {

@@ -1,6 +1,9 @@
 import { type JSX, type ReactNode } from 'react';
-import type { EvalRun } from '@relay/contract';
+import type { UseInfiniteQueryResult } from '@tanstack/react-query';
+import type { EvalRun, EvalRunList } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
+import { Button } from '../components/button.js';
+import { ErrorBanner } from '../components/error-banner.js';
 import { STATUS_ICONS } from '../components/status-chip.js';
 import { ICON } from '../components/icons.js';
 
@@ -69,8 +72,33 @@ export function RunState(props: { state: EvalRun['state'] }): JSX.Element {
 
 export const OUTCOME_LABEL = { pass: 'Pass', fail: 'Fail', error: 'Error' } as const;
 
-/** The api lists at most this many runs of a suite, newest first (`RUNS_LISTED` in the api). */
-export const RUNS_LISTED = 100;
+/** "Load older runs" for a paged run list: busy while loading, its read error inline with Try again. */
+export function LoadOlderRuns(props: {
+  runs: Pick<
+    UseInfiniteQueryResult<EvalRunList>,
+    'hasNextPage' | 'isFetchingNextPage' | 'isFetchNextPageError' | 'error' | 'fetchNextPage'
+  >;
+}): JSX.Element | null {
+  const { runs } = props;
+  if (!runs.hasNextPage) return null;
+  const load = (): void => void runs.fetchNextPage();
+  return (
+    <>
+      {runs.isFetchNextPageError && (
+        <ErrorBanner error={runs.error} {...retryUnlessRefused(runs.error, load)} />
+      )}
+      <Button
+        variant="secondary"
+        className="w-fit"
+        disabled={runs.isFetchingNextPage}
+        aria-busy={runs.isFetchingNextPage}
+        onClick={load}
+      >
+        {runs.isFetchingNextPage ? 'Loading older runs…' : 'Load older runs'}
+      </Button>
+    </>
+  );
+}
 
 /**
  * The error banner's "Try again" for a failed read, unless the api refused it with a 4xx that

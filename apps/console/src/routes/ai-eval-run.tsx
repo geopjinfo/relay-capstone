@@ -19,6 +19,7 @@ import {
   count,
   displayedTenths,
   evalsHref,
+  LoadOlderRuns,
   OUTCOME_LABEL,
   PassBar,
   percent,
@@ -243,7 +244,6 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
     (r) => r.id !== props.id && Date.parse(r.created_at) < started,
   );
   if (runs.data === undefined && runs.isError) {
-    // The suite panel already shows the error itself, so this is a note, not a second alert.
     return (
       <section
         aria-label="Compare runs"
@@ -252,13 +252,15 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
         <p className="m-0 text-sm text-fg-muted">
           The suite’s runs couldn’t be read, so there are no earlier runs to compare with.
         </p>
-        <Button variant="secondary" className="w-fit" onClick={() => void runs.refetch()}>
-          Try again
-        </Button>
+        <ErrorBanner
+          error={runs.error}
+          {...retryUnlessRefused(runs.error, () => void runs.refetch())}
+        />
       </section>
     );
   }
-  if (others.length === 0) return null;
+  // Page one may hold nothing earlier while an older page does.
+  if (others.length === 0 && !runs.hasNextPage) return null;
   return (
     <section
       aria-label="Compare runs"
@@ -283,6 +285,7 @@ function CompareRuns(props: { suite: string; id: string; createdAt: string }): J
           ))}
         </select>
       </label>
+      <LoadOlderRuns runs={runs} />
       {against !== null && compare.isPending && <Loading />}
       {compare.isError && (
         <ErrorBanner error={compare.error} onRetry={() => void compare.refetch()} />

@@ -23,7 +23,7 @@ import {
   evalsHref,
   retryUnlessRefused,
   RunState,
-  RUNS_LISTED,
+  LoadOlderRuns,
   runTarget,
   Table,
 } from './ai-evals-parts.js';
@@ -204,7 +204,7 @@ function SuitePanel(props: {
             <Loading />
           </div>
         )}
-        {!suite.isError && runs.isError && (
+        {!suite.isError && runs.isError && !runs.isFetchNextPageError && (
           <div className={PANEL_PAD}>
             <ErrorBanner
               error={runs.error}
@@ -257,10 +257,15 @@ function SuitePanel(props: {
                   </tr>
                 ))}
               </Table>
-              {runs.data.runs.length >= RUNS_LISTED && (
-                <p className={`m-0 border-t border-border text-sm text-fg-muted ${PANEL_PAD}`}>
-                  Showing the newest {count(RUNS_LISTED)} runs. Older runs aren’t listed.
-                </p>
+              {runs.hasNextPage && (
+                <div
+                  className={`grid justify-items-start gap-2 border-t border-border ${PANEL_PAD}`}
+                >
+                  <p className="m-0 text-sm text-fg-muted">
+                    Showing the newest {count(runs.data.runs.length)} runs.
+                  </p>
+                  <LoadOlderRuns runs={runs} />
+                </div>
               )}
             </div>
           ))}
