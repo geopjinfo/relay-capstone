@@ -1302,6 +1302,7 @@ Part three:
 - The bar lives outside the builder's chunk, so the template gallery still loads without it.
 - A half-typed field value left when the bar turns unavailable is not committed by Enter or leaving the field, and Live does nothing while the bar is unavailable (it stays focusable with `aria-disabled`).
 - A step that loops straight back to itself makes that self-loop the latest edge, and its trace class name swaps each step round it, as on a longer loop.
+- The controls are a `role="group"` labelled "Playback", not a toolbar, since each control is its own Tab stop (D-2977). While replay stands still the status line keeps its text; any control press (even one that moves nothing), and a step total change while playing, rewrites it from the run as it is now. Opening a step in replay (from the Steps so far list or `?step=` in the address) moves the replay to that step, and Play continues from there; in Live nothing changes.
 ### REQ-365 Getting-started checklist (v2 Should, G7f, size M)
 Depends on REQ-248 and REQ-354. Decision D-1587.
 

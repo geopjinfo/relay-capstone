@@ -85,7 +85,7 @@ describe('builder test playback, pins and samples', () => {
   it('REQ-335: playback steps the simulated path across the canvas cards', async () => {
     const { panel, canvas, user } = await openBuilder();
     await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
-    const playback = await within(panel).findByRole('toolbar', { name: 'Playback' });
+    const playback = await within(panel).findByRole('group', { name: 'Playback' });
     expect(within(playback).getByText('Showing 4 of 4')).toBeInTheDocument();
     expect(statusOf(canvas, 'refund_gate')).toBe('cancelled');
     await user.click(within(playback).getByRole('button', { name: 'Previous event' }));
@@ -116,7 +116,7 @@ describe('builder test playback, pins and samples', () => {
   it('REQ-335: an edit stops playback, and Undo does not set it moving again', async () => {
     const { panel, canvas, user } = await openBuilder();
     await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
-    const playback = await within(panel).findByRole('toolbar', { name: 'Playback' });
+    const playback = await within(panel).findByRole('group', { name: 'Playback' });
     await user.click(within(playback).getByRole('button', { name: 'Play' }));
     canvas.querySelector<HTMLElement>('[data-id="notify_support"]')?.focus();
     await user.keyboard('{Enter}');
@@ -135,7 +135,7 @@ describe('builder test playback, pins and samples', () => {
   it('REQ-354: the simulator uses the shared bar: its Event field moves, and a stale result makes it inert', async () => {
     const { panel, canvas, user } = await openBuilder();
     await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
-    const playback = await within(panel).findByRole('toolbar', { name: 'Playback' });
+    const playback = await within(panel).findByRole('group', { name: 'Playback' });
     const field = within(playback).getByRole('spinbutton', { name: /Event/ });
     await user.clear(field);
     await user.keyboard('2');
@@ -291,7 +291,7 @@ describe('builder test playback, pins and samples', () => {
   it('REQ-335: playback in the panel moves one event per 700 ms tick', async () => {
     const { panel, user } = await openBuilder();
     await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
-    const playback = await within(panel).findByRole('toolbar', { name: 'Playback' });
+    const playback = await within(panel).findByRole('group', { name: 'Playback' });
     await within(playback).findByText('Showing 4 of 4');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {

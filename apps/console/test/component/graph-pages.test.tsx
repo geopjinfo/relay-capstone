@@ -89,7 +89,7 @@ describe('graph view on pages', () => {
       hash: '#/runs/run_1',
       routes: { 'GET /runs/run_1': () => json(200, run) },
     });
-    const toolbar = await screen.findByRole('toolbar', { name: 'Playback' });
+    const toolbar = await screen.findByRole('group', { name: 'Playback' });
     expect(within(toolbar).getByRole('button', { name: 'Live' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -104,7 +104,7 @@ describe('graph view on pages', () => {
       routes: { 'GET /runs/run_1': () => json(200, run) },
     });
     await screen.findByRole('table', { name: 'Step trace' });
-    expect(screen.queryByRole('toolbar', { name: 'Playback' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Playback' })).toBeNull();
   });
 
   it('REQ-249: a graph that fails to draw leaves one line and the rest of the page', () => {
