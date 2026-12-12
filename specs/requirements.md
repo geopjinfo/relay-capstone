@@ -1271,6 +1271,34 @@ Depends on REQ-237. Decision D-1140.
 - CSP stays `default-src 'self'`: the library positions cards through CSSOM (`el.style`), which the policy allows, but the build test still fails on `style=""` markup, `setAttribute('style')`, `cssText` and a runtime `<style>`, and no console source uses a `style` prop.
 - The workflow page's graph reads left to right, as the app preview's "How it runs" draws it (D-2358): every successor right of its source, a condition's Yes branch above its No branch, loops returning along their own lane under every card, in a 20rem canvas. Run graphs, diffs and the builder still read top to bottom.
 
+
+
+### REQ-354 Run playback on the graph (v2 Should, G7e, size L)
+Depends on REQ-249 and REQ-245. Decisions D-1586, D-1588. Built in parts. Part one, below, is replay and live on the run page's graph. Part two adds the retry badge, the approval halo, the single failure nudge and the accent trace. Part three makes one playback bar shared with the simulator and the template Try it. Decision D-1750 covers part three.
+
+Part one:
+- On a signed-in run page with at least one step, the Graph section has a "Playback" toolbar above the graph. Its buttons are Live, First step, Previous step, Play (Pause while playing), Next step and (since part three) Last step, plus a "Step" number field from 1 to the run's step count, which says "of N". Every control is at least 24 by 24 CSS pixels (WCAG 2.5.8).
+- Live, the default, shows the whole run as the page polls it, as REQ-249 does: each card's latest step, the edges taken, and the card of the step open in the address marked current. Live is pressed while it is on.
+- Any other control turns on replay at a step N. The graph then shows the run as of step N: each card shows its latest step among steps 1 to N, a node with no step by N says "Not reached", only the edges steps 1 to N walked are drawn as taken, and the card of step N is marked current. Steps past N play no part. A run with no steps yet shows the graph with no toolbar. Previous and First are unavailable at step 1, and Next at the last step. The number field moves to a step typed within the range; a number outside it is clamped to the range when the field is left or Enter is pressed, and an empty field waits for typing.
+- Play moves one step every 700 ms and stops by itself at the last step. Pause stops it. Pressing Live, or any other control, ends play.
+- In replay, new steps the poll brings raise N's upper bound and leave the position alone. Live keeps following the run.
+- Beside the graph, a "Steps so far" list names steps 1 to N in order, with each step's number, node and status. In replay step N is marked `aria-current` (in Live, the step open in the address, as on the graph), and each entry links to its step. This is the text alternative to the graph.
+- A polite status line names the step shown ("Step 3 of 7: refund_gate, approval, succeeded"). While playing it is updated at most once every 2 s, and once more when play stops. Live, it says "Live: showing the whole run".
+
+Part two:
+- A card whose latest step is on attempt 2 or later shows "Attempt N" beside its step link, and the Steps so far list adds ", attempt N" to that step. A step without an attempt (the simulator's overlay) counts as its first.
+- Taken edges are drawn in the accent colour. The edge or edges into the latest step shown (step N in replay, the last step in Live) carry `graph-edge-latest` and plot in over four steps, once when that edge becomes the latest and again when the latest step moves on by one along the same edge (round a loop).
+- An approval card whose latest step is `waiting` wears a halo: a still ring in the waiting colour, plus a pulse that runs three times and stops (WCAG 2.2.2). The halo goes when the step leaves `waiting`.
+- A card nudges once, a small side-to-side shake, when its latest step turns `failed`, including on first paint of a failed run. It doesn't nudge again while the step stays failed.
+- The motion preference (REQ-348) cuts the trace, the pulse and the nudge, and a hidden tab (REQ-356) pauses the trace and pulse and drops the nudge. The colours, ring, chips and words stay.
+
+Part three:
+- One playback toolbar, "Playback", serves the run page, the builder's Simulation panel (REQ-335) and the template gallery's Try it (REQ-342). It has First, Previous, Next and Last buttons named for what it plays ("First step" on a run, "First event" in a simulation), Play or Pause, and a number field labelled Step or Event with "of N". The run page adds Live in front.
+- The caller holds the position and the play state. The bar keeps only the field's half-typed text, and every caller gets the same field rules (a whole number in range moves; anything else waits; Enter or leaving the field clamps). Every caller plays at the same 700 ms pace through one timer hook.
+- Unavailable controls stay focusable with `aria-disabled` and a muted look. When the simulation is out of date, every control is unavailable and the field is read-only.
+- The bar lives outside the builder's chunk, so the template gallery still loads without it.
+- A half-typed field value left when the bar turns unavailable is not committed by Enter or leaving the field, and Live does nothing while the bar is unavailable (it stays focusable with `aria-disabled`).
+- A step that loops straight back to itself makes that self-loop the latest edge, and its trace class name swaps each step round it, as on a longer loop.
 ### REQ-365 Getting-started checklist (v2 Should, G7f, size M)
 Depends on REQ-248 and REQ-354. Decision D-1587.
 

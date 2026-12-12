@@ -119,6 +119,30 @@ describe('builder graph model', () => {
     );
   });
 
+  it('REQ-354: a self-loop is the latest edge each step round it, its trace name swapping', () => {
+    const def = {
+      ...runaway,
+      entry: 'again',
+      nodes: [{ id: 'again', type: 'notify', next: 'again' }],
+    };
+    const visits = [1, 2, 3].map((n) => stepOf({ step_seq: n, node_id: 'again', type: 'notify' }));
+    const latestAt = (n: number) =>
+      buildGraph(def, { steps: visits.slice(0, n), selectedStep: n }).edges.filter((e) =>
+        e.className?.includes('graph-edge-latest'),
+      );
+    // Step 1 arrives from the trigger; from step 2 on the loop is the edge into the latest step.
+    expect(latestAt(1).map((e) => e.source)).toEqual([TRIGGER_ID]);
+    const second = latestAt(2);
+    expect(second.map((e) => [e.source, e.target])).toEqual([['again', 'again']]);
+    expect(second[0]?.data?.back).toBe(true);
+    expect(second[0]?.className).toContain('graph-edge-trace-a');
+    // The same edge one step on carries the other name, so the trace replays.
+    const third = latestAt(3);
+    expect(third.map((e) => e.id)).toEqual(second.map((e) => e.id));
+    expect(third[0]?.className).toContain('graph-edge-trace-b');
+    expect(third[0]?.className).not.toContain('graph-edge-trace-a');
+  });
+
   it('REQ-249: without a run no card has a visit and no edge is taken', () => {
     const graph = buildGraph(triage);
     expect(graph.nodes.every((n) => n.data.visit === undefined)).toBe(true);
