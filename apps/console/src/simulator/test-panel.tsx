@@ -395,8 +395,8 @@ export function TestPanel(props: {
   };
 
   const saveCase = (): void => {
-    const ran = result?.request;
-    if (storeId === null || result === null || ran == null || savingCase) return;
+    if (storeId === null || result === null || result.request === null || savingCase) return;
+    const ran = result.request;
     const name = caseName;
     setSavedCase(null);
     if (!TEST_CASE_NAME.test(name)) {

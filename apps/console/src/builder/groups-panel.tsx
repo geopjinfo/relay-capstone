@@ -9,6 +9,8 @@ export interface GroupsPanelProps {
   /** The steps in each group, by group id. */
   readonly members: ReadonlyMap<string, readonly string[]>;
   readonly onRename: (id: string, label: string) => void;
+  /** Leaving a name field, so the next name typed there is its own undo step. */
+  readonly onLeave: () => void;
   readonly onSelect: (steps: readonly string[]) => void;
   readonly onUngroup: (id: string) => void;
   /** Draws the group's steps as one card on the canvas, or as themselves again. */
@@ -49,6 +51,7 @@ export function GroupsPanel(props: GroupsPanelProps): JSX.Element {
                   onChange={(e) => {
                     props.onRename(group.id, e.target.value);
                   }}
+                  onBlur={props.onLeave}
                 />
                 <span id={`group-${group.id}-count`} className="text-xs text-fg-muted">
                   {steps.length === 0 ? 'No steps' : `${count}: ${steps.join(', ')}`}

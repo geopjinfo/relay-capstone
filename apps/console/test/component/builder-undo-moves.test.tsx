@@ -448,4 +448,28 @@ describe('moves are edits: undo and redo take them back (REQ-518 part one)', () 
       expect(placeOf(canvas, 'route')).toEqual(home);
     });
   });
+
+  it('REQ-518: naming a group twice with a step between is two undo steps, not one', async () => {
+    const { canvas } = await openBuilder();
+    const user = userEvent.setup();
+    focusAndSelect(canvas, 'route');
+    await user.click(screen.getByRole('button', { name: 'Group' }));
+    const panel = screen.getByRole('region', { name: 'Groups' });
+    const name = within(panel).getByRole('textbox', { name: 'Group 1 name' });
+    await user.clear(name);
+    await user.type(name, 'Sorting');
+    // Leaving the field ends the typing round, as it does for a step name.
+    await user.click(screen.getByRole('textbox', { name: 'Name' }));
+    await user.type(name, ' desk');
+    await within(canvas).findByRole('group', { name: 'Group: Sorting desk, 1 step' });
+
+    await user.click(undoButton());
+    expect(
+      await within(canvas).findByRole('group', { name: 'Group: Sorting, 1 step' }),
+    ).toBeInTheDocument();
+    await user.click(undoButton());
+    expect(
+      await within(canvas).findByRole('group', { name: 'Group: Group 1, 1 step' }),
+    ).toBeInTheDocument();
+  });
 });
