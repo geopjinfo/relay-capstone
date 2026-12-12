@@ -1,6 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { GatewayRunKeyMint } from '@relay/contract';
 import { z } from 'zod';
 import type { PrismFastify } from './chat-routes.js';
+import { reply200, ResponseShapeError } from './zod-serializer.js';
 
 interface RunKeyAdmin {
   mint(workspaceId: string): Promise<{ readonly keyId: string; readonly key: string }>;
@@ -17,7 +19,6 @@ const SqlState = z.object({ code: z.string().regex(/^[0-9A-Z]{5}$/) });
 
 /** Mints a workspace's run key (REQ-416), under the same admin token as connections. */
 export function runKeyRoutes(app: PrismFastify, token: string, service: RunKeyAdmin): void {
-  // No response schema yet: the wire schema is in @relay/contract, which Prism-lite does not import (D-2962).
   const expected = digest(`Bearer ${token}`);
   void app.register((routes, _opts, done) => {
     routes.addHook('onRequest', async (req, reply) => {
@@ -43,11 +44,16 @@ export function runKeyRoutes(app: PrismFastify, token: string, service: RunKeyAd
           .code(409)
           .send(error('run_key_taken', 'another key already uses this workspace run key id'));
       }
-      req.log.error({ sqlstate }, 'run key request failed');
+      // A shape error names issue paths only: the body holds the key.
+      req.log.error(
+        err instanceof ResponseShapeError ? { error: err.name, issues: err.issues } : { sqlstate },
+        'run key request failed',
+      );
       return reply.code(500).send(error('internal', 'internal error'));
     });
     routes.post<{ Params: { workspaceId: string } }>(
       '/admin/workspaces/:workspaceId/run-key',
+      reply200(GatewayRunKeyMint),
       async (req, reply) => {
         const scope = Workspace.safeParse(req.params.workspaceId);
         if (!scope.success)
