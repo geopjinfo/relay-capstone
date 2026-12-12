@@ -565,7 +565,10 @@ describe('builder checks and publish', () => {
       within(diff).getAllByRole('rowheader', { name: /^nodes\.notify_support\./ }),
     ).not.toHaveLength(0);
     expect(
-      within(dialog).getByRole('heading', { name: 'What the published workflow will do' }),
+      within(dialog).getByRole('heading', {
+        level: 3,
+        name: 'What the published workflow will do',
+      }),
     ).toBeVisible();
     expect(await axeViolations(dialog)).toEqual([]);
     await user.click(within(dialog).getByRole('button', { name: 'Publish' }));

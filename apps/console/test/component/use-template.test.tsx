@@ -44,6 +44,7 @@ const TRIAGE = detailOf('wf_support_triage');
 const RUNAWAY = detailOf('wf_runaway');
 const LEADS = detailOf('lead_qualification');
 const CRM = '/nodes/1/params/headers/Authorization';
+const CRM_LABEL = 'CRM Authorization header';
 const SECRET = 'g'.repeat(43);
 
 const ON: Record<string, Responder> = {
@@ -338,7 +339,7 @@ describe('REQ-344: credential fields in the use-template form', () => {
         return json(201, made(SECRET));
       },
     });
-    expect(screen.queryByRole('radio', { name: 'Use a stored secret' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /^Use a stored secret/ })).not.toBeInTheDocument();
     const token = screen.getByLabelText(/Header value/);
     expect(token).toHaveAttribute('type', 'password');
     expect(token).toHaveValue('');
@@ -371,17 +372,20 @@ describe('REQ-344: credential fields in the use-template form', () => {
     });
     // A token typed first is dropped on switching, so it can't ride along as a secret name.
     await user.type(screen.getByLabelText(/Header value/), 'Bearer typed-first');
-    await user.click(screen.getByRole('radio', { name: 'Use a stored secret' }));
-    const name = screen.getByRole('textbox', { name: 'Stored secret name' });
+    await user.click(screen.getByRole('radio', { name: `Use a stored secret for ${CRM_LABEL}` }));
+    const name = screen.getByRole('textbox', { name: `Stored secret name for ${CRM_LABEL}` });
     expect(name).toHaveValue('');
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
     expect(name).toHaveAttribute('aria-invalid', 'true');
     expect(await axeViolations(document.body)).toEqual([]);
-    await user.click(screen.getByRole('radio', { name: 'Paste the token' }));
+    await user.click(screen.getByRole('radio', { name: `Paste the token for ${CRM_LABEL}` }));
     expect(screen.getByLabelText(/Header value/)).toHaveValue('');
     expect(screen.getByLabelText(/Header value/)).toHaveAttribute('aria-invalid', 'false');
-    await user.click(screen.getByRole('radio', { name: 'Use a stored secret' }));
-    await user.type(screen.getByRole('textbox', { name: 'Stored secret name' }), 'CRM_TOKEN');
+    await user.click(screen.getByRole('radio', { name: `Use a stored secret for ${CRM_LABEL}` }));
+    await user.type(
+      screen.getByRole('textbox', { name: `Stored secret name for ${CRM_LABEL}` }),
+      'CRM_TOKEN',
+    );
     const review = screen.getByRole('region', { name: 'Review' });
     expect(within(review).getByText('Stored secret CRM_TOKEN')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
@@ -389,6 +393,33 @@ describe('REQ-344: credential fields in the use-template form', () => {
     expect(JSON.parse(sent[0]?.body ?? 'null')).toMatchObject({
       values: { [CRM]: { $secret: 'CRM_TOKEN' } },
     });
+  });
+
+  it('REQ-343: two credentials name their controls apart, so no two controls share a name', async () => {
+    const user = userEvent.setup();
+    await openWizard('order_fraud_hold', {
+      'GET /ops/flags': flagsWith(true),
+      'GET /templates/order_fraud_hold': () => json(200, detailOf('order_fraud_hold')),
+    });
+    const hold = 'Store Authorization header (hold)';
+    const release = 'Store Authorization header (release)';
+    expect(screen.getByRole('radio', { name: `Paste the token for ${hold}` })).toBeChecked();
+    expect(screen.getByRole('radio', { name: `Paste the token for ${release}` })).toBeChecked();
+    expect(screen.getByLabelText(`Header value (hidden as you type) for ${hold}`)).toHaveValue('');
+    await user.click(screen.getByRole('radio', { name: `Use a stored secret for ${release}` }));
+    expect(
+      screen.getByRole('textbox', { name: `Stored secret name for ${release}` }),
+    ).toBeInTheDocument();
+    // The visible text stays short; only the accessible name carries the field.
+    expect(screen.getAllByText('Use a stored secret')).toHaveLength(2);
+    const form = screen.getByRole('button', { name: 'Create draft' }).closest('form');
+    if (form === null) throw new Error('the wizard has no form');
+    const names = [...form.querySelectorAll<HTMLInputElement>('input, textarea')].map(
+      (c) => c.labels?.[0]?.textContent ?? c.getAttribute('aria-label'),
+    );
+    expect(names.length).toBeGreaterThan(8);
+    expect(new Set(names).size).toBe(names.length);
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 });
 
@@ -438,11 +469,11 @@ describe('REQ-345: using a template saved in this workspace', () => {
     });
     const url = screen.getByRole('textbox', { name: `Value for ${URL_FIELD}` });
     expect(url).toHaveValue(MASKED_URL);
-    const to = screen.getByLabelText('Value (hidden as you type)');
+    const to = screen.getByLabelText(`Value (hidden as you type) for Value for ${TO_FIELD}`);
     expect(to).toHaveAttribute('type', 'password');
     expect(to).toHaveAccessibleDescription('The value this template stripped when it was saved.');
     // Only the header keeps the stored-secret choice.
-    expect(screen.getAllByRole('radio', { name: 'Use a stored secret' })).toHaveLength(1);
+    expect(screen.getAllByRole('radio', { name: /^Use a stored secret/ })).toHaveLength(1);
 
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
     expect(url).toHaveAttribute('aria-invalid', 'true');
