@@ -2,6 +2,7 @@ import { recoveryCeilingFeature } from '@relay/engine';
 import { describe, expect, it } from 'vitest';
 import { createOpsController } from '../../../src/controllers/ops-controller.js';
 import {
+  cachedFor,
   effectiveStepCeiling,
   lowestWorkerCeiling,
   parseCeilingFeature,
@@ -50,5 +51,23 @@ describe('worker step ceiling (REQ-373)', () => {
       Promise.reject(new Error('graded never reads workers')),
     );
     expect((await graded.flags()).body).not.toHaveProperty('step_ceiling');
+  });
+
+  it('REQ-373: the worker read is reused for 30 s and shared while in flight', async () => {
+    let t = 0;
+    let reads = 0;
+    const read = cachedFor(
+      30_000,
+      () => {
+        reads += 1;
+        return Promise.resolve(reads);
+      },
+      () => t,
+    );
+    expect(await Promise.all([read(), read()])).toEqual([1, 1]);
+    t = 29_999;
+    expect(await read()).toBe(1);
+    t = 30_000;
+    expect(await read()).toBe(2);
   });
 });

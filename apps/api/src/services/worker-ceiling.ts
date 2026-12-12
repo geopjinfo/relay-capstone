@@ -25,3 +25,21 @@ export function lowestWorkerCeiling(workers: readonly (readonly string[] | null)
 export function effectiveStepCeiling(apiCeiling: number, workerLowest: number | null): number {
   return workerLowest === null ? apiCeiling : Math.min(apiCeiling, workerLowest);
 }
+
+/** The last answer of `read` for `ms`, with one read in flight at a time (D-2982). */
+export function cachedFor<T>(
+  ms: number,
+  read: () => Promise<T>,
+  now: () => number = Date.now,
+): () => Promise<T> {
+  let at = -Infinity;
+  let last: Promise<T> | undefined;
+  return () => {
+    const t = now();
+    if (last === undefined || t - at >= ms) {
+      at = t;
+      last = read();
+    }
+    return last;
+  };
+}
