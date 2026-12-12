@@ -317,6 +317,7 @@ export const EvalRunListQuery = z.strictObject({
   cursor: z
     .string()
     .min(1)
+    .max(400)
     .optional()
     .describe("The previous page's next_cursor, with the same suite; opaque"),
 });

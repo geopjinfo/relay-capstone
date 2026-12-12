@@ -19255,7 +19255,7 @@
             "description": "1 to 64 lowercase letters, digits, _, . and -, starting with a letter or digit"
           },
           {
-            "schema": { "type": "string", "minLength": 1 },
+            "schema": { "type": "string", "minLength": 1, "maxLength": 400 },
             "in": "query",
             "name": "cursor",
             "required": false,

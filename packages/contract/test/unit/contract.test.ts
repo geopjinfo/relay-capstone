@@ -22,6 +22,7 @@ import {
   type ApprovalStatus,
   type HttpCallAttempt,
   ErrorBody,
+  EvalRunListQuery,
   PUBLISH_ERROR_CODES,
   RUN_STATUSES,
   RunListQuery,
@@ -171,5 +172,11 @@ describe('D-090: contract schemas', () => {
     for (const limit of ['0x10', '1e2', ' 5 ', '-1', '5.0', '']) {
       expect(RunListQuery.safeParse({ limit }).success).toBe(false);
     }
+  });
+
+  it('REQ-283: the eval run list cursor is 1 to 400 characters, as the AI request list cursor', () => {
+    expect(EvalRunListQuery.safeParse({ cursor: 'a'.repeat(400) }).success).toBe(true);
+    expect(EvalRunListQuery.safeParse({ cursor: 'a'.repeat(401) }).success).toBe(false);
+    expect(EvalRunListQuery.safeParse({ cursor: '' }).success).toBe(false);
   });
 });
