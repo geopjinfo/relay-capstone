@@ -696,6 +696,7 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 ### REQ-204 The graded test-id set is pinned (v2 Must, G0)
 - `test/graded-test-ids.txt` lists every test `pnpm test:graded` collects, as `<file> > <full name>`, read with `vitest list` (D-273). A unit test fails, naming each id, if any pinned id is no longer collected, so a v1 test can't be renamed, moved or dropped by accident.
 - `node scripts/graded-ids.mjs --write` only adds ids. Removing one is a hand edit to the file, visible in review with a D-entry.
+- The `<file>` part of an id is a posix path relative to the repo root on every OS (D-2954): a Windows checkout collects the same ids as Linux, and a test file outside the root fails the collection by name. The single-mode pin (REQ-702) builds its ids the same way.
 - Every `ADDON_TESTS` exclusion glob matches at least one file, or is on `PLANNED_ADDON_TESTS`; a planned glob that starts matching files has to leave the planned list.
 
 ### REQ-209b `delay.seconds` has an upper bound (v2 Must, G0, GR)
