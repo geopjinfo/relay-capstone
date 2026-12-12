@@ -1,4 +1,5 @@
 import type { CardPosition } from './card-position.js';
+import { edgeFollowDelta } from './edge-follow.js';
 import {
   useCallback,
   useContext,
@@ -138,8 +139,6 @@ function ariaLabelOf(
 }
 
 const OPENING_FIT = { minZoom: 0.85, maxZoom: 1, padding: FIT_PADDING } as const;
-
-export type { CardPosition } from './card-position.js';
 
 /** Cards placed by hand keep their place over the layout; an unknown id is ignored. */
 function pinnedOver(
@@ -816,11 +815,21 @@ export function Canvas(props: CanvasProps): JSX.Element {
         top >= 0 &&
         left + w * zoom <= root.clientWidth &&
         top + h * zoom <= root.clientHeight;
-      // A focus that isn't focus-visible (after a click) doesn't make React Flow pan, so pan here.
-      if (!inView) {
+      if (goingNow.current) {
+        // An arrow-key move follows the card by the least pan that clears the edge margin, so a
+        // held key leaves it at the same screen spot (#756, D-2972).
+        const { dx, dy } = edgeFollowDelta(
+          { left: 0, top: 0, width: root.clientWidth, height: root.clientHeight },
+          { left, top, width: w * zoom, height: h * zoom },
+        );
+        if (dx !== 0 || dy !== 0) {
+          void instance.setViewport({ x: x - dx, y: y - dy, zoom }, { duration: 0 });
+        }
+      } else if (!inView) {
+        // A focus that isn't focus-visible (after a click) doesn't make React Flow pan, so pan here.
         void instance.setCenter(card.position.x + w / 2, card.position.y + h / 2, {
           zoom,
-          duration: goingNow.current ? 0 : viewDuration(),
+          duration: viewDuration(),
         });
       }
     }

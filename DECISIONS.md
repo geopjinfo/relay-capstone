@@ -9106,3 +9106,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** the list ignores a `dragleave` whose `relatedTarget` is null or inside the list, and clears the line only on a dragleave to outside it, on a drop, or on dragend. The list has its own `dragover` (cancelled) that keeps the nearest row as the target, and its `drop` commits to that target, so a release in a gap lands on the row whose line is showing; dragend always clears drag state. jsdom tests fire the events those engines send. No browser is added.
 - **Why:** the two differences are small and known, so handling them in code and testing the events directly costs less than a second and third browser in CI.
 - **Trade-off:** the tests assume how Firefox and Safari behave and no real run of either checks it; a dragleave that really leaves the page with a null `relatedTarget` keeps the line until the drop or dragend clears it.
+
+## D-2972 Arrow-key moves in the builder pan the view by edge-follow
+- **Date:** 2026-12-12
+- **Context:** REQ-518, #756. With an arrow key held to move a card, the canvas re-centred on it about every half screen, the same pan Find a step uses, so the view jumped.
+- **Decision:** when an arrow-key move puts the moved card within a 48 px margin of the canvas viewport edge or past it, the view pans by exactly the amount that brings it back to the margin, at once (D-2353 made large-flow pans instant). A card larger than the viewport lines its leading edge up with the margin. The arithmetic is a pure function in `builder/edge-follow.ts`. Find a step and other selection jumps keep centring; reduced motion is unchanged, as it was already instant.
+- **Why:** the card stays at the same screen spot while the key repeats, and the view only moves when the card would leave it.
+- **Trade-off:** a card can sit up to 48 px from the edge before the view moves, so it may rest nearer the edge than a centred pan left it; the margin is fixed, not a setting.
