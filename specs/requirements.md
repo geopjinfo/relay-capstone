@@ -4995,7 +4995,7 @@ Part four, the panel on the usage page (D-1743):
 
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
-Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.
+Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action. Connections, their keys, routes, the default route, route gates and the run key check `provider_connections:manage`; budgets, spend anomaly acknowledgements, external keys, capture and call content check `ai:manage` (D-1527). Decisions D-1261 onward.
 
 Part one, capture and call content (D-1261):
 
@@ -5011,6 +5011,7 @@ Part two, the rest of the list (D-1740): by now every change on the list writes 
 - `POST /ai/connections` writes one row, area `platform`, action `ai_connection_added`, target `ai_connection` / the new id, with the provider, base URL, models, `enabled` and the key's last four characters, never the key. `PUT /ai/connections/{id}/enabled` writes `ai_connection_enabled_changed` with `{enabled}`; asking for the state a connection already has still writes a row, as a repeated key revocation does.
 - Each row is written after the gateway answers. The gateway can't take a change back, so if the row can't be written the api answers 500 and logs `ai connection change unaudited` with the action and connection id. If the gateway's answer is lost (a timeout, a 5xx, a shape the api doesn't accept), the change may have landed with no row: the api answers 500 and logs `ai connection change outcome unknown`. A refused, unknown or forbidden change writes nothing.
 - A role table over the AI routes pins the permission half: viewers and up read usage (`/ai/requests`, `/stats/ai-spend`, `/ai/budgets`) and the route list an editor picks from in the builder; only admins and owners manage connections, keys, routes, the default route, the run key, budgets and capture, or read call content.
+- Both admin actions are owner and admin only and never held by an API key (`NO_KEY`): `provider_connections:manage` guards the connection, key, route, default route, route gate and run key writes and the connection reads; `ai:manage` guards budgets, spend anomaly acknowledgements, external gateway keys, capture and call content (D-1527, D-2947, #464).
 
 Part three, capture safeguards (D-2470, D-2471):
 

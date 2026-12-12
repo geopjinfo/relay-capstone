@@ -8863,3 +8863,9 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Context:** #665 said the Play timer restarted when a poll changed the step total, letting a tick slip by up to 700 ms. Since 8fb07091d, `usePlayTimer` keeps the tick in a ref and restarts only on a new position or play state, but no test changed the total during a wait.
 - **Decision:** add a run page test where a poll raises the total 500 ms into a wait and the next step still lands at 700 ms; no product change. The REQ-354 spec section and traceability row move next to REQ-353, the other G7e entries. The stale status line in replay and whether a step opened from the address moves the replay stay open in #665 as design calls.
 - **Why:** the code is already right; the test stops a later change from putting `total` back into the timer's restart.
+
+## D-2947 REQ-424's text follows the two admin actions the code checks (#464)
+- **Date:** 2026-12-12
+- **Context:** REQ-424's opening said every AI admin change checks `ai:manage`. Since D-1527 the api guards connections, their keys, routes, the default route, route gates and the run key with `provider_connections:manage`, and keeps `ai:manage` for budgets, spend anomaly acknowledgements, external gateway keys, capture and call content (`apps/api/src/routes/route-scopes.ts`).
+- **Decision:** correct the spec to the code's split and add an acceptance line naming both actions; no code change. The RUNBOOK's note on the original combined migration 0014 goes too, as D-910 dropped it.
+- **Why:** both actions are owner and admin only and `NO_KEY`, so nobody's access differs; D-1527 already chose the split, and only the requirement's wording lagged.
