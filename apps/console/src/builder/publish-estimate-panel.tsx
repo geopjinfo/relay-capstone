@@ -82,7 +82,7 @@ export function PublishEstimate(props: {
   const caps =
     count(cap, 'step', 'steps') +
     (cap < limits.max_steps
-      ? ` (the server's ceiling; the workflow sets ${NUMBER.format(limits.max_steps)})`
+      ? ` (the lowest ceiling of the api and its live workers; the workflow sets ${NUMBER.format(limits.max_steps)})`
       : '') +
     (recorded.length === 0
       ? ''
