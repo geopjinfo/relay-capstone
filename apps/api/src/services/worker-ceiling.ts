@@ -29,7 +29,10 @@ export function effectiveStepCeiling(apiCeiling: number, workerLowest: number | 
   return workerLowest === null ? apiCeiling : Math.min(apiCeiling, workerLowest);
 }
 
-/** The last answer of `read` for `ms`, with one read in flight at a time (D-2982). */
+/**
+ * The last answer of `read` for `ms`, with one read in flight at a time (D-2982). A read that
+ * fails is dropped at once, so the next call tries again instead of repeating the failure.
+ */
 export function cachedFor<T>(
   ms: number,
   read: () => Promise<T>,
@@ -41,7 +44,11 @@ export function cachedFor<T>(
     const t = now();
     if (last === undefined || t - at >= ms) {
       at = t;
-      last = read();
+      const p = Promise.resolve().then(read);
+      last = p;
+      p.catch(() => {
+        if (last === p) last = undefined;
+      });
     }
     return last;
   };
@@ -52,23 +59,27 @@ const WORKER_READ_MS = 30_000;
 
 /**
  * The live workers' features from the presence rows System health reads, cached for 30 s. The
- * console reads flags at boot, so a failed read logs and reports no workers (the api's ceiling).
+ * console reads flags at boot, so a failed read logs and reports no workers (the api's ceiling),
+ * and isn't cached: the next request reads again.
  */
 export function workerFeaturesRead(
   uow: UnitOfWork<{ readonly health: HealthRepository }>,
   freshSeconds: number,
   log: Pick<Logger, 'warn'>,
 ): () => Promise<readonly (readonly string[] | null)[]> {
-  return cachedFor(WORKER_READ_MS, async () => {
+  const read = cachedFor(WORKER_READ_MS, async () => {
+    const snapshot = await uow.transaction(async ({ health }) => ({
+      ok: true,
+      workers: (await health.snapshot(freshSeconds)).workers,
+    }));
+    return snapshot.workers.map((x) => x.features);
+  });
+  return async () => {
     try {
-      const read = await uow.transaction(async ({ health }) => ({
-        ok: true,
-        workers: (await health.snapshot(freshSeconds)).workers,
-      }));
-      return read.workers.map((x) => x.features);
+      return await read();
     } catch (err) {
       log.warn({ err }, 'worker presence read for step_ceiling failed');
       return [];
     }
-  });
+  };
 }
