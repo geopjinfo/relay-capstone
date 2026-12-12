@@ -9023,3 +9023,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** a small Zod serializer compiler in `apps/prism-lite/src/routes/zod-serializer.ts` parses each declared 2xx body with its schema and sends the parsed value; a mismatch is a 500 `internal` whose error names issue paths only. The connection and workspace route admin JSON routes declare the shared schemas. Chat completions, health and the static console page declare none, and neither do admin-routes (their bodies are an untyped `AdminReply.body` with no single shared schema per route), run keys and external keys (their schemas live in `@relay/contract`, which Prism-lite does not depend on); those are left for a second part.
 - **Why:** fail at the source rather than at the caller, and keep one schema per wire shape. Reusing the contract's Zod schemas avoids a second, hand-written JSON Schema; writing the compiler here avoids a new dependency for about 30 lines.
 - **Trade-off:** each admin answer is parsed once more (small bodies, admin-only traffic). Chat completions stay unchecked because they pass a provider's body through and stream.
+
+## D-2979 Workflow publish refuses a cron that never fires
+- **Date:** 2026-12-12
+- **Context:** #639, REQ-233. `0 0 30 2 *` compiles, so publish accepted it and saved a schedule whose next occurrence is null. It never fired and nothing said so. Eval schedules already refuse this (D-2924).
+- **Decision:** the api's publish computes the next occurrence from the database clock for every schedule trigger it saves, paused or not, and answers 422 `invalid_cron` at `trigger.cron` when there is none; the publish rolls back. The engine's `checkCron` is unchanged. Existing rows are not rewritten.
+- **Why:** the check belongs where a schedule is saved, and engine semantics stay frozen. `invalid_cron` and its path are what publish already uses for a bad cron, so the OpenAPI document does not change.
+- **Trade-off:** a stored never-firing schedule stays until its workflow is published again. A pause does not exempt a schedule, since resume would otherwise find nothing to fire.

@@ -319,6 +319,50 @@ describe('schedules (REQ-233)', () => {
     }
   });
 
+  it('REQ-233: publish refuses a cron that never fires, first or on update, paused or not', async () => {
+    const never = '0 0 30 2 *';
+    const refused = async (id: string): Promise<void> => {
+      const res = await send(prod, 'POST', `/workflows/${id}/publish`);
+      expect(res.statusCode, res.body).toBe(422);
+      const body = ErrorBody.parse(JSON.parse(res.body));
+      expect(body.error.code).toBe('invalid_cron');
+      expect(body.error.details?.find((d) => d.path === 'trigger.cron')?.code).toBe('invalid_cron');
+    };
+    const bad = await send(prod, 'POST', '/workflows', def('wf_s_never', { cron: never }));
+    expect(bad.statusCode).toBe(201);
+    await refused('wf_s_never');
+    expect((await get(prod, '/workflows/wf_s_never/schedule')).statusCode).toBe(404);
+    // Update of a published schedule, unpaused then paused: the saved row stays as it was.
+    await publish('wf_s_never_up');
+    for (const paused of [false, true]) {
+      if (paused) {
+        const p = await send(prod, 'POST', '/workflows/wf_s_never_up/schedule/pause');
+        expect(p.statusCode).toBe(200);
+      }
+      const edit = await send(
+        prod,
+        'PUT',
+        '/workflows/wf_s_never_up',
+        def('wf_s_never_up', { cron: never }),
+      );
+      expect(edit.statusCode, edit.body).toBe(200);
+      await refused('wf_s_never_up');
+      const read = await get(prod, '/workflows/wf_s_never_up/schedule');
+      const row = Schedule.parse(JSON.parse(read.body));
+      expect(row.cron).toBe('*/5 * * * *');
+      expect(row.paused).toBe(paused);
+    }
+    // A normal cron still saves.
+    const ok = await send(
+      prod,
+      'PUT',
+      '/workflows/wf_s_never_up',
+      def('wf_s_never_up', { cron: '0 0 29 2 *' }),
+    );
+    expect(ok.statusCode).toBe(200);
+    expect((await send(prod, 'POST', '/workflows/wf_s_never_up/publish')).statusCode).toBe(200);
+  });
+
   it('REQ-233: under graded nothing changes: no schedule routes, no scheduler, and the new keys are refused', async () => {
     expect(graded.scheduler).toBeUndefined();
     expect((await get(graded, '/workflows/wf_x/schedule')).statusCode).toBe(404);
