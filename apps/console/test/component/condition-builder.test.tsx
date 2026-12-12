@@ -222,10 +222,11 @@ describe('condition builder', () => {
     );
     await user.click(within(kind).getByRole('button', { name: 'Any can pass (OR)' }));
     await latest((d) => {
-      expect(routeNode(d)).toMatchObject({ on_true: 'notify_support', on_false: 'condition' });
+      // Passing still leads to the refund gate and failing to support; only the join changed.
+      expect(routeNode(d)).toMatchObject({ on_true: 'refund_gate', on_false: 'condition' });
       expect(d.nodes.find((n) => n.id === 'condition')).toMatchObject({
-        on_true: 'notify_support',
-        on_false: 'refund_gate',
+        on_true: 'refund_gate',
+        on_false: 'notify_support',
       });
     });
     expect(await within(added).findByRole('region', { name: 'OR group' })).toBeInTheDocument();

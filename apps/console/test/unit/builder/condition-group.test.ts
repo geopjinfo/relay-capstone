@@ -110,11 +110,11 @@ describe('Condition groups (REQ-320)', () => {
     return r.definition;
   };
 
-  it('REQ-320: switching a 2-step AND group to OR chains on No and shares the old No as Yes', () => {
+  it('REQ-320: switching a 2-step AND group to OR chains on No and keeps its pass and fail exits', () => {
     const d = edited(switchJoin(flow([cond('a', 'b', 'no'), cond('b', 'yes', 'no')]), 'b'));
     expect(ports(d, ['a', 'b'])).toEqual([
-      ['a', 'no', 'b'],
-      ['b', 'no', 'yes'],
+      ['a', 'yes', 'b'],
+      ['b', 'yes', 'no'],
     ]);
     expect(conditionGroupOf(d, 'a')).toEqual({ join: 'or', ids: ['a', 'b'] });
   });
@@ -123,20 +123,20 @@ describe('Condition groups (REQ-320)', () => {
     const d0 = flow([cond('a', 'b', 'no'), cond('b', 'c', 'no'), cond('c', 'yes', 'no')]);
     const d = edited(switchJoin(d0, 'a'));
     expect(ports(d, ['a', 'b', 'c'])).toEqual([
-      ['a', 'no', 'b'],
-      ['b', 'no', 'c'],
-      ['c', 'no', 'yes'],
+      ['a', 'yes', 'b'],
+      ['b', 'yes', 'c'],
+      ['c', 'yes', 'no'],
     ]);
     expect(conditionGroupOf(d, 'c')).toEqual({ join: 'or', ids: ['a', 'b', 'c'] });
     // And back again is the group it started as.
     expect(edited(switchJoin(d, 'b'))).toEqual(d0);
   });
 
-  it('REQ-320: switching a 2-step OR group to AND chains on Yes and shares the old Yes as No', () => {
+  it('REQ-320: switching a 2-step OR group to AND chains on Yes and keeps its pass and fail exits', () => {
     const d = edited(switchJoin(flow([cond('a', 'yes', 'b'), cond('b', 'yes', 'no')]), 'a'));
     expect(ports(d, ['a', 'b'])).toEqual([
-      ['a', 'b', 'yes'],
-      ['b', 'no', 'yes'],
+      ['a', 'b', 'no'],
+      ['b', 'yes', 'no'],
     ]);
     expect(conditionGroupOf(d, 'a')).toEqual({ join: 'and', ids: ['a', 'b'] });
   });
@@ -145,7 +145,10 @@ describe('Condition groups (REQ-320)', () => {
     const d0 = flow([cond('a', 'yes', 'b'), cond('b', 'yes', 'c'), cond('c', 'yes', 'no')]);
     const d = edited(switchJoin(d0, 'c'));
     expect(conditionGroupOf(d, 'a')).toEqual({ join: 'and', ids: ['a', 'b', 'c'] });
-    expect(ports(d, ['c'])).toEqual([['c', 'no', 'yes']]);
+    expect(ports(d, ['a', 'c'])).toEqual([
+      ['a', 'b', 'no'],
+      ['c', 'yes', 'no'],
+    ]);
     expect(edited(switchJoin(d, 'a'))).toEqual(d0);
   });
 

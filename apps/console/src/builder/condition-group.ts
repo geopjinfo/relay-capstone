@@ -111,10 +111,23 @@ export function switchJoin(definition: WorkflowDefinition, id: string): EditResu
   }
   const group = conditionGroupOf(definition, id);
   if (group.join === null) return done(definition);
-  const members = new Set(group.ids);
-  const nodes = definition.nodes.map((n) =>
-    members.has(n.id) ? { ...n, on_true: n.on_false ?? null, on_false: n.on_true ?? null } : n,
-  );
+  const byId = new Map(definition.nodes.map((n) => [n.id, n]));
+  const head = byId.get(group.ids[0] ?? '');
+  const tail = byId.get(group.ids.at(-1) ?? '');
+  if (head === undefined || tail === undefined) return done(definition);
+  // The group keeps where it goes when it passes and when it fails; only the join changes.
+  const pass = (group.join === 'and' ? tail.on_true : head.on_true) ?? null;
+  const failTo = (group.join === 'and' ? head.on_false : tail.on_false) ?? null;
+  const at = new Map(group.ids.map((m, i) => [m, i]));
+  const nodes = definition.nodes.map((n) => {
+    const i = at.get(n.id);
+    if (i === undefined) return n;
+    const next = group.ids[i + 1];
+    if (next === undefined) return { ...n, on_true: pass, on_false: failTo };
+    return group.join === 'and'
+      ? { ...n, on_true: pass, on_false: next }
+      : { ...n, on_true: next, on_false: failTo };
+  });
   return done({ ...definition, nodes });
 }
 
