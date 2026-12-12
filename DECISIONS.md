@@ -9009,3 +9009,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** the lock tests' gate exposes `holding`, which resolves when the first writer reaches its hold with the lock taken, and the tests queue the others after it (or after the first writer fails). The switcher test waits for the `Overview` heading before running axe. The drift test fixes one clock for the file, builds its sweeper with `createAiDriftSweeper` and that clock in `now` (the uow and repositories as `wiring.ts` builds them), and queries the judged day as a parameter instead of `now()`; it still checks that `prod.aiDrift` is wired, but the wired instance is not driven by this test. No budget, timeout or retry changed.
 - **Why:** waiting for the state removes the race rather than shrinking it; a longer sleep or timeout would only move the load where it breaks.
 - **Trade-off:** the drift test no longer drives the wired sweeper, so a wiring change to its options would not show here; a clock seam in `wiring.ts` would keep it wired and is left for its own change. The console demo flow's single `heading-order (2)` failure did not reproduce and is left open.
+
+## D-2961 Built-in alias cache writes keep only finished answers too
+- **Date:** 2026-12-12
+- **Context:** REQ-422, #842. D-1892 applied the keep rule to route caches only and left built-in aliases on REQ-280's rule, which stores any 200. A workflow's `ai_cache` opt-in (D-1774) on a built-in alias could therefore keep an answer cut at `length`, filtered, or wrapped in prose for the whole TTL, and every run that got it paid for a repair.
+- **Decision:** the same `worthKeeping` rule now gates every exact-cache write. An external key's plain-text answer without `response_format` still needs only `stop`. Replay rows (REQ-570) and the semantic cache are unchanged.
+- **Why:** a cut-off or filtered answer is wrong for any caller, and a Relay run key's call always expects JSON, so keeping it only repeats a failure. One rule for both paths is easier to reason about than two.
+- **Trade-off:** an external caller that wanted a `length`-cut answer cached no longer gets it; it is still answered.
