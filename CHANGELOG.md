@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Design-call pins (REQ-357, REQ-562, REQ-343, D-2983, D-2984, D-2985): a test holds that an overview range's cached stats don't flash when its first poll answers, only a later polled change does; another holds that after Keep the builder stays on the definition it sent. The dark-mode disabled look stays as it is. Tests and decisions only.
 - Index `runs_workflow_created_id_idx` on `runs (workflow_id, created_at DESC, id DESC)` (migration 0212, REQ-376, D-2911, #769): the AI step health window of a mid-size workflow now walks it in window order and stops at cap + 1 runs instead of a bitmap scan and a full sort, and the run list's workflow-filtered keyset page reads it as an index-only scan. The window bound is written as `now() - make_interval(days => N)` so the planner can estimate it; the window's start is unchanged.
 - Contextual tip focus tests for Workflows, Approvals and the builder (REQ-367, #732): Got it, and another tab dismissing the tip while Got it has focus, each put focus on that screen's page heading, as Runs already checked.
 - Run playback guard tests (REQ-354, #687): the shared playback bar commits no half-typed value once it turns unavailable and ignores Live while unavailable, and a graph-model test holds a self-loop as the latest edge with its trace class name swapping each step.
