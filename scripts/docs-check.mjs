@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const git = (root, args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' });
 
@@ -264,7 +265,7 @@ export function summarize(results) {
   return { lines, failed };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const i = process.argv.indexOf('--base');
   const base = i > 0 ? (process.argv[i + 1] ?? 'main') : 'main';
   const root = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim();

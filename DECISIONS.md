@@ -8774,3 +8774,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** once the extension id is known, `zoomWorker` always loads the extension's `ping.html` (its message round trip starts the worker) and then returns the extension's worker from `context.serviceWorkers()`. The probe and its list of "stopped worker" error messages go.
 - **Why:** the evaluate never runs against a stopped worker, so nothing depends on which of Playwright's two stop paths wins the race.
 - **Trade-off:** every 400% zoom case opens and closes one extension page, about 0.2 s each.
+
+## D-2929 Script main guards compare `pathToFileURL(process.argv[1])` with `import.meta.url`
+- **Date:** 2026-12-12
+- **Context:** REQ-577. `scripts/docs-check.mjs` ran its checks only when `import.meta.url` equalled `` `file://${process.argv[1]}` ``. On Windows `process.argv[1]` is `E:\...\docs-check.mjs`, which never forms that URL, so `pnpm docs:check` exited 0 having checked nothing. Five more scripts (`board-plan`, `graded-ids`, `req-coverage`, `single-mode-ids`, `wiki-build`) had the same guard.
+- **Decision:** each guard becomes `process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href`, as `release-notes.mjs` already does. A unit test spawns `docs-check.mjs` on a tree with a dead link and expects exit 1, and another fails when any script under `scripts/` builds the URL by hand.
+- **Why:** `pathToFileURL` encodes drive letters, backslashes and spaces the way Node builds `import.meta.url`, and it is one line per script, so the edits stay clear of other open changes to these files.
+- **Trade-off:** a script started through a symlink still won't match, since `import.meta.url` is the real path; `brand-assets` and `check-bundle-size` resolve real paths for that case, and none of these six is run through a link.
