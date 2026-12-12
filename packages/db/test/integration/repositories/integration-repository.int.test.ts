@@ -62,15 +62,27 @@ async function lockWaiters(n: number): Promise<void> {
   throw new Error(`fewer than ${String(n)} sessions waited on a lock`);
 }
 
-function gate(): { wait: () => Promise<void>; open: () => void } {
-  const openers: (() => void)[] = [];
+/**
+ * A hold for `write`: `holding` resolves once the writer reached it with the row lock taken, so
+ * a test queues the others behind a lock that is held, not behind a guess at how long that takes.
+ */
+function gate(): { wait: () => Promise<void>; holding: Promise<void>; open: () => void } {
+  let reached = (): void => undefined;
+  const holding = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  let opener = (): void => undefined;
   const opened = new Promise<void>((resolve) => {
-    openers.push(resolve);
+    opener = resolve;
   });
   return {
-    wait: () => opened,
+    wait: () => {
+      reached();
+      return opened;
+    },
+    holding,
     open: () => {
-      for (const o of openers) o();
+      opener();
     },
   };
 }
@@ -79,7 +91,7 @@ describe('integration repository', () => {
   it('REQ-493: writers that queue behind a first import of a name each get the next version', async () => {
     const held = gate();
     const first = write('Fresh', 'a', held.wait);
-    await new Promise((r) => setTimeout(r, 50));
+    await Promise.race([held.holding, first]);
     const queued = [write('Fresh', 'b'), write('Fresh', 'c')];
     await lockWaiters(2);
     held.open();
@@ -91,7 +103,7 @@ describe('integration repository', () => {
     await write('Kept', 'a');
     const held = gate();
     const first = write('Kept', 'b', held.wait);
-    await new Promise((r) => setTimeout(r, 50));
+    await Promise.race([held.holding, first]);
     const second = write('Kept', 'c');
     await lockWaiters(1);
     held.open();

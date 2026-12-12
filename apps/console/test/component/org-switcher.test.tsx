@@ -73,7 +73,8 @@ describe('v3 org and workspace switcher (REQ-731)', () => {
   it('REQ-731: shows the last used workspace and lists active workspaces by org', async () => {
     const user = userEvent.setup();
     open();
-    await pageHeading(/./);
+    // The lazy Overview page, not the passing h1 before it: axe must see headings that stay put.
+    await pageHeading('Overview');
     const trigger = await switcher(/Organization and workspace:\s*Acme \/ Production/);
     expect(await axeViolations(document.body)).toEqual([]);
     await user.click(trigger);

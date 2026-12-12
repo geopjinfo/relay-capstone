@@ -1,3 +1,4 @@
+import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   AiDriftWebhookPayload,
@@ -6,7 +7,17 @@ import {
   OutboundWebhookBody,
   WebhookWithSecret,
 } from '@relay/contract';
-import type { AiEnumDrift } from '@relay/db';
+import {
+  createAiDriftRepository,
+  createUnitOfWork,
+  createWebhookDeriveRepository,
+  DEFAULT_SCOPE,
+  type AiEnumDrift,
+} from '@relay/db';
+import {
+  createAiDriftSweeper,
+  type AiDriftSweeper,
+} from '../../../src/services/ai-drift-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 // REQ-376 part two, D-1812: the daily ai step drift sweep, its deliveries and the health read.
@@ -14,9 +25,13 @@ import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 const JSON_AUTH = { ...AUTH, 'content-type': 'application/json' };
 const KEK = Buffer.alloc(32, 9);
 const DAY_MS = 86_400_000;
+// One clock for the whole file, so a run that crosses UTC midnight still judges the day it seeded.
+const NOW = Date.now();
 
 let prod: ApiHarness;
 let off: ApiHarness;
+/** The sweep as wired, on the file's clock: the wired one reads the database's (D-2951). */
+let sweeper: AiDriftSweeper;
 
 beforeAll(async () => {
   const webhooks = {
@@ -30,6 +45,17 @@ beforeAll(async () => {
     startApi({ env: webhooks }),
   ]);
   await Promise.all([prod.seed(), off.seed()]);
+  sweeper = createAiDriftSweeper({
+    uow: createUnitOfWork(prod.db, (ex) => ({
+      aiDrift: createAiDriftRepository(ex, DEFAULT_SCOPE),
+      webhookDerive: createWebhookDeriveRepository(ex),
+    })),
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    everyMs: DAY_MS,
+    notify: true,
+    log: pino({ level: 'silent' }),
+    now: () => new Date(NOW),
+  });
 });
 afterAll(async () => {
   await Promise.all([prod.close(), off.close()]);
@@ -37,9 +63,11 @@ afterAll(async () => {
 
 /** Midday UTC `daysAgo` days before today, today as the sweep sees it (a minute settles first). */
 const midday = (daysAgo: number): Date => {
-  const today = Math.floor((Date.now() - 60_000) / DAY_MS) * DAY_MS;
+  const today = Math.floor((NOW - 60_000) / DAY_MS) * DAY_MS;
   return new Date(today - daysAgo * DAY_MS + DAY_MS / 2);
 };
+/** The UTC day the sweep judges: yesterday on the file's clock. */
+const JUDGED = midday(1).toISOString().slice(0, 10);
 
 let runs = 0;
 /**
@@ -285,8 +313,7 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
   });
 
   it('REQ-376: flags each node whose yesterday crossed the rule, once across concurrent sweeps', async () => {
-    const sweeper = prod.aiDrift;
-    if (sweeper === undefined) throw new Error('the drift sweep is not wired');
+    expect(prod.aiDrift, 'the drift sweep is not wired').toBeDefined();
     const [a, b] = await Promise.all([sweeper.sweep(), sweeper.sweep()]);
     const flags = [...a.drifts, ...b.drifts];
     firstEnums = [...a.enumDrifts, ...b.enumDrifts];
@@ -296,7 +323,7 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
       ['wf_slow_fulfillment', 'on_line', 20, 4],
       ['wf_support_triage', 'classify', 20, 6],
     ]);
-    expect(flags.every((f) => f.day === midday(1).toISOString().slice(0, 10))).toBe(true);
+    expect(flags.every((f) => f.day === JUDGED)).toBe(true);
     expect(await sweeper.sweep()).toEqual({ drifts: [], enumDrifts: [] });
     const marks = await prod.tdb.pool.query(`SELECT flags FROM ai_health_drift_days`);
     expect(marks.rows).toEqual([{ flags: 4 }]);
@@ -341,8 +368,9 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     // The rollup holds declared answers only, per value.
     const rolled = await prod.tdb.pool.query<{ value: string; count: number }>(
       `SELECT value, sum(count)::int AS count FROM ai_enum_daily
-       WHERE node_id = 'tone' AND day = (now() AT TIME ZONE 'UTC')::date - 1
+       WHERE node_id = 'tone' AND day = $1::date
        GROUP BY value ORDER BY value`,
+      [JUDGED],
     );
     expect(rolled.rows).toEqual([
       { value: '"angry"', count: 6 },
@@ -362,7 +390,8 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
       { value: 'true', count: 1 },
     ]);
     const marked = await prod.tdb.pool.query(
-      `SELECT 1 FROM ai_enum_daily_days WHERE day = (now() AT TIME ZONE 'UTC')::date - 1`,
+      `SELECT 1 FROM ai_enum_daily_days WHERE day = $1::date`,
+      [JUDGED],
     );
     expect(marked.rows).toHaveLength(1);
   });
@@ -411,7 +440,7 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
   it('REQ-376: the health read gives a flagged node its drift and others null', async () => {
     const r = await health(prod, 'wf_support_triage');
     expect(r.nodes.find((n) => n.node_id === 'classify')?.drift).toEqual({
-      day: midday(1).toISOString().slice(0, 10),
+      day: JUDGED,
       rate: 0.3,
       baseline_rate: 0.1,
       steps: 20,
@@ -452,42 +481,41 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
 
   it('REQ-376: rolls each closed day up once and counts a day with an open run from its steps', async () => {
     const days = await prod.tdb.pool.query<{ ago: number }>(
-      `SELECT ((now() AT TIME ZONE 'UTC')::date - day) AS ago FROM ai_health_daily_days ORDER BY day`,
+      `SELECT ($1::date + 1 - day) AS ago FROM ai_health_daily_days ORDER BY day`,
+      [JUDGED],
     );
     // Yesterday and the 7 days before, nothing older and not today.
     expect(days.rows.map((r) => r.ago)).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
     const classify = await prod.tdb.pool.query<{ ago: number; steps: number; troubled: number }>(
-      `SELECT ((now() AT TIME ZONE 'UTC')::date - day) AS ago, steps, troubled FROM ai_health_daily
+      `SELECT ($1::date + 1 - day) AS ago, steps, troubled FROM ai_health_daily
        WHERE workflow_id = 'wf_support_triage' AND node_id = 'classify' ORDER BY day`,
+      [JUDGED],
     );
     expect(classify.rows).toEqual([
       { ago: 4, steps: 50, troubled: 5 },
       { ago: 1, steps: 20, troubled: 6 },
     ]);
     const old = await prod.tdb.pool.query(
-      `SELECT 1 FROM ai_health_daily WHERE node_id = 'old_trouble' AND day < now()::date - 8`,
+      `SELECT 1 FROM ai_health_daily WHERE node_id = 'old_trouble' AND day < $1::date - 7`,
+      [JUDGED],
     );
     expect(old.rows).toEqual([]);
 
     // A day with a run still open isn't rolled up: it is counted from its steps, so steps that
     // end later still count. Once every run of the day has finished, the day is rolled.
     await prod.tdb.pool.query(`DELETE FROM ai_health_drift_days`);
-    await prod.tdb.pool.query(
-      `DELETE FROM ai_health_daily WHERE day = (now() AT TIME ZONE 'UTC')::date - 1;
-       DELETE FROM ai_health_daily_days WHERE day = (now() AT TIME ZONE 'UTC')::date - 1`,
-    );
+    await prod.tdb.pool.query(`DELETE FROM ai_health_daily WHERE day = $1::date`, [JUDGED]);
+    await prod.tdb.pool.query(`DELETE FROM ai_health_daily_days WHERE day = $1::date`, [JUDGED]);
     await aiRun(prod, 'wf_expense_approval', 'mild', midday(1), { steps: 20, invalid: 20 });
     const held = `run_adr_${String(runs).padStart(4, '0')}`;
     await prod.tdb.pool.query(
       `UPDATE runs SET status = 'waiting_approval', finished_at = NULL WHERE id = $1`,
       [held],
     );
-    const sweeper = prod.aiDrift;
-    if (sweeper === undefined) throw new Error('the drift sweep is not wired');
     const live = (await sweeper.sweep()).drifts;
     expect(live.map((f) => [f.nodeId, f.steps, f.troubled])).toEqual([['mild', 40, 23]]);
-    const yesterday = `SELECT 1 FROM ai_health_daily_days WHERE day = (now() AT TIME ZONE 'UTC')::date - 1`;
-    expect((await prod.tdb.pool.query(yesterday)).rows).toEqual([]);
+    const yesterday = `SELECT 1 FROM ai_health_daily_days WHERE day = $1::date`;
+    expect((await prod.tdb.pool.query(yesterday, [JUDGED])).rows).toEqual([]);
 
     await prod.tdb.pool.query(
       `UPDATE runs SET status = 'succeeded', finished_at = created_at WHERE id = $1`,
@@ -496,10 +524,11 @@ describe('ai step drift sweep (REQ-376 part two)', () => {
     await prod.tdb.pool.query(`DELETE FROM ai_health_drift_days`);
     // Already recorded, so nothing new; the day is now rolled with the late steps in it.
     expect(await sweeper.sweep()).toEqual({ drifts: [], enumDrifts: [] });
-    expect((await prod.tdb.pool.query(yesterday)).rows).toHaveLength(1);
+    expect((await prod.tdb.pool.query(yesterday, [JUDGED])).rows).toHaveLength(1);
     const mild = await prod.tdb.pool.query(
       `SELECT steps, troubled FROM ai_health_daily
-       WHERE node_id = 'mild' AND day = (now() AT TIME ZONE 'UTC')::date - 1`,
+       WHERE node_id = 'mild' AND day = $1::date`,
+      [JUDGED],
     );
     expect(mild.rows).toEqual([{ steps: 40, troubled: 23 }]);
   });
