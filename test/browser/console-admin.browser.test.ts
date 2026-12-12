@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   AuditEventList,
@@ -73,9 +73,35 @@ let browser: Browser | undefined;
 let production: Served | undefined;
 let adminToken = '';
 let editorToken = '';
+const ADMIN = 'admin-suite@example.com';
 const MOVER = 'mover-suite@example.com';
 const LEAVER = 'leaver-suite@example.com';
 const SCHEDULED = 'suite-nightly';
+
+type SectionTitle = (typeof SECTIONS)[number][1] | (typeof FLAGGED_SECTIONS)[number][1];
+
+/**
+ * What each section renders only once its own reads succeed (REQ-447). Waiting for "Loading..." to
+ * go is not enough: a section that hasn't started loading has no skeleton yet either.
+ */
+const LOADED: Record<SectionTitle, (page: Page) => Locator> = {
+  Admin: (page) => page.getByText('ws_default', { exact: true }),
+  'Members and roles': (page) =>
+    page
+      .getByRole('region', { name: 'Workspace roster' })
+      .getByRole('row')
+      .filter({ hasText: ADMIN }),
+  Security: (page) => page.getByRole('article', { name: 'Require TOTP for admins and owners' }),
+  'Data and retention': (page) => page.getByLabel('Retention days'),
+  'Runtime limits': (page) => page.getByRole('article', { name: 'Hooks per workflow' }),
+  System: (page) => page.getByRole('list', { name: 'Checks' }),
+  Features: (page) => page.getByRole('article', { name: 'RELAY_RETENTION' }),
+  'API keys': (page) => page.getByRole('heading', { name: 'API keys list' }),
+  Secrets: (page) => page.getByRole('heading', { name: 'Secrets list' }),
+  'Inbound webhooks': (page) => page.getByRole('region', { name: 'Inbound', exact: true }),
+  'Outbound webhooks': (page) => page.getByRole('region', { name: 'Outbound', exact: true }),
+  Schedules: (page) => page.getByRole('button', { name: /^(Pause|Resume) schedule$/ }),
+};
 
 function prod(): Served {
   if (production === undefined) throw new Error('api not started');
@@ -84,7 +110,7 @@ function prod(): Served {
 
 beforeAll(async () => {
   production = await serve(PRODUCTION);
-  adminToken = await adminSession(prod().harness, 'admin-suite@example.com');
+  adminToken = await adminSession(prod().harness, ADMIN);
   editorToken = await memberSession(prod().harness, 'editor-suite@example.com', 'editor');
   await memberSession(prod().harness, MOVER, 'editor');
   await memberSession(prod().harness, LEAVER, 'editor');
@@ -378,8 +404,15 @@ describe('admin area in a real browser (REQ-447)', () => {
       cookies: { [SESSION_COOKIE]: adminToken },
     });
     expect(listed.statusCode, listed.body).toBe(200);
-    const idOf = (email: string) =>
-      WorkspaceMembers.parse(listed.json()).members.find((m) => m.email === email)?.user_id;
+    const members = WorkspaceMembers.parse(listed.json()).members;
+    const idOf = (email: string): string => {
+      const id = members.find((m) => m.email === email)?.user_id;
+      // Fail here, naming the member, rather than later on a target_id of undefined.
+      if (id === undefined) throw new Error(`${email} is not in the workspace roster`);
+      return id;
+    };
+    const moverId = idOf(MOVER);
+    const leaverId = idOf(LEAVER);
     const page = await open(prod(), adminToken, '/settings/admin/members');
     try {
       await heading(page, 'Members and roles');
@@ -399,7 +432,7 @@ describe('admin area in a real browser (REQ-447)', () => {
       expect(roles).toHaveLength(1);
       expect(roles[0]).toMatchObject({
         target_type: 'user',
-        target_id: idOf(MOVER),
+        target_id: moverId,
         outcome: 'success',
       });
       expect(roles[0]?.summary).toMatchObject({
@@ -410,7 +443,7 @@ describe('admin area in a real browser (REQ-447)', () => {
       expect(removed).toHaveLength(1);
       expect(removed[0]).toMatchObject({
         target_type: 'user',
-        target_id: idOf(LEAVER),
+        target_id: leaverId,
         outcome: 'success',
       });
     } finally {
@@ -584,7 +617,8 @@ describe('admin area in a real browser (REQ-447)', () => {
         for (const [path, title] of [...SECTIONS, ...FLAGGED_SECTIONS]) {
           await page.goto(`${prod().origin}/console/#/settings/admin${path}`);
           await heading(page, title);
-          // Each section's own reads settle before axe runs: no skeleton left on the page.
+          // The section's own content first, then no skeleton left from a nested read.
+          await LOADED[title](page).waitFor();
           await expect.poll(() => page.getByText('Loading...', { exact: true }).count()).toBe(0);
           await page.evaluate(() => document.fonts.ready);
           found[title] = await axeViolations(page);
