@@ -158,6 +158,27 @@ describe('run playback', () => {
     expect(stepField()).toHaveValue(4);
   });
 
+  it('REQ-354: a poll that changes the step total mid-wait keeps the play tick on time', () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <RunPlayback run={runWith(STEPS.slice(0, 3))} selectedStep={null} stepHref={href} />,
+    );
+    fireEvent.click(control('Play'));
+    expect(stepField()).toHaveValue(1);
+    tick(500);
+    // The poll lands 500 ms into the wait and raises the total from 3 to 4.
+    rerender(<RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />);
+    expect(stepField()).toHaveAttribute('max', '4');
+    tick(200);
+    expect(stepField()).toHaveValue(2);
+    tick(700);
+    expect(stepField()).toHaveValue(3);
+    // Play carries on into the step the poll added, then stops there.
+    tick(700);
+    expect(stepField()).toHaveValue(4);
+    expect(control('Play')).toBeInTheDocument();
+  });
+
   it('REQ-354: Pause stops play, and Live ends replay', () => {
     vi.useFakeTimers();
     render(<RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />);

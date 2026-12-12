@@ -8774,3 +8774,9 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** once the extension id is known, `zoomWorker` always loads the extension's `ping.html` (its message round trip starts the worker) and then returns the extension's worker from `context.serviceWorkers()`. The probe and its list of "stopped worker" error messages go.
 - **Why:** the evaluate never runs against a stopped worker, so nothing depends on which of Playwright's two stop paths wins the race.
 - **Trade-off:** every 400% zoom case opens and closes one extension page, about 0.2 s each.
+
+## D-2933 REQ-354's Play tick on a changed total is held by a test, not new code (#665)
+- **Date:** 2026-12-12
+- **Context:** #665 said the Play timer restarted when a poll changed the step total, letting a tick slip by up to 700 ms. Since 8fb07091d, `usePlayTimer` keeps the tick in a ref and restarts only on a new position or play state, but no test changed the total during a wait.
+- **Decision:** add a run page test where a poll raises the total 500 ms into a wait and the next step still lands at 700 ms; no product change. The REQ-354 spec section and traceability row move next to REQ-353, the other G7e entries. The stale status line in replay and whether a step opened from the address moves the replay stay open in #665 as design calls.
+- **Why:** the code is already right; the test stops a later change from putting `total` back into the timer's restart.
