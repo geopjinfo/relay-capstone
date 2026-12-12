@@ -8875,3 +8875,9 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** won't fix. 0098 has shipped and can't be edited, and node-pg-migrate runs every file in a transaction, where `CONCURRENTLY` is refused.
 - **Why:** `eval_runs` was new and small when 0098 ran, under `lock_timeout = 5s`. For a large table the RUNBOOK's "Indexes on a large table" pattern already applies: build the index by hand with `CONCURRENTLY` before the deploy, and the migration's `IF NOT EXISTS` then does nothing.
 - **Trade-off:** an install that runs 0098 against an unusually large `eval_runs` would hold a short write lock during the build; the runbook prebuild is the remedy.
+
+## D-2935 The Runs filter selects size to their chosen option (REQ-246, #662)
+- **Context:** #662's filter bar finding. The captions already line up on main (the new browser test passes unchanged at 1280 and 1920 px), but a native select is as wide as its longest option, so Sort showed "Newest first" in a box sized for "Longest first (loaded runs)", its arrow about 80 px from the text.
+- **Decision:** the Runs bar's Created and Sort selects take `field-sizing: content` (Tailwind's `field-sizing-content`), so each is as wide as the option it shows. The option text and the other filter bars stay as they are.
+- **Why:** it fixes the gap without shortening product copy, which would be a wording call, or fixing a width that a longer option would clip.
+- **Trade-off:** picking a longer option widens the select and moves Search along the row. A browser without `field-sizing` keeps the old width-of-the-longest-option look; nothing breaks there.
