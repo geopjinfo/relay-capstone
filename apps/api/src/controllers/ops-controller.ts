@@ -9,11 +9,12 @@ import type { Logger } from '../observability/logger.js';
 import type { ClientErrorService } from '../services/client-error-service.js';
 import type { HealthService } from '../services/health-service.js';
 import type { ReadinessService } from '../services/readiness-service.js';
+import { effectiveStepCeiling, lowestWorkerCeiling } from '../services/worker-ceiling.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 export interface OpsController {
   ready(log: Logger): Promise<HttpResult<{ status: 'ready' } | ErrorBody>>;
-  flags(): HttpResult<FlagsResponse>;
+  flags(): Promise<HttpResult<FlagsResponse>>;
 }
 
 /** System health (REQ-375): production only. */
@@ -34,15 +35,24 @@ export function createOpsController(
   readiness: ReadinessService,
   flags: GradedFlagsResponse,
   stepCeiling: number,
+  /** The features of the workers seen live (null: none declared); read per request (D-2982). */
+  liveWorkerFeatures?: () => Promise<readonly (readonly string[] | null)[]>,
 ): OpsController {
-  // Graded keeps v1's body; production adds the ceiling runs are held to (REQ-373, D-2940).
-  const body: FlagsResponse =
-    flags.profile === 'production'
-      ? { profile: flags.profile, flags: flags.flags, step_ceiling: stepCeiling }
-      : { profile: flags.profile, flags: flags.flags };
   return {
-    flags() {
-      return { status: SUCCESS_STATUS.flags, body };
+    async flags() {
+      // Graded keeps v1's body; production adds the ceiling runs are held to (REQ-373, D-2940).
+      if (flags.profile !== 'production') {
+        return {
+          status: SUCCESS_STATUS.flags,
+          body: { profile: flags.profile, flags: flags.flags },
+        };
+      }
+      const workers = liveWorkerFeatures === undefined ? [] : await liveWorkerFeatures();
+      const ceiling = effectiveStepCeiling(stepCeiling, lowestWorkerCeiling(workers));
+      return {
+        status: SUCCESS_STATUS.flags,
+        body: { profile: flags.profile, flags: flags.flags, step_ceiling: ceiling },
+      };
     },
     async ready(log) {
       const res = await readiness.check(log);

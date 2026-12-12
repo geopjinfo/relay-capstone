@@ -61,7 +61,7 @@ export function opsFlagsRoutes(
           },
         },
       },
-      async (_req, reply) => sendResult(reply, controller.flags()),
+      async (_req, reply) => sendResult(reply, await controller.flags()),
     );
   };
 }

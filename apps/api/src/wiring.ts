@@ -1433,7 +1433,25 @@ export function wireApi(w: Wiring): WiredApi {
             }),
       })
     : undefined;
-  const ops = createOpsController(readiness, flags, w.stepCeiling ?? DEFAULT_STEP_CEILING);
+  // The presence rows System health already reads: a worker set below the api's ceiling lowers
+  // what /ops/flags reports (D-2982).
+  const presenceUow = createUnitOfWork(
+    w.db,
+    (ex) => ({ health: createHealthRepository(ex) }),
+    hooks,
+  );
+  const ops = createOpsController(
+    readiness,
+    flags,
+    w.stepCeiling ?? DEFAULT_STEP_CEILING,
+    async () => {
+      const read = await presenceUow.transaction(async ({ health }) => ({
+        ok: true,
+        workers: (await health.snapshot(PRESENCE_FRESH_SECONDS)).workers,
+      }));
+      return read.workers.map((x) => x.features);
+    },
+  );
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.
   const keyRoutes = flagOn(flags.flags, 'RELAY_API_KEYS')
