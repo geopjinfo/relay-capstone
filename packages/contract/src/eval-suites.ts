@@ -243,7 +243,10 @@ export const EvalRunDetail = EvalRun.extend({
   results: z.array(EvalCaseResult),
 });
 
-export const EvalRunList = z.strictObject({ runs: z.array(EvalRun) });
+export const EvalRunList = z.strictObject({
+  runs: z.array(EvalRun),
+  next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
+});
 
 /** `PUT /ai/eval-suites/{name}/schedule` (REQ-500): a cron read the way a schedule trigger's is. */
 export const EvalScheduleSave = z.strictObject({
@@ -309,7 +312,14 @@ export const EvalRunComparison = z.strictObject({
 });
 
 export const EvalRunParams = z.strictObject({ id: z.string().min(1).max(64) });
-export const EvalRunListQuery = z.strictObject({ suite: EvalSuiteName.optional() });
+export const EvalRunListQuery = z.strictObject({
+  suite: EvalSuiteName.optional(),
+  cursor: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("The previous page's next_cursor, with the same suite; opaque"),
+});
 
 export type EvalRunStart = z.infer<typeof EvalRunStart>;
 export type EvalRun = z.infer<typeof EvalRun>;

@@ -19245,7 +19245,7 @@
     "/ai/eval-runs": {
       "get": {
         "tags": ["ai"],
-        "description": "The workspace's eval runs, newest first, at most 100; `suite` narrows to one suite.",
+        "description": "The workspace's eval runs, newest first, at most 100 a page; `suite` narrows to one suite, `cursor` is the previous page's `next_cursor`.",
         "parameters": [
           {
             "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$" },
@@ -19253,6 +19253,13 @@
             "name": "suite",
             "required": false,
             "description": "1 to 64 lowercase letters, digits, _, . and -, starting with a letter or digit"
+          },
+          {
+            "schema": { "type": "string", "minLength": 1 },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "The previous page's next_cursor, with the same suite; opaque"
           }
         ],
         "security": [{ "bearer": [] }],
@@ -19267,9 +19274,13 @@
                     "runs": {
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/Shared_293a88acd9a8" }
+                    },
+                    "next_cursor": {
+                      "description": "Pass back as cursor; null on the last page",
+                      "type": ["string", "null"]
                     }
                   },
-                  "required": ["runs"],
+                  "required": ["runs", "next_cursor"],
                   "additionalProperties": false
                 }
               }

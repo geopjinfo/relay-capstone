@@ -28,7 +28,7 @@ export interface EvalRunController {
     workspaceId: string,
     source: AuditSource,
   ): Promise<HttpResult<EvalRunBody | ErrorBody>>;
-  list(suite: string | undefined): Promise<HttpResult<EvalRunList | ErrorBody>>;
+  list(suite: string | undefined, cursor?: string): Promise<HttpResult<EvalRunList | ErrorBody>>;
   get(id: string): Promise<HttpResult<EvalRunDetail | ErrorBody>>;
   cancel(id: string, source: AuditSource): Promise<HttpResult<EvalRunBody | ErrorBody>>;
   compare(id: string, against: string): Promise<HttpResult<EvalRunComparisonBody | ErrorBody>>;
@@ -114,10 +114,13 @@ export function createEvalRunController(service: EvalRunService): EvalRunControl
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.startEvalRun, body: runOf(res.value) };
     },
-    async list(suite) {
-      const res = await service.list(suite);
+    async list(suite, cursor) {
+      const res = await service.list(suite, cursor);
       if (!res.ok) return toErrorResult(res.error);
-      return { status: SUCCESS_STATUS.listEvalRuns, body: { runs: res.value.map(runOf) } };
+      return {
+        status: SUCCESS_STATUS.listEvalRuns,
+        body: { runs: res.value.runs.map(runOf), next_cursor: res.value.nextCursor },
+      };
     },
     async get(id) {
       const res = await service.get(id);

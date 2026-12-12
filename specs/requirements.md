@@ -5232,6 +5232,7 @@ Part three, the console page (D-1674):
   - #1345, D-2948: the line is said only once the run has been read since the panel opened, so a run reopened from the cache never says its cached state, and the fresh state isn't held back by the announcer's gap behind it.
   - A suite, run list or run read refused with a 4xx other than 408 or 429 shows the api's error without "Try again"; other failures keep it.
 
+- `GET /ai/eval-runs` pages past 100: it takes an optional `cursor` and answers `next_cursor` (null on the last page), keyset on newest first then id; a cursor this list didn't issue is 400 `invalid_request`, and a cursor never shows another workspace's runs (D-2974).
 ### REQ-500 Evals page (v2 Should, G12, size M)
 
 Promotes REQ-283 to Should. Depends on REQ-283, REQ-415 for routes, REQ-282 for prompt references and REQ-233 for schedules. Decisions D-1675 onward. The triage corpus ships as an example suite, runs can be pinned to a route version, and a suite can run on a schedule as well as on demand. Built in parts: the example suites first, then the schedule, then the route pin once REQ-416's route pins land.

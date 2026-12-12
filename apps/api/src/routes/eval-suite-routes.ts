@@ -204,12 +204,12 @@ export function evalSuiteRoutes(
         schema: {
           tags: ['ai'],
           description:
-            "The workspace's eval runs, newest first, at most 100; `suite` narrows to one suite.",
+            "The workspace's eval runs, newest first, at most 100 a page; `suite` narrows to one suite, `cursor` is the previous page's `next_cursor`.",
           querystring: EvalRunListQuery,
           response: { 200: EvalRunList, ...ERRORS },
         },
       },
-      async (req, reply) => sendResult(reply, await runs.list(req.query.suite)),
+      async (req, reply) => sendResult(reply, await runs.list(req.query.suite, req.query.cursor)),
     );
     app.get(
       '/ai/eval-runs/:id',

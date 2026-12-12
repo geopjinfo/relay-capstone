@@ -61,6 +61,7 @@ import {
   isDatabaseFailure,
   pingDatabase,
   toApprovalPageKey,
+  toEvalRunPageKey,
   toAuditPageKey,
   toRunPageKey,
   toWorkflowPageKey,
@@ -2608,6 +2609,7 @@ export function wireApi(w: Wiring): WiredApi {
                   createEvalRunController(
                     createEvalRunService({
                       uow,
+                      pageKey: toEvalRunPageKey,
                       // A run calls a route only where the gateway serves them (REQ-500 part three).
                       ...(w.aiGateway !== undefined &&
                       flagOn(flags.flags, 'RELAY_AI_GATEWAY') &&
