@@ -1250,6 +1250,13 @@
 .saved-view[data-landed='snap-back'] {
   animation: view-snap-back var(--dur-fast) var(--ease) 1 both;
 }
+/* A new animation name restarts the tint when a view lands again before it ended (#714). */
+.saved-view[data-landed='settle'][data-again] {
+  animation-name: view-settle-again;
+}
+.saved-view[data-landed='snap-back'][data-again] {
+  animation-name: view-snap-back-again;
+}
 
 @keyframes view-settle {
   from {
@@ -1261,6 +1268,24 @@
 }
 
 @keyframes view-snap-back {
+  from {
+    translate: 0 -2px;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+@keyframes view-settle-again {
+  from {
+    background-color: var(--status-running-bg);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+@keyframes view-snap-back-again {
   from {
     translate: 0 -2px;
   }
