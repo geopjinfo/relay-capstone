@@ -1058,7 +1058,7 @@ apps/api/test/integration/routes/teams-links.int.test.ts > /teams/links (product
 apps/api/test/integration/routes/teams-links.int.test.ts > /teams/links (production, RELAY_TEAMS_APPROVALS on) > REQ-462: removing a membership leaves the link in place
 apps/api/test/integration/routes/teams-presses.int.test.ts > Teams card presses (production, RELAY_TEAMS_APPROVALS on) > REQ-462: Reject needs a reason from the box, which becomes the decision comment
 apps/api/test/integration/routes/teams-presses.int.test.ts > Teams card presses (production, RELAY_TEAMS_APPROVALS on) > REQ-462: a gate with a form sends the approver to the console, and nothing is decided
-apps/api/test/integration/routes/teams-presses.int.test.ts > Teams card presses (production, RELAY_TEAMS_APPROVALS on) > REQ-462: a linked approver approves from Teams as themselves, and gets the final card
+apps/api/test/integration/routes/teams-presses.int.test.ts > Teams card presses (production, RELAY_TEAMS_APPROVALS on) > REQ-462: a linked approver approves from Teams as themselves, and gets the final card; the audit row carries the request id
 apps/api/test/integration/routes/teams-presses.int.test.ts > Teams card presses (production, RELAY_TEAMS_APPROVALS on) > REQ-462: a linked viewer, or a person who left the workspace, is refused on the card and nothing is decided
 apps/api/test/integration/routes/teams-presses.int.test.ts > Teams card presses (production, RELAY_TEAMS_APPROVALS on) > REQ-462: a press from another tenant is refused before anything is read
 apps/api/test/integration/routes/teams-presses.int.test.ts > Teams card presses (production, RELAY_TEAMS_APPROVALS on) > REQ-462: a press on an approval decided in the console shows where it ended
@@ -6205,7 +6205,7 @@ apps/worker/test/unit/services/eval-runner.test.ts > eval runner > REQ-283: noth
 apps/worker/test/unit/services/eval-runner.test.ts > eval runner > REQ-283: renders the prompt from the case input, scores each case and finishes the run
 apps/worker/test/unit/services/eval-runner.test.ts > eval runner > REQ-283: shutdown hands the lease back without storing the case in flight
 apps/worker/test/unit/services/eval-runner.test.ts > eval runner > REQ-283: the heartbeat aborts the case in flight when the lease is gone
-apps/worker/test/unit/services/eval-runner.test.ts > eval runner > REQ-500: a fire that fails is logged and reported as nothing taken
+apps/worker/test/unit/services/eval-runner.test.ts > eval runner > REQ-500: a fire that fails throws, so the schedule loop backs off instead of polling flat
 apps/worker/test/unit/services/eval-runner.test.ts > eval runner > REQ-500: failed fires do not count, so a pass of failing schedules waits for the next poll
 apps/worker/test/unit/services/eval-runner.test.ts > eval runner > REQ-500: schedules fire on their own call, and a pass only claims
 apps/worker/test/unit/services/eval-runner.test.ts > eval runner > REQ-500: without schedules, or after shutdown, nothing fires
