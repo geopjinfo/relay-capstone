@@ -12,6 +12,8 @@ import type { ReadinessService } from '../services/readiness-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 export interface OpsController {
+  /** Whether this api serves production's flags document; the route picks its schema from it. */
+  readonly production: boolean;
   ready(log: Logger): Promise<HttpResult<{ status: 'ready' } | ErrorBody>>;
   flags(): HttpResult<FlagsResponse>;
 }
@@ -35,12 +37,13 @@ export function createOpsController(
   flags: GradedFlagsResponse,
   stepCeiling: number,
 ): OpsController {
-  // Graded keeps v1's body; production adds the ceiling runs are held to (REQ-373, D-2940).
-  const body: FlagsResponse =
-    flags.profile === 'production'
-      ? { profile: flags.profile, flags: flags.flags, step_ceiling: stepCeiling }
-      : { profile: flags.profile, flags: flags.flags };
+  // Graded keeps v1's body; production adds the api's own ceiling (REQ-373, D-2940, D-2952).
+  const production = flags.profile === 'production';
+  const body: FlagsResponse = production
+    ? { profile: flags.profile, flags: flags.flags, step_ceiling: stepCeiling }
+    : { profile: flags.profile, flags: flags.flags };
   return {
+    production,
     flags() {
       return { status: SUCCESS_STATUS.flags, body };
     },

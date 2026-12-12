@@ -84,6 +84,13 @@ const row = (name: string): HTMLElement => {
 };
 const live = (): string => document.querySelector('[aria-live="polite"]')?.textContent ?? '';
 const transfer = { setData: () => undefined, effectAllowed: '', dropEffect: '' };
+/** jsdom runs no CSS animations, and has no AnimationEvent, so React hears the WebKit name. */
+const tintEnds = (el: Element): void => {
+  const type = 'AnimationEvent' in window ? 'animationend' : 'webkitAnimationEnd';
+  act(() => {
+    el.dispatchEvent(new Event(type, { bubbles: true }));
+  });
+};
 
 afterEach(() => {
   window.localStorage.clear();
@@ -292,5 +299,38 @@ describe('saved views order (REQ-358)', () => {
     fireEvent.drop(screen.getByRole('list'), { dataTransfer: transfer });
     fireEvent.dragEnd(row('Failures'), { dataTransfer: transfer });
     expect(order()).toEqual(['Quick', 'Failures', 'Webhooks']);
+  });
+
+  it('REQ-358: once the dragged view is gone, neither the gap nor a row takes the drop', () => {
+    setup(['Failures', 'Slow', 'Webhooks']);
+    fireEvent.dragStart(row('Failures'), { dataTransfer: transfer });
+    fireEvent.dragOver(row('Slow'), { dataTransfer: transfer });
+    otherTabWrites(KEY, ['Slow', 'Webhooks']);
+    // Not cancelled: with nothing left to move, the browser shows no drop anywhere in the list.
+    expect(fireEvent.dragOver(screen.getByRole('list'), { dataTransfer: transfer })).toBe(true);
+    expect(fireEvent.dragOver(row('Webhooks'), { dataTransfer: transfer })).toBe(true);
+    expect(row('Webhooks')).not.toHaveAttribute('data-drop');
+    expect(fireEvent.drop(screen.getByRole('list'), { dataTransfer: transfer })).toBe(true);
+    expect(order()).toEqual(['Slow', 'Webhooks']);
+    expect(stored()).toEqual(['Slow', 'Webhooks']);
+  });
+
+  it('REQ-358: a landing after a finished tint flips the mark from the landing before it', async () => {
+    setup(['Failures', 'Slow', 'Webhooks']);
+    const user = userEvent.setup();
+    screen.getByRole('button', { name: 'Move view Failures down' }).focus();
+    await user.keyboard('{Enter}');
+    const first = row('Failures').hasAttribute('data-again');
+    // The tint ends, which clears the landing, so the next one must still flip the mark.
+    tintEnds(row('Failures'));
+    expect(row('Failures')).not.toHaveAttribute('data-landed');
+    await user.keyboard('{Enter}');
+    expect(row('Failures')).toHaveAttribute('data-landed', 'settle');
+    expect(row('Failures').hasAttribute('data-again')).toBe(!first);
+    tintEnds(row('Failures'));
+    fireEvent.dragStart(row('Failures'), { dataTransfer: transfer });
+    fireEvent.dragEnd(row('Failures'), { dataTransfer: transfer });
+    expect(row('Failures')).toHaveAttribute('data-landed', 'snap-back');
+    expect(row('Failures').hasAttribute('data-again')).toBe(first);
   });
 });

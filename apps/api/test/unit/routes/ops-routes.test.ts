@@ -40,7 +40,7 @@ function build(state: DrainState, up: boolean): RelayFastify {
   );
   app = buildApi(config, {
     logger: pino({ level: 'silent' }),
-    platformRoutes: [opsFlagsRoutes(ops, { production: false })],
+    platformRoutes: [opsFlagsRoutes(ops)],
     publicRoutes: [opsRoutes(ops)],
   });
   return app;
@@ -140,7 +140,7 @@ describe('ops routes', () => {
     );
     app = buildApi(production, {
       logger: pino({ level: 'silent' }),
-      platformRoutes: [opsFlagsRoutes(ops, { production: true })],
+      platformRoutes: [opsFlagsRoutes(ops)],
       publicRoutes: [],
     });
     const res = await app.inject({
@@ -168,6 +168,42 @@ describe('ops routes', () => {
     expect(JSON.stringify(api.swagger().paths?.['/ops/flags'])).not.toContain('step_ceiling');
   });
 
+  it.each(['graded', 'production'] as const)(
+    'REQ-373: the %s flags schema and body both follow the one profile the controller is given (#1345)',
+    async (profile) => {
+      const readiness = createReadinessService({
+        state: { draining: false },
+        ping: () => Promise.resolve({ ok: true }),
+        timeoutMs: 1_000,
+      });
+      const ops = createOpsController(readiness, { profile, flags: [] }, 400);
+      app = buildApi(config, {
+        logger: pino({ level: 'silent' }),
+        platformRoutes: [opsFlagsRoutes(ops)],
+        publicRoutes: [],
+      });
+      const res = await app.inject({
+        method: 'GET',
+        url: '/ops/flags',
+        headers: { authorization: `Bearer ${'t'.repeat(43)}` },
+      });
+      expect(res.statusCode).toBe(200);
+      const body: unknown = res.json();
+      const doc = JSON.stringify(app.swagger().paths?.['/ops/flags']);
+      if (profile === 'production') {
+        expect(ProductionFlagsResponse.parse(body)).toEqual({
+          profile,
+          flags: [],
+          step_ceiling: 400,
+        });
+        expect(doc).toContain('"step_ceiling"');
+      } else {
+        expect(GradedFlagsResponse.parse(body)).toEqual({ profile, flags: [] });
+        expect(doc).not.toContain('step_ceiling');
+      }
+    },
+  );
+
   it.each(['owner', 'admin', 'editor', 'approver', 'viewer'] as const)(
     'REQ-432: /ops/flags serves boot settings without a permission header for %s',
     async (role) => {
@@ -188,7 +224,7 @@ describe('ops routes', () => {
         }),
         {
           logger: pino({ level: 'silent' }),
-          platformRoutes: [opsFlagsRoutes(ops, { production: true })],
+          platformRoutes: [opsFlagsRoutes(ops)],
           publicRoutes: [],
           sessions: {
             find: () => Promise.resolve({ sessionId: 'ses_1', userId: 'usr_1' }),

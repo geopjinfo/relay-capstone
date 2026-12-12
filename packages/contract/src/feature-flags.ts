@@ -26,7 +26,7 @@ export const GradedFlagsResponse = z.strictObject({
 });
 export type GradedFlagsResponse = z.infer<typeof GradedFlagsResponse>;
 
-/** ENGINE_MAX_STEPS_CEILING: the engine stops a run here whatever its own max_steps (REQ-373). */
+/** The api's ENGINE_MAX_STEPS_CEILING (REQ-373); a worker set lower stops runs sooner (D-2952). */
 const StepCeiling = z.int().check(z.minimum(1));
 
 /** Production adds the step ceiling, so only the production document shows it (D-2940). */
