@@ -13,6 +13,7 @@ import {
   type WorkflowUi,
 } from '@relay/contract';
 import { stepPrint } from '../../src/builder/drafted-steps.js';
+import { keptUi, LATE_SAVE_POLL_MS } from '../../src/builder/use-describe.js';
 import { axeViolations } from '../support/axe.js';
 import { json, type Recorded, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
@@ -539,4 +540,58 @@ describe('describe into a builder draft', () => {
     await screen.findByRole('region', { name: 'Drafted from your description' });
     expect(document.activeElement).toBe(undo);
   });
+
+  it("REQ-562: Keep's layout takes the draft's entry for every step it has and the editor's only for the rest", () => {
+    const draftUi: WorkflowUi = {
+      schema: 1,
+      nodes: { tell_team: { x: 10, y: 20 } },
+      notes: UI.notes,
+      groups: [],
+    };
+    const editorUi: WorkflowUi = {
+      schema: 1,
+      nodes: { tell_team: { x: 900, y: 900 }, refund_gate: { x: 1234, y: 567 } },
+      notes: [],
+      groups: [],
+    };
+    const ui = keptUi(draftUi, editorUi);
+    expect(ui.nodes).toEqual({ tell_team: { x: 10, y: 20 }, refund_gate: { x: 1234, y: 567 } });
+    expect(ui.notes).toEqual(UI.notes);
+    // Neither input changes: the review keeps the draft's layout for a retry.
+    expect(draftUi.nodes).toEqual({ tell_team: { x: 10, y: 20 } });
+  });
+
+  it('REQ-562: a draft the server saves after its request already failed is still offered (#1345)', async () => {
+    let saved = false;
+    const { user } = await openBuilder({
+      [`GET /workflows/${WF}/builder/draft`]: () => json(200, saved ? described(1) : NO_DRAFT),
+      // The gateway gives up first; the api saves the draft later.
+      [`POST /workflows/${WF}/builder/draft/compile`]: () =>
+        json(504, { error: { code: 'timeout', message: 'The gateway timed out' } }),
+    });
+    await user.type(await screen.findByLabelText('What should this workflow do?'), 'Tell support');
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    await screen.findByText(/The gateway timed out/);
+    saved = true;
+    expect(
+      await screen.findByRole('button', { name: 'Review it' }, { timeout: LATE_SAVE_POLL_MS * 3 }),
+    ).toBeTruthy();
+  }, 20_000);
+
+  it('REQ-562: a describe the api refused outright reads the draft once, not again and again (#1345)', async () => {
+    const { calls, user } = await openBuilder({
+      [`POST /workflows/${WF}/builder/draft/compile`]: () =>
+        json(422, { error: { code: 'validation_failed', message: 'Too long' } }),
+    });
+    await user.type(await screen.findByLabelText('What should this workflow do?'), 'Tell support');
+    await user.click(screen.getByRole('button', { name: 'Draft it' }));
+    await screen.findByText(/Too long/);
+    const reads = () => callTo(calls, 'GET', `/workflows/${WF}/builder/draft`).length;
+    await waitFor(() => {
+      expect(reads()).toBeGreaterThan(0);
+    });
+    const after = reads();
+    await new Promise((done) => setTimeout(done, LATE_SAVE_POLL_MS * 1.5));
+    expect(reads()).toBe(after);
+  }, 20_000);
 });

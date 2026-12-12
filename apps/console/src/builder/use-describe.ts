@@ -7,6 +7,7 @@ import type {
   WorkflowUi,
 } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
+import { ApiError } from '../api/api-fetch.js';
 import {
   commitBuilderDraft,
   describeIntoDraft,
@@ -157,6 +158,21 @@ export function useDescribeDraft(
   );
 }
 
+/** How often the panel reads the draft again after a describe that may still save one. */
+export const LATE_SAVE_POLL_MS = 3_000;
+/** How long it keeps reading: well past the api's model call (AI_TIMEOUT_MS, 30 s by default). */
+export const LATE_SAVE_WINDOW_MS = 120_000;
+
+/**
+ * Whether a failed describe may still save a draft: a timeout, a network or server error can
+ * end the request before the api's save lands, but a 4xx refusal (other than 408 or 429) saved
+ * nothing.
+ */
+export function mightStillSave(error: unknown): boolean {
+  const status = error instanceof ApiError ? error.status : null;
+  return status === null || status >= 500 || status === 408 || status === 429;
+}
+
 /**
  * A builder draft already on the server when the builder opens: one a describe saved after the
  * page was left, or one it couldn't show. The panel offers it for review so it is never hidden.
@@ -164,6 +180,8 @@ export function useDescribeDraft(
 export function useWaitingDraft(
   workflowId: string,
   enabled: boolean,
+  /** True after a describe failed in a way that may still save: read again until one shows. */
+  watching = false,
 ): {
   readonly waiting: boolean;
   readonly review: (current: WorkflowDefinition) => DescribeOutcome;
@@ -177,6 +195,7 @@ export function useWaitingDraft(
     queryFn: ({ signal }) => getBuilderDraft(client, workflowId, signal),
     enabled,
     retry: false,
+    refetchInterval: (q) => (watching && q.state.data?.draft == null ? LATE_SAVE_POLL_MS : false),
   });
   const open = query.data;
   return {
@@ -235,7 +254,7 @@ export interface DescribeReviewState {
  * The draft's layout, plus the editor's entries for steps it lacks: an edit can bring back a step
  * the draft dropped, and commit replaces the stored layout with the draft's.
  */
-function keptUi(draftUi: WorkflowUi, editorUi: WorkflowUi): WorkflowUi {
+export function keptUi(draftUi: WorkflowUi, editorUi: WorkflowUi): WorkflowUi {
   const missing = Object.entries(editorUi.nodes).filter(
     ([id]) => !Object.hasOwn(draftUi.nodes, id),
   );

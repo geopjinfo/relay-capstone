@@ -1,4 +1,12 @@
-import { useId, useState, type AnimationEvent, type JSX, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type AnimationEvent,
+  type JSX,
+  type KeyboardEvent,
+} from 'react';
 import { prefersReducedMotion } from '../motion/reduced.js';
 import { niceMax, type Bucket, type Column } from '../app/overview-range.js';
 import { plural } from '../app/format.js';
@@ -198,13 +206,35 @@ export function RunsChart(props: {
   const { columns, bucket, label, entrance } = props;
   // The entrance class goes once it has played, so a bar a later poll adds just appears. Motion
   // cut, or no bar to grow, means nothing would play, so it never goes on.
-  const [entered, setEntered] = useState(
-    () => prefersReducedMotion() || (entrance === 'grow' && columns.every((c) => c.total === 0)),
-  );
+  const skipped = (): boolean =>
+    prefersReducedMotion() || (entrance === 'grow' && columns.every((c) => c.total === 0));
+  const [entered, setEntered] = useState(skipped);
+  // A new entrance plays on its own terms, never on the last one's end (#1345).
+  const [enteredFor, setEnteredFor] = useState(entrance);
+  if (enteredFor !== entrance) {
+    setEnteredFor(entrance);
+    setEntered(skipped());
+  }
   // The animation's own end, not a timer, so a late frame never cuts the last step (#723).
   const ended = (e: AnimationEvent<HTMLElement>): void => {
     if (e.animationName === `chart-${entrance ?? ''}`) setEntered(true);
   };
+  // A cut-short entrance (Motion set to Reduced, the chart hidden) fires animationcancel, not
+  // animationend, and React has no handler for it; left on, the class would replay later (#1345).
+  const figureRef = useRef<HTMLElement>(null);
+  const playing = entrance !== undefined && !entered;
+  useEffect(() => {
+    const at = figureRef.current;
+    if (!playing || at === null) return;
+    const cancelled = (e: Event): void => {
+      const name: unknown = Reflect.get(e, 'animationName');
+      if (name === `chart-${entrance}`) setEntered(true);
+    };
+    at.addEventListener('animationcancel', cancelled);
+    return () => {
+      at.removeEventListener('animationcancel', cancelled);
+    };
+  }, [playing, entrance]);
   const [active, setActive] = useState(columns.length - 1);
   const [shown, setShown] = useState<number | null>(null);
   const max = niceMax(Math.max(0, ...columns.map((c) => c.total)));
@@ -241,7 +271,8 @@ export function RunsChart(props: {
   const peakColumn = peak === null ? undefined : columns[peak];
   return (
     <figure
-      className={`m-0 grid gap-2${entrance === undefined || entered ? '' : ` chart-enter-${entrance}`}`}
+      ref={figureRef}
+      className={`m-0 grid gap-2${playing ? ` chart-enter-${entrance}` : ''}`}
       onAnimationEnd={ended}
     >
       <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">

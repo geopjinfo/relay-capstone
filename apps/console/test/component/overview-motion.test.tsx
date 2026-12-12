@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { focusManager } from '@tanstack/react-query';
 import type { Stats } from '@relay/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Motion from '../../src/motion/animate.js';
+import { RunsChart } from '../../src/charts/runs-chart.js';
 import { json, type Responder } from '../support/fake-api.js';
 import { renderSignedIn } from '../support/render.js';
 
@@ -390,5 +391,49 @@ describe('overview count-up (REQ-357, ADR-0013)', () => {
     await screen.findByRole('list', { name: CHART_24H });
     expect(counting('Runs')).toBeNull();
     expect(tile('Runs')).toHaveTextContent(/^Runs500 runs, open the list$/);
+  });
+});
+
+describe('the chart entrance ends however its animation stops (REQ-357, #1345)', () => {
+  const bars = [{ start: NOW.getTime(), by_status: { ...zero, succeeded: 2 }, total: 2 }];
+  const chart = (entrance: 'grow' | 'fade') => (
+    <RunsChart columns={bars} bucket="hour" label={CHART_24H} entrance={entrance} />
+  );
+  const shown = (): HTMLElement => figure(CHART_24H);
+
+  it('REQ-357: a grow cut short, as a Motion change to Reduced does, drops the class so it never replays', () => {
+    document.documentElement.dataset.motion = 'full';
+    render(chart('grow'));
+    expect(shown().className).toContain('chart-enter-grow');
+    // animation: none cancels the grow: the browser fires animationcancel, never animationend.
+    act(() => {
+      const bar = shown().querySelector('svg g');
+      if (bar === null) throw new Error('no bar');
+      const cancel = new Event('animationcancel', { bubbles: true });
+      bar.dispatchEvent(Object.assign(cancel, { animationName: 'chart-grow' }));
+    });
+    expect(shown().className).not.toMatch(/chart-enter/);
+  });
+
+  it("REQ-357: a changed entrance plays and ends on its own rather than keeping the last one's end", () => {
+    document.documentElement.dataset.motion = 'full';
+    const view = render(chart('grow'));
+    act(() => {
+      animationEnd(shown().querySelector('svg g'), 'chart-grow');
+    });
+    expect(shown().className).not.toMatch(/chart-enter/);
+    view.rerender(chart('fade'));
+    expect(shown().className).toContain('chart-enter-fade');
+    act(() => {
+      animationEnd(shown(), 'chart-fade');
+    });
+    expect(shown().className).not.toMatch(/chart-enter/);
+  });
+
+  it('REQ-357: a changed entrance under reduced motion never puts a class on', () => {
+    document.documentElement.dataset.motion = 'reduced';
+    const view = render(chart('grow'));
+    view.rerender(chart('fade'));
+    expect(shown().className).not.toMatch(/chart-enter/);
   });
 });

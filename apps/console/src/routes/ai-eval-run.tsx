@@ -299,10 +299,12 @@ export function RunPanel(props: { suite: string; id: string }): JSX.Element {
   const announce = useAnnounce();
   const line = run.data?.suite === props.suite ? stateLine(run.data) : undefined;
   // The console's lasting region, not a role=status line that mounts with the panel and so
-  // never says the first state.
+  // never says the first state. Only once read since mount: a cached line is out of date, and
+  // saying it would spend the announcer's gap so the fresh one waits behind it (#1345).
+  const heard = run.isFetchedAfterMount ? line : undefined;
   useEffect(() => {
-    if (line !== undefined) announce('eval-run', line);
-  }, [announce, line]);
+    if (heard !== undefined) announce('eval-run', heard);
+  }, [announce, heard]);
   if (run.isPending) return <Loading />;
   if (run.isError) {
     return (
