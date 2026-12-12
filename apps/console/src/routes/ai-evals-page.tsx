@@ -1,5 +1,6 @@
 import { FeatureOff } from '../components/feature-off.js';
-import { type JSX } from 'react';
+import { useState, type JSX } from 'react';
+import { useWorkspaceRole } from '../app/use-signed-in.js';
 import type { EvalSuiteSummary } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { EmptyState } from '../components/empty-state.js';
@@ -28,6 +29,10 @@ import {
   Table,
 } from './ai-evals-parts.js';
 import { RunPanel } from './ai-eval-run.js';
+import { SuiteEditorPanel } from './ai-eval-suite-editor.js';
+
+/** Saving a suite takes `workflows:write`, which these roles hold. */
+const SUITE_WRITERS: ReadonlySet<string> = new Set(['editor', 'admin', 'owner']);
 
 /** `#/ai/evals?suite=&run=`: which suite and run are open, as text so a stale one just shows 404. */
 export interface AiEvalsSearch {
@@ -35,8 +40,16 @@ export interface AiEvalsSearch {
   run?: string | undefined;
 }
 
-function SuiteList(props: { selected: string | undefined }): JSX.Element {
+function SuiteList(props: {
+  selected: string | undefined;
+  onNew: (() => void) | undefined;
+}): JSX.Element {
   const suites = useEvalSuites();
+  const newSuite = props.onNew !== undefined && (
+    <Button variant="secondary" onClick={props.onNew}>
+      New suite
+    </Button>
+  );
   let body: JSX.Element;
   if (suites.isPending) body = <Loading />;
   else if (suites.isError)
@@ -60,9 +73,12 @@ function SuiteList(props: { selected: string | undefined }): JSX.Element {
         title="Eval suites"
         flush
         actions={
-          <span className="font-mono text-xs text-fg-muted">
-            {count(suites.data.suites.length)}
-          </span>
+          <>
+            <span className="font-mono text-xs text-fg-muted">
+              {count(suites.data.suites.length)}
+            </span>
+            {newSuite}
+          </>
         }
       >
         <SuiteTable suites={suites.data.suites} selected={props.selected} />
@@ -70,7 +86,7 @@ function SuiteList(props: { selected: string | undefined }): JSX.Element {
     );
   }
   return (
-    <Panel titleId="eval-suites-title" title="Eval suites">
+    <Panel titleId="eval-suites-title" title="Eval suites" actions={newSuite}>
       {body}
     </Panel>
   );
@@ -144,6 +160,7 @@ function SuitePanel(props: {
   name: string;
   run: string | undefined;
   onOpenRun: (id: string) => void;
+  onEdit: (() => void) | undefined;
 }): JSX.Element {
   const suite = useEvalSuite(props.name);
   const runs = useEvalRuns(props.name);
@@ -156,18 +173,25 @@ function SuitePanel(props: {
         flush
         actions={
           suite.data !== undefined && (
-            <Button
-              disabled={start.isPending}
-              onClick={() => {
-                start.mutate(undefined, {
-                  onSuccess: (run) => {
-                    props.onOpenRun(run.id);
-                  },
-                });
-              }}
-            >
-              Run version {suite.data.version}
-            </Button>
+            <>
+              {props.onEdit !== undefined && (
+                <Button variant="secondary" onClick={props.onEdit}>
+                  Edit cases
+                </Button>
+              )}
+              <Button
+                disabled={start.isPending}
+                onClick={() => {
+                  start.mutate(undefined, {
+                    onSuccess: (run) => {
+                      props.onOpenRun(run.id);
+                    },
+                  });
+                }}
+              >
+                Run version {suite.data.version}
+              </Button>
+            </>
           )
         }
       >
@@ -281,6 +305,13 @@ export function AiEvalsPage(props: {
 }): JSX.Element {
   const flags = useBootFlagsQuery();
   const { suite, run } = props.search;
+  const role = useWorkspaceRole();
+  const canSave = role !== null && SUITE_WRITERS.has(role);
+  // `name` null is a new suite; an open editor for another suite than the URL's is left behind.
+  const [editing, setEditing] = useState<{ name: string | null } | null>(null);
+  const [saved, setSaved] = useState<{ name: string; version: number } | null>(null);
+  const editor =
+    editing !== null && (editing.name === null || editing.name === suite) ? editing : null;
   return (
     <section aria-labelledby="ai-evals-title" className="grid min-w-0 content-start gap-4">
       <PageHeader titleId="ai-evals-title" title="AI evals" eyebrow="AI · Labelled cases" />
@@ -294,16 +325,52 @@ export function AiEvalsPage(props: {
         <ErrorBanner error={flags.error} onRetry={() => void flags.refetch()} />
       ) : evalSuitesEnabled(flags.data) ? (
         <>
-          <SuiteList selected={suite} />
-          {suite !== undefined && (
-            <SuitePanel
-              key={suite}
-              name={suite}
-              run={run}
-              onOpenRun={(id) => {
-                props.onChange({ suite, run: id });
+          <SuiteList
+            selected={suite}
+            onNew={
+              canSave
+                ? () => {
+                    setEditing({ name: null });
+                  }
+                : undefined
+            }
+          />
+          {saved !== null && saved.name === suite && editor === null && (
+            <p role="status" className="m-0 text-sm">
+              Saved version {saved.version}.
+            </p>
+          )}
+          {editor !== null ? (
+            <SuiteEditorPanel
+              key={editor.name ?? ''}
+              name={editor.name}
+              onCancel={() => {
+                setEditing(null);
+              }}
+              onSaved={(s) => {
+                setEditing(null);
+                setSaved({ name: s.name, version: s.version });
+                props.onChange({ suite: s.name });
               }}
             />
+          ) : (
+            suite !== undefined && (
+              <SuitePanel
+                key={suite}
+                name={suite}
+                run={run}
+                onOpenRun={(id) => {
+                  props.onChange({ suite, run: id });
+                }}
+                onEdit={
+                  canSave
+                    ? () => {
+                        setEditing({ name: suite });
+                      }
+                    : undefined
+                }
+              />
+            )
           )}
         </>
       ) : (

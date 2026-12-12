@@ -1,4 +1,5 @@
 import { RUN_EVENT_SESSION_HEADER, RunEventSession } from '@relay/contract/event-stream';
+import type { ErrorDetail } from '@relay/contract';
 import type { TokenStore } from './token-store.js';
 
 /** One constant, not env: the console has no config surface (SAD 5.3). */
@@ -19,6 +20,8 @@ export class ApiError extends Error {
   readonly requestId: string;
   /** From `Retry-After`, in ms, when the api sent one. */
   readonly retryAfterMs: number | null;
+  /** The contract's `error.details`, such as a 422's field paths; empty when there were none. */
+  readonly details: readonly ErrorDetail[];
 
   constructor(init: {
     kind: ApiErrorKind;
@@ -27,6 +30,7 @@ export class ApiError extends Error {
     status?: number | null;
     code?: string | null;
     retryAfterMs?: number | null;
+    details?: readonly ErrorDetail[];
   }) {
     super(init.message);
     this.kind = init.kind;
@@ -34,6 +38,7 @@ export class ApiError extends Error {
     this.code = init.code ?? null;
     this.requestId = init.requestId;
     this.retryAfterMs = init.retryAfterMs ?? null;
+    this.details = init.details ?? [];
   }
 }
 
@@ -86,13 +91,29 @@ export interface ApiClient {
   request<T>(path: string, options?: RequestOptions): Promise<ApiResponse<T>>;
 }
 
-function contractError(body: unknown): { code: string; message: string } | null {
+const isErrorDetail = (d: unknown): d is ErrorDetail =>
+  typeof d === 'object' &&
+  d !== null &&
+  'code' in d &&
+  'path' in d &&
+  'message' in d &&
+  typeof d.code === 'string' &&
+  typeof d.path === 'string' &&
+  typeof d.message === 'string';
+
+function contractError(
+  body: unknown,
+): { code: string; message: string; details: ErrorDetail[] } | null {
   if (typeof body !== 'object' || body === null || !('error' in body)) return null;
   const error: unknown = body.error;
   if (typeof error !== 'object' || error === null) return null;
   if (!('code' in error) || !('message' in error)) return null;
   const { code, message } = error;
-  return typeof code === 'string' && typeof message === 'string' ? { code, message } : null;
+  const listed: unknown = 'details' in error ? error.details : undefined;
+  const details = Array.isArray(listed) ? listed.filter(isErrorDetail) : [];
+  return typeof code === 'string' && typeof message === 'string'
+    ? { code, message, details }
+    : null;
 }
 
 // Capped, so a proxy's `Retry-After: 3600` can't hold a page on "Loading..." for an hour.
@@ -249,6 +270,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
         message: parsed?.message ?? fallback,
         requestId: shownId,
         retryAfterMs: retryAfterMs(response.headers.get('retry-after')),
+        details: parsed?.details ?? [],
       });
     },
   };
