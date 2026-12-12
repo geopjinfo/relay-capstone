@@ -8,6 +8,7 @@ import type {
   EvalRunList,
 } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
+import { ApiError } from '../api/api-fetch.js';
 import {
   cancelEvalRun,
   compareEvalRuns,
@@ -24,6 +25,12 @@ import { queryKeys } from './query-keys.js';
 export const EVAL_POLL_MS = 2_000;
 
 const active = (state: string | undefined): boolean => state === 'queued' || state === 'running';
+
+/** A 4xx other than 408 and 429 won't change by asking again (REQ-036). */
+function permanent(error: unknown): boolean {
+  const status = error instanceof ApiError ? error.status : null;
+  return status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
 
 export function useEvalSuites(): UseQueryResult<EvalSuiteList> {
   const { client } = useApi();
@@ -43,7 +50,8 @@ export function useEvalSuite(name: string): UseQueryResult<EvalSuite> {
 
 /**
  * Run `id` against `against` (REQ-501); off until one is picked. Read again while either is
- * still going, so the diff fills in as cases land.
+ * still going, so the diff fills in as cases land; a failed read waits four times as long, and
+ * a 4xx stops it.
  */
 export function useEvalCompare(
   id: string,
@@ -56,8 +64,9 @@ export function useEvalCompare(
     enabled: against !== null,
     refetchInterval: (query) => {
       const c = query.state.data;
-      if (query.state.status === 'error' || c === undefined) return false;
-      return active(c.base.state) || active(c.head.state) ? EVAL_POLL_MS : false;
+      if (c === undefined || !(active(c.base.state) || active(c.head.state))) return false;
+      if (query.state.status !== 'error') return EVAL_POLL_MS;
+      return permanent(query.state.error) ? false : EVAL_POLL_MS * 4;
     },
   });
 }
