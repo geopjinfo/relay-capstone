@@ -741,6 +741,7 @@ Depends on REQ-208. Decision D-730.
 - Every `### REQ-` section in `specs/requirements.md` has exactly one row in `docs/traceability.md`, and every row has a section. A `done` row lists at least one test file; every listed file exists and names the id. A `manual` row names its drill or check.
 - When a file under `apps/*/src/` or `packages/*/src/` changed since the base, the CHANGELOG `[Unreleased]` section changed too.
 - Every relative link in the repo's Markdown (outside `pack/`) points at a file that exists, and an anchor into a Markdown file matches one of its headings as GitHub builds them.
+- A link problem names the target as a repo-relative path with `/` on every platform, Windows included.
 - Each README known limitation carries the v2 outcome and REQs from the plan's limitations table as `<!-- v2: <outcome>; REQ-... -->`. Once every REQ it names is done, the bullet must be revised for the production profile and the tag marked `; updated` (D-278).
 - `pnpm ci:local` runs it with its base; no Actions workflow changes.
 - A Markdown file with a vetted header that changed since the base carries a new vetted date; logs and generated pages (CHANGELOG, DECISIONS, EXPERIMENTS, the spec, traceability, proof) are exempt. A stale vetted date fails docs:check like any other problem (D-2730, turning on D-2644).
