@@ -28,6 +28,7 @@ export {
   AI_REQUEST_PAGE_MAX,
   AiCapture,
   AiCaptureChange,
+  AiCaptureRemoved,
   AiCaptureUpdate,
   AiRequestContent,
   AiRequestEntry,
@@ -461,7 +462,13 @@ export {
   EvalSchedule,
   EvalScheduleSave,
 } from './eval-suites.js';
-export { AiDefaultRoute, AiDefaultRouteWrite, AiRunKey, RUN_KEY_SEAL_NAME } from './ai-run-keys.js';
+export {
+  AiDefaultRoute,
+  AiDefaultRouteWrite,
+  AiRunKey,
+  GatewayRunKeyMint,
+  RUN_KEY_SEAL_NAME,
+} from './ai-run-keys.js';
 export {
   AiRouteGate,
   AiRouteGates,
