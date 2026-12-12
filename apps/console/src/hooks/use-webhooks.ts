@@ -33,8 +33,8 @@ export function useWebhooks() {
 }
 
 /**
- * The conversations Relay's Teams bot is installed in, for a `teams_bot` endpoint (REQ-462). An
- * error, a 404 when Teams approvals are off included, means the form doesn't offer the kind.
+ * The conversations Relay's Teams bot is installed in, for a `teams_bot` endpoint (REQ-462). Null,
+ * when Teams approvals are off, replaces a list cached on an earlier visit; any other error keeps it.
  */
 export function useTeamsConversations(enabled: boolean) {
   const { client } = useApi();

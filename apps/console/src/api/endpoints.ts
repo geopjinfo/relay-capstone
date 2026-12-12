@@ -1277,13 +1277,18 @@ export async function listWebhooks(client: ApiClient, signal: AbortSignal): Prom
   return (await client.request<WebhookList>('/webhooks', { signal })).body.webhooks;
 }
 
-/** Where Relay's Teams bot is installed; a 404 when Teams approvals are off (REQ-462). */
+/** Where Relay's Teams bot is installed; null when Teams approvals are off, a 404 (REQ-462). */
 export async function listTeamsConversations(
   client: ApiClient,
   signal: AbortSignal,
-): Promise<TeamsConversation[]> {
-  return (await client.request<TeamsConversationList>('/teams/conversations', { signal })).body
-    .conversations;
+): Promise<TeamsConversation[] | null> {
+  try {
+    return (await client.request<TeamsConversationList>('/teams/conversations', { signal })).body
+      .conversations;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export async function createWebhook(

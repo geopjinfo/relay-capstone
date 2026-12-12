@@ -1,6 +1,6 @@
 import { teamsLineCard, teamsPendingCard, type WorkspaceRole } from '@relay/contract';
 import type { ApprovalRepository, TeamsLinkRepository, UnitOfWork } from '@relay/db';
-import type { AuditSource } from '../lib/audit-source.js';
+import type { AuditSource, AuthTrail } from '../lib/audit-source.js';
 import { decide, type AccessResolver, type Actor } from '../lib/permissions.js';
 import type { TeamsVerb } from '../lib/teams-activity.js';
 import type { Logger } from '../observability/logger.js';
@@ -24,7 +24,8 @@ export interface TeamsPress {
 export type TeamsCard = Record<string, unknown>;
 
 export interface TeamsPressService {
-  press(press: TeamsPress, log: Logger): Promise<TeamsCard>;
+  /** `trail` is the activity request's ids, for the decision's audit row. */
+  press(press: TeamsPress, log: Logger, trail: AuthTrail): Promise<TeamsCard>;
 }
 
 export interface TeamsPressRepositories {
@@ -59,7 +60,7 @@ export function createTeamsPressService(deps: TeamsPressDeps): TeamsPressService
   const { uow, access } = deps;
 
   return {
-    async press(p, log) {
+    async press(p, log, trail) {
       const gate = { r: p.runId, n: p.nodeId };
       const workflowId = await access.workflowOf('run', p.runId);
       const subject = `run ${plain(p.runId)} of workflow ${plain(workflowId ?? 'unknown')} at step ${plain(p.nodeId)}`;
@@ -155,8 +156,8 @@ export function createTeamsPressService(deps: TeamsPressDeps): TeamsPressService
         actorType: 'user',
         actorId: found.userId,
         channel: 'api',
-        requestId: null,
-        traceId: null,
+        requestId: trail.requestId,
+        traceId: trail.traceId,
       };
       const res = await deps.approvals.decide(
         approvalId,

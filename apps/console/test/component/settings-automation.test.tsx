@@ -747,6 +747,75 @@ it('REQ-462: without Teams approvals, or before the bot is installed anywhere, t
   expect(screen.getByText(/The Relay bot isn’t in any Teams conversation yet/)).toBeVisible();
 });
 
+const BOT_CONVERSATION = {
+  conversation_id: '19:general@thread.tacv2',
+  conversation_type: 'channel',
+  name: 'Finance / General',
+  bot_url:
+    'https://smba.trafficmanager.net/emea/v3/conversations/19%3Ageneral%40thread.tacv2/activities',
+  installed_at: DATE,
+} as const;
+
+it('REQ-462: a refetch that fails keeps the Teams conversation picker mid-form', async () => {
+  const user = userEvent.setup();
+  let listed: () => Response = () => json(200, { conversations: [BOT_CONVERSATION] });
+  const { queryClient } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [] }),
+      'GET /teams/conversations': () => listed(),
+    },
+  });
+  const sendAs = await screen.findByLabelText('Send as');
+  await within(sendAs).findByRole('option', { name: 'Teams (Relay bot)' });
+  await user.selectOptions(sendAs, 'Teams (Relay bot)');
+  listed = () => apiError(500, 'internal', 'Something went wrong.');
+  await queryClient.invalidateQueries({ queryKey: queryKeys.teamsConversations() });
+  await waitFor(() => {
+    expect(queryClient.getQueryState(queryKeys.teamsConversations())?.status).toBe('error');
+  });
+  expect(screen.getByLabelText('Teams conversation')).toBeVisible();
+  expect(within(sendAs).getByRole('option', { name: 'Teams (Relay bot)' })).toBeInTheDocument();
+  expect(screen.queryByLabelText('Endpoint URL')).toBeNull();
+});
+
+it('REQ-462: a 404 on a refetch, Teams approvals since turned off, stops offering the Relay bot', async () => {
+  const user = userEvent.setup();
+  let listed: () => Response = () => json(200, { conversations: [BOT_CONVERSATION] });
+  const { queryClient, calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [] }),
+      'GET /teams/conversations': () => listed(),
+      'POST /webhooks': () => json(201, { ...WEBHOOK, secret: 'whsec_creation_fixture' }),
+    },
+  });
+  const sendAs = await screen.findByLabelText('Send as');
+  await within(sendAs).findByRole('option', { name: 'Teams (Relay bot)' });
+  await user.selectOptions(sendAs, 'Teams (Relay bot)');
+  listed = () => apiError(404, 'not_found', 'Not found.');
+  await queryClient.invalidateQueries({ queryKey: queryKeys.teamsConversations() });
+  await waitFor(() => {
+    expect(within(sendAs).queryByRole('option', { name: 'Teams (Relay bot)' })).toBeNull();
+  });
+  expect(screen.queryByLabelText('Teams conversation')).toBeNull();
+  // The form falls back to a plain endpoint, so a create can't send a kind it no longer offers.
+  expect(sendAs).toHaveValue('standard');
+  await user.type(screen.getByLabelText('Endpoint URL'), 'https://example.test/events');
+  await user.click(screen.getByLabelText('run.failed'));
+  await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+  await waitFor(() => {
+    expect(calls.filter(({ method }) => method === 'POST').map(({ body }) => body)).toEqual([
+      JSON.stringify({
+        url: 'https://example.test/events',
+        description: '',
+        event_types: ['run.failed'],
+        workflow_id: null,
+      }),
+    ]);
+  });
+});
+
 it('REQ-440: a channel shows its kind, keeps its kind on edit and sends a test message', async () => {
   const user = userEvent.setup();
   const teams = {

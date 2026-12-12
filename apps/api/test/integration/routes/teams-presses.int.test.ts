@@ -282,11 +282,13 @@ describe('Teams card presses (production, RELAY_TEAMS_APPROVALS on)', () => {
     expect((await approval(approvalId)).status).toBe('pending');
   });
 
-  it('REQ-462: a linked approver approves from Teams as themselves, and gets the final card', async () => {
+  it('REQ-462: a linked approver approves from Teams as themselves, and gets the final card; the audit row carries the request id', async () => {
     const who = aad();
     const m = await linked('approver', who);
     const { runId, approvalId } = await pending();
-    const c = await card({ who, verb: 'relay.approve', runId });
+    const res = await press({ who, verb: 'relay.approve', runId });
+    expect(res.statusCode, res.body).toBe(200);
+    const c = Answer.parse(JSON.parse(res.body)).value;
     expect(verbs(c)).toEqual([]);
     expect(texts(c)[1]).toBe(
       `Approved by Ana Lima for run ${runId} of workflow ${EXPENSE} at step ${GATE}.`,
@@ -305,11 +307,13 @@ describe('Teams card presses (production, RELAY_TEAMS_APPROVALS on)', () => {
     expect(JSON.parse(read.body)).toMatchObject({ decided_via: 'teams', decided_by_user_id: m.id });
     const audit = await h.db
       .selectFrom('audit_events')
-      .select(['actor_id', 'summary'])
+      .select(['actor_id', 'summary', 'request_id'])
       .where('target_id', '=', approvalId)
       .execute();
     expect(audit.map((a) => a.actor_id)).toEqual([m.id]);
     expect(audit[0]?.summary).toMatchObject({ decided_via: 'teams' });
+    expect(audit[0]?.request_id).toBe(res.headers['x-request-id']);
+    expect(audit[0]?.request_id).toEqual(expect.any(String));
   });
 
   it('REQ-462: Reject needs a reason from the box, which becomes the decision comment', async () => {

@@ -15,6 +15,7 @@ import type { TeamsLinkService } from '../../../src/services/teams-link-service.
 
 // REQ-462 part three: the press paths that are awkward to reach through the real api.
 const log = pino({ level: 'silent' });
+const trail = { requestId: 'req_1', traceId: null };
 const press: TeamsPress = {
   tenantId: '11111111-2222-3333-4444-555555555555',
   aadObjectId: 'aaaaaaaa-0000-4000-8000-00000000000a',
@@ -110,7 +111,7 @@ function service(opts: {
 describe('teams press service', () => {
   it('REQ-462: an admin who still has to enrol TOTP is refused and nothing is decided', async () => {
     const s = service({ mustEnrolTotp: true });
-    const c = await s.svc.press(press, log);
+    const c = await s.svc.press(press, log, trail);
     expect(note(c)).toBe('Set up two-factor sign-in in Relay before deciding approvals.');
     expect(verbs(c)).toEqual(['relay.approve', 'relay.reject']);
     expect(s.decided()).toBe(0);
@@ -119,7 +120,7 @@ describe('teams press service', () => {
   it("REQ-462: approvals:decide is judged on the run's own workflow, so a grant elsewhere does not count", async () => {
     const grants = new Map<string, GrantRole>([['wf_mine', 'approver']]);
     const elsewhere = service({ role: 'viewer', grants, workflow: 'wf_other' });
-    expect(note(await elsewhere.svc.press(press, log))).toBe(
+    expect(note(await elsewhere.svc.press(press, log, trail))).toBe(
       'Your Relay role does not allow deciding approvals for this workflow.',
     );
     expect(elsewhere.decided()).toBe(0);
@@ -129,7 +130,7 @@ describe('teams press service', () => {
       workflow: 'wf_mine',
       decide: () => Promise.resolve(fail('approval_already_decided', 'Already decided')),
     });
-    await here.svc.press(press, log);
+    await here.svc.press(press, log, trail);
     expect(here.decided()).toBe(1);
   });
 
@@ -139,7 +140,7 @@ describe('teams press service', () => {
       pending: () => null,
       history: [ended('rejected')],
     });
-    const c = await s.svc.press(press, log);
+    const c = await s.svc.press(press, log, trail);
     expect(verbs(c)).toEqual([]);
     expect(note(c)).toBe(
       'Approval for run run_1 of workflow wf_1 at step gate: rejected in Relay.',
@@ -152,7 +153,7 @@ describe('teams press service', () => {
       linkedTo: null,
       offer: () => Promise.resolve(fail('database_unavailable', 'down')),
     });
-    expect(note(await s.svc.press(press, log))).toContain('could not make a link');
+    expect(note(await s.svc.press(press, log, trail))).toContain('could not make a link');
   });
 
   it('REQ-462: a gate decided between the read and the press shows it is already decided', async () => {
@@ -161,7 +162,7 @@ describe('teams press service', () => {
       pending: () => (answers.length === 0 ? null : (answers.shift() ?? null)),
       decide: () => Promise.resolve(fail('approval_already_decided', 'Already decided')),
     });
-    const c = await s.svc.press(press, log);
+    const c = await s.svc.press(press, log, trail);
     expect(verbs(c)).toEqual([]);
     expect(note(c)).toBe('Approval for run run_1 of workflow wf_1 at step gate: already decided.');
   });
@@ -174,7 +175,7 @@ describe('teams press service', () => {
         return Promise.resolve(fail('approval_already_decided', 'x'));
       },
     });
-    await s.svc.press({ ...press, verb: 'reject', reason: `${'a'.repeat(999)}😀😀` }, log);
+    await s.svc.press({ ...press, verb: 'reject', reason: `${'a'.repeat(999)}😀😀` }, log, trail);
     expect(Array.from(comment ?? '')).toHaveLength(1_000);
     expect(comment?.endsWith('😀')).toBe(true);
   });
