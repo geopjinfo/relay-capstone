@@ -1,25 +1,13 @@
 import { z } from 'zod';
 import { JsonObject, QueryInt, Timestamp } from './common.js';
+import { EVAL_SUITE_LIMITS, EVAL_SUITE_NAME, utf8Bytes } from './eval-suite-save.js';
 
-/** Eval suites (REQ-283): the limits the api, the table and the console share. */
-export const EVAL_SUITE_LIMITS = Object.freeze({
-  cases: 200,
-  expectedFields: 20,
-  promptBytes: 32 * 1024,
-  outputSchemaBytes: 16 * 1024,
-  caseInputBytes: 8 * 1024,
-  bodyBytes: 1024 * 1024,
-  /** Runs queued or running per workspace; the api's start and the schedule fire both hold it. */
-  activeRuns: 3,
-});
+export { EVAL_SUITE_LIMITS };
 
-const NAME = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 export const EvalSuiteName = z
   .string()
-  .regex(NAME)
+  .regex(EVAL_SUITE_NAME)
   .describe('1 to 64 lowercase letters, digits, _, . and -, starting with a letter or digit');
-
-const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
