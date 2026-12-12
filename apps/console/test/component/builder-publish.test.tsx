@@ -346,7 +346,9 @@ describe('builder checks and publish', () => {
     expect(rows['Steps']).toBe(
       'The longest path is longer than the step cap of 3, so a run that takes it fails at the cap.',
     );
-    expect(rows['Caps']).toMatch(/^3 steps \(the server's ceiling; the workflow sets 50\)\./);
+    expect(rows['Caps']).toMatch(
+      /^3 steps \(the api server's ceiling, workers may differ; the workflow sets 50\)\./,
+    );
   });
 
   it("REQ-373: with the cost ledger on, the dialog prices AI calls from this workflow's last 30 days", async () => {

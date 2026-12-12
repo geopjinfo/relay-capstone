@@ -72,6 +72,14 @@ export function createProviderConnectionAudit(deps: {
       }
     },
     outcomeUnknown(operation, connectionId, reason) {
+      if (operation === 'test') {
+        // A test changes nothing at the gateway, so there is nothing to reconcile (D-2952).
+        deps.logger.warn(
+          { reason, connection_id: connectionId },
+          'ai connection test outcome unknown',
+        );
+        return;
+      }
       deps.logger.error(
         { reason, operation, connection_id: connectionId },
         'ai connection change outcome unknown',
