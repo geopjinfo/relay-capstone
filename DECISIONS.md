@@ -8774,3 +8774,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** once the extension id is known, `zoomWorker` always loads the extension's `ping.html` (its message round trip starts the worker) and then returns the extension's worker from `context.serviceWorkers()`. The probe and its list of "stopped worker" error messages go.
 - **Why:** the evaluate never runs against a stopped worker, so nothing depends on which of Playwright's two stop paths wins the race.
 - **Trade-off:** every 400% zoom case opens and closes one extension page, about 0.2 s each.
+
+## D-2927 A doc vetted today may keep that date on a second edit (REQ-577, #1315)
+- **Date:** 2026-12-12
+- **Context:** `checkVetted` (D-2730) failed any changed doc whose vetted date equalled the base's. The date has day resolution, so a doc re-vetted on main and reviewed again the same day could pass only with a future date or no edit; batch 139 landed red on `docs/RUNBOOK.md` for this.
+- **Decision:** an unchanged vetted date passes when it is today, taken as the `Asia/Dubai` (UTC+4) calendar date, the zone the headers are written in (63e4937e8, committed 2026-12-11 20:29 UTC, set `vetted 2026-12-12`). `checkVetted` takes `today` as a parameter so tests pin it.
+- **Why:** the rule's intent is that an edit carries a vetting no older than the edit; today's date is the freshest a day-resolution stamp can say. Comparing against the commit date of the base's vetted line was the other suggestion; on an honest commit that date already equals the header, so it adds a `git log` per file and says nothing the header doesn't, and deciding whether the edit is fresh still needs today.
+- **Trade-off:** a branch run after Gulf midnight fails a same-day date from the day before, which is the stale case the rule exists for; re-date and rerun.

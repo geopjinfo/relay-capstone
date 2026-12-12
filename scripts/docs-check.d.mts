@@ -9,7 +9,8 @@ export declare function traceabilityRows(text: string): TraceabilityRow[];
 export declare function checkTraceability(root: string): string[];
 export declare function unreleased(changelog: string): string;
 export declare function checkChangelog(root: string, base: string): string[];
-export declare function checkVetted(root: string, base: string): string[];
+export declare function vettedToday(now?: Date): string;
+export declare function checkVetted(root: string, base: string, today?: string): string[];
 export declare function summarize(results: Record<string, readonly string[]>): {
   lines: string[];
   failed: boolean;

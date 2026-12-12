@@ -745,6 +745,7 @@ Depends on REQ-208. Decision D-730.
 - `pnpm ci:local` runs it with its base; no Actions workflow changes.
 - A Markdown file with a vetted header that changed since the base carries a new vetted date; logs and generated pages (CHANGELOG, DECISIONS, EXPERIMENTS, the spec, traceability, proof) are exempt. A stale vetted date fails docs:check like any other problem (D-2730, turning on D-2644).
 - A base docs:check can't diff against, or a file it can't read at the base, fails the vetted check rather than passing it unchecked.
+- A changed doc may keep its base's vetted date only when that date is today in Gulf time (UTC+4), the zone the headers are written in, so a second reviewed edit on the day of the last vetting passes and an older date still fails (D-2927, #1315).
 
 ### REQ-578 Wiki rebuild script (v2 Should, G0)
 - `pnpm wiki:build --out <dir>` writes every wiki page from main: README sections as pages, RUNBOOK, DEMO and the verification report whole, and an Architecture page that ends with a map of every SAD section. Home and the sidebar are generated.
