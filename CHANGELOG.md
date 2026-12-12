@@ -17,6 +17,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - The AI gateway in the Helm chart, off by default (REQ-410, REQ-597, D-2720, #272): `gateway.enabled` adds the `relay-prism-lite` Deployment and Service (image pinned by digest as `image.gateway`, `RELAY_PROFILE` from the chart's `profile`) and a migrate hook Job running `node dist/migrate-main.js` after Relay's. Both take existing Secrets (`secrets.gateway`, `secrets.gatewayMigrate`); the connection guard counts the gateway login's 10 connections; with `networkPolicy.enabled` only the release's workers (and `networkPolicy.gatewayFrom`) reach port 8090.
 
 ### Changed
+- Condition group editing (REQ-320, D-2980, #1339): a group's settings switch it between "All must pass (AND)" and "Any can pass (OR)" and offer "Remove from group", each one undo step; a removed step stays a lone condition leading where the group did, and an edit that shrinks the selected condition's group is said in the builder's live region instead of happening silently.
 - Provider probe reason precedence is specified and tested: an error status beats the body, then size, then parse, then shape (REQ-411, #1290).
 - The gateway's exact-match cache keeps only finished answers on built-in aliases too: a `length`-cut, filtered, or non-JSON Relay answer is returned but not stored (REQ-422, D-2961, #842).
 - Prism-lite checks its admin answers against the shared wire schemas before sending; a drifted body is a 500 that logs only the issue paths (#430, D-2962).
