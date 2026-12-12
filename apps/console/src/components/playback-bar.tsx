@@ -33,12 +33,14 @@ export interface PlaybackBarProps {
   readonly onPause: () => void;
   /** The field is being typed in: stop play and Live where the value isn't a position yet. */
   readonly onHold: () => void;
-  /** Shown at the toolbar's end, such as the simulator's "Showing N of M". */
+  /** Any control pressed, including one that is unavailable and moves nothing. */
+  readonly onPress?: () => void;
+  /** Shown at the bar's end, such as the simulator's "Showing N of M". */
   readonly children?: ReactNode;
 }
 
 /**
- * The one playback toolbar (REQ-354 part three): the run page, the builder's simulator and the
+ * The one playback bar (REQ-354 part three): the run page, the builder's simulator and the
  * template Try it all use it, so they move, pause and read the same way. The caller owns the position and the
  * play state; the bar owns only the step field's half-typed text.
  */
@@ -57,9 +59,16 @@ export function PlaybackBar(props: PlaybackBarProps): JSX.Element {
   const atFirst = off || at <= 1;
   const atLast = off || at >= total;
   return (
-    // Every control is its own Tab stop: the step field uses the arrow keys itself, so a
-    // roving arrow-key toolbar would fight it.
-    <div role="toolbar" aria-label="Playback" className="flex flex-wrap items-center gap-1">
+    // A group, not a toolbar: every control is its own Tab stop and the step field uses the arrow
+    // keys itself, so a toolbar's single stop with arrow roving would be wrong.
+    <div
+      role="group"
+      aria-label="Playback"
+      className="flex flex-wrap items-center gap-1"
+      onClickCapture={(e) => {
+        if (e.target instanceof Element && e.target.closest('button') !== null) props.onPress?.();
+      }}
+    >
       {props.live !== undefined && (
         <Button
           variant="secondary"

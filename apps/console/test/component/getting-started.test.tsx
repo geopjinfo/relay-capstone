@@ -104,7 +104,7 @@ describe('getting started (REQ-365)', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Sample run' }),
     ).toBeInTheDocument();
-    const toolbar = await screen.findByRole('toolbar', { name: 'Playback' });
+    const toolbar = await screen.findByRole('group', { name: 'Playback' });
     await user.click(within(toolbar).getByRole('button', { name: 'First step' }));
     expect(within(toolbar).getByRole('spinbutton', { name: /Step/ })).toHaveValue(1);
     expect(document.title).toBe('Sample run · Relay');

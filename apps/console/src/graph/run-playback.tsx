@@ -23,6 +23,8 @@ type Mode =
        */
       readonly spoken: string;
       readonly spokenAt: number;
+      /** The step total the line was last written against. */
+      readonly total: number;
     };
 
 /** A replay that stands still at step n, the status line naming it. */
@@ -32,6 +34,7 @@ const still = (ordered: readonly PlaybackStep[], at: number): Mode => ({
   playing: false,
   spoken: announceStep(ordered, at),
   spokenAt: 0,
+  total: ordered.length,
 });
 
 /**
@@ -54,6 +57,22 @@ export function RunPlayback(props: {
     () => ({ definition: props.run.definition, steps: stepsThrough(ordered, at) }),
     [props.run.definition, ordered, at],
   );
+  // Render-time adjustments, so the line never shows a frame of the old text.
+  const [seenTotal, setSeenTotal] = useState(total);
+  const [seenSelected, setSeenSelected] = useState(props.selectedStep);
+  if (seenTotal !== total) {
+    setSeenTotal(total);
+    // The total changing under Play is news; standing still the line stays until a press.
+    if (mode.kind === 'replay' && mode.playing)
+      setMode({ ...mode, total, spoken: announceStep(ordered, at) });
+  }
+  if (seenSelected !== props.selectedStep) {
+    setSeenSelected(props.selectedStep);
+    // Opening a step in replay moves the replay there; in Live nothing changes.
+    const index = ordered.findIndex((s) => s.step_seq === props.selectedStep);
+    if (mode.kind === 'replay' && index >= 0) setMode(still(ordered, index + 1));
+  }
+
   const current = mode.kind === 'live' ? props.selectedStep : (ordered[at - 1]?.step_seq ?? null);
 
   usePlayTimer(playing, at, () => {
@@ -96,6 +115,12 @@ export function RunPlayback(props: {
           },
         }}
         onGo={go}
+        onPress={() => {
+          // Recomputed from the run as it is now, not from the text kept when replay paused.
+          setMode((m) =>
+            m.kind === 'replay' && !m.playing ? still(ordered, Math.min(m.at, total)) : m,
+          );
+        }}
         onPause={() => {
           setMode(still(ordered, at));
         }}
@@ -110,6 +135,7 @@ export function RunPlayback(props: {
                   playing: true,
                   spoken: announceStep(ordered, from),
                   spokenAt: Date.now(),
+                  total,
                 }
               : still(ordered, from),
           );

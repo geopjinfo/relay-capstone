@@ -65,7 +65,7 @@ async function openBuilder(
   const panel = screen.getByRole('region', { name: 'Simulation' });
   const user = userEvent.setup();
   await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
-  await within(panel).findByRole('toolbar', { name: 'Playback' });
+  await within(panel).findByRole('group', { name: 'Playback' });
   return { ...view, canvas, panel, sent, user };
 }
 
@@ -382,7 +382,7 @@ describe('save a test case after a describe review is kept (REQ-337)', () => {
     await screen.findByText('Kept. The workflow now has what the editor shows.');
     const panel = screen.getByRole('region', { name: 'Simulation' });
     await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
-    await within(panel).findByRole('toolbar', { name: 'Playback' });
+    await within(panel).findByRole('group', { name: 'Playback' });
     expect(
       within(panel).queryByText(/Test cases run against the workflow as the server holds it/),
     ).toBeNull();

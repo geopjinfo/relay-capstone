@@ -55,7 +55,7 @@ function Player(props: {
   );
 }
 
-const bar = () => screen.getByRole('toolbar', { name: 'Playback' });
+const bar = () => screen.getByRole('group', { name: 'Playback' });
 const button = (name: string) => within(bar()).getByRole('button', { name });
 const field = () => within(bar()).getByRole('spinbutton');
 

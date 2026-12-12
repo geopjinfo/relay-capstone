@@ -28,7 +28,7 @@ function card(container: HTMLElement, id: string): HTMLElement {
   if (!(found instanceof HTMLElement)) throw new Error(`no card ${id}`);
   return found;
 }
-const toolbar = () => screen.getByRole('toolbar', { name: 'Playback' });
+const toolbar = () => screen.getByRole('group', { name: 'Playback' });
 const control = (name: string) => within(toolbar()).getByRole('button', { name });
 const stepField = () => within(toolbar()).getByRole('spinbutton', { name: /Step/ });
 const status = () => screen.getByRole('status');
@@ -389,10 +389,65 @@ describe('run playback', () => {
     );
   });
 
+  it('REQ-354: a control press refreshes a status line left stale by a poll, even a press that moves nothing', () => {
+    const { rerender } = render(
+      <RunPlayback run={runWith(STEPS.slice(0, 3))} selectedStep={null} stepHref={href} />,
+    );
+    fireEvent.click(control('First step'));
+    rerender(<RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />);
+    // Standing still, the line stays as it was.
+    expect(status()).toHaveTextContent('Step 1 of 3');
+    fireEvent.click(control('Previous step'));
+    expect(stepField()).toHaveValue(1);
+    expect(status()).toHaveTextContent('Step 1 of 4: check_order, http_request, succeeded');
+  });
+
+  it('REQ-354: a step total change while playing refreshes the status line', () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <RunPlayback run={runWith(STEPS.slice(0, 3))} selectedStep={null} stepHref={href} />,
+    );
+    fireEvent.click(control('Play'));
+    expect(status()).toHaveTextContent('Step 1 of 3');
+    tick(200);
+    rerender(<RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />);
+    expect(status()).toHaveTextContent('Step 1 of 4');
+  });
+
+  it('REQ-354: opening a step in replay moves the replay there, and Play continues from it', () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />,
+    );
+    fireEvent.click(control('First step'));
+    rerender(<RunPlayback run={runWith(STEPS)} selectedStep={3} stepHref={href} />);
+    expect(stepField()).toHaveValue(3);
+    expect(status()).toHaveTextContent('Step 3 of 4: hold, delay, succeeded');
+    const list = screen.getByRole('list', { name: 'Steps so far' });
+    expect(within(list).getByRole('link', { name: 'Step 3' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+    fireEvent.click(control('Play'));
+    expect(stepField()).toHaveValue(3);
+    tick(700);
+    expect(stepField()).toHaveValue(4);
+  });
+
+  it('REQ-354: opening a step outside replay changes nothing in the playback', () => {
+    const { rerender } = render(
+      <RunPlayback run={runWith(STEPS)} selectedStep={null} stepHref={href} />,
+    );
+    rerender(<RunPlayback run={runWith(STEPS)} selectedStep={2} stepHref={href} />);
+    expect(control('Live')).toHaveAttribute('aria-pressed', 'true');
+    expect(stepField()).toHaveValue(4);
+    expect(status()).toHaveTextContent('Live: showing the whole run');
+  });
+
   it('REQ-354: a run with no steps shows the graph without a playback toolbar', () => {
     render(<RunPlayback run={runWith([])} selectedStep={null} stepHref={href} />);
     expect(screen.getByRole('group', { name: 'Run graph' })).toBeInTheDocument();
-    expect(screen.queryByRole('toolbar', { name: 'Playback' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Playback' })).toBeNull();
   });
 
   it('REQ-354: every control is at least 24 px and axe finds no violation', async () => {

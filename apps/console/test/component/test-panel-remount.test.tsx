@@ -93,7 +93,7 @@ describe('the simulation panel mounting again (REQ-337)', () => {
     await within(panel).findByLabelText('Test case name');
     await user.click(screen.getByRole('button', { name: 'Remount' }));
     const again = screen.getByRole('region', { name: 'Simulation' });
-    await within(again).findByRole('toolbar', { name: 'Playback' });
+    await within(again).findByRole('group', { name: 'Playback' });
     await user.type(await within(again).findByLabelText('Test case name'), 'after-remount');
     await user.click(within(again).getByRole('button', { name: 'Save as a test case' }));
     await within(again).findByRole('link', { name: 'Open the Tests page' });
