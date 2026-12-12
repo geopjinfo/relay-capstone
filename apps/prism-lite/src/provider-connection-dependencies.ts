@@ -15,6 +15,7 @@ export {
   ProviderConnectionInput,
   ProviderConnectionParams,
   ProviderConnectionSelector,
+  ProviderConnectionTest,
   ProviderKey,
   ProviderKeyInput,
   ProviderKeyList,

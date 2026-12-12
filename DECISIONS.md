@@ -9016,3 +9016,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** the same `worthKeeping` rule now gates every exact-cache write. An external key's plain-text answer without `response_format` still needs only `stop`. Replay rows (REQ-570) and the semantic cache are unchanged.
 - **Why:** a cut-off or filtered answer is wrong for any caller, and a Relay run key's call always expects JSON, so keeping it only repeats a failure. One rule for both paths is easier to reason about than two.
 - **Trade-off:** an external caller that wanted a `length`-cut answer cached no longer gets it; it is still answered.
+
+## D-2962 Prism-lite checks admin response bodies against the shared wire schemas
+- **Date:** 2026-12-12
+- **Context:** #430. Prism-lite had no serializer compiler and no response schemas, so a body that drifted from the shared Zod wire schema went out unchecked; only the api's parse on the other side would notice.
+- **Decision:** a small Zod serializer compiler in `apps/prism-lite/src/routes/zod-serializer.ts` parses each declared 2xx body with its schema and sends the parsed value; a mismatch is a 500 `internal` whose error names issue paths only. The connection and workspace route admin JSON routes declare the shared schemas. Chat completions, health and the static console page declare none, and neither do admin-routes (their bodies are an untyped `AdminReply.body` with no single shared schema per route), run keys and external keys (their schemas live in `@relay/contract`, which Prism-lite does not depend on); those are left for a second part.
+- **Why:** fail at the source rather than at the caller, and keep one schema per wire shape. Reusing the contract's Zod schemas avoids a second, hand-written JSON Schema; writing the compiler here avoids a new dependency for about 30 lines.
+- **Trade-off:** each admin answer is parsed once more (small bodies, admin-only traffic). Chat completions stay unchecked because they pass a provider's body through and stream.

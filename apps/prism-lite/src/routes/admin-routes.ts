@@ -21,6 +21,7 @@ const send = (reply: FastifyReply, out: AdminReply): FastifyReply =>
 
 /** Registered only with PRISM_ADMIN_TOKEN set (REQ-419, REQ-424, REQ-530); the api is the caller. */
 export function adminRoutes(app: PrismFastify, admin: AdminController): void {
+  // No response schemas yet: `AdminReply.body` is untyped and has no shared wire schema per route (D-2962).
   app.get('/admin/requests', async (req, reply) => send(reply, await admin.requests(inputOf(req))));
   app.get('/admin/usage', async (req, reply) => send(reply, await admin.usage(inputOf(req))));
   app.get('/admin/capture', async (req, reply) => send(reply, await admin.capture(inputOf(req))));

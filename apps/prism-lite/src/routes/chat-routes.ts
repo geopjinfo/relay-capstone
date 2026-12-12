@@ -54,6 +54,7 @@ export function chatRoutes(
   chat: ChatController,
   tracer: GatewayTracer = NO_TRACING,
 ): void {
+  // No response schema: the provider's OpenAI-shaped body passes through, and it may stream (D-2962).
   app.post('/v1/chat/completions', async (req, reply) => {
     const header = (name: string): string | undefined => {
       const v = req.headers[name];
@@ -115,5 +116,6 @@ export function chatRoutes(
       },
     );
   });
+  // No response schema: a fixed literal body with no shared wire schema (D-2962).
   app.get('/health', () => ({ status: 'ok' }));
 }

@@ -1,18 +1,20 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
-  type RouteChange,
-  type RouteHistory,
+  RouteChange,
+  RouteHistory,
   RouteInput,
+  RouteList,
   RouteParams,
   RouteRetire,
   RouteCompleteRequest,
   ROUTE_COMPLETE_MAX_CHARS,
-  type RouteCompleteResult,
-  type RouteTestResult,
+  RouteCompleteResult,
+  RouteTestResult,
   type RouteVersion,
 } from '../provider-connection-dependencies.js';
 import type { PrismFastify } from './chat-routes.js';
+import { reply200, ResponseShapeError } from './zod-serializer.js';
 
 type RouteRefusal =
   | {
@@ -121,19 +123,26 @@ export function workspaceRouteRoutes(
           .code(parsed.data.statusCode)
           .send(error('invalid_request', 'invalid route request'));
       }
-      req.log.error('workspace route request failed');
+      if (err instanceof ResponseShapeError)
+        req.log.error({ issues: err.issues }, 'workspace route request failed');
+      else req.log.error('workspace route request failed');
       return reply.code(500).send(error('internal', 'internal error'));
     });
 
-    routes.get<{ Params: { workspaceId: string } }>(base, async (req, reply) => {
-      const scope = Workspace.safeParse(req.params.workspaceId);
-      if (!scope.success)
-        return reply.code(400).send(error('invalid_request', 'invalid workspace'));
-      return reply.send(await service.list(scope.data));
-    });
+    routes.get<{ Params: { workspaceId: string } }>(
+      base,
+      reply200(RouteList),
+      async (req, reply) => {
+        const scope = Workspace.safeParse(req.params.workspaceId);
+        if (!scope.success)
+          return reply.code(400).send(error('invalid_request', 'invalid workspace'));
+        return reply.send(await service.list(scope.data));
+      },
+    );
 
     routes.get<{ Params: { workspaceId: string; alias: string } }>(
       `${base}/:alias`,
+      reply200(RouteHistory),
       async (req, reply) => {
         const scope = Workspace.safeParse(req.params.workspaceId);
         const params = RouteParams.safeParse({ alias: req.params.alias });
@@ -147,7 +156,7 @@ export function workspaceRouteRoutes(
 
     routes.post<{ Params: { workspaceId: string; alias: string } }>(
       `${base}/:alias`,
-      { bodyLimit: 16_384 },
+      { bodyLimit: 16_384, ...reply200(RouteChange) },
       async (req, reply) => {
         const scope = Workspace.safeParse(req.params.workspaceId);
         const params = RouteParams.safeParse({ alias: req.params.alias });
@@ -162,7 +171,7 @@ export function workspaceRouteRoutes(
 
     routes.post<{ Params: { workspaceId: string; alias: string } }>(
       `${base}/:alias/retire`,
-      { bodyLimit: 1_024 },
+      { bodyLimit: 1_024, ...reply200(RouteChange) },
       async (req, reply) => {
         const scope = Workspace.safeParse(req.params.workspaceId);
         const params = RouteParams.safeParse({ alias: req.params.alias });
@@ -180,7 +189,7 @@ export function workspaceRouteRoutes(
     if (tester !== undefined) {
       routes.post<{ Params: { workspaceId: string; alias: string } }>(
         `${base}/:alias/test`,
-        { bodyLimit: 1_024 },
+        { bodyLimit: 1_024, ...reply200(RouteTestResult) },
         async (req, reply) => {
           const scope = Workspace.safeParse(req.params.workspaceId);
           const params = RouteParams.safeParse({ alias: req.params.alias });
@@ -202,7 +211,7 @@ export function workspaceRouteRoutes(
       routes.post<{ Params: { workspaceId: string; alias: string } }>(
         `${base}/:alias/complete`,
         // Every message at the cap, JSON-escaped, with room for the envelope.
-        { bodyLimit: 2 * ROUTE_COMPLETE_MAX_CHARS * 6 + 4_096 },
+        { bodyLimit: 2 * ROUTE_COMPLETE_MAX_CHARS * 6 + 4_096, ...reply200(RouteCompleteResult) },
         async (req, reply) => {
           const scope = Workspace.safeParse(req.params.workspaceId);
           const params = RouteParams.safeParse({ alias: req.params.alias });

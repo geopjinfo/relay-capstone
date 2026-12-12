@@ -8,6 +8,7 @@ export function consoleRoutes(app: PrismFastify, assets: ConsoleAssets): void {
     ['/console/app.js', 'text/javascript; charset=utf-8', assets.script],
   ] as const;
   for (const [path, type, body] of files) {
+    // No response schema: static HTML and assets, not JSON (D-2962).
     app.get(path, (_req, reply) =>
       reply
         .header('content-type', type)
