@@ -55,7 +55,7 @@ code_md_ok='(^|/)(README|CHANGELOG|LICENSE|CONTRIBUTING)\.md$'
 blocked_root='^(docs/)?(research|drafts?|review-notes|reviews|notes|plan|prompts|case-studies)/|(^|/)prompts/|^\.github/(prompts|instructions)/'
 
 # Process traces. Product AI terms (AiProvider, ai node, OpenAI-compatible) aren't matched.
-trace='(co-authored-by:|assisted-by:|session_[A-Za-z0-9]{12,}|\bsub-?agents?\b|multi-agent review|\b(ai|coding) assistant\b|/mnt/project-files|docs-review/|\bas an ai\b)'
+trace='(co-authored-by:|assisted-by:|session_[A-Za-z0-9]{12,}|\bsub-?agents?\b|multi-agent review|\b(ai|coding) assistant\b|/mnt/project-files|docs-review/|\bas an ai (language )?model\b)'
 
 # Names of specific local tools live in an untracked file, so the repo doesn't list them.
 # One rule per line: `path <ERE>` (case-sensitive) or `text <ERE>` (case-insensitive);
@@ -74,7 +74,8 @@ elif [[ "$mode" == all ]]; then
 fi
 local_text_re=$(IFS='|'; echo "${local_text[*]}")
 
-secret='(sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[bp]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+# A letter or digit before sk- is a word like Zendesk-Webhook-..., not a key.
+secret='((^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[bp]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
 
 conflict='^(<<<<<<<|>>>>>>>)( |$)|^=======$'
 
@@ -87,6 +88,22 @@ read_file() {
     *)      g show "$rev:$1" ;;
   esac
 }
+
+# Local text rules see only the lines being added, so old product lines don't block a commit;
+# --all has nothing being added and skips them.
+added_lines() {
+  case "$mode" in
+    staged) g diff --cached -U0 --no-color --no-ext-diff -- ":(literal)$1" ;;
+    commit) g diff-tree -p -U0 --no-color --no-ext-diff --root "$rev" -- ":(literal)$1" ;;
+  esac | awk -v nums="$added_nums" '
+    /^@@/ { split($3, h, ","); n = substr(h[1], 2) + 0; hunk = 1; next }
+    hunk && /^\+/ { print substr($0, 2); print n > nums; n++ }'
+}
+
+# Each blob goes to a file once: a pipe into grep -q breaks git show under pipefail, and
+# here-strings past the pipe buffer can stall Git Bash.
+blob=$(mktemp); added=$(mktemp); added_nums=$(mktemp)
+trap 'rm -f "$blob" "$added" "$added_nums"' EXIT
 
 while IFS= read -r f; do
   [[ -z "$f" ]] && continue
@@ -113,24 +130,26 @@ while IFS= read -r f; do
   (( ok )) || { report "not on scripts/commit-allowlist.txt: $f"; continue; }
 
   [[ "$f" == pack/* ]] && continue
-  # Binary (or empty) files get path checks only; grep -I can't see NULs once in a variable.
-  if ! read_file "$f" 2>/dev/null | grep -Iq .; then continue; fi
   # Check what will be committed (the index or the commit), not the working copy.
-  content=$(read_file "$f" 2>/dev/null || true)
-  [[ -z "$content" ]] && continue
+  # Binary (or empty) files get path checks only.
+  if ! read_file "$f" > "$blob" 2>/dev/null || ! grep -Iq . "$blob"; then continue; fi
 
-  if grep -Eq "$secret" <<< "$content"; then report "possible secret in: $f"; fi
+  if grep -Eq "$secret" "$blob"; then report "possible secret in: $f"; fi
   # A resolved conflict that kept a marker line still commits cleanly; git only stops unmerged paths.
-  if grep -Eq "$conflict" <<< "$content"; then
-    report "conflict marker in: $f (line $(grep -En "$conflict" <<< "$content" | head -1 | cut -d: -f1))"
+  if grep -Eq "$conflict" "$blob"; then
+    report "conflict marker in: $f (line $(grep -En -m1 "$conflict" "$blob" | cut -d: -f1))"
   fi
   # The two hook scripts spell out the generic patterns, so only the local rules apply to them.
   if [[ "$f" != scripts/hygiene-check.sh && "$f" != scripts/commit-msg-check.sh ]] \
-     && grep -Eiq "$trace" <<< "$content"; then
-    report "process trace in: $f ($(grep -Ein "$trace" <<< "$content" | head -1 | cut -c1-80))"
+     && grep -Eiq "$trace" "$blob"; then
+    report "process trace in: $f ($(grep -Ein -m1 "$trace" "$blob" | cut -c1-80))"
   fi
-  if [[ -n "$local_text_re" ]] && grep -Eiq "$local_text_re" <<< "$content"; then
-    report "local rule match in: $f ($(grep -Ein "$local_text_re" <<< "$content" | head -1 | cut -c1-80))"
+  if [[ -n "$local_text_re" && "$mode" != all ]]; then
+    added_lines "$f" > "$added"
+    if hit=$(grep -Ein -m1 "$local_text_re" "$added"); then
+      hit="$(sed -n "${hit%%:*}p" "$added_nums"):${hit#*:}"
+      report "local rule match in: $f (${hit:0:80})"
+    fi
   fi
 
   # Test fixtures' and datasets' Markdown isn't documentation; every other .md outside pack/
@@ -138,7 +157,7 @@ while IFS= read -r f; do
   # --commit skips this: the header is checked on the final tree by --all, and
   # commits made before the rule existed would otherwise fail.
   if [[ "$mode" != commit && "$f" == *.md && "$f" != .github/* && ! "$f" =~ (^|/)(test/fixtures|data/knowledge_base)/ ]]; then
-    if ! head -5 <<< "$content" | grep -Eq "$doc_header"; then
+    if ! head -5 "$blob" | grep -Eq "$doc_header"; then
       report "doc without '<!-- doc: vetted YYYY-MM-DD -->' header: $f"
     fi
   fi

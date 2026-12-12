@@ -98,8 +98,9 @@ export function SavedViews(props: {
   };
 
   const dragFrom = drag === null ? -1 : views.findIndex((v) => v.name === drag.name);
-  // A view another tab took away mid-drag is under the pointer no more, so the gap refuses the drop.
-  const over = drag !== null && views.some((v) => v.name === drag.over) ? drag.over : null;
+  // A view another tab took away mid-drag, dragged or under the pointer, leaves nothing to drop.
+  const over =
+    drag !== null && dragFrom !== -1 && views.some((v) => v.name === drag.over) ? drag.over : null;
   const moveTo = (view: string, index: number): void => {
     const to = Math.max(0, Math.min(index, views.length - 1));
     onMove(view, to);
@@ -242,14 +243,15 @@ function ViewRow(props: {
         e.dataTransfer.setData('text/plain', view.name);
         on.start(view.name);
       }}
+      // With the dragged view gone (another tab), no row takes the drop; dragend snaps it back.
       onDragOver={(e) => {
-        if (drag === null) return;
+        if (drag === null || from === -1) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         on.over(view.name);
       }}
       onDrop={(e) => {
-        if (drag === null) return;
+        if (drag === null || from === -1) return;
         e.preventDefault();
         on.drop(index);
       }}
