@@ -369,7 +369,10 @@ describe('eval runs (REQ-283)', () => {
     const ids = [...first.runs, ...second.runs].map((r) => r.id);
     // Newest first; within the shared instant, id descending.
     expect(ids).toEqual(
-      Array.from({ length: 150 }, (_, i) => `evr_00000000-0000-0000-0000-${String(150 - i).padStart(12, '0')}`),
+      Array.from(
+        { length: 150 },
+        (_, i) => `evr_00000000-0000-0000-0000-${String(150 - i).padStart(12, '0')}`,
+      ),
     );
     const foreign = Buffer.from(JSON.stringify(['approvals', 'a', 'b'])).toString('base64url');
     for (const bad of ['!!', 'bm90LWpzb24', foreign]) {
@@ -380,6 +383,18 @@ describe('eval runs (REQ-283)', () => {
   });
 
   it("REQ-283: another workspace's cursor pages only this workspace's runs", async () => {
+    // Its own ws_default `pager` run, dated before the forged cursor, so the page has a known row.
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_suites (workspace_id, name, version, prompt, output_schema, cases)
+       VALUES ('ws_default', 'pager', 1, 'p', '{}', '[{"id":"a","input":{},"expected":{"x":1}}]')
+       ON CONFLICT DO NOTHING`,
+    );
+    const ours = 'evr_00000000-0000-0000-0000-000000000201';
+    await prod.tdb.pool.query(
+      `INSERT INTO eval_runs (id, workspace_id, suite_name, suite_version, cases_total, state, created_at, finished_at)
+       VALUES ($1, 'ws_default', 'pager', 1, 1, 'cancelled', '2026-03-01 00:00:00+00', '2026-03-01 00:00:00+00')`,
+      [ours],
+    );
     await prod.tdb.pool.query(
       `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_evals_other', $1, 'Other')
        ON CONFLICT DO NOTHING`,
@@ -400,7 +415,7 @@ describe('eval runs (REQ-283)', () => {
     const res = await get(`/ai/eval-runs?suite=pager&cursor=${theirs}`);
     expect(res.statusCode, res.body).toBe(200);
     const page = EvalRunList.parse(res.json());
-    expect(page.runs.length).toBeGreaterThan(0);
+    expect(page.runs.some((r) => r.id === ours)).toBe(true);
     expect(page.runs.some((r) => r.id === 'evr_11111111-0000-0000-0000-000000000001')).toBe(false);
   });
 
