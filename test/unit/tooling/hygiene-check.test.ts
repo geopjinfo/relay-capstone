@@ -24,8 +24,11 @@ function stage(path: string, content = `${path}\n`): void {
   writeFileSync(join(repo, path), content);
   git('add', '-f', path);
 }
-function hygiene(env: Record<string, string> = {}): { status: number | null; out: string } {
-  const r = spawnSync('bash', ['scripts/hygiene-check.sh'], {
+function hygiene(
+  env: Record<string, string> = {},
+  args: string[] = [],
+): { status: number | null; out: string } {
+  const r = spawnSync('bash', ['scripts/hygiene-check.sh', ...args], {
     cwd: repo,
     encoding: 'utf8',
     env: { ...process.env, RELAY_HYGIENE_LOCAL: join(repo, 'no-rules'), ...env },
@@ -103,6 +106,41 @@ describe('hygiene-check.sh generic rules', () => {
 
   // Built at runtime so this file holds no key-shaped string.
   const SK = ['sk', 'proj', 'a1B2'.repeat(6)].join('-');
+
+  it('REQ-021: passes product prose that says "as an AI step" but blocks the stock phrase', () => {
+    // Joined at runtime so this file doesn't carry the phrase it tests.
+    const phrase = ['As an', 'AI language model'].join(' ');
+    stage('apps/api/src/c.ts', '// the walk counts it as an AI step\n');
+    expect(hygiene().status).toBe(0);
+    stage('apps/api/src/d.ts', `// ${phrase}, I can't\n`);
+    const r = hygiene();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('process trace in: apps/api/src/d.ts');
+    expect(r.out).not.toContain('apps/api/src/c.ts');
+  });
+
+  it('REQ-021: blocks the comma form of the disclaimer inside a comment', () => {
+    stage('apps/api/src/e.ts', `// ${['As an', 'AI,'].join(' ')} I can't verify this\n`);
+    const r = hygiene();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('process trace in: apps/api/src/e.ts');
+  });
+
+  it('REQ-021: staged mode scans past the first batch of 200 files', () => {
+    for (let i = 0; i < 205; i++)
+      stage(`apps/api/src/many/f${String(i)}.ts`, `export const n${String(i)} = ${String(i)};\n`);
+    stage('apps/api/src/many/z-last.ts', `const k = '${SK}';\n`);
+    const r = hygiene();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('possible secret in: apps/api/src/many/z-last.ts');
+  });
+
+  it('REQ-021: an unreadable rev stops the check instead of passing', () => {
+    const r = hygiene({}, ['--commit', 'not-a-rev']);
+    expect(r.status).not.toBe(0);
+    expect(r.out).not.toContain('hygiene check passed');
+  });
+
   it.each([`${SK}\n`, `OPENAI_API_KEY=${SK}\n`, `const key = '${SK}';\n`])(
     'REQ-021: reports a real-shaped sk- key (%#)',
     (content) => {
@@ -147,7 +185,7 @@ describe('hygiene-check.sh generic rules', () => {
   });
 });
 
-// Git Bash on Windows never finishes a here-string past its 64 KiB pipe buffer.
+// Files past the 64 KiB pipe buffer were skipped before D-2950; these hold the scan to every byte.
 describe('hygiene-check.sh large files', () => {
   const big = (tail: string): string =>
     `${'export const filler = 1;\n'.repeat(Math.ceil((72 * 1024) / 24))}${tail}`;
@@ -274,6 +312,43 @@ describe('hygiene-check.sh local rules', () => {
     stage('apps/api/acme.toml');
     const r = spawnSync('bash', ['scripts/hygiene-check.sh'], { cwd: repo, encoding: 'utf8' });
     expect(r.status).toBe(1);
+  });
+});
+
+describe('hygiene-check.sh --all', () => {
+  it('REQ-021: reports a secret near the end of a large file among many small ones', () => {
+    for (let i = 0; i < 300; i++) {
+      stage(`apps/api/src/f${String(i)}.ts`, `export const n = ${String(i)};\n`);
+    }
+    const line = 'const filler = "lorem ipsum dolor sit amet";\n';
+    const filler = line.repeat(Math.ceil((200 * 1024) / line.length));
+    stage('apps/api/src/big.ts', `${filler}const k = "sk-${'a'.repeat(24)}";\n`);
+    git('commit', '-q', '--no-verify', '-m', 'Add files');
+    const r = hygiene({}, ['--all']);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('possible secret in: apps/api/src/big.ts');
+    expect(r.out).not.toContain('possible secret in: apps/api/src/f1.ts');
+  });
+
+  it('REQ-021: reports a doc whose header is on line 6', () => {
+    stage('apps/api/README.md', 'a\nb\nc\nd\ne\n<!-- doc: vetted 2026-11-28 -->\n');
+    stage('apps/api/src/README.md', HEADER);
+    git('commit', '-q', '--no-verify', '-m', 'Add docs');
+    const r = hygiene({}, ['--all']);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(
+      "doc without '<!-- doc: vetted YYYY-MM-DD -->' header: apps/api/README.md",
+    );
+    expect(r.out).not.toContain('header: apps/api/src/README.md');
+  });
+
+  it('REQ-021: reports the first conflict marker line and a trace with its text', () => {
+    stage('apps/api/src/m.ts', `a\n${'='.repeat(7)}\nb\n${'='.repeat(7)}\n`);
+    stage('apps/api/src/t.ts', `x\n// ${SESSION}\n`);
+    git('commit', '-q', '--no-verify', '-m', 'Add files');
+    const r = hygiene({}, ['--all']);
+    expect(r.out).toContain('conflict marker in: apps/api/src/m.ts (line 2)');
+    expect(r.out).toContain(`process trace in: apps/api/src/t.ts (2:// ${SESSION})`);
   });
 });
 
