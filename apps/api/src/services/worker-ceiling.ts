@@ -1,3 +1,6 @@
+import type { HealthRepository, UnitOfWork } from '@relay/db';
+import type { Logger } from '../observability/logger.js';
+
 const PREFIX = 'failed_run_recovery_ceiling:';
 
 /** The ceiling in a worker's `recoveryCeilingFeature` string, or null for any other feature. */
@@ -42,4 +45,30 @@ export function cachedFor<T>(
     }
     return last;
   };
+}
+
+// /ops/flags is read on every console boot; one presence read per window is plenty.
+const WORKER_READ_MS = 30_000;
+
+/**
+ * The live workers' features from the presence rows System health reads, cached for 30 s. The
+ * console reads flags at boot, so a failed read logs and reports no workers (the api's ceiling).
+ */
+export function workerFeaturesRead(
+  uow: UnitOfWork<{ readonly health: HealthRepository }>,
+  freshSeconds: number,
+  log: Pick<Logger, 'warn'>,
+): () => Promise<readonly (readonly string[] | null)[]> {
+  return cachedFor(WORKER_READ_MS, async () => {
+    try {
+      const read = await uow.transaction(async ({ health }) => ({
+        ok: true,
+        workers: (await health.snapshot(freshSeconds)).workers,
+      }));
+      return read.workers.map((x) => x.features);
+    } catch (err) {
+      log.warn({ err }, 'worker presence read for step_ceiling failed');
+      return [];
+    }
+  });
 }

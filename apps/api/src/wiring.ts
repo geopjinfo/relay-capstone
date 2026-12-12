@@ -138,7 +138,7 @@ import { validateSessionLimits, type DemoSettings } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
-import { cachedFor } from './services/worker-ceiling.js';
+import { workerFeaturesRead } from './services/worker-ceiling.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
 import type { TemplateStore } from './lib/template-store.js';
@@ -1017,9 +1017,6 @@ function knowledgeBaseServiceOf(
  * Services, controllers and routes over one data source. main.ts and the in-process test
  * harness (D-018) both build the api through this, so tests run the production wiring.
  */
-// /ops/flags is read on every console boot; one presence read per window is plenty (D-2982).
-const FLAGS_WORKER_READ_MS = 30_000;
-
 export function wireApi(w: Wiring): WiredApi {
   // REQ-746: only request transactions carry the hold cap. Background work (the bulk processor,
   // the scheduler, the child-run and failure routers, the approval and AI sweepers) gets bgHooks
@@ -1437,30 +1434,13 @@ export function wireApi(w: Wiring): WiredApi {
             }),
       })
     : undefined;
-  // The presence rows System health already reads: a worker set below the api's ceiling lowers
-  // what /ops/flags reports (D-2982).
-  const presenceUow = createUnitOfWork(
-    w.db,
-    (ex) => ({ health: createHealthRepository(ex) }),
-    hooks,
-  );
+  // A worker set below the api's ceiling lowers what /ops/flags reports (D-2982).
+  const presence = createUnitOfWork(w.db, (ex) => ({ health: createHealthRepository(ex) }), hooks);
   const ops = createOpsController(
     readiness,
     flags,
     w.stepCeiling ?? DEFAULT_STEP_CEILING,
-    cachedFor(FLAGS_WORKER_READ_MS, async () => {
-      try {
-        const read = await presenceUow.transaction(async ({ health }) => ({
-          ok: true,
-          workers: (await health.snapshot(PRESENCE_FRESH_SECONDS)).workers,
-        }));
-        return read.workers.map((x) => x.features);
-      } catch (err) {
-        // The console reads flags at boot: a failed presence read reports the api's own ceiling.
-        w.logger.warn({ err }, 'worker presence read for step_ceiling failed');
-        return [];
-      }
-    }),
+    workerFeaturesRead(presence, PRESENCE_FRESH_SECONDS, w.logger),
   );
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.

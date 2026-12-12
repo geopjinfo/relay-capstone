@@ -2,6 +2,7 @@ import { recoveryCeilingFeature } from '@relay/engine';
 import { describe, expect, it } from 'vitest';
 import { createOpsController } from '../../../src/controllers/ops-controller.js';
 import {
+  workerFeaturesRead,
   cachedFor,
   effectiveStepCeiling,
   lowestWorkerCeiling,
@@ -69,5 +70,16 @@ describe('worker step ceiling (REQ-373)', () => {
     expect(await read()).toBe(1);
     t = 30_000;
     expect(await read()).toBe(2);
+  });
+
+  it('REQ-373: a failed presence read logs and reports no workers, so flags still answer', async () => {
+    const warned: unknown[] = [];
+    const read = workerFeaturesRead(
+      { transaction: () => Promise.reject(new Error('db down')) },
+      60,
+      { warn: (obj: unknown) => warned.push(obj) },
+    );
+    expect(await read()).toEqual([]);
+    expect(warned).toHaveLength(1);
   });
 });
