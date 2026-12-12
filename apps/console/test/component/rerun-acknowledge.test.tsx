@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import type { RerunPreview } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import { toggleView } from '../../src/app/view.js';
+import { impactHeadline } from '../../src/components/rerun-button.js';
 import { axeViolations } from '../support/axe.js';
 import { json, type Recorded } from '../support/fake-api.js';
 import { runOf } from '../support/fixtures.js';
@@ -154,7 +155,87 @@ describe('re-run preview badges (REQ-482)', () => {
       const dialog = within(await screen.findByRole('alertdialog'));
       await dialog.findByRole('checkbox');
       expect(dialog.queryByText(/Idempotency keys/)).toBeNull();
-      expect(dialog.getByText('May repeat up to 2 recorded sends.')).toBeVisible();
+      expect(
+        dialog.getByText(
+          'This run already sent 2 messages or requests. A re-run may send them again.',
+        ),
+      ).toBeVisible();
+    } finally {
+      act(() => {
+        if (toggleView() !== 'developer') toggleView();
+      });
+    }
+  });
+
+  it('REQ-482: the Simple view says what a send is, without "side effect", "recorded send" or the run id', async () => {
+    const user = userEvent.setup();
+    open(withSends);
+    await openRun('run_done');
+    act(() => {
+      if (toggleView() !== 'simple') toggleView();
+    });
+    try {
+      await user.click(await screen.findByRole('button', { name: 'Re-run' }));
+      const dialogEl = await screen.findByRole('alertdialog', { name: 'Re-run this run?' });
+      const dialog = within(dialogEl);
+      expect(dialogEl).toHaveAccessibleDescription(
+        'Starts a new run. Messages and requests this run sent may be sent again.',
+      );
+      expect(
+        await dialog.findByRole('checkbox', {
+          name: 'Re-run anyway: 3 steps listed above may send something or make a change again, including 2 messages or requests already sent.',
+        }),
+      ).not.toBeChecked();
+      expect(dialogEl).not.toHaveTextContent(/side effect|recorded send|run_done/);
+    } finally {
+      act(() => {
+        if (toggleView() !== 'developer') toggleView();
+      });
+    }
+  });
+
+  it('REQ-482: a run that sent nothing yet says so in plain words in the Simple view', () => {
+    const quiet = { ...withSends, may_repeat_up_to: 0, effects: withSends.effects?.slice(2) };
+    expect(impactHeadline(quiet, true)).toBe(
+      'This run sent nothing yet. 1 step listed below could still send something or make a change on a re-run.',
+    );
+    expect(impactHeadline({ ...quiet, effects: [] }, true)).toBe(
+      'Nothing this run did would happen again.',
+    );
+  });
+
+  it('REQ-482: a started re-run is a boxed notice that says the page still shows the original run', async () => {
+    const user = userEvent.setup();
+    open({ ...withSends, acknowledgement_required: false });
+    await openRun('run_done');
+    await user.click(await screen.findByRole('button', { name: 'Re-run' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    await dialog.findByText('May repeat up to 2 recorded sends.');
+    await user.click(dialog.getByRole('button', { name: 'Re-run' }));
+    const link = await screen.findByRole('link', { name: 'Open run run_again' });
+    const notice = link.closest('[role="status"]');
+    expect(notice).toHaveTextContent(
+      'Re-run started as a new run. This page still shows the original run.',
+    );
+    expect(notice).toHaveClass('border-success-solid');
+    expect(notice).toHaveFocus();
+  });
+
+  it('REQ-482: the Simple view links the new run in words, without its id', async () => {
+    const user = userEvent.setup();
+    open({ ...withSends, acknowledgement_required: false });
+    await openRun('run_done');
+    act(() => {
+      if (toggleView() !== 'simple') toggleView();
+    });
+    try {
+      await user.click(await screen.findByRole('button', { name: 'Re-run' }));
+      const dialog = within(await screen.findByRole('alertdialog'));
+      await dialog.findByText(/already sent 2 messages or requests/);
+      await user.click(dialog.getByRole('button', { name: 'Re-run' }));
+      const link = await screen.findByRole('link', { name: 'Open the new run' });
+      expect(link).toHaveAttribute('href', '#/runs/run_again');
+      expect(link.closest('[role="status"]')).not.toHaveTextContent('run_again');
     } finally {
       act(() => {
         if (toggleView() !== 'developer') toggleView();

@@ -11,6 +11,8 @@ import {
 import { useAnnounce } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { useSignedIn } from '../app/use-signed-in.js';
+import { useView } from '../app/view.js';
+import { explainRunError } from '../copy/errors.js';
 import { stringifySearch } from '../app/search.js';
 import { formatRate } from '../app/workflow-stats.js';
 import { Button, buttonClass } from '../components/button.js';
@@ -470,6 +472,7 @@ function RunItem(props: {
   children?: ReactNode;
 }): JSX.Element {
   const { run, now } = props;
+  const simple = useView() === 'simple';
   const href = hrefFor({ name: 'run', runId: run.run_id });
   const action =
     props.children !== undefined && props.children !== false && props.children !== null ? (
@@ -491,7 +494,12 @@ function RunItem(props: {
         <>
           <span className="font-mono">{run.run_id}</span>
           {' · '}
-          {run.error?.message ?? null}
+          {/* The engine's message can read "limits.max_steps (12)", so Simple gives the plain title. */}
+          {run.error === null
+            ? null
+            : simple
+              ? explainRunError(run.error.code).title
+              : run.error.message}
           {run.error !== null && ', '}
           <RelativeTime value={run.created_at} now={now} />
         </>

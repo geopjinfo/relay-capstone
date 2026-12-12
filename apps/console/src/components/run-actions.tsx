@@ -3,6 +3,7 @@ import type { Run } from '@relay/contract';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { isTerminal } from '../hooks/polling.js';
 import { useRecoveryAction } from '../hooks/use-profile.js';
+import { Button } from './button.js';
 import { CancelRunButton } from './cancel-run-button.js';
 
 // The re-run confirm is v2 only, so a lazy chunk: token tabs never load it (REQ-244 budget).
@@ -33,7 +34,14 @@ export function RunActions(props: { run: Run }): JSX.Element {
   return (
     <>
       {signedIn && isTerminal(run.status) && (
-        <Suspense fallback={null}>
+        // A placeholder holds Re-run's place while its chunk loads, so the page never paints without it (#786).
+        <Suspense
+          fallback={
+            <Button variant="secondary" disabled>
+              Re-run<span className="visually-hidden">, loading</span>
+            </Button>
+          }
+        >
           <RerunButton run={run} />
         </Suspense>
       )}
