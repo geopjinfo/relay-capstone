@@ -3,8 +3,8 @@ import { Writable } from 'node:stream';
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type {
-  AuditFilter,
-  AuditReadRepository,
+  AuditOnceRepository,
+  AuditOnceTarget,
   AuditRepository,
   NewAuditEvent,
   UnitOfWork,
@@ -40,15 +40,16 @@ const view = (revoked: boolean) => ({
 });
 
 // `before` is what the gateway lists before a revoke; it defaults to the one answer for every call.
-// `kept` holds audit rows already in the workspace, which the revoke retry reads.
+// `kept` holds audit rows already in the workspace, which every revoke looks up first.
 function harness(
   answer: GatewayKeyAnswer,
   auditFails = false,
   before?: GatewayKeyAnswer,
   kept: NewAuditEvent[] = [],
+  lookupFails = false,
 ) {
   const rows: NewAuditEvent[] = [];
-  const reads: AuditFilter[] = [];
+  const reads: AuditOnceTarget[] = [];
   const lines: string[] = [];
   const workspaces: string[] = [];
   const gatewayKey = vi
@@ -63,28 +64,23 @@ function harness(
       return Promise.resolve();
     },
   };
-  const auditRead: Pick<AuditReadRepository, 'page'> = {
-    page(filter, limit) {
-      reads.push(filter);
-      const hits = [...kept, ...rows].filter(
-        (r) =>
-          r.action === filter.action &&
-          r.targetType === filter.targetType &&
-          r.targetId === filter.targetId,
+  const auditOnce: AuditOnceRepository = {
+    lockKept(target) {
+      if (lookupFails) return Promise.reject(new Error('audit lookup timed out'));
+      reads.push(target);
+      return Promise.resolve(
+        [...kept, ...rows].some(
+          (r) =>
+            r.action === target.action &&
+            r.targetType === target.targetType &&
+            r.targetId === target.targetId,
+        ),
       );
-      return Promise.resolve({
-        events: hits.slice(0, limit).map((r, i) => ({
-          ...r,
-          id: String(i + 1),
-          occurredAt: '2026-12-08T11:00:00.000000Z',
-          sealed: false,
-        })),
-        next: null,
-      });
     },
   };
-  const uow: UnitOfWork<{ audit: AuditRepository; auditRead: Pick<AuditReadRepository, 'page'> }> =
-    { transaction: (fn) => fn({ audit, auditRead }) };
+  const uow: UnitOfWork<{ audit: AuditRepository; auditOnce: AuditOnceRepository }> = {
+    transaction: (fn) => fn({ audit, auditOnce }),
+  };
   const logger = pino(
     { level: 'info' },
     new Writable({
@@ -222,11 +218,7 @@ describe('gateway key service (REQ-423 part two)', () => {
       }),
     ]);
     expect(retry.reads).toEqual([
-      expect.objectContaining({
-        action: 'ai_gateway_key_revoked',
-        targetType: 'ai_gateway_key',
-        targetId: KEY_ID,
-      }),
+      { action: 'ai_gateway_key_revoked', targetType: 'ai_gateway_key', targetId: KEY_ID },
     ]);
     expect(retry.workspaces).toEqual([WS]);
     expect(retry.lines.join('')).toContain('gateway key revoke recorded on retry');
@@ -257,7 +249,7 @@ describe('gateway key service (REQ-423 part two)', () => {
     expect(again.lines.join('')).toContain('gateway key already revoked and audited');
   });
 
-  it('REQ-423: a retried revoke whose audit read or write fails is a 500 that names the key', async () => {
+  it('REQ-423: a retried revoke whose audit write fails is a 500 that names the key', async () => {
     const lost = harness({ kind: 'ok', body: view(true) }, true, {
       kind: 'ok',
       body: { keys: [view(true)] },
@@ -268,7 +260,34 @@ describe('gateway key service (REQ-423 part two)', () => {
     });
     const log = lost.lines.join('');
     expect(log).toContain('gateway key change unaudited');
+    expect(log).toContain('"step":"write"');
     expect(log).toContain(KEY_ID);
+  });
+
+  it('REQ-423: a revoke whose audit lookup fails is a 500 that logs the lookup and its cause, not a lost write', async () => {
+    for (const before of [view(false), view(true)]) {
+      const h = harness(
+        { kind: 'ok', body: view(true) },
+        false,
+        {
+          kind: 'ok',
+          body: { keys: [before] },
+        },
+        [],
+        true,
+      );
+      expect(await h.service.revoke(WS, KEY_ID, SOURCE)).toMatchObject({
+        ok: false,
+        error: { code: 'internal_error' },
+      });
+      const log = h.lines.join('');
+      expect(log).toContain('gateway key revoke audit lookup failed');
+      expect(log).toContain('"step":"lookup"');
+      expect(log).toContain('audit lookup timed out');
+      expect(log).toContain(KEY_ID);
+      expect(log).not.toContain('gateway key change unaudited');
+      expect(h.rows).toEqual([]);
+    }
   });
 
   it('REQ-423: a first revoke is audited even when the gateway clock runs 90 s behind the api', async () => {
