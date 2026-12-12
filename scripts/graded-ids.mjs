@@ -6,10 +6,21 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const PIN_FILE = 'test/graded-test-ids.txt';
+
+// "<file> > <name>" with the file posix and relative to root on every OS, so a pin taken on Linux
+// matches a Windows checkout, where vitest reports E:/... and the root reads E:\... .
+export function testId(root, file, name) {
+  const path = /^[A-Za-z]:|^\\\\/.test(root) ? win32 : posix;
+  const rel = path.relative(root, file).split(path.sep).join('/');
+  if (rel === '' || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) {
+    throw new Error(`test file ${file} is outside the root ${root}`);
+  }
+  return `${rel} > ${name}`;
+}
 
 export function currentGradedIds(root = process.cwd()) {
   const dir = mkdtempSync(join(tmpdir(), 'relay-graded-ids-'));
@@ -22,7 +33,7 @@ export function currentGradedIds(root = process.cwd()) {
       timeout: 120_000,
     });
     const tests = JSON.parse(readFileSync(out, 'utf8'));
-    return [...new Set(tests.map((t) => `${relative(root, t.file)} > ${t.name}`))].sort();
+    return [...new Set(tests.map((t) => testId(root, t.file, t.name)))].sort();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

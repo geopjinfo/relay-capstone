@@ -7,8 +7,9 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { testId } from './graded-ids.mjs';
 
 export const SINGLE_PIN_FILE = 'test/single-mode-test-ids.txt';
 
@@ -25,7 +26,7 @@ export function currentSuiteIds(root = process.cwd()) {
       timeout: 180_000,
     });
     const tests = JSON.parse(readFileSync(out, 'utf8'));
-    return [...new Set(tests.map((t) => `${relative(root, t.file)} > ${t.name}`))].sort();
+    return [...new Set(tests.map((t) => testId(root, t.file, t.name)))].sort();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

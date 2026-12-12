@@ -2,7 +2,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ADDON_TESTS, PLANNED_ADDON_TESTS } from '../../../vitest.config.js';
-import { currentGradedIds, pinnedIds } from '../../../scripts/graded-ids.mjs';
+import { currentGradedIds, pinnedIds, testId } from '../../../scripts/graded-ids.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 
@@ -14,6 +14,24 @@ describe('pinned graded test ids', () => {
     const current = new Set(currentGradedIds(root));
     expect(pinned.filter((id) => !current.has(id))).toEqual([]);
   }, 120_000);
+
+  it('REQ-204: a test id names its file as a posix path relative to the root, on Windows too', () => {
+    // vitest reports E:/... with forward slashes while the root is E:\..., and drive case can differ.
+    expect(
+      testId('E:\\repo\\', 'E:/repo/apps/api/test/contract.int.test.ts', 'contract > REQ-085: x'),
+    ).toBe('apps/api/test/contract.int.test.ts > contract > REQ-085: x');
+    expect(testId('e:\\repo', 'E:\\repo\\test\\unit\\a.test.ts', 'a')).toBe(
+      'test/unit/a.test.ts > a',
+    );
+    expect(testId('/repo/', '/repo/apps/web/b.test.ts', 'b > c')).toBe(
+      'apps/web/b.test.ts > b > c',
+    );
+  });
+
+  it('REQ-204: a test id refuses a file outside the root instead of pinning a drive or .. path', () => {
+    expect(() => testId('E:\\repo', 'D:/other/a.test.ts', 'a')).toThrow(/outside/);
+    expect(() => testId('/repo', '/elsewhere/a.test.ts', 'a')).toThrow(/outside/);
+  });
 
   it('REQ-333: the graded manifest pins the sandbox route tests', () => {
     const path = 'apps/api/test/integration/routes/sandbox.int.test.ts';
