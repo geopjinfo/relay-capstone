@@ -4921,6 +4921,7 @@ Part three guards (D-1892, D-1893):
 - A different `response_format`, prompt or `max_tokens` is a different entry; a stream neither reads nor writes the cache; a hit writes no answer-replay row, so REQ-570's rows stay each step's own answer.
 - A hit is logged and booked with the stored answer's prompt and completion tokens at cost 0 (`x-prism-cost-usd: 0.000000`); a workflow without `ai_cache` never asks, routed or not.
 - Purging is by a new route version or `PRISM_CACHE_TTL_SECONDS=0`, never by deleting from `prism.cache`, which also holds REQ-570's replay rows (RUNBOOK).
+- Every exact-cache write, on a built-in alias as well as a route, keeps an answer only when it finished with `stop`, and, for a Relay run key or a call with `response_format`, its content parses as a JSON object or array; anything else is answered but not kept (#842).
 
 ### REQ-423 External virtual keys (v2 Could, G8, size S)
 

@@ -8983,3 +8983,10 @@ Admin > AI budgets lists every budget as a row of one Budgets panel, with spend 
 - **Decision:** the test run's end carries the steps reachable from the stopped step in the draft. A skipped step among them keeps the stop wording, with the stopped step's plain name (REQ-313) or its id when it has none; any other skipped step gets the existing "The draft's path would not reach this step in this test run." The canvas reads a map of each step's pill that stays the same object while no pill changes, so playback no longer rebuilds its cards every step.
 - **Why:** reachability is the one fact the fold lacks to tell the two cases apart, and the draft already has it; reusing the existing off-path sentence needs no new wording.
 - **Trade-off:** a step after the stop that a later condition would have skipped still reads "stopped before this step"; the simulation never got that far, so it can't know. The editor's `testRunOf` memo still recomputes per playback step; only the canvas's cards are kept.
+
+## D-2961 Built-in alias cache writes keep only finished answers too
+- **Date:** 2026-12-12
+- **Context:** REQ-422, #842. D-1892 applied the keep rule to route caches only and left built-in aliases on REQ-280's rule, which stores any 200. A workflow's `ai_cache` opt-in (D-1774) on a built-in alias could therefore keep an answer cut at `length`, filtered, or wrapped in prose for the whole TTL, and every run that got it paid for a repair.
+- **Decision:** the same `worthKeeping` rule now gates every exact-cache write. An external key's plain-text answer without `response_format` still needs only `stop`. Replay rows (REQ-570) and the semantic cache are unchanged.
+- **Why:** a cut-off or filtered answer is wrong for any caller, and a Relay run key's call always expects JSON, so keeping it only repeats a failure. One rule for both paths is easier to reason about than two.
+- **Trade-off:** an external caller that wanted a `length`-cut answer cached no longer gets it; it is still answered.
