@@ -1,4 +1,5 @@
 import { DomainError } from '@relay/engine';
+import type { CompiledQuery } from 'kysely';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -80,6 +81,8 @@ interface PlanNode {
   readonly 'Relation Name'?: string;
   readonly 'Index Name'?: string;
   readonly 'Actual Rows'?: number;
+  readonly 'Actual Loops'?: number;
+  readonly 'Rows Removed by Filter'?: number;
   readonly Plans?: readonly PlanNode[];
 }
 const nodes = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
@@ -248,20 +251,39 @@ describe('run list', () => {
       expect(unfiltered).toContain('runs_created_id_idx');
       expect(unfiltered).not.toMatch(/\bSort\b/);
       // Either workflow-led index serves the filter and which one shifts with ANALYZE (D-2926),
-      // so the test pins the bound: one of them, reading only this workflow's 7 older runs.
+      // so the test pins the bound instead: the plan of listPage's own SQL, for a page of 2 of
+      // the workflow's 7 older runs, reads the 3 rows its LIMIT asks for and stops (D-2953).
+      const seen: CompiledQuery[] = [];
+      const logged = createRunRepository(
+        createDb(pool, {
+          log: (event) => {
+            if (event.level === 'query') seen.push(event.query);
+          },
+        }),
+      );
+      expect((await logged.listPage({ workflowId, limit: 2, after })).runs).toHaveLength(2);
+      const page = seen[0];
+      if (page === undefined) throw new Error('listPage ran no query');
       const filtered = await client.query<{ 'QUERY PLAN': readonly { Plan: PlanNode }[] }>(
-        `EXPLAIN (ANALYZE, FORMAT JSON)
-         SELECT id FROM runs WHERE workflow_id = $1 AND (created_at, id) < ($2::timestamptz, $3)
-         ORDER BY created_at DESC, id DESC LIMIT 51`,
-        [workflowId, after.createdAt, after.id],
+        `EXPLAIN (ANALYZE, FORMAT JSON) ${page.sql}`,
+        [...page.parameters],
       );
       const root = filtered.rows[0]?.['QUERY PLAN'][0]?.Plan;
       if (root === undefined) throw new Error('EXPLAIN returned no plan');
+      expect(nodes(root).map((n) => n['Node Type'])).not.toContain('Sort');
       const scans = nodes(root).filter((n) => n['Relation Name'] === 'runs');
       expect(scans.map((n) => n['Node Type'])).not.toContain('Seq Scan');
       expect(scans).toHaveLength(1);
-      expect(WORKFLOW_INDEXES).toContain(scans[0]?.['Index Name']);
-      expect(scans[0]?.['Actual Rows']).toBe(7);
+      const scan = scans[0];
+      expect(WORKFLOW_INDEXES).toContain(scan?.['Index Name']);
+      // Rows read, not returned: a row the index cond lets through and a filter drops was read too.
+      const read =
+        ((scan?.['Actual Rows'] ?? 0) + (scan?.['Rows Removed by Filter'] ?? 0)) *
+        (scan?.['Actual Loops'] ?? 0);
+      expect(read).toBe(3);
+      const limitNode = nodes(root).find((n) => n['Node Type'] === 'Limit');
+      expect(limitNode?.['Actual Rows']).toBe(3);
+      expect(nodes(limitNode ?? root)).toContain(scan);
       await client.query('ROLLBACK');
     } finally {
       client.release();

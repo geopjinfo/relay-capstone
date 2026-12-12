@@ -93,6 +93,17 @@ describe('hygiene-check.sh generic rules', () => {
     expect(r.out).toContain('process trace in: apps/api/src/b.ts');
   });
 
+  // Built at runtime so this file holds no matching phrase.
+  const MODEL_PHRASE = ['as an', 'AI language', 'model'].join(' ');
+  it('REQ-021: passes "as an AI step" in product text and blocks the assistant-model phrase', () => {
+    stage('apps/api/src/step.ts', '// so both agree on what counts as an AI step\n');
+    expect(hygiene().status).toBe(0);
+    stage('apps/api/src/reply.ts', `// ${MODEL_PHRASE}, I cannot\n`);
+    const r = hygiene();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('process trace in: apps/api/src/reply.ts');
+  });
+
   // Built at runtime so this file holds no key-shaped string.
   const SK = ['sk', 'proj', 'a1B2'.repeat(6)].join('-');
 
